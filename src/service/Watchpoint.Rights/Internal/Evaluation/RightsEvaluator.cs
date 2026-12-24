@@ -286,6 +286,8 @@ internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
                 return index.TryIndexOf(d.Id, out var i) && index.Resolve(scope)[i];
             case AuthorizationTarget.Location l:
                 return Index().CoversLocation(scope, l.Id);
+            case AuthorizationTarget.WholeLocation w:
+                return Index().CoversWholeLocation(scope, w.Id);
             default:
                 return false;
         }

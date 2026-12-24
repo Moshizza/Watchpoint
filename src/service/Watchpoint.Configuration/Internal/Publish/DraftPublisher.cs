@@ -25,6 +25,9 @@ internal sealed class DraftPublisher(
     ILogger<DraftPublisher> logger,
     IConfigScheduler? scheduler = null) : IDraftPublisher, IDisposable
 {
+    /// <summary>The permission to approve or reject a draft (spec RGT §4.1); <c>config.publish</c> does not include it.</summary>
+    public static readonly PermissionCode ApprovePermission = PermissionCode.FromTrusted("config.approve");
+
     /// <summary>The comments of drafts waiting for approval or a scheduled time (kept until they are published).</summary>
     private readonly ConcurrentDictionary<DraftId, string?> _comments = new();
     private readonly ConcurrentDictionary<DraftId, IDisposable> _schedules = new();
@@ -69,12 +72,7 @@ internal sealed class DraftPublisher(
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        if (request.RequestedBy == approver)
-        {
-            return Error.Create(ErrorKind.Forbidden, ConfigurationErrors.ApprovalSelfForbidden, ("draftId", id.Value));
-        }
-
-        if (await MayPublishAsync(draft, approver, ct).ConfigureAwait(false) is { } forbidden)
+        if (await MayApproveAsync(draft, request, approver, ct).ConfigureAwait(false) is { } forbidden)
         {
             return forbidden;
         }
@@ -111,12 +109,7 @@ internal sealed class DraftPublisher(
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        if (request.RequestedBy == approver)
-        {
-            return Error.Create(ErrorKind.Forbidden, ConfigurationErrors.ApprovalSelfForbidden, ("draftId", id.Value));
-        }
-
-        if (await MayPublishAsync(draft, approver, ct).ConfigureAwait(false) is { } forbidden)
+        if (await MayApproveAsync(draft, request, approver, ct).ConfigureAwait(false) is { } forbidden)
         {
             return forbidden;
         }
@@ -275,6 +268,18 @@ internal sealed class DraftPublisher(
         return draft.Version == expectedVersion ? draft : ConfigurationErrors.VersionConflict(expectedVersion, draft.Version);
     }
 
+    /// <summary>Four eyes: nobody approves a draft they made, own or asked to publish, and approving is a permission of its own.</summary>
+    private async Task<Error?> MayApproveAsync(Draft draft, ApprovalInfo request, UserId approver, CancellationToken ct)
+    {
+        if (request.RequestedBy == approver || draft.Owner == approver || draft.Collaborators.Contains(approver))
+        {
+            return Error.Create(ErrorKind.Forbidden, ConfigurationErrors.ApprovalSelfForbidden, ("draftId", draft.Id.Value));
+        }
+
+        return await authorizer.IsAllowedAsync(approver, ApprovePermission, null, ct).ConfigureAwait(false) ? null : ConfigurationErrors.Forbidden(ApprovePermission.Value);
+    }
+
+    /// <summary>The publisher needs the publish permission, and the edit permission of everything in the draft: who made the draft does not lend them theirs.</summary>
     private async Task<Error?> MayPublishAsync(Draft draft, UserId actor, CancellationToken ct)
     {
         foreach (var entry in draft.Entries)
@@ -285,6 +290,6 @@ internal sealed class DraftPublisher(
             }
         }
 
-        return null;
+        return await drafts.MayEditAllAsync(draft, actor, ct).ConfigureAwait(false);
     }
 }

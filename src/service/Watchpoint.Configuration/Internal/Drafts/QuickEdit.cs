@@ -26,10 +26,11 @@ internal sealed class QuickEdit(
                 return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", request.Ref.Type));
             }
 
+            // Whether the permission covers this object is checked with its new content, when the entry is set.
             foreach (var access in new[] { ConfigAccess.Edit, ConfigAccess.Publish })
             {
                 var permission = type.PermissionFor(access);
-                if (!await authorizer.IsAllowedAsync(actor, permission, request.Ref, ct).ConfigureAwait(false))
+                if (!await authorizer.IsAllowedAsync(actor, permission, null, ct).ConfigureAwait(false))
                 {
                     return ConfigurationErrors.Forbidden(permission.Value);
                 }

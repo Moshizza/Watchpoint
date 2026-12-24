@@ -8312,7 +8312,7 @@
         "tags": [
           "Configuration"
         ],
-        "summary": "A version with its entries and diff (entries of the types the caller may view)",
+        "summary": "A version with its entries and diff (entries of the objects the caller may view)",
         "operationId": "Versions_Get",
         "parameters": [
           {

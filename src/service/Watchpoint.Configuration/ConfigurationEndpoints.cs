@@ -235,13 +235,14 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(error);
             }
 
-            // Only the entries of the types the caller may view.
-            var visible = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var typeName in detail.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal))
+            // Only the entries of the objects the caller may view.
+            var visible = new HashSet<ConfigObjectRef>();
+            foreach (var reference in detail.Entries.Select(e => e.Ref).Concat(detail.Diff.Select(e => e.Ref)).Distinct())
             {
-                if (types.Find(typeName) is { } t && await authorizer.IsAllowedAsync(actor, t.PermissionFor(ConfigAccess.View), null, http.RequestAborted).ConfigureAwait(false))
+                if (types.Find(reference.Type) is { } t
+                    && await authorizer.IsAllowedAsync(actor, t.PermissionFor(ConfigAccess.View), reference, http.RequestAborted).ConfigureAwait(false))
                 {
-                    visible.Add(typeName);
+                    visible.Add(reference);
                 }
             }
 
@@ -250,9 +251,9 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(NoViewPermission);
             }
 
-            return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version), [.. detail.Entries.Where(e => visible.Contains(e.Ref.Type)).Select(AppliedEntryDto.Of)],
-                [.. detail.Diff.Where(e => visible.Contains(e.Ref.Type)).Select(DiffEntryDto.Of)]));
-        }).Config("Versions_Get", "A version with its entries and diff (entries of the types the caller may view)");
+            return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version), [.. detail.Entries.Where(e => visible.Contains(e.Ref)).Select(AppliedEntryDto.Of)],
+                [.. detail.Diff.Where(e => visible.Contains(e.Ref)).Select(DiffEntryDto.Of)]));
+        }).Config("Versions_Get", "A version with its entries and diff (entries of the objects the caller may view)");
 
         versions.MapPost("/{version:long}/rollback", async (long version, RollbackBody? body, HttpContext http, [FromServices] IVersionService s, [FromServices] IDraftService drafts) =>
         {

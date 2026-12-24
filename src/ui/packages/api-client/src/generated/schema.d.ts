@@ -2068,7 +2068,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A version with its entries and diff (entries of the types the caller may view) */
+        /** A version with its entries and diff (entries of the objects the caller may view) */
         get: operations["Versions_Get"];
         put?: never;
         post?: never;

@@ -146,7 +146,8 @@ public interface IRightsEvaluator
 public abstract record AuthorizationTarget
 {
     public sealed record Device(DeviceId Id) : AuthorizationTarget;
-    public sealed record Location(LocationId Id) : AuthorizationTarget;
+    public sealed record Location(LocationId Id) : AuthorizationTarget;        // covered by a grant for any device in it: enough to see it
+    public sealed record WholeLocation(LocationId Id) : AuthorizationTarget;   // only by a grant for the location without another limit (or the site)
     public sealed record System : AuthorizationTarget;
 }
 
@@ -200,6 +201,30 @@ Performance:
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.
 - ALM visibility: `alarms.view` decision with `PriorityRange` constraint.
+- `IConfigurationAuthorizer` (CFG §5): §6.2.
+
+### 6.2 Configuration (T3.02g)
+
+The grants decide who views, edits, approves and publishes configuration (`ConfigurationAuthorizer`); before T3.02g only administrators
+could, whatever their grants said. **Upgrade note**: whoever holds `config.publish` (also through `config.*` or `*`) together with edit permissions
+can publish from then on; the node logs how many users besides the administrators can, at every start (2803).
+
+- `config.publish`, `config.approve` and the other codes of scope kind None are held or not held, whatever the scope of the grant.
+- `config.registry.*` and `config.alarms.*` can be limited to a part of the site. A change needs a grant for the place the object has now **and** for
+  the one it gets; a new object needs the second, a deleted one the first. So nothing is moved into or out of somebody's part without a grant for both sides.
+
+| Object | Place |
+|---|---|
+| Location | Itself now; its parent when it is new or moves |
+| Server | Its location |
+| Device | Itself while it keeps its location and tags; else its (new) location |
+| Link | Both devices |
+| Everything else (site, tags, custom fields, alarm rules, procedures, …) | None: a site-wide grant |
+
+- The place is the **whole** location (`AuthorizationTarget.WholeLocation`). A grant limited by devices, tags, types, categories or servers changes the
+  devices it covers, but does not change their location, add to it, move them or change their tags.
+- A location created in the same draft is where its first existing ancestor is. An unknown one (or one that does not exist any more) needs a
+  site-wide grant; so undoing a version that deleted a location together with what was in it takes one.
 
 ## 7. User groups (T3.04)
 
@@ -419,6 +444,7 @@ groups). Skip reasons and warnings: §8.
 |---|---|---|
 | 2801 | Information | Rights changed for {Count} users (version {Version}) |
 | 2802 | Warning | Could not publish rights.changed |
+| 2803 | Warning | {Count} users who are not administrators can publish configuration (config.publish) |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
@@ -510,6 +536,12 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-092 | A CFG publish of `rights.grants` (`RightsConfigApplier`) by a non-administrator: a permission the actor does not hold → `rights.escalation.denied` (`permission_not_held`), nothing applied; one the actor holds is applied |
 | RGT-U-093 | Rights copy by a non-administrator skips administrators (`rights.copy.target_administrator`) even with `skipAdministrators: false`; an administrator's copy includes them |
 | RGT-U-094 | Every configuration object type names permissions of the catalogue to view, edit and publish |
+| RGT-U-096 | Configuration: a change needs a grant for the place before and after (move out, in, create, delete; devices, locations, servers) |
+| RGT-U-097 | Configuration: a grant for some devices (devices, tags, category) changes them, not their location, place or tags, and adds nothing |
+| RGT-U-098 | Configuration: a location created in the draft is where its parent is; a loop or an unknown location is refused |
+| RGT-U-099 | Configuration: links need both devices; objects without a place need a site-wide grant |
+| RGT-U-100 | Configuration: permissions with and without places, administrators, disabled and unknown users; `config.approve` is not part of `config.publish` |
+| RGT-U-101 | The module registers its `IConfigurationAuthorizer` |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -519,6 +551,7 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-I-007 | Drift statuses after template change end-to-end |
 | RGT-I-008 | Persistence of grants, groups, operations |
 | RGT-I-009 | A copy publishes user fields and groups in its version and undoes them; a changed field is a conflict |
+| RGT-I-010 | Somebody responsible for one building edits and publishes there and nowhere else; the edit permission is checked again at the publish |
 
 ## 16. Tasks
 
@@ -528,4 +561,4 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | T3.05 | §8–§10 | RGT-U-051…RGT-U-090, RGT-I-005…RGT-I-007 |
 | T3.02e | §8.1 (steps 7, 8) | RGT-I-009 |
 | T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |
-| T3.02g | §4.1 (`config.calendars.view`, `config.history.*`) | RGT-U-094, ARCH-11 |
+| T3.02g | §4.1 (`config.calendars.view`, `config.history.*`), §6.2 | RGT-U-094, RGT-U-096…RGT-U-101, RGT-I-010, ARCH-11 |

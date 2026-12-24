@@ -147,6 +147,39 @@ public sealed class IdentityConfigTests
     }
 
     [Fact]
+    public async Task CFG_U_102_The_publisher_needs_the_edit_permission_of_everything_in_the_draft_and_the_approver_config_approve()
+    {
+        const string Location = "registry.location";
+        using var h = new PublishHarness();
+        var draft = await SharedDraftAsync(h);
+        draft = await h.Config.SetAsync(draft, Location, 1, EntryOperation.Create, PublishHarness.LocationJson("Lobby"));
+
+        // Bob may publish, but not edit what Alice put into the draft.
+        h.Config.Authorizer.Denied.Add((Bob, "config.registry.edit"));
+        (await h.Publisher.PublishDraftAsync(draft.Id, Bob, draft.Version, null, null, Ct)).Error.Args["permission"].ShouldBe("config.registry.edit");
+        h.Store.Versions.ShouldBeEmpty();
+        (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+
+        // Approving is a permission of its own, and nobody who made the draft approves it.
+        using var four = new PublishHarness(new ConfigurationSettings { ApprovalRequiredFor = [Location] });
+        draft = await SharedDraftAsync(four);
+        draft = await four.Config.SetAsync(draft, Location, 1, EntryOperation.Create, PublishHarness.LocationJson("Lobby"), actor: Bob);
+        (await four.Publisher.PublishDraftAsync(draft.Id, Bob, draft.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        foreach (var maker in new[] { Alice, Bob })
+        {
+            (await four.Publisher.ApproveAsync(draft.Id, maker, Ct)).Error.Code.Value.ShouldBe(ConfigurationErrors.ApprovalSelfForbidden);
+            (await four.Publisher.RejectAsync(draft.Id, maker, "no", Ct)).Error.Code.Value.ShouldBe(ConfigurationErrors.ApprovalSelfForbidden);
+        }
+
+        var carol = TestIds.User(3);
+        four.Config.Authorizer.Denied.Add((carol, "config.approve"));
+        (await four.Publisher.ApproveAsync(draft.Id, carol, Ct)).Error.Args["permission"].ShouldBe("config.approve");
+        four.Config.Authorizer.Denied.Clear();
+        four.Config.Authorizer.Denied.UnionWith([(carol, "config.publish"), (carol, "config.registry.edit")]);
+        (await four.Publisher.ApproveAsync(draft.Id, carol, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+    }
+
+    [Fact]
     public async Task CFG_U_095_A_collaborator_may_publish_what_the_owner_may_not()
     {
         var rule = new AliceOnly();

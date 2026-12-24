@@ -30,7 +30,7 @@ public sealed class DraftsTopicTests
     {
         using var h = new PublishHarness(new ConfigurationSettings { ApprovalRequiredFor = ["registry.location"] });
         var config = h.Config;
-        var topic = new DraftsTopic(config.Feed, config.Stored, config.Types, config.Authorizer);
+        var topic = new DraftsTopic(config.Feed, config.Stored, config.Authorizer);
         var mine = await config.NewDraftAsync(Alice);
         var bobs = await config.NewDraftAsync(Bob);
 
@@ -64,7 +64,7 @@ public sealed class DraftsTopicTests
 
         // An approver without the publish permission of every type does not see it.
         var dave = TestIds.User(4);
-        config.Authorizer.Denied.Add((dave, "config.publish"));
+        config.Authorizer.Denied.Add((dave, "config.approve"));
         var daves = new Sink();
         await using (var other = (await topic.CreateAsync(new User(dave), Filter("{}"), null, daves, _ct)).Value)
         {
@@ -90,7 +90,7 @@ public sealed class DraftsTopicTests
     public async Task CFG_U_079_Drafts_topic_refuses_bad_filters_and_other_client_kinds()
     {
         var config = new ConfigHarness();
-        var topic = new DraftsTopic(config.Feed, config.Stored, config.Types, config.Authorizer);
+        var topic = new DraftsTopic(config.Feed, config.Stored, config.Authorizer);
         (await topic.CreateAsync(new User(Alice), Filter("""{"ids":"x"}"""), null, new Sink(), _ct)).Error.Code.Value.ShouldBe("api.live.filter_invalid");
         (await topic.CreateAsync(new User(Alice), Filter("""{"ids":["nope"]}"""), null, new Sink(), _ct)).Error.Code.Value.ShouldBe("api.live.filter_invalid");
         (await topic.CreateAsync(new User(Alice, ClientKind.Web), Filter("{}"), null, new Sink(), _ct)).Error.Code.Value.ShouldBe("api.client_kind.not_allowed");
