@@ -879,5 +879,31 @@
       "order": "Le seuil d’erreur ({error}) doit dépasser le seuil d’avertissement ({warning}).",
       "sustain_range": "La durée doit être comprise entre 0 et {max}."
     }
+  },
+  "files": {
+    "file": {
+      "not_found": "Le fichier est introuvable."
+    },
+    "category": {
+      "unknown": "Catégorie de fichier inconnue ({category})."
+    },
+    "size": {
+      "too_large": "Le fichier est trop volumineux ({limit} octets au plus)."
+    },
+    "content": {
+      "type_not_allowed": "Ce type de fichier n'est pas accepté ici.",
+      "type_mismatch": "Le contenu du fichier ne correspond pas à son type ({type}).",
+      "range_invalid": "La partie demandée est en dehors du fichier."
+    },
+    "quota": {
+      "exceeded": "L'espace de stockage de ce type de fichier est plein (limite : {limit} octets)."
+    },
+    "disk": {
+      "full": "L'espace disque libre du serveur est insuffisant."
+    },
+    "blob": {
+      "missing": "Le contenu du fichier manque sur le serveur.",
+      "elsewhere": "Le contenu du fichier se trouve sur un autre nœud ({node})."
+    }
   }
 }

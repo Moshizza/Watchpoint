@@ -39,7 +39,7 @@ namespace Watchpoint.IntegrationTests.Configuration;
 /// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "CFG")]
-public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgres)
+public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixture postgres)
 {
     private static readonly UserId _alice = UserId.From(Guid.Parse("0a000000-0000-0000-0000-00000000a11c"));
 
