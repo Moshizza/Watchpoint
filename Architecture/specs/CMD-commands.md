@@ -390,7 +390,7 @@ unless they end before the records the log still has and the ones held here are 
 |---|---|---|
 | `POST /api/v1/commands` | per command (authorizer) | Body `{ target: { deviceId } \| { deviceIds: [] } \| { selector: {…} }, command: "openable.open", arguments: {…}, reason?, stepUpToken?, clientCommandId, priority?, notBefore?, timeout? }` → `202 { id, isGroup, state, targetCount }` or 4xx with the rejection error (a `Rejected` command still gets an id in the response body for traceability) |
 | `GET /api/v1/commands/{id}` | issuer, approvers, `commands.viewAll` | Command with full lifecycle |
-| `GET /api/v1/commands?mine=true&device=&state=&from=&to=&group=&limit=&cursor=` | own; others need `commands.viewAll` | Recent (24 h cache) — older from HIS (`/history/commands`) |
+| `GET /api/v1/commands?mine=true&device=&state=&from=&to=&group=&limit=&cursor=` | own; others need `commands.viewAll` | Recent (24 h cache) — older from `GET /api/v1/history/commands` (HIS §7.1), same readers |
 | `POST /api/v1/commands/{id}/cancel` | issuer or `commands.cancelAny` | |
 | `POST /api/v1/commands/{id}/approve` | `commands.approve` + scope, approver ≠ requester | |
 | `POST /api/v1/commands/{id}/reject` | same | `{ reason }` |

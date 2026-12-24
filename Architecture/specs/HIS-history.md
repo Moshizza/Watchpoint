@@ -302,9 +302,28 @@ EVT §7.1). History stores events, health events, system events and operator not
   bucket". Bucketed numeric values: min, average, max, count.
 - Statement timeout `History:QueryTimeout` (30 s) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout
   is `history.query.timeout`.
-- API endpoints (permissions `operate.history.view` + scope): `GET /api/v1/history/alarms`,
-  `/history/commands`, `/history/series?device=&path=&from=&to=&bucket=`, `/history/counts` (used
-  by RPT and dashboards); events go through EVT (`/events`). (API task: not part of T2.13.)
+
+### 7.1 REST endpoints (T5.01c)
+
+| Endpoint | Module | Permission | Filters |
+|---|---|---|---|
+| `GET /api/v1/history/commands?from=&to=` | CMD | as `GET /commands`: own; others need `commands.viewAll`, within its scope | `device`, `state`, `path`, `location`, `mine` |
+| `GET /api/v1/history/alarms?from=&to=` | ALM | `alarms.view` + ALM §13 | `device`, `state`, `rule`, `location`, `minPriority`, `maxPriority`, `falseAlarm` |
+| `GET /api/v1/history/alarms/{id}?raisedAt=` | ALM | same | One alarm with its timeline, for alarms `GET /alarms/{id}` no longer remembers (closed for 24 h) |
+
+- They live in CMD and ALM, which know who may read what. Events go through EVT (`/events`). `/history/series` and `/history/counts` are
+  not served yet; property series will need `operate.history.view`.
+- **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
+  Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
+  `raisedAt` is the range of the single read.
+- **Rights are part of the SQL**, never a filter over the page afterwards: pages are full, and a cursor says nothing about hidden rows.
+  What the caller may not see is not found. The scope is read at every request, so a grant outside its schedule gives nothing.
+  Measured with 10,000 visible devices and 3 million commands a year, 31 days: 0.1 s when they have rows; 0.3 s in the worst case, when
+  none has a row and the whole range is read.
+- **Cursors** of these endpoints carry a mark of the user and the filters: used by another user or with other filters they are
+  `common.cursor.invalid`. A change of scope between two pages does not invalidate them.
+- The `state` of an alarm record: until T5.01c a closed alarm was recorded as `shelved` and a shelved one as `closed`. Records are read
+  with `AlarmTransitionBody.EffectiveState`, which tells them apart by `closedAt`.
 
 ## 8. Retention (T5.01)
 
