@@ -89,6 +89,11 @@ internal sealed class LiveConnection : IAsyncDisposable
             return Failed(id, ApiErrors.LiveTopicUnknown(request.Topic ?? string.Empty));
         }
 
+        if (IsUnconfirmed(topic))
+        {
+            return Failed(id, IdentityErrors.SessionsUnconfirmed());
+        }
+
         if (topic.Permission is { } permission && !await User.HasPermissionAsync(permission, ct).ConfigureAwait(false))
         {
             return Failed(id, CommonErrors.Forbidden(permission));
@@ -171,6 +176,11 @@ internal sealed class LiveConnection : IAsyncDisposable
             return Failed(subscriptionId, ApiErrors.LiveSubscriptionUnknown(subscriptionId));
         }
 
+        if (IsUnconfirmed(entry.TopicInfo))
+        {
+            return Failed(subscriptionId, IdentityErrors.SessionsUnconfirmed());
+        }
+
         if (!TryParseFilter(request.Filter, out var filter, out var filterError))
         {
             return Failed(subscriptionId, filterError);
@@ -234,6 +244,9 @@ internal sealed class LiveConnection : IAsyncDisposable
 
         _stop.Dispose();
     }
+
+    // What is open goes on until the token ends; nothing new beyond the operation side (API §4, IDN §6.2).
+    private bool IsUnconfirmed(ILiveTopic topic) => !topic.OperationRead && _deps.Sessions.MayMissRevocations;
 
     private static SubscribeResult Failed(string id, Error error) => new(id, false, 0, ToWire(error));
 

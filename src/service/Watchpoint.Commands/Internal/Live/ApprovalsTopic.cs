@@ -25,6 +25,8 @@ internal sealed class ApprovalsTopic(CommandDirectory directory, ICommandAuthori
 
     public PermissionCode? Permission => null;
 
+    public bool OperationRead => true;
+
     public bool Coalescable => false;
 
     public int? MaxPerConnection => null;

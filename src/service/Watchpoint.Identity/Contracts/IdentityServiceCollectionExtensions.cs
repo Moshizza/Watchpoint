@@ -69,6 +69,7 @@ public static class IdentityServiceCollectionExtensions
             TimeSpan.FromHours(12), TimeSpan.FromHours(12), TimeSpan.FromDays(7), TimeSpan.FromDays(30)));
         services.AddSingleton<RefreshTokenStore>();
 
+        services.AddSingleton<IDatabaseClock, DatabaseClock>();
         services.AddSingleton<SessionRegistry>();
         services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<SessionRegistry>());
         services.AddHostedService<SessionRegistryLoader>();

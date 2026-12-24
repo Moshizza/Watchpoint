@@ -30,6 +30,8 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
 
     public PermissionCode? Permission => PermissionCode.FromTrusted(EventPermissions.View);
 
+    public bool OperationRead => true;
+
     public bool Coalescable => false;
 
     public int? MaxPerConnection => null;

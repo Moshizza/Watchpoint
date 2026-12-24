@@ -34,6 +34,9 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
     public PermissionCode? Permission => PermissionCode.FromTrusted(RegistryEndpoints.ViewPermission);
 
     /// <inheritdoc />
+    public bool OperationRead => true;
+
+    /// <inheritdoc />
     public bool Coalescable => true;
 
     /// <inheritdoc />

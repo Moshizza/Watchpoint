@@ -24,12 +24,12 @@ public static class EventsEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1/events").WithTags("Events");
-        g.MapGet("/", QueryAsync).RequirePermission(EventPermissions.View).WithPaging().Heavy().WithName("Events_Query").WithSummary("Query the event journal");
-        g.MapGet("/{id:guid}", GetAsync).RequirePermission(EventPermissions.View).WithName("Events_Get").WithSummary("One event");
+        g.MapGet("/", QueryAsync).RequirePermission(EventPermissions.View).WithPaging().Heavy().OperationRead().WithName("Events_Query").WithSummary("Query the event journal");
+        g.MapGet("/{id:guid}", GetAsync).RequirePermission(EventPermissions.View).OperationRead().WithName("Events_Get").WithSummary("One event");
         g.MapPost("/notes", AddNoteAsync).RequirePermission(EventPermissions.CreateNotes).WithName("Events_AddNote").WithSummary("Add an operator note");
         g.MapPost("/export", StartExportAsync).RequirePermission(EventPermissions.Export).Heavy().WithName("Events_Export").WithSummary("Export the journal (job)");
         g.MapGet("/export/{jobId:guid}/file", DownloadAsync).RequirePermission(EventPermissions.Export).WithName("Events_ExportFile").WithSummary("Download an export file");
-        endpoints.MapGet("/api/v1/event-types", ListTypes).RequireAuthentication().WithTags("Events").WithName("Events_Types").WithSummary("Event definitions and system event catalogue");
+        endpoints.MapGet("/api/v1/event-types", ListTypes).RequireAuthentication().WithTags("Events").OperationRead().WithName("Events_Types").WithSummary("Event definitions and system event catalogue");
         return endpoints;
     }
 

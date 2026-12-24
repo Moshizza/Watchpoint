@@ -24,6 +24,8 @@ internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILive
 
     public PermissionCode? Permission => null;
 
+    public bool OperationRead => true;
+
     public bool Coalescable => true;
 
     public int? MaxPerConnection => null;

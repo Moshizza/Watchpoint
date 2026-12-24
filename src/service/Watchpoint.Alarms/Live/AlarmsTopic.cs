@@ -83,6 +83,9 @@ public sealed class AlarmsTopic : ILiveTopic
     public PermissionCode? Permission => PermissionCode.FromTrusted(ViewPermission);
 
     /// <inheritdoc />
+    public bool OperationRead => true;
+
+    /// <inheritdoc />
     public bool Coalescable => false;
 
     /// <inheritdoc />

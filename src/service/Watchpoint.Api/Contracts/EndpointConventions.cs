@@ -82,6 +82,18 @@ public static class EndpointConventions
         where TBuilder : IEndpointConventionBuilder =>
         builder.RequireRateLimiting(HeavyPolicy);
 
+    /// <summary>
+    /// A read of the operation side (states, alarms, events, commands, devices and what names them): it goes on when the node
+    /// cannot confirm the sessions (API §4, IDN §6.2). Every other endpoint is refused then, so this is only for what an operator
+    /// sees on the screens; never for configuration, administration, exports or anything that changes something.
+    /// </summary>
+    /// <typeparam name="TBuilder">The builder type.</typeparam>
+    /// <param name="builder">The endpoint or group.</param>
+    /// <returns>The builder.</returns>
+    public static TBuilder OperationRead<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.With(OperationReadMarker.Instance);
+
     private static TBuilder With<TBuilder>(this TBuilder builder, object metadata)
         where TBuilder : IEndpointConventionBuilder
     {
@@ -143,6 +155,17 @@ public sealed class IdempotentMarker
     public static IdempotentMarker Instance { get; } = new();
 
     private IdempotentMarker()
+    {
+    }
+}
+
+/// <summary>Metadata of <see cref="EndpointConventions.OperationRead{TBuilder}"/>.</summary>
+public sealed class OperationReadMarker
+{
+    /// <summary>Gets the shared instance.</summary>
+    public static OperationReadMarker Instance { get; } = new();
+
+    private OperationReadMarker()
     {
     }
 }

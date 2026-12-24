@@ -73,6 +73,13 @@ public interface ISessionRegistry
     /// <returns>True if revoked.</returns>
     bool IsRevoked(SessionId id);
 
+    /// <summary>
+    /// Gets a value indicating whether this node cannot vouch for a session: other nodes revoke sessions too, and it has not been
+    /// able to read their revocations for longer than a minute. <see cref="IsRevoked"/> then answers from what was read last
+    /// (spec IDN §6.2). Never on a single node.
+    /// </summary>
+    bool MayMissRevocations => false;
+
     /// <summary>Touches session activity; throttled to persist at most every 60s.</summary>
     /// <param name="id">The session id.</param>
     void Touch(SessionId id);

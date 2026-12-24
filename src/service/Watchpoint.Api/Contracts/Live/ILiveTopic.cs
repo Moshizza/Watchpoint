@@ -19,6 +19,12 @@ public interface ILiveTopic
     /// <summary>Gets the subscriptions of this topic one connection may hold, <see langword="null"/> for the hub limit only.</summary>
     int? MaxPerConnection { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the topic shows what operators see on their screens. Any other topic is refused while the
+    /// node cannot confirm the sessions (API §4, IDN §6.2), so <see langword="true"/> is never for configuration or administration.
+    /// </summary>
+    bool OperationRead => false;
+
     /// <summary>Creates a subscription; nothing is sent before <see cref="ILiveSubscription.StartAsync"/>.</summary>
     /// <param name="user">The subscriber.</param>
     /// <param name="filter">The filter (<c>{}</c> when none).</param>

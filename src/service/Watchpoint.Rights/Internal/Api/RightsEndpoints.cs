@@ -34,7 +34,7 @@ public static class RightsEndpoints
             var user = http.CurrentUser();
             var now = time.GetUtcNow();
             return ApiResults.Ok(new { permissions = MyPermissions.Of(c, e, user.UserId, user.IsAdministrator, now) });
-        }).RequireAuthentication().WithName("Rights_MyPermissions").WithSummary("Permissions held somewhere, for UI gating");
+        }).RequireAuthentication().OperationRead().WithName("Rights_MyPermissions").WithSummary("Permissions held somewhere, for UI gating");
 
         api.MapGet("/users/{id:guid}/grants", async (Guid id, HttpContext http, [FromServices] IGrantStore store, [FromServices] IPermissionEvaluator p) =>
             await AllowedAsync(http, id, p).ConfigureAwait(false)

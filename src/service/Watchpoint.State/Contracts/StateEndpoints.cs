@@ -30,11 +30,11 @@ public static class StateEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1").WithTags("States").RequirePermission(RegistryEndpoints.ViewPermission);
-        g.MapGet("/devices/{id:guid}/state", GetAsync).WithName("States_GetDeviceState").WithSummary("Device state (STA §7.1)");
-        g.MapPost("/states/batch", BatchAsync).WithName("States_GetStates").WithSummary("States of up to 1,000 devices");
-        g.MapGet("/states", QueryAsync).WithPaging().WithName("States_QueryStates")
+        g.MapGet("/devices/{id:guid}/state", GetAsync).OperationRead().WithName("States_GetDeviceState").WithSummary("Device state (STA §7.1)");
+        g.MapPost("/states/batch", BatchAsync).OperationRead().WithName("States_GetStates").WithSummary("States of up to 1,000 devices");
+        g.MapGet("/states", QueryAsync).WithPaging().OperationRead().WithName("States_QueryStates")
             .WithSummary("Paged states: REG device filters, state=alarm,fault, where=path:value");
-        g.MapPost("/aggregates", AggregatesAsync).WithName("States_GetAggregates").WithSummary("Counts by overall state for up to 500 scopes");
+        g.MapPost("/aggregates", AggregatesAsync).OperationRead().WithName("States_GetAggregates").WithSummary("Counts by overall state for up to 500 scopes");
         return endpoints;
     }
 

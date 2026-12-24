@@ -30,34 +30,34 @@ public static class RegistryEndpoints
         var api = endpoints.MapGroup("/api/v1");
 
         var site = api.MapGroup(string.Empty).WithTags("Site").RequirePermission(ViewPermission);
-        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).WithName("Site_GetSite");
+        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).OperationRead().WithName("Site_GetSite");
 
         var locations = api.MapGroup("/locations").WithTags("Locations").RequirePermission(ViewPermission);
-        locations.MapGet("/", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetLocationTree(), null)).WithName("Locations_ListLocations")
+        locations.MapGet("/", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetLocationTree(), null)).OperationRead().WithName("Locations_ListLocations")
             .WithSummary("Whole tree, flat, ordered by path");
         locations.MapGet("/{id:guid}", (Guid id, [FromServices] IRegistryReader r) =>
             HttpResults.From(r.GetLocation(LocationId.From(id)), l => HttpResults.Versioned(new { location = l, ancestors = r.GetAncestors(l.Id) }, l.Version)))
-            .WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
+            .OperationRead().WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
 
         var tags = api.MapGroup(string.Empty).WithTags("Tags").RequirePermission(ViewPermission);
-        tags.MapGet("/tags", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetTags(), null)).WithName("Tags_ListTags");
-        tags.MapGet("/tag-families", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetTagFamilies(), null)).WithName("Tags_ListTagFamilies");
+        tags.MapGet("/tags", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetTags(), null)).OperationRead().WithName("Tags_ListTags");
+        tags.MapGet("/tag-families", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetTagFamilies(), null)).OperationRead().WithName("Tags_ListTagFamilies");
 
         var servers = api.MapGroup("/servers").WithTags("Servers").RequirePermission(ViewPermission);
-        servers.MapGet("/", ListServers).WithPaging().WithName("Servers_ListServers");
+        servers.MapGet("/", ListServers).WithPaging().OperationRead().WithName("Servers_ListServers");
         servers.MapGet("/{id:guid}", (Guid id, HttpContext http, [FromServices] IRegistryReader r) =>
             HttpResults.From(r.GetServer(ServerId.From(id)), s => HttpResults.Versioned(ServerDto.Of(s, http.CurrentUser().Language), s.Version)))
-            .WithName("Servers_GetServer");
+            .OperationRead().WithName("Servers_GetServer");
 
         var devices = api.MapGroup("/devices").WithTags("Devices");
         var read = devices.MapGroup(string.Empty).RequirePermission(ViewPermission);
-        read.MapGet("/", ListDevicesAsync).WithPaging().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
-        read.MapGet("/{id:guid}", GetDeviceAsync).WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
+        read.MapGet("/", ListDevicesAsync).WithPaging().OperationRead().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
+        read.MapGet("/{id:guid}", GetDeviceAsync).OperationRead().WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
         read.MapGet("/{id:guid}/children", (Guid id, HttpContext http, [FromServices] IRegistryReader r) =>
             ApiResults.Page(r.GetChildren(DeviceId.From(id)).Select(d => DeviceDto.Of(d, http.CurrentUser().Language)).ToList(), null))
-            .WithName("Devices_ListChildren");
+            .OperationRead().WithName("Devices_ListChildren");
         read.MapGet("/{id:guid}/links", (Guid id, [FromServices] IRegistryReader r) => ApiResults.Page(r.GetLinks(DeviceId.From(id)), null))
-            .WithName("Devices_ListLinks");
+            .OperationRead().WithName("Devices_ListLinks");
         devices.MapPatch("/{id:guid}", PatchDeviceAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Versioned()
             .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes (If-Match)");
 
