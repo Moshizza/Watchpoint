@@ -39,6 +39,15 @@ internal sealed class FilesHarness : IDisposable
             QuotaBytes: quota));
         Categories.Register(new FileCategory(Kept, "test", max, new HashSet<string> { "image/png" }, DefaultRetention: TimeSpan.FromDays(30)));
         Store = Create(Node);
+
+        // As the node does at start, before anything is uploaded.
+        var id = Guid.NewGuid();
+        File.WriteAllText(Path.Combine(Directory, "store-id"), id.ToString("D"));
+        using (var db = Factory.CreateDbContext())
+        {
+            db.Stores.Add(new StoreRecord { Node = Node.Value, StoreId = id });
+            db.SaveChanges();
+        }
     }
 
     public string Directory { get; }
@@ -65,14 +74,23 @@ internal sealed class FilesHarness : IDisposable
     {
         var settings = Settings(node, directory, acceptOnScanError);
         return new FileStore(Factory, new LocalBlobStore(settings.Directory, Disk, settings.MinFreeBytes), Categories, Replicator,
-            [new ImageValidator(), new SvgSanitizer(), new PdfValidator()], Scanner, Audit, settings, Clock, NullLogger<FileStore>.Instance);
+            [new ImageValidator(), new SvgSanitizer(), new PdfValidator()], Scanner, Audit, settings, Status, Clock, NullLogger<FileStore>.Instance);
     }
 
     public const string Kept = "test.kept";
 
-    public FileGarbageCollector Collector => new(Factory, Blobs(), Settings(Node), Clock, NullLogger<FileGarbageCollector>.Instance);
+    public FileGarbageCollector Collector => CreateCollector(Node);
 
-    public FileIntegrityCheck Integrity => new(Factory, Blobs(), Replicator, Settings(Node), NullLogger<FileIntegrityCheck>.Instance);
+    public FileStoreStatus Status { get; } = new();
+
+    public StoreIdentity Identity(NodeId node, string? directory = null, string? adopt = null) => new(Factory,
+        new LocalBlobStore(directory ?? Directory, Disk, 100), Settings(node, directory) with { AdoptStore = adopt }, Status,
+        NullLogger<StoreIdentity>.Instance);
+
+    public FileGarbageCollector CreateCollector(NodeId node, string? directory = null) => new(Factory, new LocalBlobStore(directory ?? Directory, Disk, 100),
+        Settings(node, directory), Identity(node, directory), Status, Clock, NullLogger<FileGarbageCollector>.Instance);
+
+    public FileIntegrityCheck Integrity => new(Factory, Blobs(), Replicator, Settings(Node), Identity(Node), Status, NullLogger<FileIntegrityCheck>.Instance);
 
     /// <summary>Makes a blob look as old as the clock says.</summary>
     public void Age(string sha) => File.SetLastWriteTimeUtc(BlobPath(sha), Clock.GetUtcNow().UtcDateTime);

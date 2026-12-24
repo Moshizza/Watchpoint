@@ -28,10 +28,11 @@ public sealed class FilesModule : IWatchpointModule
 
         public string Name => "Files: remove unfinished uploads";
 
-        public Task ExecuteAsync(CancellationToken ct)
+        public async Task ExecuteAsync(CancellationToken ct)
         {
             Watchpoint.Files.FilesModule.CleanUnfinished(services);
-            return Watchpoint.Files.FilesModule.ReopenUploadsAsync(services, ct);
+            await Watchpoint.Files.FilesModule.CheckStoreAsync(services, ct).ConfigureAwait(false);
+            await Watchpoint.Files.FilesModule.ReopenUploadsAsync(services, ct).ConfigureAwait(false);
         }
     }
 }

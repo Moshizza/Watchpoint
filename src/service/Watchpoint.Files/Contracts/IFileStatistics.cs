@@ -11,8 +11,9 @@ public interface IFileStatistics
 
 /// <summary>What the file store holds.</summary>
 /// <param name="Categories">Usage per registered category.</param>
-/// <param name="IntegrityIssues">Files quarantined by the integrity check.</param>
-public sealed record FilesStatistics(IReadOnlyList<FileUsage> Categories, int IntegrityIssues);
+/// <param name="IntegrityIssues">Files quarantined by the integrity check, and blobs it did not find.</param>
+/// <param name="Problem">Why nothing is collected or checked on this node, as a health message key; <see langword="null"/> when all is well.</param>
+public sealed record FilesStatistics(IReadOnlyList<FileUsage> Categories, int IntegrityIssues, string? Problem = null);
 
 /// <summary>Usage of one category.</summary>
 /// <param name="Category">The code.</param>

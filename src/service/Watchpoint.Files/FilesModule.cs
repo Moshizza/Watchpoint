@@ -51,6 +51,8 @@ public static class FilesModule
         services.TryAddSingleton<IFileStore>(sp => sp.GetRequiredService<FileStore>());
         services.TryAddSingleton<IFileReferences>(sp => sp.GetRequiredService<FileStore>());
         services.TryAddSingleton<IFileStatistics>(sp => sp.GetRequiredService<FileStore>());
+        services.TryAddSingleton<FileStoreStatus>();
+        services.TryAddSingleton<StoreIdentity>();
         services.TryAddSingleton<FileGarbageCollector>();
         services.TryAddSingleton<FileIntegrityCheck>();
         services.AddHostedService<FileLifecycleService>();
@@ -86,6 +88,18 @@ public static class FilesModule
         return services.GetRequiredService<UploadSessionService>().ReopenAsync(ct);
     }
 
+    /// <summary>
+    /// Ties an empty directory to the database, or reports that the two do not belong together; before anything uploads.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task.</returns>
+    public static Task CheckStoreAsync(IServiceProvider services, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<StoreIdentity>().CheckAsync(ct);
+    }
+
     private static FilesSettings ReadSettings(IConfigurationSection section, string directory, NodeId node)
     {
         var minFree = Bytes(section, "MinFreeBytes") ?? FilesSettings.DefaultMinFreeBytes;
@@ -105,7 +119,8 @@ public static class FilesModule
                 : throw new InvalidOperationException($"{section.Path}:UnreferencedGrace must be a time of an hour or more, e.g. 1.00:00:00.");
         }
 
-        return new FilesSettings(directory, node, minFree, quotas, accept, grace);
+        return new FilesSettings(directory, node, minFree, quotas, accept, grace, section["AdoptStore"],
+            string.Equals(section["AllowLargeSweep"], "true", StringComparison.OrdinalIgnoreCase));
     }
 
     private static IFileScanner Scanner(IConfigurationSection section)

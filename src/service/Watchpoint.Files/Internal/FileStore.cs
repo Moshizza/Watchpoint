@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Storage;
 using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
@@ -15,7 +16,7 @@ namespace Watchpoint.Files.Internal;
 
 internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, IFileCategories categories,
     IFileReplicator replicator, IEnumerable<IFileValidator> validators, IFileScanner scanner, IAuditSink audit, FilesSettings settings,
-    TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences, IFileStatistics
+    FileStoreStatus status, TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences, IFileStatistics
 {
     private const int MaxNameLength = 255;
     private const int MaxMetadataEntries = 20;
@@ -119,7 +120,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             .GroupBy(f => f.Category).Select(g => new { g.Key, Bytes = g.Sum(f => f.Size) }).ToDictionaryAsync(g => g.Key, g => g.Bytes, ct)
             .ConfigureAwait(false);
         var issues = await db.Files.CountAsync(f => f.IntegrityFailed && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false);
-        return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues);
+        return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues + status.Missing.Count, status.Problem);
     }
 
     public async Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct)

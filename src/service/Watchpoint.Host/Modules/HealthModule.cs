@@ -115,7 +115,7 @@ public sealed class HealthModule : IWatchpointModule
         {
             var statistics = await files.SampleAsync(ct).ConfigureAwait(false);
             return new FilesSample([.. statistics.Categories.Select(c => new FileCategorySample(c.Category, c.UsedBytes, c.QuotaBytes))],
-                statistics.IntegrityIssues, ReplicationBacklog: 0);
+                statistics.IntegrityIssues, ReplicationBacklog: 0, statistics.Problem);
         }
     }
 
