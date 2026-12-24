@@ -37,6 +37,16 @@ public static class ReportErrors
     /// <summary>The code of a run that ended because the node stopped.</summary>
     public const string InterruptedCode = "reports.interrupted";
 
+    /// <summary>There is no PDF on this node.</summary>
+    /// <param name="reason"><c>not_installed</c>, <c>sandbox</c> or <c>not_started</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error PdfUnavailable(string reason) => Error.Create(ErrorKind.Unavailable, "reports.pdf.unavailable", ("reason", reason));
+
+    /// <summary>The PDF could not be made.</summary>
+    /// <param name="reason"><c>time</c>, <c>memory</c> or <c>browser</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error RenderFailed(string reason) => Error.Create(ErrorKind.Unavailable, "reports.render.failed", ("reason", reason));
+
     /// <summary>The queue of the node is full.</summary>
     /// <param name="waiting">How many wait.</param>
     /// <returns>The error.</returns>

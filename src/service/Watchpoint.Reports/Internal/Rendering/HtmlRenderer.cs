@@ -19,15 +19,25 @@ internal sealed class HtmlRenderer(ReportTexts texts)
     /// <summary>The most repetitions of a group.</summary>
     public const int MaxGroups = 100;
 
-    private const string Policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+    private const string Policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
-    private static readonly string _css = Css();
+    private static readonly string _css = Resource("report.css");
 
-    public string Render(ReportData report, CancellationToken ct = default) => new Document(report, new ValueFormatter(report.Culture, report.TimeZone, texts.For(report.Culture)), ct).Render();
+    /// <summary>The document for the screen.</summary>
+    public string Render(ReportData report, CancellationToken ct = default) => Render(report, print: false, ct);
 
-    private static string Css()
+    /// <summary>The document for paper: with its page, its fonts, the head and foot of each page.</summary>
+    public string RenderForPaper(ReportData report, CancellationToken ct = default) => Render(report, print: true, ct);
+
+    private string Render(ReportData report, bool print, CancellationToken ct)
     {
-        using var reader = new StreamReader(typeof(HtmlRenderer).Assembly.GetManifestResourceStream("Watchpoint.Reports.report.css")!);
+        var format = new ValueFormatter(report.Culture, report.TimeZone, texts.For(report.Culture));
+        return new Document(report, format, ct) { Print = print }.Render();
+    }
+
+    internal static string Resource(string name)
+    {
+        using var reader = new StreamReader(typeof(HtmlRenderer).Assembly.GetManifestResourceStream("Watchpoint.Reports." + name)!);
         return reader.ReadToEnd().ReplaceLineEndings("\n");
     }
 
@@ -38,12 +48,14 @@ internal sealed class HtmlRenderer(ReportTexts texts)
         private int _cells;
         private int _charts;
 
+        public bool Print { get; init; }
+
         public string Render()
         {
             var name = report.Template.Name.Resolve(format.Culture);
             _html.Append("<!DOCTYPE html>\n<html lang=\"").Append(format.Culture).Append("\" dir=\"").Append(format.RightToLeft ? "rtl" : "ltr").Append("\"><head><meta charset=\"utf-8\">")
                 .Append("<meta http-equiv=\"Content-Security-Policy\" content=\"").Append(Html.Encode(Policy)).Append("\"><title>").Append(Html.Encode(name)).Append("</title><style>")
-                .Append(_css).Append("</style></head><body>\n<header><h1>").Append(Html.Encode(name)).Append("</h1><dl>");
+                .Append(_css).Append(Print ? Paper.Css(report, Fill, format) : string.Empty).Append("</style></head><body>\n<header><h1>").Append(Html.Encode(name)).Append("</h1><dl>");
             Fact("reports.site", report.SiteName);
             foreach (var parameter in report.Template.Parameters)
             {
@@ -63,7 +75,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             }
 
             _html.Append("</main>\n");
-            if (report.Template.Page.Footer is { } footer)
+            if (!Print && report.Template.Page.Footer is { } footer)
             {
                 _html.Append("<footer>").Append(Html.Encode(Fill(footer))).Append("</footer>\n");
             }
