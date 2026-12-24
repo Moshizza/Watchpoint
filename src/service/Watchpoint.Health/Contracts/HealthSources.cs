@@ -299,8 +299,7 @@ public interface IBackupHealthSource
 /// <param name="Calendars">The missing calendar keys, sorted.</param>
 /// <param name="AlarmRules">Alarm rules that name one.</param>
 /// <param name="Grants">Users with grants scheduled by one.</param>
-/// <param name="QuietHours">Subscriptions and user settings whose quiet hours name one.</param>
-public sealed record CalendarFaultsSample(IReadOnlyList<string> Calendars, int AlarmRules, int Grants, int QuietHours);
+public sealed record CalendarFaultsSample(IReadOnlyList<string> Calendars, int AlarmRules, int Grants);
 
 /// <summary>Finds objects that use a calendar that does not exist.</summary>
 public interface ICalendarHealthSource

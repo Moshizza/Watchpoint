@@ -40,11 +40,18 @@ public sealed class QuietCalendarTests : IDisposable
         await _h.Config.SaveUserSettingsAsync(ann, new UserNotificationSettings("night"), Ct);
         await _h.Config.SaveUserSettingsAsync(UserId.New(), new UserNotificationSettings("night"), Ct);
 
-        _usage.Open.ShouldBe(0);
         (await calendars.GetReferencesAsync(Ct)).ShouldBe(
         [
-            new CalendarReference("night", QuietCalendars.SubscriptionKind, night.Id.Value, "Ann", "config.notifications.view"),
-            new CalendarReference("night", QuietCalendars.SettingsKind, ann.Value, "Ann", "config.notifications.view"),
+            new CalendarReference("night", QuietCalendars.SubscriptionKind, night.Id.Value, "Ann", "config.notifications.view") { PersonalTo = ann.Value },
+            new CalendarReference("night", QuietCalendars.SettingsKind, ann.Value, "Ann", "config.notifications.view") { PersonalTo = ann.Value },
         ], ignoreOrder: true);
+
+        // The calendar is deleted: the quiet hours count as none, and the user is told.
+        calendars.IsMissing("night").ShouldBeFalse();
+        _usage.Calendars.Remove("night");
+        calendars.IsMissing("night").ShouldBeTrue();
+        calendars.IsMissing(null).ShouldBeFalse();
+        NotificationsEndpoints.SettingsDto.Of(new UserNotificationSettings("night"), calendars).QuietCalendarMissing.ShouldBeTrue();
+        NotificationsEndpoints.SubscriptionDto.Of(night, calendars).QuietCalendarMissing.ShouldBeTrue();
     }
 }

@@ -3,6 +3,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Async;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -34,10 +35,20 @@ public sealed class HostReturnTests
         h.Host.RaiseHostReady(_host);
         h.Host.RaiseHostReady(_host); // a status report of the ready host changes nothing
         (await h.WaitForAsync(a, ConnectionState.Connected)).Since.ShouldBe(back);
-        await h.AdvanceUntilAsync(() => All(h, ConnectionState.Connected, a, b, c), TimeSpan.FromMilliseconds(100), "B and C start");
-        h.Manager.GetStatus(b).Since.ShouldBe(back.AddMilliseconds(200));
-        h.Manager.GetStatus(c).Since.ShouldBe(back.AddMilliseconds(400));
 
+        // The clock moves to each start and stays there until it happened; polling while it runs on would make a busy machine's start look late.
+        await h.RecordedAsync(b);
+        await h.RecordedAsync(c);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        (await h.WaitForAsync(b, ConnectionState.Connected)).Since.ShouldBe(back.AddMilliseconds(200));
+        await h.RecordedAsync(c);
+        h.Manager.GetStatus(c).State.ShouldBe(ConnectionState.Faulted, "C is not due yet");
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        (await h.WaitForAsync(c, ConnectionState.Connected)).Since.ShouldBe(back.AddMilliseconds(400));
+
+        // Each reads its inventory now, with a time limit on the same clock: that is over before the long jump.
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 3, because: "all three have read their inventory", ct: Ct);
+        await Task.WhenAll(h.RecordedAsync(a), h.RecordedAsync(b), h.RecordedAsync(c));
         h.Clock.Advance(TimeSpan.FromMinutes(10));
         await h.RecordedAsync(a);
         h.Host.Created.Count.ShouldBe(started + 3, "the scheduled retries are gone");

@@ -151,6 +151,10 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         await publisher.PublishAsync("health.degraded", new Dictionary<string, WpValue>(), entity, RecordOrigin.System, Ct);
         await publisher.PublishAsync("health.degraded", new Dictionary<string, WpValue>(), entity, RecordOrigin.System, Ct);
         inner.Kinds.ShouldBe(["health.degraded", "health.degraded"]);
+        inner.Ids.ShouldBeEmpty();
+        var id = Guid.NewGuid();
+        await publisher.PublishAsync(id, "health.degraded", new Dictionary<string, WpValue>(), entity, RecordOrigin.System, Ct);
+        inner.Ids.ShouldBe([id], "the id reaches the log");
         (await _h.MessagesAsync()).Single().Subject.ShouldBe("[fault] health.degraded");
     }
 
@@ -386,6 +390,14 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     private sealed class RecordingPublisher : ISystemEventPublisher
     {
         public List<string> Kinds { get; } = [];
+
+        public List<Guid> Ids { get; } = [];
+
+        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+        {
+            Ids.Add(eventId);
+            return PublishAsync(kind, payload, relatedEntity, origin, ct);
+        }
 
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {

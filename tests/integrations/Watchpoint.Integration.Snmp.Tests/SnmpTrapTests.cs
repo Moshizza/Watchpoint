@@ -102,6 +102,98 @@ public sealed class SnmpTrapTests
         receiver.Decode(new GetRequestMessage(1, VersionCode.V2, new OctetString("public"), []).ToBytes()).Problem!.ShouldContain("not a notification");
     }
 
+    [Theory]
+    [InlineData("Aes128")]
+    [InlineData("Aes256")]
+    [InlineData("Des")]
+    public void SNMP_U_014_Lengths_inside_an_encrypted_message_reserve_nothing(string priv)
+    {
+        var protocol = Enum.Parse<PrivProtocol>(priv);
+        // The library decrypts and decodes before it checks the digest, so the user name (sent in clear) is all a sender needs: the
+        // digest here is wrong, and what is encrypted claims 256 MB.
+        var users = new UserRegistry();
+        var privacy = AgentSessions.Privacy(AuthProtocol.Sha256, "authpass123", protocol, "privpass123");
+        users.Add(new OctetString("ops"), privacy);
+        var receiver = new TrapReceiver(users, TrapReceiver.EngineIdOf(Guid.NewGuid()), 3, TestTime.CreateProvider());
+        var engine = _senderEngine.GetRaw();
+        byte[] salt = [1, 2, 3, 4, 5, 6, 7, 8];
+        byte[] claim = [0x04, 0x84, 0x10, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; // An octet string, not the sequence it should be.
+        var key = privacy.PasswordToKey(System.Text.Encoding.UTF8.GetBytes("privpass123"), engine);
+#pragma warning disable CS0618 // DES: what an agent may still send.
+        var encrypted = protocol == PrivProtocol.Des ? DESPrivacyProvider.Encrypt(claim, key, salt) : EncryptAes(claim, key, protocol, salt);
+#pragma warning restore CS0618
+        var header = Tlv(0x30, Tlv(0x02, [1]), Tlv(0x02, [0x20, 0x00]), Tlv(0x04, [0x03]), Tlv(0x02, [3]));
+        var security = Tlv(0x30, Tlv(0x04, engine), Tlv(0x02, [1]), Tlv(0x02, [1]), Tlv(0x04, "ops"u8.ToArray()), Tlv(0x04, new byte[24]), Tlv(0x04, salt));
+        var datagram = Tlv(0x30, Tlv(0x02, [3]), header, Tlv(0x04, security), Tlv(0x04, encrypted));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = receiver.Decode(datagram);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(64L * 1024 * 1024);
+        result.Notification.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("Des")]
+    [InlineData("Aes128")]
+    [InlineData("Aes192")]
+    [InlineData("Aes256")]
+    public void SNMP_U_014_Checked_decryption_reads_what_the_library_encrypts(string priv)
+    {
+        var privacy = AgentSessions.Privacy(AuthProtocol.Sha256, "authpass123", Enum.Parse<PrivProtocol>(priv), "privpass123");
+        var parameters = new SecurityParameters(_senderEngine, new Integer32(7), new Integer32(1234), new OctetString("ops"), privacy.AuthenticationProvider.CleanDigest, privacy.Salt);
+        var scoped = new Sequence((byte[]?)null, _senderEngine, new OctetString("a context name longer than one cipher block"), new Integer32(42));
+
+        var decrypted = privacy.Decrypt(privacy.Encrypt(scoped, parameters), parameters);
+
+        decrypted.ToBytes().ShouldBe(scoped.ToBytes());
+    }
+
+    private static byte[] EncryptAes(byte[] plain, byte[] key, PrivProtocol protocol, byte[] salt)
+    {
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key[..(protocol == PrivProtocol.Aes128 ? 16 : 32)];
+        byte[] iv = [0, 0, 0, 1, 0, 0, 0, 1, .. salt]; // Engine boots 1, engine time 1, salt.
+        return aes.EncryptCfb(plain, iv, System.Security.Cryptography.PaddingMode.None, 128);
+    }
+
+    private static byte[] Tlv(byte tag, params byte[][] content)
+    {
+        byte[] body = [.. content.SelectMany(c => c)];
+        return [tag, 0x82, (byte)(body.Length >> 8), (byte)body.Length, .. body];
+    }
+
+    [Fact]
+    public async Task SNMP_U_014_Many_unknown_sources_fill_neither_the_log_nor_the_memory()
+    {
+        await using var agent = new TestAgent();
+        await using var h = await SwitchAsync(agent);
+        var inbound = Inbound(h);
+        const int sources = 3000;
+        for (var i = 0; i < sources; i++)
+        {
+            var forged = new IPEndPoint(new IPAddress([10, 1, (byte)(i >> 8), (byte)i]), 162);
+            await inbound.DeliverUdpAsync(V2Trap(ColdStart), forged, ct: TestContext.Current.CancellationToken);
+        }
+
+        h.Connector.TrapCounters.UnknownSources.ShouldBe(sources);
+        h.Logs.WithEventId(5421).Count().ShouldBe(UnknownSourceLog.MaxPerInterval);
+        h.Logs.WithEventId(5422).ShouldHaveSingleItem("the rest are announced once");
+        h.Connector.TrapCounters.BySource.Count.ShouldBe(TrapStats.MaxSources + 1);
+        h.Connector.TrapCounters.BySource[TrapStats.OtherSources].ShouldBe(sources - TrapStats.MaxSources);
+
+        // The next interval: sources are logged again, up to the same limit.
+        h.Context.FakeTime.Advance(SnmpConnector.UnknownSourceLogInterval);
+        for (var i = 0; i < sources; i++)
+        {
+            var forged = new IPEndPoint(new IPAddress([10, 2, (byte)(i >> 8), (byte)i]), 162);
+            await inbound.DeliverUdpAsync(V2Trap(ColdStart), forged, ct: TestContext.Current.CancellationToken);
+        }
+
+        h.Logs.WithEventId(5421).Count().ShouldBe(2 * UnknownSourceLog.MaxPerInterval);
+        h.Logs.WithEventId(5422).Count().ShouldBe(2);
+    }
+
     [Fact]
     public async Task SNMP_U_014_Sources_select_the_agent_and_unknown_sources_follow_the_policy()
     {

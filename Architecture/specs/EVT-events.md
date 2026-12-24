@@ -112,6 +112,11 @@ public interface ISystemEventPublisher
     // Device-bound events go to the device's partition (WP_LOG); others to WP_SYS.
     ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity,
         RecordOrigin origin, CancellationToken ct);
+
+    // Same, under a record id chosen by the caller. The log stores an id once within its duplicate window: an event
+    // that may already be stored can be published again, also by another node (HLT §6).
+    ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity,
+        RecordOrigin origin, CancellationToken ct);
 }
 ```
 
@@ -234,6 +239,7 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-027 | U | `events` hub topic: snapshot then masked deltas within the caller's scope (T2.15) |
 | EVT-U-028 | U | `events` hub topic: filter validation and filter update (T2.15) |
 | EVT-U-030 | U | Events declared with `AddSystemEvents` are in the catalogue from its creation |
+| EVT-U-031 | U | An event keeps the record id its publisher chose |
 | X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |

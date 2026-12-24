@@ -6,6 +6,7 @@ using Watchpoint.Integration.Modbus.Engine;
 using Watchpoint.Integration.Modbus.Mapping;
 using Watchpoint.Integration.Modbus.Protocol;
 using Watchpoint.Integration.Modbus.Transport;
+using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Xunit;
@@ -92,6 +93,28 @@ public sealed class ModbusCommandsAndPipeliningUnitTests
         }
 
         await client.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task MODB_U_032_A_request_over_TCP_times_out_although_the_connector_clock_stands_still()
+    {
+        await using var server = new ModbusTestServer();
+        server.InjectedDelay = TimeSpan.FromSeconds(30);
+        var settings = System.Text.Json.JsonSerializer.SerializeToElement(new
+        {
+            host = "127.0.0.1",
+            port = server.Port,
+            requestTimeout = "PT0.1S",
+            units = new[] { new { unitId = 1, key = "u1", template = "energy-meter-basic.json" } },
+        });
+        using var context = new TestConnectorContext(settings, TestTime.CreateProvider(), new Dictionary<string, string>());
+        await using var connector = new ModbusConnector();
+        (await connector.InitializeAsync(context, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        var refresh = connector.RefreshAsync(new RefreshScope([], true), TestContext.Current.CancellationToken).AsTask();
+
+        await refresh.WaitAsync(TimeSpan.FromSeconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+        context.Sink.Properties.ShouldNotContain(p => p.Quality == Quality.Good);
     }
 
     [Fact]

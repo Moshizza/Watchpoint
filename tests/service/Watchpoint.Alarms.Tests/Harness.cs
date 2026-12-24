@@ -238,10 +238,13 @@ internal sealed class Harness
         return result.Compiled;
     }
 
+    // Before the events of every test: a rule ignores replayed events older than itself.
+    private static readonly DateTimeOffset _created = new(2025, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
     public static AlarmRule Rule(RuleTrigger trigger, string key = "test.rule", RuleScope? scope = null, string? condition = null, TimeSpan? start = null, TimeSpan? end = null,
         int priority = 400) => new()
         {
-            Id = AlarmRuleId.New(),
+            Id = AlarmRuleId.From(Guid.CreateVersion7(_created)),
             Key = key,
             Name = LocalizedName.Of(key),
             Scope = scope ?? new RuleScope(Types: [Ids.Door]),

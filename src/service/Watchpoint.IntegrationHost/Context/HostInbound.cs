@@ -208,9 +208,20 @@ internal sealed partial class HostInbound(string instance, HostSession session, 
             {
                 client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
             {
                 return;
+            }
+            catch (SocketException ex)
+            {
+                // One failed accept (no file descriptor left, a connection aborted while queued) must not end the listener.
+                if (!ct.IsCancellationRequested)
+                {
+                    LogHandlerFailed(logger, ex, "tcp");
+                    await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+
+                continue;
             }
 
             _ = Task.Run(async () =>

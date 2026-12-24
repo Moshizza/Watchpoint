@@ -1318,10 +1318,6 @@
         },
         "rights": {
           "grants": "Rights of"
-        },
-        "notifications": {
-          "subscription": "Notification subscription of",
-          "userSettings": "Notification settings of"
         }
       }
     },
@@ -2796,7 +2792,7 @@
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
       "scriptHostDown": "The script host is down.",
-      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}}, the scheduled rights of {grants, plural, one {# user} other {# users}}, {quietHours, plural, one {# quiet-hours setting} other {# quiet-hours settings}}. Create the calendars again or choose others."
+      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
     },
     "recommendations": {
       "pipeline": {

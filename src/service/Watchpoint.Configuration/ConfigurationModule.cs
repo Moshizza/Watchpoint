@@ -14,6 +14,7 @@ using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Storage;
 using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Configuration.Internal.Versions;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Configuration;
@@ -64,7 +65,7 @@ public static class ConfigurationModule
     /// Adds publishing (spec CFG §7–§8) on PostgreSQL: drafts and versions in <c>wp_config</c> (replacing the in-memory draft
     /// repository), the publish orchestrator (<see cref="IPublishService"/>), <see cref="IDraftPublisher"/> (approval, scheduled
     /// publish when the host registers an <see cref="IConfigScheduler"/>, rebase), <see cref="IVersionService"/>, <c>config.published</c> on <c>WP_CFG</c>,
-    /// the registry's object types and applier, and the M2 fallback <see cref="IConfigurationAuthorizer"/> (administrators) unless
+    /// the appliers of the registry, the integrations and (when IDN is registered before) the users and providers, and the M2 fallback <see cref="IConfigurationAuthorizer"/> (administrators) unless
     /// RGT registered one. Call after <see cref="AddWatchpointConfiguration"/>; needs STO, PIP, REG and IDN.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -82,6 +83,14 @@ public static class ConfigurationModule
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
         services.AddSingleton<IntegrationsConfigSource>();
+        if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
+        {
+            services.AddSingleton<IdentityConfigDocuments>();
+            services.AddSingleton<IConfigModuleDocuments>(sp => sp.GetRequiredService<IdentityConfigDocuments>());
+            services.AddSingleton<IConfigApplier>(sp => new IdentityConfigApplier(
+                sp.GetRequiredService<IIdentityConfiguration>(), sp.GetRequiredService<IdentityConfigDocuments>(), sp.GetService<Watchpoint.Secrets.Contracts.ISecretVault>()));
+        }
+
         services.AddSingleton<Watchpoint.Registry.Contracts.IRegistryQuickEditRouter>(sp => new RegistryQuickEditRouter(
             sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>()));
         services.TryAddSingleton(sp => new PublishOrchestrator(
@@ -140,7 +149,7 @@ public static class ConfigurationModule
         {
             if (modules.TryGetValue(definition.Module, out var documents))
             {
-                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync }, documents));
+                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync, DraftRule = documents.ValidateDraftAsync }, documents));
             }
             else if (definition.Module is "Registry" or "Integrations")
             {

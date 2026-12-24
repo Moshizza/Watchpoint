@@ -104,13 +104,31 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
 deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
-kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups; IDN: T3.02e) and T3.02c
+kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups), T3.02e (IDN) and T3.02c
 (ALM).
 
-**Modules that bring their documents (T3.02b2).** SCH and HIS (later IDN) implement `IConfigModuleDocuments`: the live documents
+**Modules that bring their documents (T3.02b2).** SCH, HIS and IDN (T3.02e, as an adapter in CFG) implement `IConfigModuleDocuments`: the live documents
 (`LoadAsync`, `ListAsync`) and the module rules (`ValidateAsync`) of the types described in `ModuleObjectTypes`. `RegisterPublishableTypes`
 registers their types when the module has registered that service, next to its `IConfigApplier`. Module rules run for deletes too.
-In a reference pointer, `*` stands for every item of an array (`/holidaySets/*/set`).
+In a reference pointer, `*` stands for every item of an array (`/holidaySets/*/set`). A rule that only all the entries decide together (T3.02e)
+is `ValidateDraftAsync`, called once per module at every validation; its problems have no object, so they never outlive the entry that caused them.
+
+**Identity (T3.02e).** `IdentityConfigDocuments` and `IdentityConfigApplier` (`Adapters/IdentityConfig.cs`; IDN cannot depend on CFG) work on
+IDN's `IIdentityConfiguration` (IDN §4.1), which checks rules U1–U9 on the accounts as they are after **the whole change set**, for the editor
+in the draft and for the **publisher** in the publish transaction. Permissions `config.users.view` / `edit` and `config.publish`.
+- `identity.user` is the whole account: `{ login, displayName, email?, phone?, language?, timeZone?, kind, enabled, administrator, authSource,
+  externalId?, externalProvider?, validFrom?, validUntil?, allowedClients, allowedWorkstations, sessionPolicy { maxConcurrentSessions,
+  idleLockMinutes, maxSessionLengthMinutes }, mfa, notes? }` (values as in the user JSON of IDN §7.2). Password, hash, password dates,
+  must-change flag, second factor and last sign-in are **not** in it, so they are in no draft, version, diff or audit entry. `login` is the import
+  match key and does not change on an update. The version is a hash of these fields (52 bits): a sign-in or a password change is no conflict.
+- A local account that a publish creates, or that a rollback brings back (same id), has **no password** and cannot sign in until an administrator
+  sets one; the draft lists each as the warning `identity.user.no_password` (`login`).
+- `identity.provider` is `{ name, kind, enabled, order, provisioning, mappings, ldap | oidc, hasSecret }`; `hasSecret` is read-only. A new secret is
+  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use; settings that need none remove it.
+  Mappings refer to `identity.user` (template) and `rights.userGroup`. Disabling or deleting a provider warns with the number of accounts that
+  sign in through it (`identity.provider.users_affected`, `count`). Undoing a deletion needs the secret again (`/secret`, `common.value.required`);
+  undoing a change of the secret alone does not bring the old one back.
+- The break-glass account is not published: `config.publish.not_supported`.
 
 **Scheduling (T3.02b2).** `scheduling.calendar` is `{ key, name, timeZone?, weekly: { monday…sunday: [{ start, end }] }, exceptions:
 [{ date, mode, ranges?, note? }], holidaySets: [{ set, mode, ranges? }], validFrom?, validUntil? }` (`mode` `closed`, `open` or `custom`,
@@ -233,7 +251,7 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
   `Path` = JSON pointer, `Object`, `Fixes`), never message text or exception text; they are ordered by object type, object id, path,
   code, and `Problem` compares by value. Checks, in order: type known; operation/content consistency; document schema (below);
   the module's `ValidateAsync`; references (`config.reference.missing`, args `type`, `id`, `deletedInDraft`); for deletes the
-  live referrers the draft does not touch (`config.reference.in_use`, args `count`, `referrers` (first 10 as `type:id`)); outdated
+  live referrers the draft does not touch (`config.reference.in_use`, args `count`, `references`, §5); outdated
   base version (`config.entry.outdated`, warning, args `baseVersion`, `liveVersion`); then, for the whole draft, the licence hook
   (`config.licence.quota_exceeded`, args `allowed`, `projected`, `unit`; no object).
 - **DocumentSchema** (the JSON Schema subset of `IConfigurableObjectType.Schema`): `type`, `properties`, `required`,
@@ -256,8 +274,8 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
 - Generic checks done by CFG for every entry: document schema (type info), permission to edit
   this object type and object scope (RGT, e.g. can edit devices of Building A only), references to
   objects deleted in the draft or missing → `config.reference.missing`, deleted objects still
-  referenced by live objects not in the draft → `config.reference.in_use` (lists referrers).
-- An object that cannot go because others use it, as its module knows (`ObjectsInUse`, T3.02f; calendars so far): the problem has the args `count` (all)
+  referenced by live objects not in the draft → `config.reference.in_use` (lists what refers to it, see below).
+- An object that cannot go because others use it, live references or its module's knowledge (`ObjectsInUse`, T3.02f): the problem has the args `count` (all)
   and `references` (`[{ kind, id, name }]`, at most 100). A draft has several readers, so it keeps the permission each object needs, and the API
   answers each reader with the objects they may see and `more`, how many are missing from the list; never which.
 - Licence check hook (LIC, M7): projected device units after publish → error if over quota.
@@ -325,8 +343,8 @@ overlays by reading through `/drafts/{id}/objects/...` when a draft is active.
 Write-only fields (connection passwords, provider secrets) are submitted in the entry content as
 `{ "$secret": "new value" }`; CFG stores them **encrypted in the draft** (SEC vault, owner
 `Configuration`, entity = draft id) and replaces them by `{ "$secretRef": "<id>" }`; at publish
-the owning module moves the value to its own secret (owner = module/entity) and the draft secret
-is deleted. Draft secrets are deleted when the draft is discarded or published. Sending `{ "$secretRef": "<id>" }` back keeps the secret;
+the owning module moves the value to its own secret (owner = module/entity; `ConfigApplyContext.Draft` names the draft) and the draft secret
+is deleted (a failure to delete it is logged, 1308, and does not undo the publish). Draft secrets are deleted when the draft is discarded or published. Sending `{ "$secretRef": "<id>" }` back keeps the secret;
 replacing an entry without it deletes the secret; a `$secret` that is not text is `config.secret.invalid` and nothing is stored.
 
 ### 6.4 Quick edits
@@ -430,9 +448,13 @@ with translated field labels from the object type's schema.
 - Publish, approval and scheduling go through `IDraftPublisher`: `PublishDraftAsync(draft, actor, expectedVersion, comment,
   publishAt?)` (publish permission of every type; approval when `Configuration:ApprovalRequiredFor` lists a type →
   `AwaitingApproval`; `publishAt` in the future → `Scheduled`, an SCH one-shot trigger, re-armed at start-up),
-  `ApproveAsync` (approver ≠ requester, `config.approval.self_forbidden`; then published or scheduled, author = the draft's
-  owner), `RejectAsync(reason)` (draft `Open` again with the warning `config.approval.rejected`, args `reason`, `by`).
+  `ApproveAsync` (approver ≠ requester, `config.approval.self_forbidden`; then published or scheduled, author = who asked for
+  the publish), `RejectAsync(reason)` (draft `Open` again with the warning `config.approval.rejected`, args `reason`, `by`).
   Without SCH, a scheduled publish is `common.unavailable`.
+- **Who publishes (T3.02e).** Rules on the publisher (IDN U4–U9, RGT §10) are checked for the user who asked, never for the draft's owner: an
+  approved or scheduled draft is published in the name of the requester (`Approval.RequestedBy`, kept while it is `Scheduled`). Otherwise a
+  collaborator could publish with the owner's rights. The requester's publish permission is checked again when the approval is given (refused, the draft keeps
+  waiting) and when the scheduled time comes (the draft is `Open` again with the warning `common.forbidden`, log 1307). A draft scheduled by an earlier version, without a requester, is published for its owner.
 
 ## 9. Soft locks (T3.03)
 
@@ -560,6 +582,7 @@ in en, fr and ar (CFG-U-018).
 | 1305 | Error | Reload of module {Module} failed for version {Version} |
 | 1306 | Error | Version {Version} committed but its config.published record or audit failed |
 | 1307 | Warning | Scheduled publish of draft {DraftId} failed: {Code} |
+| 1308 | Warning | The secrets of draft {DraftId}, published as version {Version}, could not be deleted from the vault |
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
@@ -663,6 +686,13 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-089 | U | RGT applier: groups and grants after the commit, direct writes wait; a refused escalation and an abort leave nothing |
 | CFG-U-090 | U | RGT grants version changes with every edit, whatever the number and order of grants; documents listed; delete allowed |
 | CFG-U-091 | U | RGT: a publisher cannot name someone else as the creator of a grant; a rollback keeps the original one |
+| CFG-U-092 | U | IDN user document: the whole account (round trip), nothing about its password; unreadable instants |
+| CFG-U-093 | U | IDN provider document: `hasSecret`, never the secret; mappings as references; a secret in clear is refused |
+| CFG-U-094 | U | An approved or scheduled draft is checked and published for who asked, not for its owner |
+| CFG-U-095 | U | A collaborator may publish what the owner may not; the version names the collaborator |
+| CFG-U-096 | U | A rule on the whole draft: checked at every change, reported once, gone with its cause |
+| CFG-U-097 | U | The secrets of a draft are deleted with its publish, and kept when it fails |
+| CFG-U-098 | U | The requester needs the publish permission when the approval is given and when the scheduled time comes |
 | CFG-U-100 | U | Objects in use: each reader of a draft sees those they may see and how many more; 409 at publish with the same list; one nobody checked shows none (T3.02f) |
 | CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
@@ -678,6 +708,8 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-011 | I | HIS: the same, also with the history store in its own database |
 | CFG-I-012 | I | RGT: the same for user groups and grants |
 | CFG-I-013 | I | Upgrade: a database from before T3.02b2 keeps its history, and its retention and policy overrides become documents |
+| CFG-I-014 | I | IDN users with their group and grants in one publish: no password, reload, sign-in is no conflict, rollback, privileges and last administrators, sessions end, delete and restore, nothing left when a later applier refuses |
+| CFG-I-015 | I | IDN providers: secret moved to the vault and in no draft or version, kept, exchanged and removed; conflict, rollback, refused publish |
 | CFG-I-016 | I | A calendar used by an alarm rule and a grant goes only with both, which keep working until then; the rollback brings all three back (T3.02f) |
 
 ## 14. Tasks
@@ -688,8 +720,8 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
 | T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
+| T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
-| T3.02e | §4 (IDN documents and applier) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

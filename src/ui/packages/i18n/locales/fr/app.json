@@ -1318,10 +1318,6 @@
         },
         "rights": {
           "grants": "Droits de"
-        },
-        "notifications": {
-          "subscription": "Abonnement aux notifications de",
-          "userSettings": "Réglages de notification de"
         }
       }
     },
@@ -2796,7 +2792,7 @@
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
-      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}}, les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}, {quietHours, plural, one {# réglage d''heures calmes} other {# réglages d''heures calmes}}. Recréez ces calendriers ou choisissez-en d'autres."
+      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
     },
     "recommendations": {
       "pipeline": {

@@ -97,9 +97,9 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
         {
             foreach (var key in keys)
             {
-                if (await UsersAsync(key, draft, ct).ConfigureAwait(false) is { Count: > 0 } users)
+                if ((await UsersAsync(key, draft, ct).ConfigureAwait(false)).Count(u => u.PersonalTo is null) is > 0 and var users)
                 {
-                    return SchedulingErrors.CalendarInUse(key, users.Count);
+                    return SchedulingErrors.CalendarInUse(key, users);
                 }
             }
 
@@ -140,7 +140,7 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
         List<CalendarReference> faults = [];
         foreach (var provider in providers())
         {
-            faults.AddRange((await provider.GetReferencesAsync(ct).ConfigureAwait(false)).Where(r => !calendars.Get(r.Calendar).IsSuccess));
+            faults.AddRange((await provider.GetReferencesAsync(ct).ConfigureAwait(false)).Where(r => r.PersonalTo is null && !calendars.Get(r.Calendar).IsSuccess));
         }
 
         // Each fault is logged once, and again when it comes back.

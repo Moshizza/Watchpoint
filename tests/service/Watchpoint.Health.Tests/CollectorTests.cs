@@ -209,13 +209,13 @@ public sealed class CollectorTests
     [Fact]
     public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
     {
-        var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0, 0));
+        var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));
         (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"].Status.ShouldBe(HealthStatus.Ok);
-        source.Sample = new CalendarFaultsSample(["night", "office"], 2, 1, 0);
+        source.Sample = new CalendarFaultsSample(["night", "office"], 2, 1);
         var item = (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"];
         item.Status.ShouldBe(HealthStatus.Error);
         item.Message!.Key.ShouldBe("health.messages.calendarMissing");
-        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["calendars"] = "night, office", ["rules"] = 2, ["grants"] = 1, ["quietHours"] = 0 }, ignoreOrder: true);
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["calendars"] = "night, office", ["rules"] = 2, ["grants"] = 1 }, ignoreOrder: true);
     }
 
     [Fact]

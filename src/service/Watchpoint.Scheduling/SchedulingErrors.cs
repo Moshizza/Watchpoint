@@ -24,6 +24,9 @@ public static class SchedulingErrors
     /// <summary><c>scheduling.calendar.in_use</c></summary>
     public const string CalendarInUseCode = "scheduling.calendar.in_use";
 
+    /// <summary><c>scheduling.calendar.quiet_hours</c> (a warning)</summary>
+    public const string CalendarQuietHoursCode = "scheduling.calendar.quiet_hours";
+
     /// <summary><c>scheduling.ics.invalid</c></summary>
     public const string IcsInvalidCode = "scheduling.ics.invalid";
 

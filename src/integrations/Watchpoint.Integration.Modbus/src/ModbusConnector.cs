@@ -69,8 +69,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             return parseRes;
         }
 
-        var effectiveTime = _customTimeProvider ?? Context.Time;
-
+        // No time provider: a request on the network times out on the real clock, not on the connector's.
         _transport ??= new ModbusTcpClient(
             _host,
             _port,
@@ -78,7 +77,6 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             connectTimeout: _connectTimeout,
             requestTimeout: _requestTimeout,
             maxInFlight: _maxInFlight,
-            timeProvider: effectiveTime,
             logger: Logger);
 
         return Result.Success();
@@ -500,7 +498,6 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     var resp = await _transport!.SendAsync(targetUnit.UnitId, pdu, ct);
                     return resp.Data.Length > 1 ? resp.Data.Slice(1) : resp.Data;
                 },
-                timeProvider: effectiveTime,
                 cancellationToken: ct);
 
             if (Logger.IsEnabled(LogLevel.Information))

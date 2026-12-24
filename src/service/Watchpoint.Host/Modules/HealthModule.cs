@@ -120,7 +120,7 @@ public sealed class HealthModule : IWatchpointModule
             var found = faults is null ? [] : await faults.FindAsync(ct).ConfigureAwait(false);
             int Count(string module) => found.Where(f => f.Kind.StartsWith(module, StringComparison.Ordinal)).DistinctBy(f => (f.Kind, f.Id)).Count();
             return new CalendarFaultsSample([.. found.Select(f => f.Calendar).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-                Count("alarms."), Count("rights."), Count("notifications."));
+                Count("alarms."), Count("rights."));
         }
     }
 

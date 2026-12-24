@@ -131,7 +131,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             transaction = await _store.BeginAsync(ct).ConfigureAwait(false);
 
             // Step 2: validate again against the live configuration as it is now.
-            var problems = await _draftService.ValidateAllAsync(changeSet.Entries, null, ct).ConfigureAwait(false);
+            var problems = await _draftService.ValidateAllAsync(changeSet.Entries, actor, null, ct).ConfigureAwait(false);
             var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
             if (errors > 0)
             {
@@ -150,7 +150,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
 
             // Steps 4–5: every module in catalogue order, then the version row, in one transaction.
             var version = await transaction.NextVersionAsync(ct).ConfigureAwait(false);
-            var context = new ConfigApplyContext(actor, changeSet.Id, version, comment) { Entries = changeSet.Entries };
+            var context = new ConfigApplyContext(actor, changeSet.Id, version, comment, draft.Id) { Entries = changeSet.Entries };
             var applied = appliedSoFar;
             foreach (var (module, entries) in ByModule(changeSet.Entries))
             {
@@ -165,7 +165,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                         // Something changed since the validation: the draft is not wrong for good, it is open again with what stands in its way now.
                         await transaction.DisposeAsync().ConfigureAwait(false);
                         transaction = null;
-                        await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, refused, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                        await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, actor, refused, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
                         return refused;
                     }
 
@@ -189,6 +189,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             await AnnounceAsync(row, all, actor, ct).ConfigureAwait(false);
             var published = publishing with { Status = DraftStatus.Published, Problems = [], UpdatedAt = now, Version = publishing.Version + 1 };
             await _drafts.TryReplaceAsync(published, publishing.Version, null, CancellationToken.None).ConfigureAwait(false);
+            await DeleteSecretsAsync(draft.Id, version).ConfigureAwait(false);
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 var summary = string.Join(", ", row.Summary.Select(s => s.Key + "=" + s.Value));
@@ -315,12 +316,25 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
     }
 
     /// <summary>The problems of the draft against the configuration as it is now, with at least the one the publish met.</summary>
-    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, Error refused, CancellationToken ct)
+    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Error refused, CancellationToken ct)
     {
-        var problems = await _draftService.ValidateAllAsync(entries, null, ct).ConfigureAwait(false);
+        var problems = await _draftService.ValidateAllAsync(entries, actor, null, ct).ConfigureAwait(false);
         return problems.Any(p => p.Code == refused.Code.Value)
             ? problems
             : [.. problems, new Problem(ProblemSeverity.Error, refused.Code.Value, refused.Args, null, null, [])];
+    }
+
+    /// <summary>The published draft's secrets have been moved to their modules. A failure leaves an unused secret in the vault, never a failed publish.</summary>
+    private async Task DeleteSecretsAsync(DraftId draft, long version)
+    {
+        try
+        {
+            await _draftService.DeleteSecretsAsync(draft, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ConfigurationLog.DraftSecretsKept(_logger, ex, draft.Value, version);
+        }
     }
 
     private async Task ReopenAsync(Draft publishing, IReadOnlyList<Problem> problems, CancellationToken ct)

@@ -45,16 +45,12 @@ internal sealed class SubscriptionService(NotificationConfigStore store, IRights
             return invalid;
         }
 
-        if (!calendars.Use(subscription.QuietCalendar).TryGetValue(out var use, out var gone))
+        if (calendars.Refusal(subscription.QuietCalendar) is { } missing)
         {
-            return gone;
+            return missing;
         }
 
-        using (use)
-        {
-            await store.SaveSubscriptionAsync(subscription, ct).ConfigureAwait(false);
-        }
-
+        await store.SaveSubscriptionAsync(subscription, ct).ConfigureAwait(false);
         return subscription;
     }
 

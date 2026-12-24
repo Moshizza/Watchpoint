@@ -10,9 +10,6 @@ namespace Watchpoint.Configuration.Internal.Validation;
 /// </summary>
 internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicenceProjection? licence)
 {
-    /// <summary>How many referrers a <c>config.reference.in_use</c> problem lists.</summary>
-    public const int MaxListedReferrers = 10;
-
     /// <summary>Validates the given entries (and nothing else).</summary>
     /// <param name="view">The draft view.</param>
     /// <param name="subjects">The entries to check.</param>
@@ -29,18 +26,24 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
         return Sort(problems);
     }
 
-    /// <summary>Validates what only the whole draft decides: the licence projection.</summary>
+    /// <summary>Validates what only the whole draft decides: the modules' rules on all their entries together, and the licence projection.</summary>
     /// <param name="view">The draft view.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The problems.</returns>
     public async Task<IReadOnlyList<Problem>> ValidateWholeAsync(DraftView view, CancellationToken ct)
     {
-        if (licence is null)
+        List<Problem> problems = [];
+        foreach (var type in view.Entries.Select(e => types.Find(e.Ref.Type)).OfType<IConfigurableObjectType>().DistinctBy(t => t.Module, StringComparer.Ordinal))
         {
-            return [];
+            problems.AddRange((await type.ValidateDraftAsync(view, ct).ConfigureAwait(false)).Select(p => p with { Object = null }));
         }
 
-        return Sort(await licence.ProjectAsync([.. view.Entries], view, ct).ConfigureAwait(false));
+        if (licence is not null)
+        {
+            problems.AddRange(await licence.ProjectAsync([.. view.Entries], view, ct).ConfigureAwait(false));
+        }
+
+        return Sort(problems);
     }
 
     /// <summary>Orders problems deterministically.</summary>
@@ -91,8 +94,7 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
             var referrers = await view.LiveReferrersAsync(entry.Ref, ct).ConfigureAwait(false);
             if (referrers.Count > 0)
             {
-                problems.Add(Problem(
-                    ConfigurationErrors.ReferenceInUse, entry.Ref, null, ("count", referrers.Count), ("referrers", referrers.Take(MaxListedReferrers).Select(r => r.ToString()).ToList())));
+                problems.Add(ObjectsInUse.Problem(ConfigurationErrors.ReferenceInUse, null, referrers) with { Object = entry.Ref });
             }
 
             if (live is not null)

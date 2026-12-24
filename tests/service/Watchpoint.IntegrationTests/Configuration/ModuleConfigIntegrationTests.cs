@@ -11,12 +11,14 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Policies;
 using Watchpoint.Host.Modules;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Rights;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Scheduling;
@@ -344,6 +346,206 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         await Eventually.UntilAsync(RuleRuns, ct: Ct);
     }
 
+    [Fact]
+    public async Task CFG_I_014_Users_publish_with_their_groups_and_rights_reload_conflict_and_roll_back()
+    {
+        await using var node = await StartAsync("i014", new IdentityModule(), new RightsModule());
+        IUserDirectory Users() => node.Services.GetRequiredService<IUserDirectory>();
+        var admin = await UserAsync(node, "chief", administrator: true);
+        var second = await UserAsync(node, "deputy", administrator: true);
+        var editor = await UserAsync(node, "editor", administrator: false);
+        var guard = UserId.New();
+        var group = Guid.CreateVersion7();
+        string User(string name, string more = "") => $$"""{"login":"guard","displayName":"{{name}}","language":"fr"{{more}}}""";
+        string Admin(string login, bool administrator) => $$"""{"login":"{{login}}","displayName":"{{login}}","administrator":{{(administrator ? "true" : "false")}}}""";
+
+        // Apply: a user with their group and their rights in one publish. The preview says that there is no password.
+        var first = await DraftAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Create, User("Guard")),
+            ("rights.userGroup", group, EntryOperation.Create, $$"""{"name":{"default":"Guards"},"members":["{{guard.Value}}"],"managers":[]}"""),
+            ("rights.grants", guard.Value, EntryOperation.Create, """{"grants":[{"permission":"alarms.view","scope":{"everything":true}}]}"""));
+        first.Problems.Select(p => (p.Severity, p.Code)).ShouldBe([(ProblemSeverity.Warning, "identity.user.no_password")]);
+        (await TryPublishAsync(node, first)).IsSuccess.ShouldBeTrue(node.Problems());
+        Users().Get(guard).Value.Language.ShouldBe("fr");
+        node.Services.GetRequiredService<IGrantStore>().GetGrants(guard).ShouldHaveSingleItem();
+        (await SignInAsync(node, "guard")).Error.Code.Value.ShouldBe("identity.signin.invalid_credentials");
+        (await Users().SetPasswordAsync(guard, UserPassword, false, new Watchpoint.Identity.Contracts.ChangeContext(admin, "test"), Ct)).IsSuccess.ShouldBeTrue();
+
+        // A user somebody still refers to is not deleted.
+        (await DraftAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
+
+        // Reload after a restart; signing in meanwhile outdates no draft, another edit does.
+        var one = await DraftAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Update, User("Night guard", ",\"validFrom\":\"2026-01-01T00:00:00.1234567Z\",\"allowedClients\":[\"web\"]")));
+        var two = await DraftAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Update, User("Day guard")));
+        await node.RestartAsync(Ct);
+        Users().Get(guard).Value.DisplayName.ShouldBe("Guard");
+        (await SignInAsync(node, "guard")).IsSuccess.ShouldBeTrue();
+        (await TryPublishAsync(node, one)).IsSuccess.ShouldBeTrue(node.Problems());
+        (await TryPublishAsync(node, two)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        Users().Get(guard).Value.AllowedClients.ShouldBe([ClientKind.Web]);
+        node.Services.GetRequiredService<ISessionRegistry>().ListActive(new SessionQuery(guard)).ShouldHaveSingleItem();
+
+        // Rollback, after a sign-in, and after a restart read the stored instant back: the version is still the published one.
+        (await SignInAsync(node, "guard")).IsSuccess.ShouldBeTrue();
+        await node.RestartAsync(Ct);
+        var live = (await node.Services.GetRequiredService<IConfigObjectTypeRegistry>().Find("identity.user")!.LoadAsync(guard.Value, Ct))!;
+        var published = (await node.Services.GetRequiredService<IVersionService>().GetAsync(2, Ct)).Value.Entries.Single();
+        JsonElement.DeepEquals(live.Content, published.After!.Value).ShouldBeTrue(live.Content.GetRawText());
+        live.Version.ShouldBe(published.NewVersion);
+        await RollbackAsync(node, admin, 2);
+        Users().Get(guard).Value.DisplayName.ShouldBe("Guard");
+        Users().Get(guard).Value.ValidFrom.ShouldBeNull();
+
+        // Nobody publishes themselves or others into rights they do not have, whoever owns the draft; the last administrators stay.
+        (await TryPublishAsync(node, await DraftAsync(node, editor, ("identity.user", guard.Value, EntryOperation.Update, User("Guard", ",\"administrator\":true"))))).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
+        (await TryPublishAsync(node, await DraftAsync(node, editor, ("identity.user", admin.Value, EntryOperation.Update, Admin("chief", false))))).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
+        var both = await DraftAsync(node, editor, ("identity.user", admin.Value, EntryOperation.Update, Admin("chief", false)), ("identity.user", second.Value, EntryOperation.Delete, null));
+        both.Problems.Select(p => p.Code).Order().ShouldBe(["identity.user.admin_required", "identity.user.admin_required", "identity.user.last_administrator"]);
+
+        // A later module refuses: nothing changes, the sessions from before the restart go on, and direct changes too. Then the user is
+        // disabled: the sessions end. (No sign-in here: the token library caches the signer of the node's previous start in this process.)
+        await RefuseLaterAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Update, User("Guard", ",\"enabled\":false")), ("identity.user", second.Value, EntryOperation.Update, Admin("deputy", false)));
+        Users().Get(second).Value.Administrator.ShouldBeTrue();
+        node.Services.GetRequiredService<ISessionRegistry>().ListActive(new SessionQuery(guard)).ShouldNotBeEmpty();
+        (await Users().UpdateAsync(second, new UserUpdate(Notes: "direct"), Users().Get(second).Value.Version, new Watchpoint.Identity.Contracts.ChangeContext(admin, "test"), Ct)).IsSuccess.ShouldBeTrue();
+        await PublishAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Update, User("Guard", ",\"enabled\":false")));
+        node.Services.GetRequiredService<ISessionRegistry>().ListActive(new SessionQuery(guard)).ShouldBeEmpty();
+
+        // Deleted with everything that names them, and brought back by a rollback: the same id, without a password.
+        await PublishAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Delete, null), ("rights.userGroup", group, EntryOperation.Delete, null), ("rights.grants", guard.Value, EntryOperation.Delete, null));
+        Users().Get(guard).IsSuccess.ShouldBeFalse();
+        await RollbackAsync(node, admin, await node.ScalarAsync<long>("SELECT max(version) FROM wp_config.versions", Ct));
+        Users().Get(guard).Value.DisplayName.ShouldBe("Guard");
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_identity.users WHERE login = 'guard' AND password_hash IS NULL AND deleted_at IS NULL", Ct)).ShouldBe(1);
+
+        // No password and no hash in a draft, a version or its diff.
+        (await ConfigurationTextAsync(node)).ShouldNotContain("argon2", Case.Insensitive);
+        (await ConfigurationTextAsync(node)).ShouldNotContain("password\"", Case.Insensitive);
+    }
+
+    [Fact]
+    public async Task CFG_I_015_Identity_providers_publish_with_a_secret_that_stays_in_the_vault()
+    {
+        await using var node = await StartAsync("i015", new IdentityModule(), new RightsModule());
+        var admin = await UserAsync(node, "chief", administrator: true);
+        var editor = await UserAsync(node, "editor", administrator: false);
+        var provider = Guid.CreateVersion7();
+        var template = UserId.New();
+        const string Secret = "s3cret-of-the-client";
+        string Json(string name, string more) => $$"""
+            {"name":"{{name}}","kind":"oidc","mappings":[{"group":"guards","templateUserId":"{{template.Value}}"}],
+             "oidc":{"issuer":"https://idp.example","clientId":"watchpoint","confidentialClient":true}{{more}}}
+            """;
+        async Task<IdentityProvider> LiveAsync() => (await node.Services.GetRequiredService<IIdentityProviderStore>().GetAsync(provider, Ct)).Value;
+        Task<long> SecretsAsync() => node.ScalarAsync<long>("SELECT count(*) FROM wp_secrets.secrets WHERE owner_module IN ('Identity', 'Configuration') AND owner_entity IS NOT NULL", Ct);
+        var before = await SecretsAsync();
+
+        // Apply: the template and the provider that names it, in one publish. The vault holds the secret, the draft's copy is gone.
+        await PublishAsync(node, admin, ("identity.provider", provider, EntryOperation.Create, Json("SSO", $$""","secret":{"$secret":"{{Secret}}"}""")),
+            ("identity.user", template.Value, EntryOperation.Create, """{"login":"tpl","displayName":"Template","kind":"template"}"""));
+        (await LiveAsync()).HasSecret.ShouldBeTrue();
+        (await SecretsAsync()).ShouldBe(before + 1);
+        (await ReadSecretAsync(node, await LiveAsync())).ShouldBe(Secret);
+
+        // Without a new secret the old one stays, also after a restart; administrators only.
+        await node.RestartAsync(Ct);
+        await PublishAsync(node, admin, ("identity.provider", provider, EntryOperation.Update, Json("Site SSO", ",\"hasSecret\":false")));
+        (await ReadSecretAsync(node, await LiveAsync())).ShouldBe(Secret);
+        (await DraftAsync(node, editor, ("identity.provider", provider, EntryOperation.Update, Json("Mine", "")))).Problems.ShouldContain(p => p.Code == "identity.user.admin_required");
+
+        // Conflict, and a refused publish that brings a secret: the one in use stays and the other is not left behind.
+        var first = await DraftAsync(node, admin, ("identity.provider", provider, EntryOperation.Update, Json("First", "")));
+        var second = await DraftAsync(node, admin, ("identity.provider", provider, EntryOperation.Update, Json("Second", "")));
+        (await TryPublishAsync(node, first)).IsSuccess.ShouldBeTrue(node.Problems());
+        (await TryPublishAsync(node, second)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        await RefuseLaterAsync(node, admin, ("identity.provider", provider, EntryOperation.Update, Json("Refused", ""","secret":{"$secret":"another"}""")));
+        (await ReadSecretAsync(node, await LiveAsync())).ShouldBe(Secret);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_secrets.secrets WHERE owner_module = 'Identity' AND owner_entity = @p", Ct, ("p", provider))).ShouldBe(1);
+
+        // Rollback of the settings; the template a mapping names is not deleted.
+        await RollbackAsync(node, admin, 3);
+        (await LiveAsync()).Name.ShouldBe("Site SSO");
+        (await DraftAsync(node, admin, ("identity.user", template.Value, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
+
+        // Deleted: the secret goes. A rollback asks for a new one.
+        await PublishAsync(node, admin, ("identity.provider", provider, EntryOperation.Delete, null));
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_secrets.secrets WHERE owner_module = 'Identity' AND owner_entity = @p", Ct, ("p", provider))).ShouldBe(0);
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(5, admin, restore: false, Ct)).Value;
+        var back = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, admin, Ct)).Value;
+        back.Problems.Select(p => p.Path + ":" + p.Code).ShouldBe(["/secret:common.value.required"]);
+
+        (await ConfigurationTextAsync(node)).ShouldNotContain(Secret);
+    }
+
+    [Fact]
+    [Trait("spec", "RGT")]
+    public async Task RGT_I_009_A_rights_copy_publishes_fields_and_groups_in_its_version_and_undoes_them()
+    {
+        await using var node = await StartAsync("i016", new IdentityModule(), new RightsModule());
+        IUserDirectory Users() => node.Services.GetRequiredService<IUserDirectory>();
+        IRightsCopyService Copy() => node.Services.GetRequiredService<IRightsCopyService>();
+        var admin = await UserAsync(node, "chief", administrator: true);
+        var source = await UserAsync(node, "source", administrator: false);
+        var target = await UserAsync(node, "target", administrator: false);
+        var context = new Watchpoint.Identity.Contracts.ChangeContext(admin, "test");
+        var policy = new SessionPolicy(2, TimeSpan.FromMinutes(5), TimeSpan.FromHours(8));
+        (await Users().UpdateAsync(source, new UserUpdate(Language: "fr", AllowedClients: new HashSet<ClientKind> { ClientKind.Web }, SessionPolicy: policy, Mfa: MfaPolicy.Required),
+            Users().Get(source).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        (await Users().UpdateAsync(target, new UserUpdate(Notes: "keep"), Users().Get(target).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        var groups = node.Services.GetRequiredService<IUserGroupService>();
+        var group = (await groups.CreateAsync(LocalizedName.Of("Guards"), null, [source], [], admin, Ct)).Value.Id;
+        await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(source, [new RightGrant(RightGrantId.New(), source, PermissionCode.FromTrusted("alarms.view"), GrantScope.All, null,
+            GrantConstraints.None, new GrantSource.Manual(), DateTimeOffset.UtcNow, admin)], Ct);
+        const CopyWhat All = CopyWhat.Grants | CopyWhat.ClientAccess | CopyWhat.SessionPolicy | CopyWhat.Language | CopyWhat.MfaPolicy | CopyWhat.GroupMemberships;
+        async Task<CopyOperation> CopyAsync()
+        {
+            var preview = (await Copy().PreviewAsync(new CopyRequest(source, [target], [], All, CopyMode.Replace, [], CopyExclusions.Default, null), admin, Ct)).Value;
+            var applied = await Copy().ApplyAsync(preview.PreviewId, admin, "copy", Ct);
+            return applied.IsSuccess ? applied.Value : throw new InvalidOperationException(applied.Error.Code.Value + node.Problems());
+        }
+
+        // One version with the grants, the account and the group.
+        var copy = await CopyAsync();
+        copy.FieldFailures.ShouldBeNull();
+        var version = (await node.Services.GetRequiredService<IVersionService>().GetAsync(copy.ConfigVersion, Ct)).Value;
+        version.Entries.Select(e => e.Ref.Type).Order().ShouldBe(["identity.user", "rights.grants", "rights.userGroup"]);
+        var user = Users().Get(target).Value;
+        (user.Language, user.Mfa, user.SessionPolicy, user.Notes).ShouldBe(("fr", MfaPolicy.Required, policy, "keep"));
+        user.AllowedClients.ShouldBe([ClientKind.Web]);
+        groups.Get(group).Value.Members.ShouldBe([source, target], ignoreOrder: true);
+
+        // Undone together; what changed otherwise since stays, a copied field that changed is a conflict.
+        (await Users().UpdateAsync(target, new UserUpdate(Notes: "later"), user.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        var undo = (await Copy().UndoAsync(copy.Id, admin, Ct)).Value;
+        undo.Applied.Single().Fields.Select(f => f.Field).ShouldBe(copy.Applied.Single().Fields.Select(f => f.Field));
+        user = Users().Get(target).Value;
+        (user.Language, user.Mfa, user.SessionPolicy, user.Notes).ShouldBe(("en", MfaPolicy.Inherit, SessionPolicy.Default, "later"));
+        user.AllowedClients.ShouldBeEmpty();
+        groups.Get(group).Value.Members.ShouldBe([source]);
+        node.Services.GetRequiredService<IGrantStore>().GetGrants(target).ShouldBeEmpty();
+
+        copy = await CopyAsync();
+        (await Users().UpdateAsync(target, new UserUpdate(Language: "ar"), Users().Get(target).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        (await Copy().UndoAsync(copy.Id, admin, Ct)).Error.Code.Value.ShouldBe("rights.copy.undo_conflict");
+        Users().Get(target).Value.Mfa.ShouldBe(MfaPolicy.Required);
+    }
+
+    private const string UserPassword = "ValidPassword123!";
+
+    private static async Task<UserId> UserAsync(ConnectionNode node, string login, bool administrator) =>
+        (await node.Services.GetRequiredService<IUserDirectory>().CreateAsync(new NewUser(login, login, Administrator: administrator), UserPassword, new Watchpoint.Identity.Contracts.ChangeContext(null, "test"), Ct)).Value;
+
+    private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login) => node.Services.GetRequiredService<IAuthenticationService>()
+        .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(ClientKind.Web, login)), Ct);
+
+    private static async Task<string> ReadSecretAsync(ConnectionNode node, IdentityProvider provider) =>
+        (await node.Services.GetRequiredService<Watchpoint.Identity.Internal.Providers.IdentityProviderStore>().UseSecretAsync(provider, "test", s => s, Ct)).Value;
+
+    /// <summary>Everything drafts and versions store, as text.</summary>
+    private static async Task<string> ConfigurationTextAsync(ConnectionNode node) => await node.ScalarAsync<string>("""
+        SELECT concat((SELECT string_agg(t::text, ' ') FROM wp_config.drafts t), (SELECT string_agg(t::text, ' ') FROM wp_config.draft_entries t),
+                      (SELECT string_agg(t::text, ' ') FROM wp_config.versions t), (SELECT string_agg(t::text, ' ') FROM wp_config.version_entries t))
+        """, Ct) ?? string.Empty;
+
     private static async Task HistoryReadyAsync(ConnectionNode node)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -373,6 +575,14 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
             services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
             services.AddSingleton<IConfigApplier, RefusingApplier>();
             configure?.Invoke(services);
+        }, services =>
+        {
+            if (modules.Any(m => m is IdentityModule))
+            {
+                // The test API's stand-ins have no sessions: these nodes sign users in and end their sessions.
+                services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<Watchpoint.Identity.Internal.Sessions.SessionRegistry>());
+                services.AddSingleton<ITokenService, Watchpoint.Identity.Internal.Tokens.JwtTokenService>();
+            }
         }), Ct);
 
     private static Task<Draft> DraftAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>

@@ -163,4 +163,10 @@ public interface IConfigModuleDocuments : IConfigDocumentSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The problems.</returns>
     ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct);
+
+    /// <summary>The rules that only all the entries of the module decide together (see <see cref="IConfigurableObjectType.ValidateDraftAsync"/>).</summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The problems, without an object.</returns>
+    ValueTask<IReadOnlyList<Problem>> ValidateDraftAsync(IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
 }

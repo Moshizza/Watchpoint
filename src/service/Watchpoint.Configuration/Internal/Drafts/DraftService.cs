@@ -73,7 +73,7 @@ internal sealed class DraftService(
         }
 
         var (entries, entry) = Merge(draft.Entries, existing, entryId, request, content);
-        var result = await CommitAsync(draft, entries, entry, request.Ref, created, ct).ConfigureAwait(false);
+        var result = await CommitAsync(draft, actor, entries, entry, request.Ref, created, ct).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return result;
@@ -103,7 +103,7 @@ internal sealed class DraftService(
         }
 
         List<DraftEntry> entries = [.. draft.Entries.Where(e => e.EntryId != entryId)];
-        return (await CommitAsync(draft, entries, null, existing.Ref, [], ct).ConfigureAwait(false)).TryGetValue(out var committed, out var failure)
+        return (await CommitAsync(draft, actor, entries, null, existing.Ref, [], ct).ConfigureAwait(false)).TryGetValue(out var committed, out var failure)
             ? committed.Draft
             : failure;
     }
@@ -190,7 +190,7 @@ internal sealed class DraftService(
             return error;
         }
 
-        var problems = await ValidateAllAsync(draft.Entries, null, ct).ConfigureAwait(false);
+        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct).ConfigureAwait(false);
         return await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false)
             ? draft with { Problems = problems }
             : await ConflictAsync(id, draft.Version, ct).ConfigureAwait(false);
@@ -198,9 +198,12 @@ internal sealed class DraftService(
 
     public IValidationJob StartValidation(DraftId id, UserId actor, CancellationToken ct) => new ValidationJob(this, id, actor, ct);
 
-    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId actor, CancellationToken ct)
+    public Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId actor, CancellationToken ct) => BuildChangeSetAsync(id, actor, actor, ct);
+
+    /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
+    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct)
     {
-        if (!(await VisibleAsync(id, actor, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
+        if (!(await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
             return error;
         }
@@ -210,7 +213,7 @@ internal sealed class DraftService(
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        var problems = await ValidateAllAsync(draft.Entries, null, ct).ConfigureAwait(false);
+        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct).ConfigureAwait(false);
         await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false);
         var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
         if (errors > 0)
@@ -288,7 +291,7 @@ internal sealed class DraftService(
 
         List<DraftEntry> entries = [.. slots.OfType<DraftEntry>()];
         IReadOnlyList<Problem> problems = validate && entries.Count <= settings.ValidationChunkSize
-            ? await ValidateAllAsync(entries, null, ct).ConfigureAwait(false)
+            ? await ValidateAllAsync(entries, actor, null, ct).ConfigureAwait(false)
             : [.. draft.Problems.Where(p => p.Object is { } o && !touched.Contains(o))];
         var oldSecrets = await repository.GetSecretsAsync(id, ct).ConfigureAwait(false);
         var keptIds = entries.Where(e => e.Content is not null).SelectMany(e => DraftSecrets.ReferencesIn(e.Content!.Value)).ToHashSet();
@@ -334,10 +337,10 @@ internal sealed class DraftService(
         return draft;
     }
 
-    /// <summary>Validates all entries, plus what only the whole draft decides, reporting how many entries are done.</summary>
-    public async Task<IReadOnlyList<Problem>> ValidateAllAsync(IReadOnlyList<DraftEntry> entries, Action<int>? progress, CancellationToken ct)
+    /// <summary>Validates all entries for <paramref name="actor"/> (editor or publisher), plus what only the whole draft decides, reporting how many entries are done.</summary>
+    public async Task<IReadOnlyList<Problem>> ValidateAllAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Action<int>? progress, CancellationToken ct)
     {
-        var view = new DraftView(types, entries);
+        var view = new DraftView(types, entries, actor);
         List<Problem> problems = [];
         var done = 0;
         foreach (var chunk in entries.Chunk(Math.Max(1, settings.ValidationChunkSize)))
@@ -424,7 +427,7 @@ internal sealed class DraftService(
 
         var entry = existing with { Content = existing.Operation == EntryOperation.Delete ? null : content, BaseVersion = baseVersion };
         List<DraftEntry> entries = [.. draft.Entries.Select(e => e.EntryId == entryId ? entry : e)];
-        return await CommitAsync(draft, entries, entry, entry.Ref, [], ct).ConfigureAwait(false);
+        return await CommitAsync(draft, actor, entries, entry, entry.Ref, [], ct).ConfigureAwait(false);
     }
 
     /// <summary>Replaces a draft as the publish path changes its status (compare and swap on the version).</summary>
@@ -444,11 +447,15 @@ internal sealed class DraftService(
         return await repository.TryReplaceAsync(next, draft.Version, null, ct).ConfigureAwait(false) ? next : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Deletes the vault secrets of a published draft (spec CFG §6.3): the modules have taken their values.</summary>
+    public async Task DeleteSecretsAsync(DraftId id, CancellationToken ct) =>
+        await secrets.DeleteAsync(id, await repository.GetSecretsAsync(id, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
     /// <summary>A draft the actor may see (owner or collaborator), without the open check.</summary>
     public Task<Result<Draft>> FindVisibleAsync(DraftId id, UserId actor, CancellationToken ct) => VisibleAsync(id, actor, ct);
 
     private async Task<Result<EntryResult>> CommitAsync(
-        Draft draft, List<DraftEntry> entries, DraftEntry? entry, ConfigObjectRef changed, IReadOnlyList<DraftSecretRef> created, CancellationToken ct)
+        Draft draft, UserId actor, List<DraftEntry> entries, DraftEntry? entry, ConfigObjectRef changed, IReadOnlyList<DraftSecretRef> created, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         if (entry is not null)
@@ -458,7 +465,7 @@ internal sealed class DraftService(
         }
 
         // The changed entry and the entries that refer to it are checked again; the problems of the others stay.
-        var view = new DraftView(types, entries);
+        var view = new DraftView(types, entries, actor);
         HashSet<ConfigObjectRef> recheck = [changed];
 
         // What a delete entry is blocked by depends on every other entry, so deletes are always checked again.

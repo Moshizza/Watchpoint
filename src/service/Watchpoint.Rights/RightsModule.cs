@@ -64,7 +64,8 @@ public static class RightsModule
         services.TryAddSingleton(sp => new RightsCopyService(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<ICopyDirectory>(),
             sp.GetRequiredService<IUserGroupService>(), sp.GetRequiredService<IPermissionCatalogue>(), sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(),
             sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<IRightsPersistence>(), sp.GetService<IQuickEdit>, sp.GetService<IVersionService>,
-            sp.GetService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RightsCopyService>>()));
+            sp.GetService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RightsCopyService>>(),
+            sp.GetService<Watchpoint.Configuration.Contracts.IConfigObjectTypeRegistry>()));
         services.TryAddSingleton<IRightsCopyService>(sp => sp.GetRequiredService<RightsCopyService>());
         services.TryAddSingleton<IDirectoryRightsMapping>(sp => sp.GetRequiredService<RightsCopyService>());
         services.TryAddSingleton<Watchpoint.Identity.Contracts.IDirectoryMappingTarget>(sp =>

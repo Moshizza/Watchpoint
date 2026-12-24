@@ -9,7 +9,14 @@ namespace Watchpoint.Scheduling.Contracts;
 /// <param name="Id">The object.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Permission">The permission that shows such an object: who does not hold it learns only that there is one more.</param>
-public sealed record CalendarReference(string Calendar, string Kind, Guid Id, string Name, string Permission);
+public sealed record CalendarReference(string Calendar, string Kind, Guid Id, string Name, string Permission)
+{
+    /// <summary>
+    /// Gets the user whose own setting this is, which nobody else may change (quiet hours). It does not keep the calendar: deleting it is a
+    /// warning with the number of these users, and the setting then counts as none.
+    /// </summary>
+    public Guid? PersonalTo { get; init; }
+}
 
 /// <summary>
 /// Implemented and registered by every module that stores calendar keys (architecture test ARCH-13): a calendar its objects use is neither
@@ -53,7 +60,7 @@ public interface ICalendarUsage
 /// <summary>Finds the objects whose calendar does not exist (spec SCH §8).</summary>
 public interface ICalendarFaults
 {
-    /// <summary>Gets the uses of calendars that do not exist: such an alarm rule does not run, such a grant does not apply.</summary>
+    /// <summary>Gets the uses of calendars that do not exist, personal settings apart: such an alarm rule does not run, such a grant does not apply.</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The uses, by calendar, kind and name.</returns>
     ValueTask<IReadOnlyList<CalendarReference>> FindAsync(CancellationToken ct);

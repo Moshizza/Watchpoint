@@ -38,7 +38,11 @@ function UserList(props: { users: readonly ObjectUse[]; more: number }) {
   const { typeOf } = useDrafts();
   const kindName = (kind: string) => {
     const text = t(`config.problems.kinds.${kind}`);
-    return text.startsWith('⟦') ? kind : text;
+    if (!text.startsWith('⟦')) {
+      return text;
+    }
+    const type = typeOf(kind);
+    return type === undefined ? kind : t(type.labelKey);
   };
   return (
     <div className="basis-full ps-4 text-wp-text" data-testid="object-users">

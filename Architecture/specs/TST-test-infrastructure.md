@@ -343,6 +343,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21, ARCH-13 from T3.02f) | Architecture tests green |
 | TST-I-009 | I | ARCH-3 detects a violation | A test-only fixture assembly referencing another module's `Internal` type → rule fails |
 | TST-I-010 | I | Parallel test classes do not interfere | 8 classes in parallel each create/drop DB and NATS scope → all pass |
+| TST-I-011 | I | The output of a test host keeps its first and last lines | 262 lines → the first 60, "2 lines left out", the last 200 (a slow start shows when it began, not only how it ended) |
 
 ## 11. Tasks
 
@@ -355,4 +356,4 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
 | T3.02f | §6 (ARCH-13) | ARCH-13 (TST-I-008, and its violation test with TST-I-009) |
 | T1.10c | §7 (WP0006) | TST-U-015 |
-| T0.20f | §4.5 (asynchronous conditions) | TST-U-016 |
+| T0.20f | §4.5 (asynchronous conditions) | TST-U-016, TST-I-011 |

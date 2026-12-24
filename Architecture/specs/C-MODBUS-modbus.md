@@ -67,6 +67,8 @@ Watchpoint.Integration.Modbus/
   04 device failure → device fault `hardwareFault`; 05/07 acknowledge/busy → retry after
   `busyRetryDelay` (max 3); 0A/0B gateway path unavailable / target failed to respond → device
   offline (unit), connection stays up.
+- Connect and request timeouts run on the real clock (a request on the network), not on the connector's: a test that
+  holds the connector's clock cannot wait for ever on a socket.
 - Timeouts: `requestTimeout` per request; 3 consecutive timeouts on a unit → that unit's devices
   offline (others unaffected); TCP errors → reconnect loop (`ConnectorBase` backoff), all devices
   `unknown`/offline with reason.
@@ -271,6 +273,7 @@ while the trace is off. It is the reference for the other connectors (T1.16g).
 | MODB-I-005 | I | Interoperability smoke test against an independent implementation (`pymodbus` server container, BSD licence, test-only) |
 | MODB-I-006 | I | Load: 50 units × 100 registers at 1 s with maxInFlight 4 — no backlog (benchmark) |
 | MODB-U-031 | U | Protocol trace (T1.16e): off → nothing; request, response and exception lines; bounded excerpt |
+| MODB-U-032 | U | A request over TCP times out although the connector's clock stands still |
 | MODB-I-007 | I | Protocol trace download end-to-end (T1.16e): started on a polling connection → requests and responses in the file, no restart |
 | MODB-C | C | Conformance suite with `ModbusTestServer` as `IVendorSimulator` |
 
@@ -283,3 +286,4 @@ while the trace is off. It is the reference for the other connectors (T1.16g).
 | T4.05e | §11 | MODB-I-003 (baseline taken once the outage is visible) |
 | T1.17b | §11 | MODB-I-002 (end-to-end through the integration runtime) |
 | T1.16e | §10 | MODB-U-031, MODB-I-007 |
+| T4.05f | §tests (timeouts on the real clock) | MODB-U-032 |

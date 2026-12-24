@@ -150,13 +150,21 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, Calen
         return errors;
     }
 
-    /// <summary>The problem of a key that goes while objects use it, those the draft itself creates or changes included.</summary>
+    /// <summary>The problems of a key that goes: an error while objects use it, those the draft itself creates or changes included; a warning for users' own settings.</summary>
     private async ValueTask<IReadOnlyList<Problem>> GoneAsync(Calendar calendar, string? path, IDraftView draft, CancellationToken ct)
     {
         var users = await uses.UsersAsync(calendar.Key, draft.Entries, ct).ConfigureAwait(false);
-        return users.Count == 0
-            ? []
-            : [ObjectsInUse.Problem(SchedulingErrors.CalendarInUseCode, path, [.. users.Select(u => new ObjectUse(u.Kind, u.Id, u.Name, u.Permission))], ("calendar", calendar.Key))];
+        var blocking = users.Where(u => u.PersonalTo is null).Select(u => new ObjectUse(u.Kind, u.Id, u.Name, u.Permission)).ToList();
+        List<Problem> problems = blocking.Count == 0 ? [] : [ObjectsInUse.Problem(SchedulingErrors.CalendarInUseCode, path, blocking, ("calendar", calendar.Key))];
+
+        // Nobody but the user can change these: how many, not whose.
+        if (users.Select(u => u.PersonalTo).OfType<Guid>().Distinct().Count() is > 0 and var personal)
+        {
+            problems.Add(new Problem(ProblemSeverity.Warning, SchedulingErrors.CalendarQuietHoursCode,
+                new Dictionary<string, object?> { ["calendar"] = calendar.Key, ["count"] = personal }, null, path, []));
+        }
+
+        return problems;
     }
 
     private static void AddCustom(List<(Error, string)> errors, ExceptionMode mode, IReadOnlyList<TimeRange>? ranges, string path)

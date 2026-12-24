@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useLiveSubscription } from '@watchpoint/live';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Raw } from '../commands/model.ts';
 import { keptQuery } from '../shared/keptQuery.ts';
 import { decodeAlarm, type AlarmItem } from './model.ts';
@@ -118,7 +118,11 @@ export function useAlarmDetail(id: string | undefined) {
 /** Re-reads the alarm's details (after an action, or when the live item changed). */
 export function useInvalidateAlarm() {
   const client = useQueryClient();
-  return (id: string) => client.invalidateQueries({ queryKey: [alarmDetailPath, { path: { id } }] });
+  // Stable: an effect depends on it, and a new function per render would re-read the alarm after every render.
+  return useCallback(
+    (id: string) => client.invalidateQueries({ queryKey: [alarmDetailPath, { path: { id } }] }),
+    [client],
+  );
 }
 
 /** The operator actions of ALM §8 (`POST /alarms/{id}/<action>`), answered `204`. */

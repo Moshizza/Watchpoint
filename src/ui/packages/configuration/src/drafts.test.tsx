@@ -343,7 +343,7 @@ describe('drafts', () => {
       count: 4,
       references: [
         { kind: 'alarms.rule', id: 'r1', name: 'Forced door' },
-        { kind: 'notifications.userSettings', id: 'u1', name: 'Ann' },
+        { kind: 'rights.grants', id: 'u1', name: 'Ann' },
       ],
       more: 2,
     };
@@ -366,7 +366,7 @@ describe('drafts', () => {
         within(list)
           .getAllByRole('listitem')
           .map((item) => plain(item.textContent)),
-      ).toEqual(['Alarm rule Forced door', 'Notification settings of Ann', 'And 2 more that you are not shown']);
+      ).toEqual(['Alarm rule Forced door', 'Rights of Ann', 'And 2 more that you are not shown']);
       expect(within(list).getByRole('link', { name: 'Forced door' }).getAttribute('href')).toBe(
         '/config/alarm-rules/r1',
       );

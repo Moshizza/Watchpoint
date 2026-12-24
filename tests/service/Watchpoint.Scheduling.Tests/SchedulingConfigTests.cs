@@ -238,6 +238,26 @@ public sealed class SchedulingConfigTests : IDisposable
     }
 
     [Fact]
+    public async Task SCH_U_034_Users_own_settings_warn_and_do_not_keep_a_calendar()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+        var (ann, bob) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        CalendarReference Own(Guid user, string kind) => new("office", kind, Guid.CreateVersion7(), "Somebody", "config.notifications.view") { PersonalTo = user };
+        _references.Live.AddRange([Own(ann, "notifications.userSettings"), Own(ann, "notifications.subscription"), Own(bob, "notifications.subscription")]);
+        var delete = Entry(_office, EntryOperation.Delete, null, 1);
+
+        var warning = (await _documents.ValidateAsync(delete, new View(), Ct)).ShouldHaveSingleItem();
+
+        (warning.Severity, warning.Code).ShouldBe((ProblemSeverity.Warning, SchedulingErrors.CalendarQuietHoursCode));
+        warning.Args.ShouldBe(new Dictionary<string, object?> { ["calendar"] = "office", ["count"] = 2 }, ignoreOrder: true);
+        _references.Live.Add(FakeReferences.Rule("office", Guid.CreateVersion7(), "Forced door"));
+        (await _documents.ValidateAsync(delete, new View(), Ct)).Select(p => p.Code).ShouldBe([SchedulingErrors.CalendarInUseCode, SchedulingErrors.CalendarQuietHoursCode]);
+        _references.Live.RemoveAt(3);
+        await PublishAsync(delete);
+        (await _uses.FindAsync(Ct)).ShouldBeEmpty("quiet hours without a calendar count as none");
+    }
+
+    [Fact]
     public async Task SCH_U_033_Objects_whose_calendar_does_not_exist_are_found_and_logged_once()
     {
         await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
