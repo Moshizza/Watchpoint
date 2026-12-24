@@ -328,6 +328,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | UIC-U-061 | i18n | Server `types` bundle loaded at start (and `en` as fallback) and on culture change, once per culture (T1.25) |
 | UIC-U-062 | model | `unitSymbol`: UCUM codes of MOD §5.3 as symbols (`Cel` → °C), free text kept (T1.25) |
 | UIC-U-063 | live | Deltas out of order: a burst gives one Subscribe without ResumeFrom, the shown state stays until the snapshot; growing intervals per subscription; repeated when it fails; a delta the snapshot holds asks for nothing (T1.25d) |
+| UIC-U-064 | live | `Resync("common.forbidden")` is reported as `common.forbidden` and the topic is not asked for again (API §8.6) |
 
 ## 12. Tasks
 

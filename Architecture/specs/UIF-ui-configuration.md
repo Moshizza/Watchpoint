@@ -512,6 +512,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-121 | Workstations page: list and states, new enrolment code shown once, revoke with confirmation, actions hidden without `admin.workstations.manage` |
 | UIF-U-122 | What uses an object that cannot go: kind, name with a link to its editor, and how many more; in the refused publish and in the Problems panel (T3.02f) |
 | UIF-U-123 | A member a nested settings object no longer declares is not sent back (T4.06d) |
+| UIF-U-124 | An open connection page says that access ended when the right to view it is lost (API §8.6) |
 
 ## 13. Tasks
 
