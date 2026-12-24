@@ -10,6 +10,12 @@
     "low": "منخفضة",
     "info": "معلومات"
   },
+  "neutral": {
+    "unknownUser": "مستخدم غير معروف",
+    "unknownGroup": "مجموعة غير معروفة",
+    "otherLocations": "مواقع أخرى",
+    "partOfTheSite": "جزء من الموقع"
+  },
   "kinds": {
     "alarm.raised": {
       "subject": "[{{alarm.priorityLabel}}] {{alarm.title}}",
@@ -27,7 +33,8 @@
         "لم تتم معالجة الإنذار {{alarm.title}} بعد وتم تصعيده إلى المستوى {{escalation.level}}.",
         "المصدر: {{source.name}} — {{source.locationPath}}",
         "الأولوية: {{alarm.priorityLabel}}",
-        "وقت الإطلاق: {{alarm.raisedAt | time}}"
+        "وقت الإطلاق: {{alarm.raisedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
       ],
       "sms": "تصعيد م{{escalation.level}}: {{alarm.title}} - {{source.name}}"
     },
@@ -35,7 +42,8 @@
       "subject": "تذكير: {{alarm.title}}",
       "lines": [
         "الإنذار {{alarm.title}} لا يزال مفتوحًا (منذ {{reminder.openFor | duration}}).",
-        "المصدر: {{source.name}} — {{source.locationPath}}"
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
       ],
       "sms": "تذكير: {{alarm.title}} مفتوح منذ {{reminder.openFor | duration}}"
     },

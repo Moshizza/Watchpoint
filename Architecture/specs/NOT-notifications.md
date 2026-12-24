@@ -184,6 +184,13 @@ JSON bodies JSON-escape. Unknown placeholders → validation error at template s
 at render → empty string + warning counter. SMS bodies: GSM-7 vs UCS-2 length computed in the
 editor (preview shows segment count).
 
+**Names, not ids** (T5.04e). A request carries the ids of users, groups and locations; `RecipientNames` puts names in their place when the message
+is written, for each recipient, and removes the ids, so neither a default nor a custom template nor a webhook can show one:
+`maintenance.startedBy` and `alarm.owner` (a user or a group) are names; `maintenance.scope` is the name of the site, or the locations that the
+recipient may see (`operate.devices.view`, each after the ancestors they may see), then "other locations" for the rest, or "part of the site" when they
+may see none. Contacts and ad-hoc addresses were chosen by a configurator and read every name (§4 step 4). An unknown or deleted user or group
+shows a neutral text. All texts are in the culture of the message.
+
 Models per kind are documented JSON schemas (`schemas/notification-models/*.json`) used by
 validation and the editor's completion.
 
