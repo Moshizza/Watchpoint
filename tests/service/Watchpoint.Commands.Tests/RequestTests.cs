@@ -293,6 +293,21 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task CMD_U_089_A_command_whose_requester_lost_the_right_cannot_be_approved()
+    {
+        _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);
+        var id = (await _h.AcceptAsync(_h.Request())).Id;
+        _h.Authorizer.Allowed.Remove(_h.Operator);
+
+        (await _h.Service.ApproveAsync(id, _h.Supervisor, _h.Session, Ct)).ShouldFailWith("commands.requester_right_lost");
+
+        var command = _h.Service.Get(id).Value;
+        command.State.ShouldBe(CommandState.Rejected);
+        command.Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
+        _h.Audit.Records.ShouldHaveSingleItem().Action.Value.ShouldBe("commands.rejected");
+    }
+
+    [Fact]
     public async Task CMD_U_013_Self_approval_is_forbidden()
     {
         _h.Authorizer.Allowed[_h.Supervisor] = new CommandConstraints(ApprovalRequired: true);

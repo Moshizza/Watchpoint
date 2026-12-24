@@ -13,6 +13,8 @@ internal class RightsDbContext(DbContextOptions options, StorageContextInfo info
 
     public DbSet<UserGroupMemberRecord> UserGroupMembers => Set<UserGroupMemberRecord>();
 
+    public DbSet<RightsRevisionRecord> Revisions => Set<RightsRevisionRecord>();
+
     public DbSet<CopyOperationRecord> CopyOperations => Set<CopyOperationRecord>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
@@ -52,6 +54,13 @@ internal class RightsDbContext(DbContextOptions options, StorageContextInfo info
         {
             b.ToTable("user_group_members");
             b.HasKey(e => new { e.GroupId, e.UserId });
+        });
+
+        modelBuilder.Entity<RightsRevisionRecord>(b =>
+        {
+            b.ToTable("revision");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).ValueGeneratedNever();
         });
 
         modelBuilder.Entity<CopyOperationRecord>(b =>
@@ -112,6 +121,14 @@ internal sealed class UserGroupMemberRecord
     public Guid GroupId { get; set; }
 
     public Guid UserId { get; set; }
+}
+
+/// <summary>The one row (id 1) that every write of this schema raises.</summary>
+internal sealed class RightsRevisionRecord
+{
+    public int Id { get; set; }
+
+    public long Value { get; set; }
 }
 
 internal sealed class CopyOperationRecord

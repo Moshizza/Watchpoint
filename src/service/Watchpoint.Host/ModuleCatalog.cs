@@ -33,6 +33,7 @@ public static class ModuleCatalog
         new RightsModule(),
         new ConfigurationModule(),
         new MaintenanceModule(),
+        new AutomationsModule(),
         new LicensingModule(),
         new NotificationsModule(),
         new ReportsModule(),

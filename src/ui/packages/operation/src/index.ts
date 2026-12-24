@@ -8,6 +8,7 @@ export * from './app/routes.tsx';
 export * from './alarms/extension.tsx';
 export { ProcedureRunner, type ProcedureRunnerProps } from './alarms/ProcedureRunner.tsx';
 export type { Procedure, ProcedureAnswers, ProcedureStep } from './alarms/procedure.ts';
+export { StepUpDialog, type StepUpDialogProps } from './commands/StepUpDialog.tsx';
 export * from './journals/extension.tsx';
 export { useEventTitle } from './events/EventRow.tsx';
 export type { JournalEventDto } from './events/model.ts';

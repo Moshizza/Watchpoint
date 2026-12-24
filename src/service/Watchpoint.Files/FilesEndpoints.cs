@@ -66,7 +66,7 @@ public static class FilesEndpoints
         group.MapGet("{id:guid}", GetAsync).RequireAuthentication().WithName("Files_Get").Produces<FileDto>();
 
         // Open to all: a signed address carries its own right, and the handler asks for sign-in when there is none.
-        group.MapGet("{id:guid}/content", DownloadAsync).AllowAnonymous().WithName("Files_Download")
+        group.MapGet("{id:guid}/content", DownloadAsync).AllowAnonymous().CarriesOwnRight().WithName("Files_Download")
             .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream");
         group.MapDelete("{id:guid}", DeleteAsync).RequireAuthentication().WithName("Files_Delete").Produces(StatusCodes.Status204NoContent);
         return endpoints;

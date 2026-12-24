@@ -457,12 +457,44 @@
             "label": "Edit report templates",
             "description": "Change the report templates."
           }
+        },
+        "automations": {
+          "view": {
+            "label": "View automation configuration",
+            "description": "See the automations in the configuration."
+          },
+          "edit": {
+            "label": "Edit automations",
+            "description": "Create and change automations."
+          }
         }
       },
       "reports": {
         "run": {
           "label": "Run reports",
           "description": "Create reports. Each one shows only what the person may see."
+        }
+      },
+      "automations": {
+        "view": {
+          "label": "View automations",
+          "description": "See automations, their runs and what they did."
+        },
+        "run": {
+          "label": "Start automations",
+          "description": "Start automations by hand."
+        },
+        "control": {
+          "label": "Control automations",
+          "description": "Pause, continue and cancel running automations."
+        },
+        "answer": {
+          "label": "Answer automations",
+          "description": "Answer the questions an automation asks operators."
+        },
+        "testReal": {
+          "label": "Test automations on real devices",
+          "description": "Let a test of an automation send commands to chosen test devices."
         }
       }
     },
@@ -471,7 +503,8 @@
         "alarms": "Alarms",
         "commands": "Commands",
         "devices": "Devices",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "automations": "Automations"
       },
       "configuration": "Configuration",
       "administration": "Administration",
@@ -1284,7 +1317,8 @@
       "published": "Published as version {version}",
       "awaitingApproval": "Sent for approval.",
       "scheduled": "Publication scheduled.",
-      "failed": "Publishing failed."
+      "failed": "Publishing failed.",
+      "stepUp": "Publishing this draft requires you to sign in again."
     },
     "approval": {
       "title": "Awaiting approval",
@@ -1355,7 +1389,9 @@
       "awaitingApproval": "Your change awaits approval.",
       "leaveTitle": "Leave without saving?",
       "leaveText": "Your unsaved changes are lost.",
-      "leave": "Leave"
+      "leave": "Leave",
+      "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
+      "saveInNewDraft": "Save in a new draft"
     },
     "problems": {
       "title": "Problems",

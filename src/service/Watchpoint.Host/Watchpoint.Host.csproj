@@ -35,6 +35,7 @@
     <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
     <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
     <ProjectReference Include="../Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
+    <ProjectReference Include="../Watchpoint.Automations/Watchpoint.Automations.csproj" />
     <ProjectReference Include="../Watchpoint.Health/Watchpoint.Health.csproj" />
     <ProjectReference Include="../Watchpoint.Licensing/Watchpoint.Licensing.csproj" />
     <ProjectReference Include="../Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
