@@ -465,14 +465,16 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
 
         private sealed class Recording(IStateStore inner, StateStoreRecorder owner) : IStateStore
         {
-            public async Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
+            public async Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
             {
-                await inner.WriteSnapshotAsync(batch, ct);
+                var written = await inner.WriteSnapshotAsync(batch, ct);
                 var checkpoints = await inner.ReadCheckpointsAsync(batch.Consumer, ct);
                 lock (owner._batches)
                 {
                     owner._batches.Add((batch, checkpoints.GetValueOrDefault(batch.Partition)));
                 }
+
+                return written;
             }
 
             public IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions, CancellationToken ct) =>

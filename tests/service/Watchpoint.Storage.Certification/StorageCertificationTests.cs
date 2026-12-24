@@ -109,6 +109,28 @@ public abstract class StorageCertificationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task STO_I_016_A_snapshot_older_than_the_stored_one_is_not_written()
+    {
+        var store = (await NodeAsync(nameof(STO_I_016_A_snapshot_older_than_the_stored_one_is_not_written))).GetRequiredService<IStateStore>();
+        var item = Item(partition: 5, value: 1);
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 5, 100, [item], []), Ct)).ShouldBeTrue();
+
+        // A former owner that is late: neither its items, nor its deletes, nor its checkpoint.
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 5, 90, [item with { PayloadJson = Payload(9) }], []), Ct)).ShouldBeFalse();
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 5, 90, [], [new StateItemKey("device", item.Key)]), Ct)).ShouldBeFalse();
+        Value((await ReadAsync(store, "device", 5)).ShouldHaveSingleItem()).ShouldBe(1);
+        (await store.ReadCheckpointsAsync("state", Ct))[5].ShouldBe(100);
+
+        // The first batch of a large snapshot of the new owner: it carries the checkpoint that node knows, which is older. It never goes back.
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 5, 10, [item with { PayloadJson = Payload(2) }], []) { CollectedAt = 120 }, Ct)).ShouldBeTrue();
+        Value((await ReadAsync(store, "device", 5)).ShouldHaveSingleItem()).ShouldBe(2);
+        (await store.ReadCheckpointsAsync("state", Ct))[5].ShouldBe(100);
+
+        // Another consumer has its own checkpoint.
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("alarms", 5, 50, [], []), Ct)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task STO_I_011_Large_snapshot_performance()
     {
         var store = (await NodeAsync(nameof(STO_I_011_Large_snapshot_performance))).GetRequiredService<IStateStore>();
