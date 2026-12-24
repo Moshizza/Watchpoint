@@ -10,8 +10,8 @@ namespace Watchpoint.State.Internal;
 /// Reacts to <see cref="IRegistryReader.Changed"/> (spec STA §6.3): initialises newly created devices and servers,
 /// refreshes membership, flags and type on an update, and removes entities no longer in the registry. The in-process
 /// event carries the request batch, not a resolved created/updated/deleted list (REG §6), so entities named by an
-/// upsert or patch are looked up in the (already swapped) registry snapshot and classified as created when the state
-/// module does not track them yet, updated otherwise. A batch that can delete entities without naming every one of
+/// upsert or patch are looked up in the (already swapped) registry snapshot and classified on their partition as created when
+/// the state module does not track them yet, updated otherwise. A batch that can delete entities without naming every one of
 /// them (a cascading device, server or location delete) is followed by a sweep that removes every tracked entity no
 /// longer in the registry, so nothing is leaked (spec STA §6.3: "STA discards entities no longer in REG only from
 /// its own state"). A location delete (devices and servers reassigned to another location) or a location upsert (a
@@ -125,22 +125,9 @@ internal sealed class MembershipTracker : IHostedService
 
     private void Upsert(EntityInfo info, DateTimeOffset now, CancellationToken ct)
     {
-        var partition = Partitioning.Of(info.Id);
-        var existed = _store.HasEntity(info.Id);
-        _ = _work.RunAsync(
-            partition,
-            () =>
-            {
-                if (existed)
-                {
-                    _store.UpdateEntity(info, now);
-                }
-                else
-                {
-                    _store.InitializeEntity(info, now);
-                }
-            },
-            ct);
+        // Whether the entity is new is decided on its partition: a record or an earlier change may create it before this runs, and
+        // creating it again would drop the values that came since.
+        _ = _work.RunAsync(Partitioning.Of(info.Id), () => _store.UpdateEntity(info, now), ct);
     }
 
     /// <summary>

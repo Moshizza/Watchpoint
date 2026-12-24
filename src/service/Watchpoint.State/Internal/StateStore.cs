@@ -694,10 +694,21 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         var target = envelope.Dev?.Value ?? envelope.Srv!.Value.Value;
         if (!store.TryGet(target, out var current))
         {
-            return null;
+            // The connection of a new device can report before the notice of the device reaches this partition (spec STA §6.3).
+            // Dropped, the value would never come: the pipeline has it as the last one and takes its repetitions as unchanged.
+            var info = envelope.Dev is { } device
+                ? _registry.GetDevice(device).TryGetValue(out var d, out _) ? EntityInfo.Of(d) : null
+                : _registry.GetServer(envelope.Srv!.Value).TryGetValue(out var s, out _) ? EntityInfo.Of(s) : null;
+            if (info is null)
+            {
+                return null;
+            }
+
+            InitializeEntity(info, now);
+            store.TryGet(target, out current);
         }
 
-        var properties = current.Properties;
+        var properties = current!.Properties;
         var lastEvents = current.LastEvents;
         var health = current.Health;
         PropertyPath? changedProperty = null;
