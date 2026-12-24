@@ -166,7 +166,9 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   trap, the request echoed back) all end in the timeout and then the retries. Such datagrams are counted, dropped and logged
   (5406, at most every 10 min per connection); none of them stops the socket shared by the connection's agents.
 - Before SharpSnmpLib decodes a datagram (answers and traps), its BER lengths are checked: the library reserves the length an
-  element claims, so a few bytes could make it allocate gigabytes. The content of an encrypted v3 PDU cannot be checked.
+  element claims, so a few bytes could make it allocate gigabytes (still so in 12.5.11). The content of an encrypted v3 PDU
+  is checked by our privacy provider between decryption and decoding. This matters without any key: the library decrypts and
+  decodes before it verifies the digest, so a sender needs only a configured user name, which travels in clear.
 - An answer is a response, or a v3 report, from the agent's address and port with the request's version and id; a v3 response
   also has its message id, engine, user, valid digest and at least the user's security level. Not checked: the community of a
   v1/v2c response, and of a v3 report anything but the version, the message id and a digest it carries (reports may be
@@ -194,7 +196,8 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   connection that stops first acknowledges nothing.
 - Trap → profile `traps[]` mapping → event on the device (or on the agent device `agent` when no
   mapping matches: generic event `snmp.trapReceived { oid, varbinds (≤ 20, values as strings), source }`).
-- Unknown sources are counted and logged (5421, at most every 10 min per source); with
+- Unknown sources are counted and logged (5421, at most every 10 min per source and 20 sources per 10 min together, then
+  5422 once: source addresses can be forged; the traps counted by source are kept for 1000 sources, the rest together); with
   `acceptUnknownSources` their traps go to an extra server `unknownSources` (device `agent`).
 - v3: the receiver is the authoritative engine for informs (engine id derived from the connection
   id, boots persisted under `engine.boots`), answers discovery with a report, and enforces the
@@ -249,6 +252,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
 | 5421 | Warning | Trap from unknown source {Source} |
+| 5422 | Warning | Traps from more than {Count} unknown sources: further ones are not logged for now |
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
 
@@ -294,3 +298,4 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 |---|---|---|
 | T4.07 | all (plus INT `RegisterUdpAsync` and manifest secret patterns) | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance |
 | T4.05e | §6.2 (every request ends, refresh during a poll, stopping) | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024 |
+| T4.05f | §6.2 (lengths of a decrypted PDU), §6.3 (unknown source log) | SNMP-U-014 |

@@ -47,6 +47,7 @@ export function ExportButton({ query }: ExportButtonProps) {
           {t('eventJournal.export.ready')}
         </button>
       ) : null}
+      {/* eslint-disable-next-line no-restricted-syntax -- a mutation has no loaded data to keep. */}
       {job?.status === 'failed' || start.isError ? (
         <span role="alert" className="text-xs text-wp-state-alarm">
           {start.error ? errorText(start.error) : t('eventJournal.export.failed')}

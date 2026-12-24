@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Makaretu.Dns;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -28,6 +29,12 @@ internal sealed class DnsSdAdvertiser(
 
     /// <summary>Delay between the two start-up announcements (RFC 6762 §8.3).</summary>
     public static readonly TimeSpan AnnounceInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>Wait before a failed socket is opened again; doubles up to <see cref="MaxReopenDelay"/>.</summary>
+    public static readonly TimeSpan FirstReopenDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>The longest wait between two attempts to open the socket again.</summary>
+    public static readonly TimeSpan MaxReopenDelay = TimeSpan.FromMinutes(5);
 
     /// <summary>The main endpoint chosen from the server's addresses: HTTPS first, any non-loopback host.</summary>
     /// <param name="serverAddresses">The bound addresses (<c>https://+:8443</c>, <c>http://0.0.0.0:5080</c>…).</param>
@@ -76,93 +83,126 @@ internal sealed class DnsSdAdvertiser(
         {
             socket = openSocket();
         }
-        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or UnauthorizedAccessException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is SocketException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             DiscoveryLog.SocketFailed(logger, ex);
             return;
         }
 
-        using (socket)
+        var hostName = Dns.GetHostName();
+        var responder = new DnsSdResponder(() =>
+            new DnsSdAdvert(info.NodeName, hostName, main.Port, main.Tls, siteNames?.GetSiteName(), ApiVersion, addresses()));
+        DiscoveryLog.Advertising(logger, info.NodeName, main.Port);
+        var delay = FirstReopenDelay;
+        try
         {
-            var hostName = Dns.GetHostName();
-            var responder = new DnsSdResponder(() =>
-                new DnsSdAdvert(info.NodeName, hostName, main.Port, main.Tls, siteNames?.GetSiteName(), ApiVersion, addresses()));
-            DiscoveryLog.Advertising(logger, info.NodeName, main.Port);
-            try
+            while (true)
             {
-                await RunAsync(socket, responder, stoppingToken).ConfigureAwait(false);
+                using (socket)
+                {
+                    try
+                    {
+                        if (await RunAsync(socket, responder, stoppingToken).ConfigureAwait(false))
+                        {
+                            delay = FirstReopenDelay; // It worked for a while: a new failure starts over.
+                        }
+                    }
+                    finally
+                    {
+                        if (stoppingToken.IsCancellationRequested)
+                        {
+                            await SendAsync(socket, responder.Announcement(goodbye: true), null, CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }
+                }
+
+                // The socket failed: open a new one, waiting twice as long after each attempt.
+                IMulticastSocket? reopened = null;
+                while (reopened is null)
+                {
+                    await Task.Delay(delay, time, stoppingToken).ConfigureAwait(false);
+                    delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxReopenDelay.Ticks));
+                    try
+                    {
+                        reopened = openSocket();
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        DiscoveryLog.ReopenFailed(logger, ex);
+                    }
+                }
+
+                socket = reopened;
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-            }
-            finally
-            {
-                await SendAsync(socket, responder.Announcement(goodbye: true), null, CancellationToken.None).ConfigureAwait(false);
-            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
         }
     }
 
-    private async Task RunAsync(IMulticastSocket socket, DnsSdResponder responder, CancellationToken ct)
+    /// <summary>Announces and answers until the socket fails; returns whether it received anything.</summary>
+    private async Task<bool> RunAsync(IMulticastSocket socket, DnsSdResponder responder, CancellationToken ct)
     {
         var receiving = ReceiveLoopAsync(socket, responder, ct);
         await SendAsync(socket, responder.Announcement(), null, ct).ConfigureAwait(false);
         await Task.Delay(AnnounceInterval, time, ct).ConfigureAwait(false);
         await SendAsync(socket, responder.Announcement(), null, ct).ConfigureAwait(false);
-        await receiving.ConfigureAwait(false);
+        return await receiving.ConfigureAwait(false);
     }
 
-    private async Task ReceiveLoopAsync(IMulticastSocket socket, DnsSdResponder responder, CancellationToken ct)
+    private async Task<bool> ReceiveLoopAsync(IMulticastSocket socket, DnsSdResponder responder, CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        var received = false;
+        while (true)
         {
+            ct.ThrowIfCancellationRequested();
             byte[] datagram;
             IPEndPoint from;
             try
             {
                 (datagram, from) = await socket.ReceiveAsync(ct).ConfigureAwait(false);
             }
-            catch (System.Net.Sockets.SocketException ex) when (ex.SocketErrorCode == System.Net.Sockets.SocketError.ConnectionReset)
+            catch (SocketException ex) when (ex.SocketErrorCode is SocketError.ConnectionReset or SocketError.MessageSize)
             {
-                // Windows reports the ICMP "port unreachable" of an earlier unicast answer on the next receive.
+                // Windows reports the ICMP "port unreachable" of an earlier unicast answer, or an over-long datagram, this way.
                 continue;
             }
-            catch (System.Net.Sockets.SocketException ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Discovery is optional: it stops, the node does not (an unhandled exception would stop the host).
                 DiscoveryLog.ReceiveFailed(logger, ex);
-                return;
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
+                return received;
             }
 
-            Message query;
+            received = true;
             try
             {
-                query = (Message)new Message().Read(datagram);
+                await AnswerAsync(socket, responder, datagram, from, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or NotSupportedException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                continue;
+                // Anyone can send: whatever fails on a datagram costs that datagram only.
+                DiscoveryLog.DatagramFailed(logger, ex);
             }
+        }
+    }
 
-            if (responder.Answer(query) is not { } response)
-            {
-                continue;
-            }
+    private async Task AnswerAsync(IMulticastSocket socket, DnsSdResponder responder, byte[] datagram, IPEndPoint from, CancellationToken ct)
+    {
+        if (DnsSdQuery.Read(datagram) is not { } query || responder.Answer(query) is not { } response)
+        {
+            return;
+        }
 
-            if (from.Port != UdpMulticastSocket.Port)
-            {
-                // Legacy unicast query (RFC 6762 §6.7): answered to the querier with its id and questions.
-                response.Id = query.Id;
-                response.Questions.AddRange(query.Questions);
-                await SendAsync(socket, response, from, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                await SendAsync(socket, response, null, ct).ConfigureAwait(false);
-            }
+        if (from.Port != UdpMulticastSocket.Port)
+        {
+            // Legacy unicast query (RFC 6762 §6.7): answered to the querier with its id and questions.
+            response.Id = query.Id;
+            response.Questions.AddRange(query.Questions);
+            await SendAsync(socket, response, from, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await SendAsync(socket, response, null, ct).ConfigureAwait(false);
         }
     }
 
@@ -172,7 +212,7 @@ internal sealed class DnsSdAdvertiser(
         {
             await socket.SendAsync(message.ToByteArray(), to, ct).ConfigureAwait(false);
         }
-        catch (System.Net.Sockets.SocketException ex)
+        catch (SocketException ex)
         {
             DiscoveryLog.SendFailed(logger, ex);
         }
@@ -213,6 +253,12 @@ internal static partial class DiscoveryLog
     [LoggerMessage(EventId = 2033, Level = LogLevel.Debug, Message = "Site discovery: a multicast DNS answer could not be sent")]
     public static partial void SendFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = 2034, Level = LogLevel.Warning, Message = "Site discovery stopped: the multicast DNS socket cannot receive")]
+    [LoggerMessage(EventId = 2034, Level = LogLevel.Warning, Message = "Site discovery: the multicast DNS socket cannot receive; it is opened again")]
     public static partial void ReceiveFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2035, Level = LogLevel.Debug, Message = "Site discovery: the multicast DNS socket cannot be opened again yet")]
+    public static partial void ReopenFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2036, Level = LogLevel.Debug, Message = "Site discovery: a datagram could not be handled")]
+    public static partial void DatagramFailed(ILogger logger, Exception exception);
 }

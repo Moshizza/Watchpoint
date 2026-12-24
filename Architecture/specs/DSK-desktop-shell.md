@@ -291,8 +291,11 @@ interface WatchpointDesktopBridge {
   answered to the querier. Two announcements one second apart once the server listens, goodbye (TTL 0) on stop. Main
   port: the first HTTPS server address, else HTTP; a node listening on loopback only is not advertised (log 2032).
   `Discovery:Enabled` default true, false when `DOTNET_RUNNING_IN_CONTAINER=true`; a socket that cannot open logs
-  2031 and the node runs on; a receive failure stops discovery only (log 2034; Windows `ConnectionReset` after a
-  unicast answer is ignored) — an exception must never leave the background service, which would stop the host.
+  2031 and the node runs on. After a receive failure (log 2034) the socket is closed and opened again, after 1 s and then
+  twice as long each time up to 5 min (Windows `ConnectionReset` after a unicast answer and `MessageSize` keep the
+  socket). Anyone on the network can send: only the question section of a query is decoded, after a check (at most 128
+  questions, names at most 255 bytes, compression only backwards), and a datagram that cannot be handled costs only
+  itself. An exception must never leave the background service, which would stop the host.
 - **Shell.** `main/discovery/MdnsBrowser.ts` (`browseSites`) over `bonjour-service`, local-only channel
   `wp:profiles.discover`; one entry per URL `https://<host>[:port]` (host name, else first IPv4 address; `http` when
   TXT `tls=0`), sorted by site name; sites already in a profile are not offered. "Add this site" fills the address

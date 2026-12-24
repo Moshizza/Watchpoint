@@ -126,10 +126,13 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-alkaid` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-tania` | Mohcine (Moshizza) | 2026-12-23 |
 | `claude-phecda` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-gienah` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-algol` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-markab` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-sadr` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-sabik` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -177,6 +180,7 @@ spec that must exist and pass.
 | T0.22 | Priority — `TypeCatalog.Get` cannot resolve an unregistered type from its DB copy: `MOD-U-015`'s "after unregister, `Get` works" clause is written in the spec's test table but was never actually asserted in the test (found incidentally by claude-ezza5 while fixing T0.21) | MOD §5.1, §12 (MOD-U-015) | — | fix MOD-U-015 to actually assert `Get` resolves post-unregister; regression test for the resolution bug itself | [#306](https://github.com/Moshizza/Watchpoint/issues/306) | claude-ezza3/T0.22-typecatalog-get-unregistered | done |
 | T0.23 | Priority — CI in 8 minutes or less: build once, run `Watchpoint.IntegrationTests` and the E2E scenarios in shards balanced by measured time, contract tests in their own job, a check that the shards together run every test, cached downloads, heavy jobs skipped for documentation-only changes; `ci-ok` stays the one required check | README §10, TST | T0.02 | (fix) shard completeness check; every existing test still runs | [#355](https://github.com/Moshizza/Watchpoint/issues/355) | claude-ezza5/T0.23-ci-under-8-minutes | done |
 | T0.24 | (fix) The E2E job fails now and then because one of its fixed ports is already in use: the three ports of the E2E stack lie in the range Linux uses for outgoing connections | tests/e2e-scenarios §1 | T0.23 | (fix) port check in `tools/ci/test_ci.py` | [#376](https://github.com/Moshizza/Watchpoint/issues/376) | claude-ezza5/T0.24-e2e-fixed-ports | in review |
+| T0.25 | (fix) A file rename can end the node process on Windows: the framework file watcher under `watchpoint.json` throws on a thread-pool thread; watch the file ourselves, and re-arm the package folder watcher after an error | HST §4, IRT §4.1 | — | HST-U-052…054, IRT-U-083 | [#405](https://github.com/Moshizza/Watchpoint/issues/405) | claude-atria/T0.25-file-watcher-crash | done |
 
 
 ### M1 — First device on screen
@@ -234,6 +238,7 @@ spec that must exist and pass.
 | T1.25c | Priority — the X-UIC-API-C-001 GET sweep (`tests/ui/contract/api.contract.ts`, from T1.25b) calls T3.07's OIDC redirect endpoints (`/api/v1/auth/oidc/{providerId}/start`, `/api/v1/auth/oidc/callback`) as if they were plain JSON GETs; they correctly 404/401 without a real OIDC flow, failing X-UIC-API-C-001 on every PR and on `main` itself (found by claude-ezza3 while working T0.22) | tests/integration-matrix §2 (X-UIC-API-C-001) | T1.25b, T3.07 | exclude both OIDC redirect endpoints from the GET sweep; X-UIC-API-C-001 and X-UIC-API-C-003 green on CI | [#313](https://github.com/Moshizza/Watchpoint/issues/313) | claude-ezza3/T1.25c-oidc-redirects-get-sweep | done |
 | T1.25d | Priority (fix) — E-003/E-004: values not shown as stale after a lost connection, device page empty after a restart (fails now and then in CI, on `main` too) | STA §4, §6.1, §6.5; API §8.4–§8.6; tests/e2e-scenarios §2 (E-003, E-004) | T1.25 | STA-U-057, API-U-061…API-U-063, UIC-U-063, UIO-U-097…UIO-U-099, E-003, E-004 | [#285](https://github.com/Moshizza/Watchpoint/issues/285) | claude-merak/T1.25d-stale-after-connection-loss | done |
 | T1.25e | Priority (fix) — live alarms and other topics can lose an update: `alarms`, `connections`, `hosts`, `jobs` and `system` take the sequence of a delta first and queue it afterwards, so a delta can be overtaken and ignored by the client (found by claude-merak in T1.25d, by reading). `alarms` also sends the "removed" deltas of a filter change under the current sequence. Number and queue in one step, as `LiveSequence` of the Commands module does (move it next to `ILiveTopic` to share it) | API §8.4, §8.5 | T1.25d | per topic: concurrent changes reach the client in sequence order | [#361](https://github.com/Moshizza/Watchpoint/issues/361) | — | todo |
+| T1.25f | Priority (fix) — #379: the device list, context panel and alarm details do not mark values stale while the live connection is lost; #380: locations, servers, device links, device list and last events stay on screen after a refetch is refused. Also: alarm details re-read the alarm after every render | UIO §5, §6.1 | T1.25d | UIO-U-100…UIO-U-103 | [#379](https://github.com/Moshizza/Watchpoint/issues/379), [#380](https://github.com/Moshizza/Watchpoint/issues/380) | claude-gienah/T1.25f-stale-and-refused-data | done |
 
 ### M2 — Act and react
 
@@ -307,6 +312,7 @@ spec that must exist and pass.
 | T4.05 | Modbus TCP connector with mapping templates | C-MODBUS | T4.03 | MODB-U-001…MODB-U-030, MODB-I-004, MODB-I-005, conformance (MODB-I-001, -003, -006 redone in T4.05c; MODB-I-002 in T1.17b) | [#74](https://github.com/Moshizza/Watchpoint/issues/74) | jules-4/T4.05-modbus-tcp-connector-275718167346246961 | done |
 | T4.05c | Modbus integration tests to spec: MODB-I-001 (3 units, 200 points, polling), MODB-I-003 (server restart/reset, qualities, recovery), MODB-I-006 (50 units × 100 registers load benchmark); the T4.05 versions test other things | C-MODBUS §tests | T4.05 | MODB-I-001, MODB-I-003, MODB-I-006 | — | claude-achernar/T4.05c-modbus-integration-tests | done |
 | T4.05e | (fix) The SNMP connector tests can hang forever or fail now and then: SNMP-U-010, SNMP-U-018, INT-C-013, INT-C-016; same for MODB-I-003 | C-SNMP §6.2, C-MODBUS §tests, INT §6 | T4.05c, T4.07 | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024, SNMP-C, MODB-I-003 | [#370](https://github.com/Moshizza/Watchpoint/issues/370) | claude-algol/T4.05e-snmp-tests-hang | done |
+| T4.05f | (fix) Network input: the mDNS loop can end, the trap log can be flooded, a Modbus timeout on the test clock can wait for ever, lengths inside encrypted SNMPv3 | C-SNMP §6, C-MODBUS, HST | T4.05e | DSK-U-028, SNMP-U-014, MODB-U-032 | [#391](https://github.com/Moshizza/Watchpoint/issues/391) | claude-sabik/T4.05f-network-input | done |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
 | T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | — | todo |
 | T4.07 | SNMP connector (polling, traps, MIB import, inbound UDP contract) | C-SNMP | T4.03 | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance | [#76](https://github.com/Moshizza/Watchpoint/issues/76) | claude-ezza5/T4.07-snmp-connector | done |
