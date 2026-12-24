@@ -158,7 +158,9 @@
       "privacy": {
         "personalDataViewed": "Données personnelles consultées",
         "personalDataPurged": "Données personnelles de l’historique purgées",
+        "subjectSearched": "Données d’une personne recherchées",
         "subjectExported": "Données d’une personne exportées",
+        "subjectEraseRequested": "Effacement des données d’une personne demandé",
         "subjectErased": "Données d’une personne effacées",
         "eventsExported": "Événements exportés"
       },
@@ -954,6 +956,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "Historique (30 derniers jours)",
+      "empty": "Aucune alarme fermée ces 30 derniers jours",
+      "closed": "Fermée",
+      "loadMore": "Charger plus"
+    },
     "console": "Console d'alarmes",
     "tab": "Alarmes",
     "loading": "Chargement des alarmes…",

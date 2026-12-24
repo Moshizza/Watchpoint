@@ -158,7 +158,9 @@
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
         "personalDataPurged": "تطهير البيانات الشخصية من السجل",
+        "subjectSearched": "البحث عن بيانات شخص",
         "subjectExported": "تصدير بيانات شخص",
+        "subjectEraseRequested": "طلب محو بيانات شخص",
         "subjectErased": "محو بيانات شخص",
         "eventsExported": "تصدير الأحداث"
       },
@@ -954,6 +956,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "السجل (آخر 30 يومًا)",
+      "empty": "لا توجد إنذارات مغلقة في آخر 30 يومًا",
+      "closed": "وقت الإغلاق",
+      "loadMore": "تحميل المزيد"
+    },
     "console": "وحدة الإنذارات",
     "tab": "الإنذارات",
     "loading": "جارٍ تحميل الإنذارات…",

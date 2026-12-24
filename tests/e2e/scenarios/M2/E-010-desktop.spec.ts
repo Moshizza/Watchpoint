@@ -12,8 +12,6 @@ import {
   ApiDriver,
   deadline,
   grantOperator,
-  issues,
-  knownIssue,
   launchDesktop,
   openDevice,
   openLocation,
@@ -125,11 +123,12 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   await expect(entries.nth(1)).toContainText('Operator');
   await expect(entries.nth(1)).not.toContainText(operator.id);
   await expect(entries.nth(2)).toContainText((await admin.user(adminLogin)).displayName);
-  // From the device page → Alarms: the tab lists open alarms only, so the closed alarm's history is not reachable.
-  if (knownIssue(issues.deviceAlarmHistory)) {
-    await openLocation(page, ['HQ', 'Building A', 'Floor 0']);
-    await openDevice(page, 'Door 0001');
-    await page.getByRole('tab', { name: 'Alarms' }).click();
-    await expect(page.getByTestId('device-alarms').getByTestId('alarm-row')).toHaveAttribute('data-alarm', id);
-  }
+  // From the device page → Alarms: the closed alarm is in the device's history, and opens with its timeline.
+  await openLocation(page, ['HQ', 'Building A', 'Floor 0']);
+  await openDevice(page, 'Door 0001');
+  await page.getByRole('tab', { name: 'Alarms' }).click();
+  const past = page.getByTestId('device-alarms').locator(`[data-testid="past-alarm-row"][data-alarm="${id}"]`);
+  await expect(past).toBeVisible();
+  await past.getByTestId('past-alarm-open').click();
+  await expect(page.getByTestId('alarm-details')).toHaveAttribute('data-alarm', id);
 });

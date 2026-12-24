@@ -150,7 +150,7 @@ public static class RegistryEndpoints
     }
 
     private static async Task<IResult> PatchDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry, [FromServices] IRegistryWriter writer,
-        [FromServices] IRegistryQuickEditRouter? router = null)
+        [FromServices] IRegistryQuickEditRouter? router = null, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -186,7 +186,13 @@ public static class RegistryEndpoints
             }
         }
 
-        var applied = await writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.PatchDevice(deviceId, patch, http.ExpectedVersion())]),
+        var batch = new RegistryChangeBatch([new RegistryChange.PatchDevice(deviceId, patch, http.ExpectedVersion())]);
+        if (authorizer?.MayApply(user.UserId, batch) == false)
+        {
+            return HttpResults.Problem(ForbiddenThere);
+        }
+
+        var applied = await writer.ApplyAsync(batch,
             new ChangeContext(user.UserId, "api", null, null), http.RequestAborted).ConfigureAwait(false);
         if (!applied.IsSuccess)
         {
@@ -196,7 +202,7 @@ public static class RegistryEndpoints
         return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
     }
 
-    private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer)
+    private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -208,6 +214,11 @@ public static class RegistryEndpoints
         if (!batch.TryGetValue(out var changes, out var error))
         {
             return HttpResults.Problem(error);
+        }
+
+        if (authorizer?.MayApply(http.CurrentUser().UserId, changes) == false)
+        {
+            return HttpResults.Problem(ForbiddenThere);
         }
 
         var comment = body.RootElement.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
@@ -412,15 +423,35 @@ public static class RegistryEndpoints
         return HttpResults.From(imported);
     }
 
-    private static async Task<IResult> IgnoreAsync(Guid id, IgnoreBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler)
+    private static async Task<IResult> IgnoreAsync(Guid id, IgnoreBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler, [FromServices] IRegistryReader registry,
+        [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         if (body.NativeIds is not { Count: > 0 } ids)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/nativeIds", CommonErrorCodes.ValueRequired)]));
         }
 
+        if (authorizer is not null)
+        {
+            // A discovered device has no place yet: it is where its server is.
+            var connection = ConnectionId.From(id);
+            var servers = registry.QueryServers(new ServerQuery(ConnectionId: connection), new Kernel.Paging.PageRequest(1000)).Items
+                .ToDictionary(s => s.NativeId, s => s.LocationId, StringComparer.Ordinal);
+            var asked = ids.ToHashSet(StringComparer.Ordinal);
+            foreach (var item in (await reconciler.GetDiscoveredAsync(connection, null, http.RequestAborted).ConfigureAwait(false)).Where(i => asked.Contains(i.NativeId)))
+            {
+                if (!authorizer.MayWriteAt(http.CurrentUser().UserId, servers.TryGetValue(item.ServerNativeId, out var at) ? at : null))
+                {
+                    return HttpResults.Problem(ForbiddenThere);
+                }
+            }
+        }
+
         return HttpResults.From(await reconciler.SetIgnoredAsync(ConnectionId.From(id), ids, body.Ignored ?? true, http.RequestAborted).ConfigureAwait(false));
     }
+
+    /// <summary>The same answer for an object elsewhere and for one that does not exist.</summary>
+    private static Error ForbiddenThere => CommonErrors.Forbidden(PermissionCode.FromTrusted(EditPermission));
 
     private static Error? Merge(Result<DeviceQuery> a, Result<PagingParameters> b)
     {
