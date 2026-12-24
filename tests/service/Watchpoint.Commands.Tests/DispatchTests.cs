@@ -1,4 +1,5 @@
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.Integration.Abstractions.Model;
@@ -20,6 +21,8 @@ namespace Watchpoint.Commands.Tests;
 public sealed class DispatchTests : IAsyncDisposable
 {
     private readonly CommandsHarness _h = new(dispatch: true);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public ValueTask DisposeAsync() => _h.DisposeAsync();
 
@@ -125,6 +128,67 @@ public sealed class DispatchTests : IAsyncDisposable
         Nudge();
         await UntilCallsAsync(2);
         CalledIds()[1].ShouldBe(id);
+    }
+
+    [Fact]
+    public async Task CMD_U_086_A_queued_command_is_not_sent_when_its_requester_lost_the_right()
+    {
+        var notBefore = _h.Time.GetUtcNow().AddSeconds(30);
+        var id = (await _h.AcceptAsync(_h.Request(notBefore: notBefore))).Id;
+        _h.Authorizer.Allowed.Remove(_h.Operator);
+
+        _h.Time.Advance(TimeSpan.FromSeconds(30));
+        Nudge();
+
+        var command = await UntilStateAsync(id, CommandState.Rejected);
+        command.Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
+        command.CompletedAt.ShouldNotBeNull();
+        _h.Channel.Calls.ShouldBeEmpty();
+        await Eventually.UntilAsync(() => !_h.Audit.Records.IsEmpty, TimeSpan.FromSeconds(5), "the refusal is in the audit", ct: Ct);
+        var audited = _h.Audit.Records.ShouldHaveSingleItem();
+        audited.Action.Value.ShouldBe("commands.rejected");
+        audited.Outcome.ShouldBe(AuditOutcome.Denied);
+        audited.CorrelationId.ShouldBe(id.Value);
+
+        // The device is free again.
+        _h.Authorizer.Allowed[_h.Operator] = CommandConstraints.None;
+        var next = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+        CalledIds().ShouldBe([next]);
+    }
+
+    [Fact]
+    public async Task CMD_U_087_An_approved_command_is_not_sent_when_its_approver_lost_the_right()
+    {
+        _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);
+        var notBefore = _h.Time.GetUtcNow().AddSeconds(30);
+        var (kept, lost) = ((await _h.AcceptAsync(_h.Request(target: Door(2), notBefore: notBefore))).Id, (await _h.AcceptAsync(_h.Request(notBefore: notBefore))).Id);
+        var colleague = UserId.New();
+        _h.Authorizer.Approvers.Add(colleague);
+        (await _h.Service.ApproveAsync(kept, _h.Supervisor, _h.Session, Ct)).ShouldBeSuccess();
+        (await _h.Service.ApproveAsync(lost, colleague, _h.Session, Ct)).ShouldBeSuccess();
+        _h.Authorizer.Approvers.Remove(colleague);
+
+        _h.Time.Advance(TimeSpan.FromSeconds(30));
+        Nudge();
+
+        (await UntilStateAsync(lost, CommandState.Rejected)).Failure!.MessageKey.ShouldBe("errors.commands.approver_right_lost");
+        await UntilCallsAsync(1);
+        CalledIds().ShouldBe([kept]);
+    }
+
+    [Fact]
+    public async Task CMD_U_088_The_right_is_looked_up_for_the_time_of_the_request()
+    {
+        var requested = _h.Time.GetUtcNow();
+        await _h.AcceptAsync(_h.Request(notBefore: requested.AddSeconds(30)));
+
+        _h.Time.Advance(TimeSpan.FromSeconds(30));
+        Nudge();
+        await UntilCallsAsync(1);
+
+        _h.Authorizer.Calls.ShouldBe(2);
+        _h.Authorizer.DecidedFor.ShouldBe(requested, TimeSpan.FromSeconds(1)); // so a schedule that ended meanwhile does not stop it
     }
 
     [Fact]

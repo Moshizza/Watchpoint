@@ -31,7 +31,8 @@ internal sealed class CommandService(
     TimeProvider time,
     CommandMetrics metrics,
     Groups.GroupCommandCoordinator groups,
-    Groups.GroupClientKeys groupKeys) : ICommandService
+    Groups.GroupClientKeys groupKeys,
+    CommandRights rights) : ICommandService
 {
     private const int ListCursorVersion = 1;
 
@@ -477,7 +478,8 @@ internal sealed class CommandService(
         }
 
         var partition = Partitioning.Of(known.Target);
-        return await partitions.RunAsync(partition, emitter =>
+        Error? lost = null;
+        var decided = await partitions.RunAsync(partition, emitter =>
         {
             var command = processor.Find(partition, id);
             if (command is not { State: CommandState.AwaitingApproval, Approval: { } approval })
@@ -500,10 +502,24 @@ internal sealed class CommandService(
                 return CommonErrors.Forbidden(PermissionCode.FromTrusted("commands.approve"));
             }
 
+            if (approve && rights.RefusalOf(command) is { } refusal)
+            {
+                // Nobody can approve it any more: it ends here, and the approver is told why.
+                lost = refusal;
+                emitter.Emit(codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(id, CommandRecordCodec.ToRecord(refusal)), emitter.Now));
+                return refusal;
+            }
+
             var kind = approve ? CommandRecordKinds.Approved : CommandRecordKinds.ApprovalRejected;
             emitter.Emit(codec.Envelope(kind, command, new CommandApprovalBody(id, approver, reason), emitter.Now));
             return Result.Success();
         }, ct).ConfigureAwait(false);
+        if (lost is not null)
+        {
+            await rights.AuditAsync(known, lost, ct).ConfigureAwait(false);
+        }
+
+        return decided;
     }
 
     /// <summary>The group coordinator follows the children the processor applies (CMD §10).</summary>

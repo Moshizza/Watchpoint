@@ -389,7 +389,14 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         var partition = Partitioning.Of(queued.Target);
         try
         {
-            return await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter), ct).ConfigureAwait(false);
+            Error? refusal = null;
+            var begun = await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter, out refusal), ct).ConfigureAwait(false);
+            if (refusal is not null)
+            {
+                await _s.Rights.AuditAsync(queued, refusal, ct).ConfigureAwait(false);
+            }
+
+            return begun;
         }
         catch (PipelineException ex) when (IsHandedOver(ex))
         {
@@ -490,8 +497,9 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         (CommandRecordKinds.Failed, new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.InternalError, CommandErrors.ConnectorFailed())));
 
     /// <summary>On the partition: re-reads the command, then expires it, fails it (target gone) or appends <c>command.dispatched</c>.</summary>
-    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter)
+    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter, out Error? refusal)
     {
+        refusal = null;
         if (_s.Processor.Find(partition, id) is not { State: CommandState.Queued } command)
         {
             return null; // cancelled, expired or already dispatched meanwhile
@@ -508,6 +516,13 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         {
             var failure = DispatchServices.Failure(FailureCategory.InvalidState, CommandErrors.TargetNotFound(command.Target));
             emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Failed, command, new CommandFailedBody(command.Id, failure), now));
+            return null;
+        }
+
+        refusal = _s.Rights.RefusalOf(command);
+        if (refusal is not null)
+        {
+            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(command.Id, CommandRecordCodec.ToRecord(refusal)), now));
             return null;
         }
 
@@ -585,12 +600,15 @@ internal sealed class DispatchServices(
     CommandsOptions options,
     TimeProvider time,
     ILogger<CommandDispatch> logger,
+    CommandRights rights,
     IWorkOwnership? ownership = null)
 {
     /// <summary>Gets the ownership: dispatch carries the connection's lease token (spec CLU §5; none on a single node).</summary>
     public IWorkOwnership Ownership { get; } = ownership ?? new SingleNodeWorkOwnership();
 
     public CommandProcessor Processor => processor;
+
+    public CommandRights Rights => rights;
 
     public ICommandPartitions Partitions => partitions;
 
