@@ -470,6 +470,12 @@ runs without remote hosts.
   timeout) is noticed within about 40 s: the node marks the host `Unavailable` (log 1962), the host starts reconnecting
   and buffers meanwhile (§10).
 
+**Cluster** (T9.02l). A remote host is paired, changed and deleted on the node that gets the request. Every node reads the remote
+hosts and the revoked certificates every 2 s, and before it changes one, as for connections (IRT §7.6): a host paired or renewed
+elsewhere can connect here, one disabled or deleted elsewhere loses its session here and its handshakes are refused. While the
+database cannot be read (IRT log 1871) a node goes on with what it knows: refusing the known hosts would stop the supervision of
+their devices. Isolated hosts belong to one machine and are not followed.
+
 ## 10. Remote hosts: buffering (T4.02)
 
 - `ObservationBuffer` (SQLite WAL in `<hostData>/buffer.db`): every observation batch is written
@@ -639,6 +645,8 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-044 | U | Secrets never written to buffer or host disk |
 | IHO-U-045 | U | Replay order and rate; source times kept; `replayed` flag beyond cutoff; ALM skips raising for flagged events |
 | IHO-U-046 | U | Delete host refused while in use; revokes certificate |
+| IHO-U-061 | U | Two nodes: a remote host paired, renewed, renamed, disabled, deleted on one (T9.02l) | The other follows; disabled or deleted, its session there ends and its certificates are refused |
+| IHO-U-062 | U | A change of a remote host on a node that has not seen the last ones (T9.02l) | Starts from the current rows |
 | IHO-U-047 | U | Remote host service install/uninstall commands (Windows service / systemd unit files generated) |
 | IHO-U-048 | U | Dev-signed packages refused on remote host unless site allows |
 | IHO-U-049 | U | Audit records for pairing, deletion, restart |
@@ -676,5 +684,6 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | T4.01 | §4–§6.1, §11–§14 (isolated parts) | IHO-U-001…IHO-U-011, IHO-U-013, IHO-U-014, IHO-U-016, IHO-U-026, IHO-U-027, IHO-U-030, IHO-I-001 |
 | T4.01b | §5.4, §6.2–§6.4 | IHO-U-015, IHO-U-017…IHO-U-025, IHO-I-002…IHO-I-004, IHO-I-008 |
 | T4.05i | §6.2 | IHO-U-059, IHO-U-060 |
+| T9.02l | §9 (cluster) | IHO-U-061, IHO-U-062 |
 | T4.01c | §5.3 (inbound HTTP), §7 | IHO-U-012, IHO-U-028, IHO-U-029, IHO-I-005…IHO-I-007 |
 | T4.02 | §8–§10 | IHO-U-031…IHO-U-050, IHO-I-009…IHO-I-014, ALM-U-126 |
