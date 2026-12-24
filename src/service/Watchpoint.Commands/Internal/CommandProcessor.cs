@@ -77,13 +77,14 @@ internal sealed class CommandProcessor
                         Track(partition, changed, record.Envelope.Ts, live);
                     }
                 }
-                else if (record.Envelope.Kind == RecordKinds.Property && live is not null && record.Envelope.Dev is { } device
+                else if (record.Envelope.Kind == RecordKinds.Property && record.Envelope.Dev is { } device
                     && Verifier.Watches(partition, device) && _codec.Registry.CanRead(record))
                 {
                     var body = record.BodyAs<PropertyRecordBody>(_codec.Registry);
-                    foreach (var watch in Verifier.TakeMatching(partition, device, body.Path, body.Value))
+                    var seen = Verifier.See(partition, device, body.Path, body.Value);
+                    if (live is not null)
                     {
-                        EmitVerification(store, watch, CommandRecordKinds.Verified, body.Value, live);
+                        seen.ForEach(watch => Verified(partition, watch, body.Value, live));
                     }
                 }
             }
@@ -135,9 +136,13 @@ internal sealed class CommandProcessor
             store.Put(command, command.VerifiedAt ?? command.CompletedAt ?? now);
             _directory.Publish(command);
             Remember(command);
-            if (command is { State: CommandState.Succeeded, Verification: not null })
+            if (command.State == CommandState.Dispatched)
             {
-                Verifier.Register(partition, command, command.CompletedAt ?? now);
+                Verifier.Dispatched(partition, command);
+            }
+            else if (command.State == CommandState.Succeeded)
+            {
+                Verifier.Succeeded(partition, command, command.CompletedAt ?? now);
             }
         }
 
@@ -151,31 +156,42 @@ internal sealed class CommandProcessor
     public void CheckWatchers(ICommandEmitter emitter)
     {
         ArgumentNullException.ThrowIfNull(emitter);
-        var store = _stores[emitter.Partition];
-        foreach (var watch in Verifier.All(emitter.Partition))
+        Verifier.OfSucceeded(emitter.Partition).ForEach(watch => VerifyIfVisible(emitter.Partition, watch, emitter));
+    }
+
+    /// <summary>Verifies a succeeded command whose effect is there now, or was reported since the dispatch and is gone again.</summary>
+    private void VerifyIfVisible(int partition, Verifier.Watch watch, ICommandEmitter emitter)
+    {
+        var current = _state?.Current(watch.Device, watch.Effect.Property);
+        if (Verifier.Matches(watch.Effect, current))
         {
-            var current = _state?.Current(watch.Device, watch.Effect.Property);
-            if (Verifier.Matches(watch.Effect, current))
-            {
-                Verifier.Remove(emitter.Partition, watch.Id, watch.Device);
-                EmitVerification(store, watch, CommandRecordKinds.Verified, current, emitter);
-            }
+            Verified(partition, watch, current, emitter);
         }
+        else if (watch.Seen is { } seen)
+        {
+            Verified(partition, watch, seen, emitter);
+        }
+    }
+
+    private void Verified(int partition, Verifier.Watch watch, Kernel.Values.WpValue? observed, ICommandEmitter emitter)
+    {
+        Verifier.Remove(partition, watch.Id, watch.Device);
+        EmitVerification(_stores[partition], watch, CommandRecordKinds.Verified, observed, emitter);
     }
 
     /// <summary>Verification watchers and group progress after a command changed (CMD §9–§10).</summary>
     private void Track(int partition, Command changed, DateTimeOffset at, ICommandEmitter? live)
     {
-        if (changed is { State: CommandState.Succeeded, Verification: not null })
+        if (changed.State == CommandState.Dispatched)
         {
-            var watch = Verifier.Register(partition, changed, at)!;
-
-            // The effect may already be visible before the result arrived.
-            var current = live is null ? null : _state?.Current(changed.Target, watch.Effect.Property);
-            if (live is not null && Verifier.Matches(watch.Effect, current))
+            Verifier.Dispatched(partition, changed);
+        }
+        else if (changed is { State: CommandState.Succeeded, Verification: not null })
+        {
+            var watch = Verifier.Succeeded(partition, changed, at)!;
+            if (live is not null)
             {
-                Verifier.Remove(partition, changed.Id, changed.Target);
-                EmitVerification(_stores[partition], watch, CommandRecordKinds.Verified, current, live);
+                VerifyIfVisible(partition, watch, live);
             }
         }
         else if (CommandStateMachine.IsTerminal(changed))
@@ -196,7 +212,7 @@ internal sealed class CommandProcessor
             return;
         }
 
-        var after = (long)Math.Max(0, (emitter.Now - watch.SucceededAt).TotalMilliseconds);
+        var after = (long)Math.Max(0, (emitter.Now - (watch.SucceededAt ?? emitter.Now)).TotalMilliseconds);
         emitter.Emit(_codec.Envelope(kind, command, new CommandVerificationBody(command.Id, observed, after), emitter.Now));
     }
 
