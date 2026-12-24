@@ -1,4 +1,5 @@
 using Watchpoint.Health.Contracts;
+using Watchpoint.Storage.Contracts;
 using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
 
 namespace Watchpoint.Health.Internal.Collectors;
@@ -241,9 +242,10 @@ internal sealed class BackupsCollector(IBackupHealthSource? source) : IHealthCol
 
 /// <summary>
 /// Configuration (HLT §5): alarm rules and grants whose calendar does not exist. An error: a rule may not run and a grant does not
-/// apply. The item says how many, not which: who may see them is a matter of their own permissions (log 2356 names them).
+/// apply. The item says how many, not which: who may see them is a matter of their own permissions (log 2356 names them). In a cluster,
+/// also what this node could not read again after another node changed it (STO §7.4): it goes on with an older state.
 /// </summary>
-internal sealed class ConfigurationCollector(ICalendarHealthSource? source) : IHealthCollector
+internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSource? source, IConfigurationRevisions? revisions) : IHealthCollector
 {
     public string Name => "Configuration";
 
@@ -251,18 +253,24 @@ internal sealed class ConfigurationCollector(ICalendarHealthSource? source) : IH
 
     public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {
-        if (source is null)
+        var readings = new List<HealthReading>();
+        if (revisions is { HasOtherNodes: true })
         {
-            return [];
+            var behind = revisions.Behind.Count;
+            readings.Add(new($"configuration.current.{node.Id:N}", Category, Texts.Item("configurationNode", ("node", node.Name)), [],
+                behind > 0 ? HealthStatus.Error : HealthStatus.Ok, behind > 0 ? Texts.Says("configurationBehind", ("parts", behind)) : null,
+                "health.configuration.current", HealthScope.Node));
         }
 
-        var s = await source.SampleAsync(ct).ConfigureAwait(false);
-        var faulty = s.Calendars.Count > 0;
-        return
-        [
-            new("configuration.calendars", Category, Texts.Item("calendars"), [], faulty ? HealthStatus.Error : HealthStatus.Ok,
+        if (source is not null)
+        {
+            var s = await source.SampleAsync(ct).ConfigureAwait(false);
+            var faulty = s.Calendars.Count > 0;
+            readings.Add(new("configuration.calendars", Category, Texts.Item("calendars"), [], faulty ? HealthStatus.Error : HealthStatus.Ok,
                 faulty ? Texts.Says("calendarMissing", ("calendars", string.Join(", ", s.Calendars)), ("rules", s.AlarmRules), ("grants", s.Grants)) : null,
-                "health.configuration.calendars"),
-        ];
+                "health.configuration.calendars"));
+        }
+
+        return readings;
     }
 }

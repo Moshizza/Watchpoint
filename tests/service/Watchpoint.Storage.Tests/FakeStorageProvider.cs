@@ -51,6 +51,15 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
 
     public IAuditStore CreateAuditStore(DatabaseDefinition db) => throw new NotSupportedException();
 
+    /// <summary>The revisions, scripted.</summary>
+    public FakeRevisionStore Revisions { get; } = new();
+
+    public IRevisionStore CreateRevisionStore(DatabaseDefinition db)
+    {
+        Revisions.Events = Events;
+        return Revisions;
+    }
+
     public IMigrationLock CreateMigrationLock(DatabaseDefinition db) => new Lock(this, db.Key);
 
     public Task BootstrapAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores, CancellationToken ct)

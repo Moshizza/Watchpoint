@@ -39,6 +39,9 @@ public static class StorageServiceCollectionExtensions
             return ActivatorUtilities.CreateInstance<InstrumentedStateStore>(sp, inner);
         });
         services.AddHostedService<DatabaseSizePoller>();
+        services.AddSingleton<ConfigurationRevisions>();
+        services.AddSingleton<IConfigurationRevisions>(sp => sp.GetRequiredService<ConfigurationRevisions>());
+        services.AddHostedService(sp => sp.GetRequiredService<ConfigurationRevisions>());
         services.AddHealthChecks().AddCheck<StorageHealthCheck>(HealthCheckName, tags: ["ready"]);
         return services;
     }

@@ -48,7 +48,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
 
-    /// <summary>Loads every stored rule and override into the engine (start-up).</summary>
+    /// <summary>Loads every stored rule and override into the engine (start-up, and when another node changed them).</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The rules that did not compile (they stay stored, but do not run).</returns>
     public async Task<IReadOnlyList<(AlarmRuleId Rule, IReadOnlyList<AlarmRuleProblem> Problems)>> LoadAsync(CancellationToken ct)
@@ -56,8 +56,10 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _all = (await store.ListRulesAsync(ct).ConfigureAwait(false)).ToImmutableDictionary(r => r.Id);
+            // Both read before either is in force: a read that fails changes nothing.
+            var stored = (await store.ListRulesAsync(ct).ConfigureAwait(false)).ToImmutableDictionary(r => r.Id);
             _overrides = [.. await store.ListOverridesAsync(ct).ConfigureAwait(false)];
+            _all = stored;
             return Rebuild();
         }
         finally

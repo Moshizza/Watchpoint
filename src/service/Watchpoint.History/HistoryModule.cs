@@ -71,6 +71,15 @@ public static class HistoryModule
         services.AddSingleton<HistoryConfigDocuments>();
         services.AddSingleton<IConfigModuleDocuments>(sp => sp.GetRequiredService<HistoryConfigDocuments>());
         services.AddSingleton<IConfigApplier, HistoryConfigApplier>();
+
+        // The service reads both at once, and again until it succeeds.
+        services.AddConfigurationPart(ConfigurationParts.History, (sp, _) =>
+        {
+            var signal = sp.GetRequiredService<HistoryConfigSignal>();
+            signal.PoliciesChanged();
+            signal.RetentionChanged();
+            return Task.CompletedTask;
+        });
         return services;
     }
 
