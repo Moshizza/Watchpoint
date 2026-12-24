@@ -186,6 +186,9 @@ connection upgrades follow IRT §11 canary/rollback).
   re-host request prepared), or restore wizard in the desktop client for configuration-only
   restores.
 - HLT reports last backup age and failures; backup failures produce system events.
+- A restored or lost **event log** is recognised by the node (STA §8.4, T9.02k): stored positions that are not in it are reset, the
+  operator gets `eventLog.recordsLost`, and what was written after the snapshots is gone. A restore of the database alone, older than the
+  log, is an ordinary replay while the log still holds the records.
 
 ## 10. `wpctl` (T11.05)
 

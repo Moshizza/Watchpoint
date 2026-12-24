@@ -123,7 +123,18 @@ internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISyste
     {
         ArgumentNullException.ThrowIfNull(items);
         var item = items.FirstOrDefault(i => i.Kind == ItemKind);
-        var system = item is null ? 0 : JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>())?.System ?? 0;
-        return new(checkpoint, system);
+        var stored = item is null ? null : JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>());
+        return new(checkpoint, stored?.System ?? 0, stored?.SystemStream);
+    }
+
+    /// <inheritdoc />
+    public void GoOn(int partition, SnapshotPosition position, bool reset)
+    {
+        var evaluator = evaluators.For(partition);
+        evaluator.SystemStream = position.SystemStream;
+        if (reset)
+        {
+            evaluator.SystemSequence = position.System;
+        }
     }
 }

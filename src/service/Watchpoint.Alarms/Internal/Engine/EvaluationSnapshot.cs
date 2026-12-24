@@ -7,9 +7,10 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <param name="Open">The (rule, source) pairs with an open event alarm.</param>
 /// <param name="Pending">The event alarms waiting for their start delay.</param>
 /// <param name="Watch">The (rule, device) pairs of time-dependent rules re-evaluated on ticks.</param>
+/// <param name="SystemStream">Which <c>WP_SYS</c> stream <c>System</c> belongs to.</param>
 /// <param name="System">The sequence of the last <c>WP_SYS</c> record applied to the partition (system rules).</param>
 internal sealed record EvaluationSnapshot(IReadOnlyList<StateSnapshot> States, IReadOnlyList<CountSnapshot> Counts, IReadOnlyList<SequenceSnapshot> Sequences, IReadOnlyList<KeySnapshot> Open,
-    IReadOnlyList<PendingSnapshot>? Pending = null, IReadOnlyList<KeySnapshot>? Watch = null, long System = 0);
+    IReadOnlyList<PendingSnapshot>? Pending = null, IReadOnlyList<KeySnapshot>? Watch = null, long System = 0, long? SystemStream = null);
 
 /// <summary>A delay state.</summary>
 /// <param name="Rule">The rule.</param>

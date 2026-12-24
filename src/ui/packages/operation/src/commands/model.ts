@@ -102,6 +102,17 @@ export interface AvailableCommand {
   requiresStepUp: boolean;
   requiresApproval: boolean;
   batchable: boolean;
+  /** What an argument value that raises the risk requires (CMD §5 step 5); the server checks again. */
+  byArgument?: ArgumentRequirement[];
+}
+
+export interface ArgumentRequirement {
+  argument: string;
+  value: string;
+  effectiveRisk: Risk;
+  requiresReason: boolean;
+  requiresStepUp: boolean;
+  requiresApproval: boolean;
 }
 
 /** The answer of `POST /api/v1/commands`. */

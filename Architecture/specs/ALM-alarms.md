@@ -460,6 +460,10 @@ The stored snapshot of a gained partition is loaded first (STA §8.3) and can be
 replay of `WP_SYS` normally skips records this node wrote, because their effect is in memory; after a load it is not, so the ids of the
 partition are forgotten and its records are applied. A load during a replay starts the replay of that partition again.
 
+**A lost or restored stream** (T9.02k, STA §8.4). The stored evaluation state also has the `WP_SYS` stream its sequence belongs to. When
+the position is not in the stream, both sequences go to the new one, so no system event is skipped; alarms stay as stored, and the
+`alarm.*` records of the new stream are followed as in every replay, so what they record is not raised again.
+
 **Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
 partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
