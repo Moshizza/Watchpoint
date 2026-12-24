@@ -110,6 +110,12 @@ export interface DraftDiffEntry {
   changes: DiffChange[];
 }
 
+/** The changes of a draft the reader may see, and how many an approver may not (CFG §6.1). */
+export interface DraftDiff {
+  items: DraftDiffEntry[];
+  hiddenEntries?: number;
+}
+
 export interface VersionInfo {
   version: number;
   publishedAt: string;
@@ -191,7 +197,7 @@ export function configApi(api: ApiClient) {
       }),
     getObject: (draftId: string, ref: ObjectRef) =>
       call<DraftObject>('GET', `${drafts}/${enc(draftId)}/objects/${enc(ref.type)}/${enc(ref.id)}`),
-    diff: (draftId: string) => call<{ items: DraftDiffEntry[] }>('GET', `${drafts}/${enc(draftId)}/diff`),
+    diff: (draftId: string) => call<DraftDiff>('GET', `${drafts}/${enc(draftId)}/diff`),
     validate: (draftId: string): Promise<ApiAnswer<Draft | JobAccepted>> =>
       api.send<Draft | JobAccepted>('POST', `${drafts}/${enc(draftId)}/validate`),
     publish: (draft: Pick<Draft, 'id' | 'version'>, body: { comment?: string; publishAt?: string }) =>

@@ -51,6 +51,11 @@ export interface LiveClient {
    * Zero unless the server has a fault.
    */
   readonly outOfOrderResyncs: number;
+  /**
+   * Calls `listener` once after the server says the user's rights changed, however many open lists it says it for
+   * (API §8.6), so that what was read over REST is read again. Returns the way to stop.
+   */
+  onRightsChanged?(listener: () => void): () => void;
 }
 
 interface WireError {
@@ -128,6 +133,8 @@ const renewalFraction = 0.8;
 const healQuietMs = 60_000;
 /** The `Resync` reason, and the code of a refused `Subscribe`, when the right to view a topic is lost (API §8.6). */
 export const accessEndedReason = 'common.forbidden';
+/** The server sends one `Resync` per open list; they arrive together. */
+const rightsCoalesceMs = 250;
 const fatalClosings: ReadonlySet<string> = new Set(['sessionRevoked', 'maintenance']);
 
 function toApiError(error: WireError): ApiError {
@@ -152,6 +159,15 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   let renewal: ReturnType<typeof setTimeout> | undefined;
   let reconnecting = false;
   let outOfOrderResyncs = 0;
+  const rightsListeners = new Set<() => void>();
+  let rightsTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const rightsChanged = () => {
+    rightsTimer ??= setTimeout(() => {
+      rightsTimer = undefined;
+      rightsListeners.forEach((listener) => listener());
+    }, rightsCoalesceMs);
+  };
 
   const setStatus = (next: LiveStatus) => {
     if (status !== next) {
@@ -362,6 +378,9 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     });
     hub.on('Resync', (message) => {
       const wireMessage = message as ResyncWire;
+      if (wireMessage.Reason === 'rightsChanged' || wireMessage.Reason === accessEndedReason) {
+        rightsChanged();
+      }
       const entry = entries.get(wireMessage.SubscriptionId);
       if (entry === undefined || entry.closed) {
         return;
@@ -457,6 +476,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     async stop() {
       stopped = true;
       clearTimeout(renewal);
+      clearTimeout(rightsTimer);
+      rightsTimer = undefined;
       setStatus('disconnected');
       await connection?.stop();
     },
@@ -518,6 +539,10 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     },
     get outOfOrderResyncs() {
       return outOfOrderResyncs;
+    },
+    onRightsChanged(listener: () => void) {
+      rightsListeners.add(listener);
+      return () => void rightsListeners.delete(listener);
     },
   };
 }

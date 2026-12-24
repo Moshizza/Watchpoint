@@ -187,12 +187,13 @@ export function registryApi(api: ApiClient) {
       get<{ attributes?: unknown }>(`/api/v1/types/${enc(type.id)}/versions/${enc(String(type.version))}`),
     patchDevice: (id: string, patch: Record<string, unknown>, version: number): Promise<ApiAnswer> =>
       api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
-    links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links`),
-    locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}`),
-    location: (id: string) => get<LocationRecord>(`/api/v1/locations/${enc(id)}`),
-    tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}`),
-    tagFamilies: () => get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}`),
-    servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}`),
+    links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links?view=configuration`),
+    locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}&view=configuration`),
+    location: (id: string) => get<LocationRecord>(`/api/v1/locations/${enc(id)}?view=configuration`),
+    tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}&view=configuration`),
+    tagFamilies: () =>
+      get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}&view=configuration`),
+    servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}&view=configuration`),
     exportTable: (type: string, format: TableFormat, culture: string): Promise<DownloadedFile> =>
       api.download('GET', `/api/v1/config/tables/${enc(type)}?format=${format}&culture=${enc(culture)}`),
     importTable: async (type: string, format: TableFormat, file: Blob, dryRun: boolean) =>

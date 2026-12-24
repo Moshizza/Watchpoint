@@ -136,6 +136,7 @@
       "orphaned": "Device {deviceId} is no longer reported by its system."
     },
     "not_supported": "This device does not support the command {path}.",
+    "key_reused": "This request key was already used for another command; send the command again with a new key.",
     "outside_schedule": "You may not run this command at this time.",
     "client_kind_not_allowed": "This command cannot be run from this client ({clientKind}).",
     "reason": {

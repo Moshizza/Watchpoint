@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Api.Contracts.Live;
@@ -57,7 +58,9 @@ public static class ConfigurationModule
             sp.GetRequiredService<IConfigObjectTypeRegistry>(),
             sp.GetRequiredService<IConfigurationAuthorizer>(),
             sp.GetRequiredService<IApprovalPolicy>(),
-            sp.GetService<IPublishService>()));
+            sp.GetService<IPublishService>(),
+            sp.GetRequiredService<ILogger<QuickEdit>>(),
+            sp.GetService<IConfigAudit>()));
         return services;
     }
 
@@ -79,6 +82,8 @@ public static class ConfigurationModule
         services.TryAddSingleton<IConfigurationAuthorizer, FallbackConfigurationAuthorizer>();
         services.TryAddSingleton<IPublishStore, PostgresPublishStore>();
         services.TryAddSingleton<IConfigPublishedSink, LogConfigPublishedSink>();
+        services.AddLoggingAuditSink(); // AUD replaces it
+        services.TryAddSingleton<IConfigAudit>(sp => new ConfigAuditTrail(sp.GetRequiredService<IAuditSink>(), sp.GetService<IUserDirectory>()));
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
@@ -102,7 +107,7 @@ public static class ConfigurationModule
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<IPublishService>(),
             sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetRequiredService<IApprovalPolicy>(),
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
-            sp.GetService<IConfigScheduler>()));
+            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>()));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
