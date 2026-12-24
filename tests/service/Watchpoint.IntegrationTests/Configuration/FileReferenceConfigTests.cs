@@ -27,7 +27,7 @@ public sealed partial class ModuleConfigIntegrationTests
         node.Services.GetRequiredService<IFileCategories>().Register(new FileCategory("test.plan", "TestPlans", 1000, new HashSet<string> { "image/png" }));
         var files = node.Services.GetRequiredService<IFileStore>();
         async Task<FileId> PutAsync(byte fill) => (await files.PutAsync(new NewFile("plan.png", "image/png", "test.plan", null, "test"),
-            new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, fill]), Ct)).Value.Id;
+            new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 1, 0, 0, 0, 1, fill]), Ct)).Value.Id;
         var (first, second, third) = (await PutAsync(1), await PutAsync(2), await PutAsync(3));
         var entity = Guid.CreateVersion7();
         async Task<FileId[]> ReferencedAsync()

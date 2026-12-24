@@ -120,6 +120,27 @@ public sealed class HistoryJobsTests
         (await RunAsync(360)).Values.ShouldAllBe(i => i.Status == HealthStatus.Unknown && i.Message!.Key == "health.messages.historyNoJob");
     }
 
+    [Theory]
+    [InlineData(null, 0, HealthStatus.Ok)]
+    [InlineData(1.0, 0, HealthStatus.Ok)]
+    [InlineData(2.0, 0, HealthStatus.Warning)]
+    [InlineData(4.0, 0, HealthStatus.Error)]
+    [InlineData(null, 3, HealthStatus.Warning)]
+    public async Task HLT_U_088_the_removal_of_personal_data_is_an_item_of_the_node_and_warns_two_days_behind(double? daysBehind, int failures, HealthStatus expected)
+    {
+        _source.Sample = new(true, []);
+        _source.Node = [new(HistoryJobGroup.Privacy, null, true, _day, null, failures, failures > 0 ? "XX000" : null, daysBehind is { } d ? _day * d : null)];
+
+        var items = await RunAsync(0, 120, 240);
+
+        var item = items[$"history.{_node.Id:N}.privacy"];
+        item.Status.ShouldBe(expected);
+        item.Label.Key.ShouldEndWith("historyPrivacyNode");
+
+        // The database has no job of this kind and says nothing about it.
+        items.Count.ShouldBe(4);
+    }
+
     private sealed class Source : IHistoryJobsHealthSource
     {
         public HistoryJobsSample Sample { get; set; } = new(false, []);

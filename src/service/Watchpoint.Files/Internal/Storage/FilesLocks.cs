@@ -28,7 +28,7 @@ internal static class FilesLocks
 
     /// <summary>Locks a file that is not deleted.</summary>
     public static async Task<bool> TryLockFileAsync(this FilesDbContext db, Guid id, CancellationToken ct) =>
-        await db.Files.Where(f => f.Id == id && f.State != (short)Contracts.FileState.Deleted)
+        await db.Files.Where(f => f.Id == id && f.State == (short)Contracts.FileState.Available)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.Revision, f => f.Revision + 1), ct).ConfigureAwait(false) == 1;
 
     private static string Table<T>(FilesDbContext db)
