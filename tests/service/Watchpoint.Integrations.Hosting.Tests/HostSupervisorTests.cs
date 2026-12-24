@@ -399,6 +399,25 @@ public sealed class HostSupervisorTests
         }
     }
 
+    [Fact]
+    public async Task IHO_U_060_The_shutdown_ends_only_once_the_host_is_stopped()
+    {
+        var process = new LateExitProcess();
+        await using var harness = await HostHarness.StartAsync(launcher: new OneProcessLauncher(process));
+        var (host, _) = Attached(harness);
+        var session = host.GetSessionAsync(Ct);
+
+        var stopping = host.ShutdownAsync(TimeSpan.FromSeconds(10), Ct);
+
+        // The shutdown saw the exit; the watcher of the process, which records it, not yet.
+        stopping.IsCompleted.ShouldBeFalse("the host is still " + host.State);
+        process.SeenByTheWatcher.SetResult(0);
+        await stopping;
+        host.State.ShouldBe(HostState.Stopped);
+        host.Timeline.Select(e => e.Kind).ShouldContain("stopped");
+        await Should.ThrowAsync<HostLinkException>(session);
+    }
+
     /// <summary>A host with one attached instance (restarts are for instances).</summary>
     private static (IsolatedHost Host, RemoteConnector Proxy) Attached(HostHarness harness)
     {
@@ -424,6 +443,31 @@ public sealed class HostSupervisorTests
         public ConcurrentQueue<(string HostId, HostState State, HostTimelineEvent Event)> Events { get; } = new();
 
         public void OnHostEvent(string hostId, string groupKey, HostState state, HostTimelineEvent timelineEvent) => Events.Enqueue((hostId, state, timelineEvent));
+    }
+
+    /// <summary>A process whose exit reaches the watcher (the first to wait for it) only when the test says so, all others at once.</summary>
+    private sealed class LateExitProcess : IHostProcess
+    {
+        private int _waiters;
+
+        public TaskCompletionSource<int> SeenByTheWatcher { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<int> Exited => Interlocked.Increment(ref _waiters) == 1 ? SeenByTheWatcher.Task : Task.FromResult(0);
+
+        public IReadOnlyList<string> StderrTail => [];
+
+        public void Kill()
+        {
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class OneProcessLauncher(IHostProcess process) : IHostLauncher
+    {
+        public IHostProcess Launch(string hostId, string endpoint, string token, HostStart start) => process;
     }
 
     /// <summary>A connector whose refresh never returns (a hung connector thread).</summary>

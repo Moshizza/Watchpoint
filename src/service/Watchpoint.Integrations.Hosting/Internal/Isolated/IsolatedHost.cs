@@ -35,6 +35,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env) : IConnector
     private TaskCompletionSource<NodeHostSession>? _ready;
     private NodeHostSession? _session;
     private IHostProcess? _process;
+    private Task _watching = Task.CompletedTask;
     private byte[]? _token;
     private int _generation;
     private int _restartIndex;
@@ -470,6 +471,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env) : IConnector
     public async Task ShutdownAsync(TimeSpan grace, CancellationToken ct)
     {
         IHostProcess? process;
+        Task watching;
         lock (_lock)
         {
             _nodeStopping = true;
@@ -483,9 +485,21 @@ internal sealed class IsolatedHost(string key, HostEnvironment env) : IConnector
             }
 
             _state = HostState.Stopping;
+            watching = _watching;
         }
 
         await StopProcessAsync(process, "node stopping", grace, ct).ConfigureAwait(false);
+
+        // The exit is recorded and the host stopped by the watcher of the process, which waits for the same exit: without this
+        // the shutdown could end first. A host that was waiting for its restart has no exit left to record.
+        await watching.WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        lock (_lock)
+        {
+            if (_state == HostState.Stopping && watching.IsCompleted)
+            {
+                _state = HostState.Stopped;
+            }
+        }
     }
 
     private void Start()
@@ -517,7 +531,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env) : IConnector
         }
 
         SetTimer(Options.ReadyTimeout, generation, OnReadyTimeout);
-        _ = WatchExitAsync(process, generation);
+        _watching = WatchExitAsync(process, generation);
     }
 
     private Task<NodeHostSession> Waiters() =>

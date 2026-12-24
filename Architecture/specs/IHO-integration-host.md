@@ -651,6 +651,7 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-057 | U | An observation id whose time is far from the node's clock is not used; the report is kept (T1.16f) |
 | IHO-U-058 | U | A held report delays only the flush of its own device: not other devices, not other connections of the host (T1.16f) |
 | IHO-U-059 | U | Connections of one group key that start at once get one host, the same by key and by id (T4.05i) |
+| IHO-U-060 | U | The node's shutdown of a host ends only once the host is stopped and the exit is recorded (T4.05i) |
 | IHO-I-001 | I | Real isolated host process runs C-SIM; states reach the node |
 | IHO-I-002 | I | Kill -9 the host: connections back within 5 s; no lost acked observations |
 | IHO-I-003 | I | Hung host (test connector blocks all threads) detected and restarted |
@@ -674,6 +675,6 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 |---|---|---|
 | T4.01 | §4–§6.1, §11–§14 (isolated parts) | IHO-U-001…IHO-U-011, IHO-U-013, IHO-U-014, IHO-U-016, IHO-U-026, IHO-U-027, IHO-U-030, IHO-I-001 |
 | T4.01b | §5.4, §6.2–§6.4 | IHO-U-015, IHO-U-017…IHO-U-025, IHO-I-002…IHO-I-004, IHO-I-008 |
-| T4.05i | §6.2 | IHO-U-059 |
+| T4.05i | §6.2 | IHO-U-059, IHO-U-060 |
 | T4.01c | §5.3 (inbound HTTP), §7 | IHO-U-012, IHO-U-028, IHO-U-029, IHO-I-005…IHO-I-007 |
 | T4.02 | §8–§10 | IHO-U-031…IHO-U-050, IHO-I-009…IHO-I-014, ALM-U-126 |
