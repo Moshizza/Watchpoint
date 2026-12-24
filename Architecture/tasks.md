@@ -138,7 +138,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-nashira` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-zaurak` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
-| `claude-luna1` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
+| `claude-hamal` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-luna2` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-caph` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
@@ -193,6 +193,7 @@ spec that must exist and pass.
 | T0.30 | (fix) A node can start with the default database: `watchpoint.json` is emptied and written again at the first start, and a reload in between drops every setting; keep the last good settings, write the file in one step, say when the default database is used | HST §4 | — | HST-U-055…HST-U-057 | [#452](https://github.com/Moshizza/Watchpoint/issues/452) | claude-luna2/T0.30-config-reload | done |
 | T0.26 | (fix) `DSK-U-029` never ran in CI: its scenario file matched no Playwright project; it runs, and CI fails for a scenario file that no project picks up | DSK §9, tests/e2e-scenarios §1 | T0.23 | DSK-U-029 | [#367](https://github.com/Moshizza/Watchpoint/issues/367) | claude-ezza1/T0.26-e2e-files-without-project | done |
 | T0.27 | CI: a draft pull request runs the quick jobs only; the full run starts when it is ready for review, and `ci-ok` is never green without it | README §10 | T0.23 | tools/ci/test_ci.py | [#431](https://github.com/Moshizza/Watchpoint/issues/431) | claude-ezza1/T0.27-quick-ci-for-drafts | done |
+| T0.31 | (fix) npm packages with known security holes: update or force the fixed versions, and CI notices new ones | README §10.2 | T0.23 | tools/ci/test_ci.py (`Audit`) | — | claude-hamal/T0.31-package-advisories | done |
 
 
 ### M1 — First device on screen
@@ -403,7 +404,6 @@ spec that must exist and pass.
 | T9.02c | Quorum safety: a lease KV conflict (`KvConflictException`) counts as a successful write for quorum, but an isolated stream leader can answer it without a majority, so a cut-off node keeps "quorum" (CLU-I-008 failed on #309); and a renewal conflict can adopt an uncommitted renewal read from that leader, stretching the local deadline (found by claude-regulus after T9.02) | CLU §5, §8 | T9.02 | CLU-U-083, CLU-U-084, CLU-I-008 (repeat) | [#333](https://github.com/Moshizza/Watchpoint/issues/333) | claude-mizar/T9.02c-lease-quorum-safety | done |
 | T9.02d | (fix) Node start-up fails when the NATS cluster is still forming: creating the R3 streams answers 10005 until the meta leader sees enough peers | PIP §5.1, CLU §5 | T9.02 | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021, HST-U-051 | [#352](https://github.com/Moshizza/Watchpoint/issues/352) | `claude-megrez/T9.02d-cluster-forming-startup` | done |
 | T9.02e | (fix) After a slow start one node takes every partition, and a quorum loss may be logged: the settle delay and the quorum timeout count from process start instead of from the join | CLU §4, §6, §8 | T9.02c, T9.02d | CLU-U-085…CLU-U-088, CLU-I-021 | [#358](https://github.com/Moshizza/Watchpoint/issues/358) | claude-ezza3/T9.02e-settle-and-quorum-start | done |
-| T9.02g | (fix) Cluster faults after a failover: no system alarm in a cluster, a connection or remote host fault that is never cleared or raised by the wrong node. In three pull requests: system alarms, connections, remote hosts | ALM §9; PIP §5.4; HLT §5, §6 | T9.02e, T9.05e | PIP-U-071, PIP-U-072, ALM-U-168, ALM-U-169, ALM-I-023, ALM-I-024, HLT-U-047…HLT-U-051 | [#414](https://github.com/Moshizza/Watchpoint/issues/414) | claude-luna1/T9.02g-system-alarms-in-a-cluster | in progress |
 | T9.02i | (fix) A partition gained between the recovery and the start of a node runs without a recovery: what the other node wrote is missing in state, alarms and commands | PIP §7.4 | T9.02, T1.25g | PIP-U-069, PIP-U-070 | [#450](https://github.com/Moshizza/Watchpoint/issues/450) (point 2) | claude-luna2/T9.02i-ownership-change-before-start | done |
 | T9.03 | Placement engine, drain (incl. excluding draining nodes from the public node list, which T9.02 owns), rolling upgrade support; Object Store replicator (CLU-I-014 — a file written on one node readable on another) | CLU §9–§10 | T9.02 | CLU-U-061…CLU-U-080, CLU-I-014, DSK-U-035 (enable) | [#110](https://github.com/Moshizza/Watchpoint/issues/110) | — | todo |
 | T9.04 | Spike + integration: PostgreSQL HA (Patroni vs pg_auto_failover), witness packaging | CLU §11 | T9.01 | Spike report, CLU-I-016…CLU-I-020 | [#111](https://github.com/Moshizza/Watchpoint/issues/111) | — | todo |

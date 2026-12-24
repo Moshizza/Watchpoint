@@ -32,7 +32,8 @@ internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : 
                 : c.Silent ? Texts.Says("connectionSilent")
                 : status != HealthStatus.Ok ? Texts.Says("connectionState", ("state", Camel(c.State)), ("reason", c.Reason), ("since", c.Since))
                 : null;
-            readings.Add(new($"connection.{c.Id:N}", Category, Texts.Item("connection", ("name", c.Name)), [], status, message, "health.integrations.connection"));
+            readings.Add(new($"connection.{c.Id:N}", Category, Texts.Item("connection", ("name", c.Name)), [], status, message, "health.integrations.connection",
+                HealthScope.Roaming, Undecided: status == HealthStatus.Ok && c.State is (IntegrationState.Reconnecting or IntegrationState.Stopped)));
         }
 
         foreach (var h in source.Hosts())

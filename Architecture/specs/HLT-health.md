@@ -102,9 +102,10 @@ the IT group. The kinds are declared at composition (`AddSystemEvents`, EVT §6)
 once, so while the event log is unavailable its event waits (in order, at most 1,000, in memory) and is
 published with a later snapshot, at the time of that snapshot; an event the publisher refuses is logged (3704) and dropped.
 
-Each collector declares its `Scope`: `Site` for items that every node measures alike (Database, Event log, Files, Security,
-Licence, Backups), `Node` (the default) for items that one node alone reports (its resources, the connections it runs). The
-events of node items are raised by their node, those of site items by one node of the cluster (§6). `Site` is only right when
+Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
+Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
+`Roaming` for work that runs on one node at a time and moves between them (the connections). The
+events of node items are raised by their node, those of site and roaming items by one node of the cluster (§6). `Site` is only right when
 every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
 reach raises none; the dashboard shows it on that node.
 
@@ -135,6 +136,20 @@ reach raises none; the dashboard shows it on that node.
     had. Two nodes give the same event the same id, and the log stores an id once within its duplicate window (2 min).
   - A node that knows no report while the cluster has other members listens for 15 s before it starts a new chain. When all
     nodes restarted, the faults present raise their events again, like those of node items.
+- **Roaming items raise their events once per site too** (T9.02g), wherever the work runs. Otherwise a connection fault never
+  recovers after a failover (the node that raised it is gone, the next one never saw it), and is raised again when the
+  connection fails on the next node as well.
+  - Each node sends the statuses of the roaming items it has with its snapshot (`Roaming`). The `site-health` node compares
+    them with the same `SiteHealthReport`, so ids, waiting events and the takeover work as above. While an item moves, two
+    nodes can list it: the best status counts. Snapshots older than 30 s do not count.
+  - A state can be **undecided**: it is shown on the dashboard, but neither raises nor ends a fault. A connection is undecided
+    while it starts, reconnects (for at most 5 min, then it is a warning) or stops, so a connector that fails at every
+    restart is one fault, not one per attempt.
+  - An item that no node lists keeps its reported status, because a connection that moves is on no node for a while. Once every
+    member has sent a snapshot in the last 30 s and none has listed the item for 2 min, its fault is over: the connection was
+    disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
+    another node only at its next start. While a member is silent, the fault stays.
+  - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
 - A snapshot is not sent while the NATS connection is not open: the client would wait for the reconnection and stop the
   node's health loop for the whole outage.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
@@ -262,6 +277,10 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-043 | History jobs: the item shows its worst job, against that job's own schedule |
 | HLT-U-044 | History jobs: node passes are node items; unreadable or missing statistics are Unknown |
 | HLT-U-046 | History jobs: a job not due yet, and one catching up after an outage, are fine |
+| HLT-U-047 | A connection fault recovers on the node that takes the connection over |
+| HLT-U-048 | A connection that is faulted on the next node too raises no second event |
+| HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
+| HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
@@ -272,4 +291,5 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
 | T9.05e | §5, §6 site-wide events once per site | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 |
 | T3.02f | §5 (Configuration) | HLT-U-045 |
+| T9.02g | §5, §6 roaming items | HLT-U-047, HLT-U-048, HLT-U-050, HLT-U-051 |
 | T9.05d | §5 | HLT-U-042…HLT-U-044, HLT-U-046, HIS-U-057, HIS-I-025, HIS-I-026 |
