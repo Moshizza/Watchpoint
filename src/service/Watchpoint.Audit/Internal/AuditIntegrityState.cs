@@ -4,7 +4,7 @@ using Watchpoint.Audit.Contracts;
 namespace Watchpoint.Audit.Internal;
 
 /// <summary>The integrity state shown by the AUD health check and the <c>auditIntegrity</c> live message.</summary>
-internal sealed class AuditIntegrityState
+internal sealed class AuditIntegrityState(AuditSettings settings, TimeProvider clock) : IAuditStatistics
 {
     private readonly Lock _gate = new();
     private bool _ok = true;
@@ -19,6 +19,16 @@ internal sealed class AuditIntegrityState
             {
                 return (_ok, _lastCheckedAt, _issue);
             }
+        }
+    }
+
+    public bool? ChainValid
+    {
+        get
+        {
+            var (ok, at, _) = Current;
+            // A broken chain stays broken until a verification says otherwise; an old "intact" says nothing any more.
+            return at is null || (ok && clock.GetUtcNow() - at > 3 * settings.VerifyInterval) ? null : ok;
         }
     }
 

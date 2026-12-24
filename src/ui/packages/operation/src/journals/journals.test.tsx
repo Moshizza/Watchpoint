@@ -59,6 +59,38 @@ const open = (path: string) =>
   renderOperation({ signedIn: true, extensions: [journalsExtension], initialEntries: [path], routes });
 
 describe('shell integration', () => {
+  it('UIO-U-109 the navigator opens the journals, each entry with its permission', async () => {
+    const user = userEvent.setup();
+    const allowed = (permissions: string[]) =>
+      renderOperation({
+        signedIn: true,
+        extensions: [journalsExtension],
+        initialEntries: ['/'],
+        routes: { ...routes, 'GET /api/v1/me/permissions': () => ({ permissions }) },
+      });
+
+    const events = await allowed(['operate.events.view']);
+    const journals = await screen.findByRole('group', { name: 'Journals' });
+    expect(within(journals).queryByRole('button', { name: 'Commands' })).toBeNull();
+    await user.click(within(journals).getByRole('button', { name: 'Events' }));
+    expect(await screen.findByTestId('event-journal')).toBeTruthy();
+    events.unmount();
+
+    const commands = await allowed(['commands.openable.open']);
+    const section = await screen.findByRole('group', { name: 'Journals' });
+    expect(within(section).queryByRole('button', { name: 'Events' })).toBeNull();
+    await user.click(within(section).getByRole('button', { name: 'Commands' }));
+    expect(await screen.findByTestId('command-journal')).toBeTruthy();
+    commands.unmount();
+
+    const none = await allowed([]);
+    await screen.findByRole('navigation', { name: 'Navigator' });
+    await waitFor(() =>
+      expect(none.server.requests.some((r) => r.url.pathname === '/api/v1/me/permissions')).toBe(true),
+    );
+    expect(screen.queryByRole('group', { name: 'Journals' })).toBeNull();
+  });
+
   it('UIO-U-095 device page events and commands tabs filtered by device', async () => {
     const user = userEvent.setup();
     const h = await open('/devices/d1');

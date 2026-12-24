@@ -737,7 +737,10 @@
     "servers": "الخوادم",
     "favourites": "المفضلة",
     "connection": "اتصال",
-    "noFavourites": "لا توجد مفضلات بعد"
+    "noFavourites": "لا توجد مفضلات بعد",
+    "journals": "السجلات",
+    "events": "الأحداث",
+    "commands": "الأوامر"
   },
   "deviceList": {
     "title": "الأجهزة",
@@ -2764,7 +2767,7 @@
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
-      "failedSignIns": "محاولات تسجيل الدخول الفاشلة",
+      "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
       "fileCategory": "الملفات: {category}",
       "fileIntegrity": "سلامة الملفات",
       "gateway": "بوابة الفيديو {name}",

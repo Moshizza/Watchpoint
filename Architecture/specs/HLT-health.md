@@ -89,6 +89,21 @@ collector reads a narrow source interface declared in `Watchpoint.Health` (`INod
 or not installed has no source and no items. Disk free counts as breached when either measure (%
 or GB) is.
 
+The owning modules give small read-only statistics that the host turns into these sources; collecting reads memory,
+server metadata or a cached value, never a table or a stream (T9.05c):
+
+- **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
+  answer: `log.cluster`, `log.storage` and `log.retention` are Unknown. Storage is held against the account limit, else
+  against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
+  last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
+- **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest
+  observations of the last minute, 0 without any. A connection's quota coalesces and drops nothing, so no dropped count.
+- **Security**: the node's server certificate (node item), the site CA and, for enabled directories with their own CA,
+  the one that expires first (read every 5 min). A pinned key has no expiry. The audit chain is Unknown before the first
+  verification and when the last good one is older than three intervals. Refused password sign-ins are counted by each
+  node over the last hour (node item `security.signIns.<node>`, a number only, no threshold).
+- **Scripts**: no source while the script module is not part of the product.
+
 Thresholds editable per site: the `system.healthThresholds` document (overrides of the defaults
 above, per metric) is kept in `wp_health.settings`, versioned (`ETag`/`If-Match`), validated
 (`health.thresholds.invalid` with field errors `health.thresholds.unknown_metric`,
@@ -218,7 +233,9 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
 `{ at, overall, nodes, changed: [items], removed: [ids], recommendations }`, sent only when
-something changed; coalescable (a slow client gets the merged delta).
+something changed; coalescable (a slow client gets the merged delta). Each item is one
+MessagePack field with the JSON of the REST shape (`HealthLiveItem`, as `events` does), so the
+client reads one shape for both.
 
 Dashboard: overall status banner; nodes cards (roles, CPU/memory/disk sparklines, owned
 partitions/connections); categories grid with items (status icon + colour + text), click → detail
@@ -291,6 +308,16 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
 | HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
+| HLT-I-003 | Real hub and node: subscribe to `health`, the snapshot, then a delta |
+| HLT-I-010 | The event log statistics on a real NATS server |
+| HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
+| HLT-U-061 | Deltas that wait for a slow client are merged into one |
+| HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |
+| HLT-U-070 | An event log that does not answer or is not measured yet is Unknown |
+| HLT-U-071 | Own certificates and refused sign-ins are node items; an unread certificate is Unknown |
+| HLT-U-072, 073 | Pipeline and event log statistics |
+| HLT-U-074, 075 | Refused sign-ins of the last hour; audit chain Unknown until verified |
+| HLT-U-076, 077 | Host sources: pipeline rates; security never throws |
 | HLT-U-063 | A log that does not answer holds no snapshot back; the waiting events leave once, in order, when it does |
 | HLT-U-064 | A stopping node publishes what waits, or logs how many it could not |
 | HLT-U-065 | An event waiting when the `site-health` lease is lost is published once, by the next node |
@@ -308,3 +335,4 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | T3.02f | §5 (Configuration) | HLT-U-045 |
 | T9.02g | §5, §6 roaming items | HLT-U-047, HLT-U-048, HLT-U-050, HLT-U-051 |
 | T9.05d | §5 | HLT-U-042…HLT-U-044, HLT-U-046, HIS-U-057, HIS-I-025, HIS-I-026 |
+| T9.05c | §5 sources, §9 | HLT-U-070…HLT-U-077, HLT-I-010 |

@@ -146,11 +146,28 @@ public sealed class AuditVerificationTests
     }
 
     [Fact]
+    public async Task HLT_U_075_The_chain_is_unknown_before_a_verification_and_when_the_last_good_one_is_old()
+    {
+        await using var h = await ChainAsync(2);
+        var state = new AuditIntegrityState(h.Settings, h.Clock);
+        state.ChainValid.ShouldBeNull();
+
+        state.Set(true, h.Clock.GetUtcNow(), null);
+        state.ChainValid.ShouldBe(true);
+        h.Clock.Advance(4 * h.Settings.VerifyInterval);
+        state.ChainValid.ShouldBeNull("the verification stopped running");
+
+        state.Set(false, h.Clock.GetUtcNow(), "node-1:1");
+        h.Clock.Advance(4 * h.Settings.VerifyInterval);
+        state.ChainValid.ShouldBe(false, "a broken chain stays broken until a verification says otherwise");
+    }
+
+    [Fact]
     public async Task AUD_U_017_The_continuous_verifier_raises_a_critical_audit_a_system_event_and_a_degraded_health_check_on_failure()
     {
         await using var h = await ChainAsync(5);
         var publisher = new RecordingPublisher();
-        var state = new AuditIntegrityState();
+        var state = new AuditIntegrityState(h.Settings, h.Clock);
         var verifier = new ContinuousVerifier(h.Store, h.Verifier, h.Writer, publisher, state, h.Settings, h.Clock, h.LoggerFor<ContinuousVerifier>());
         var health = new AuditHealthCheck(state);
 

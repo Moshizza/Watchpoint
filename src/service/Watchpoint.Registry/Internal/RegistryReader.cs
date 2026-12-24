@@ -127,7 +127,10 @@ internal sealed class RegistryReader : IRegistryReader
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(page);
         var snapshot = Snapshot;
-        var items = snapshot.Devices.Values.AsEnumerable();
+        // Named devices are looked up, not searched for among all of them.
+        var items = query.Ids is { Count: > 0 } ids
+            ? ids.Distinct().Where(snapshot.Devices.ContainsKey).Select(id => snapshot.Devices[id])
+            : snapshot.Devices.Values.AsEnumerable();
 
         if (query.Within != null)
             items = items.Where(d => query.Within.Contains(d.Id));
