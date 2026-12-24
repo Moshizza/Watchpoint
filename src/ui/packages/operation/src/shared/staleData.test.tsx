@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { focusManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
-import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
+import { alarmsExtension } from '../alarms/extension.tsx';
+import { alarm } from '../alarms/test-utils.ts';
+import { problem, renderOperation, type Handler, type HarnessOptions } from '../test-support/harness.tsx';
 
 const server = {
   id: 'srv-1',
@@ -37,11 +39,12 @@ const routes: Record<string, Handler> = {
 };
 
 /** Renders the app; `fail(route, …)` makes a route fail from now on, `refetch` is what the window focus does. */
-async function open(path = '/explore') {
-  const failing = new Map<string, () => Response>();
+async function open(path = '/explore', options: Pick<HarnessOptions, 'storage' | 'extensions'> = {}) {
+  const failing = new Map<string, () => Response | object>();
   const h = await renderOperation({
     signedIn: true,
     initialEntries: [path],
+    ...options,
     routes: Object.fromEntries(
       Object.entries(routes).map(([key, handler]) => [key, (call) => failing.get(key)?.() ?? handler(call)]),
     ),
@@ -49,13 +52,16 @@ async function open(path = '/explore') {
   const fail = (route: string, status: number, code: string) => {
     failing.set(route, () => problem(status, code));
   };
+  const answer = (route: string, body: object) => {
+    failing.set(route, () => body);
+  };
   const refetch = () => {
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
   };
-  return { h, fail, refetch };
+  return { h, fail, answer, refetch };
 }
 
 const refuse = 'common.forbidden';
@@ -115,6 +121,128 @@ describe('values while the live connection is lost', () => {
     });
 
     expect(within(context()).getByTestId('stale-note')).not.toBeNull();
+  });
+});
+
+describe('live views without a marker of their own', () => {
+  it('UIO-U-114 the counters of the navigator are marked stale', async () => {
+    const { h } = await open();
+    const nav = screen.getByRole('navigation', { name: 'Navigator' });
+    await within(nav).findByText('Campus');
+    expect(within(nav).queryByTestId('stale-note')).toBeNull();
+
+    act(() => h.liveStatus.set('reconnecting'));
+    expect(within(nav).getByTestId('stale-note')).not.toBeNull();
+
+    act(() => h.liveStatus.set('connected'));
+    expect(within(nav).queryByTestId('stale-note')).toBeNull();
+  });
+
+  it('UIO-U-114 the alarm console and the alarms of a device are marked stale', async () => {
+    const user = userEvent.setup();
+    const { h } = await open('/devices/d1', { extensions: [alarmsExtension] });
+    const alarms = await screen.findByTestId('alarm-console');
+    await waitFor(() => expect(h.live.subscriptions.get('alarms')).toBeDefined());
+    act(() => h.live.emitSnapshot('alarms', [alarm({ id: 'a1', device: 'd1' })], 1));
+    await user.click(await screen.findByRole('tab', { name: 'Alarms' }));
+    const tab = (await screen.findByTestId('device-alarms')).parentElement as HTMLElement;
+    expect(within(alarms).queryByTestId('stale-note')).toBeNull();
+    expect(within(tab).queryByTestId('stale-note')).toBeNull();
+
+    act(() => h.liveStatus.set('reconnecting'));
+
+    expect(within(alarms).getByTestId('stale-note')).not.toBeNull();
+    expect(within(alarms).getByTestId('alarm-row')).not.toBeNull();
+    expect(within(tab).getByTestId('stale-note')).not.toBeNull();
+  });
+});
+
+describe('server tree and favourites', () => {
+  const openServer = async () => {
+    const user = userEvent.setup();
+    const opened = await open();
+    await user.click(screen.getByRole('button', { name: 'Servers' }));
+    const nav = await screen.findByRole('tree', { name: 'Servers' });
+    await user.click(await within(nav).findByRole('button', { name: 'Expand' }));
+    await user.click(within(nav).getAllByRole('button', { name: 'Expand' })[0] as HTMLElement);
+    await within(nav).findByText('Child sensor');
+    return { ...opened, nav };
+  };
+
+  it('UIO-U-112 open children of the server tree leave the screen', async () => {
+    const { nav, fail, refetch } = await openServer();
+
+    fail('GET /api/v1/devices', 403, refuse);
+    refetch();
+
+    await waitFor(() => {
+      expect(within(nav).queryByText('Child sensor')).toBeNull();
+    });
+    expect(within(nav).getByRole('alert')).not.toBeNull();
+    expect(within(nav).getByText('NVR 1')).not.toBeNull();
+  });
+
+  it('UIO-U-112 a child that is gone leaves the server tree', async () => {
+    const { nav, answer, refetch } = await openServer();
+
+    answer('GET /api/v1/devices', { items: [], nextCursor: null });
+    refetch();
+
+    await waitFor(() => {
+      expect(within(nav).queryByText('Child sensor')).toBeNull();
+    });
+    expect(within(nav).queryByRole('alert')).toBeNull();
+  });
+
+  it('UIO-U-113 a server fault keeps the open children, marked stale', async () => {
+    const { nav, fail, refetch } = await openServer();
+
+    fail('GET /api/v1/devices', 503, 'http.503');
+    refetch();
+
+    await within(nav).findByTestId('stale-note');
+    expect(within(nav).getByText('Child sensor')).not.toBeNull();
+  });
+
+  const openFavourites = async (...failure: [status: number, code: string] | []) => {
+    const stored = [
+      { id: 'c1', label: 'Old sensor name' },
+      { id: 'gone', label: 'Secret vault' },
+    ];
+    const opened = await open('/', { storage: { 'wp.user-1.favourites': JSON.stringify(stored) } });
+    const [status, code] = failure;
+    if (status !== undefined && code !== undefined) {
+      opened.fail('GET /api/v1/devices', status, code);
+    }
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Favourites' }));
+    return within(screen.getByRole('list', { name: 'Favourites' }));
+  };
+
+  it('UIO-U-112 a favourite the user cannot read shows no stored name', async () => {
+    const favourites = await openFavourites();
+
+    expect(await favourites.findByText('Device not found')).not.toBeNull();
+    // A readable one shows its name of today.
+    expect(favourites.getByText('Child sensor')).not.toBeNull();
+    expect(screen.queryByText('Secret vault')).toBeNull();
+  });
+
+  it('UIO-U-112 refused favourites show no stored name', async () => {
+    const favourites = await openFavourites(403, refuse);
+
+    await waitFor(() => {
+      expect(favourites.queryAllByText('…')).toEqual([]);
+    });
+    expect(screen.queryByText('Secret vault')).toBeNull();
+    expect(screen.queryByText('Old sensor name')).toBeNull();
+  });
+
+  it('UIO-U-113 a server fault shows the stored names of the favourites, marked stale', async () => {
+    const favourites = await openFavourites(503, 'http.503');
+
+    expect(await favourites.findByText('Old sensor name')).not.toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Navigator' });
+    expect(within(nav).getByTestId('stale-note')).not.toBeNull();
   });
 });
 
