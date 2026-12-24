@@ -756,9 +756,10 @@ public sealed class SiteHealthReportTests : IDisposable
         }
     }
 
-    /// <summary>The system stream: an id is stored once.</summary>
+    /// <summary>The system stream: an id is stored once. The node's events and the site's are published at the same time.</summary>
     private sealed class EventLog : ISystemEventPublisher
     {
+        private readonly Lock _gate = new();
         private readonly HashSet<Guid> _ids = [];
         private readonly List<IReadOnlyDictionary<string, WpValue>> _payloads = [];
 
@@ -790,16 +791,19 @@ public sealed class SiteHealthReportTests : IDisposable
                 await silent.Task.WaitAsync(ct);
             }
 
-            if (!Unavailable)
+            lock (_gate)
             {
-                if (_ids.Add(eventId))
+                if (!Unavailable)
                 {
-                    All.Add((kind, payload["item"].AsString()));
-                    _payloads.Add(payload);
-                }
-                else
-                {
-                    Duplicates++;
+                    if (_ids.Add(eventId))
+                    {
+                        All.Add((kind, payload["item"].AsString()));
+                        _payloads.Add(payload);
+                    }
+                    else
+                    {
+                        Duplicates++;
+                    }
                 }
             }
 
