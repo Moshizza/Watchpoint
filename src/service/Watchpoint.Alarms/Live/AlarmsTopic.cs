@@ -190,12 +190,12 @@ public sealed class AlarmsTopic : ILiveTopic
 
     private static string Camel(AlarmState state) => char.ToLowerInvariant(state.ToString()[0]) + state.ToString()[1..];
 
-    private static Result<AlarmFilter> Parse(JsonElement filter, ICurrentUser user)
+    internal static Result<AlarmFilter> Parse(JsonElement filter, ICurrentUser user)
     {
         try
         {
             var parsed = filter.ValueKind is JsonValueKind.Object ? filter.Deserialize(AlarmJson.Info<AlarmFilter>()) : AlarmFilter.All;
-            return (parsed ?? AlarmFilter.All) with { ForUser = user.UserId };
+            return (parsed ?? AlarmFilter.All) with { ForUser = user.UserId, Workstation = AlarmEndpoints.Workstation(user) };
         }
         catch (JsonException)
         {

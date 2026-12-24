@@ -75,6 +75,8 @@ public sealed class WriteGateTests
 
         (await StatusAsync(client, HttpMethod.Get, "/api/v1/tests/states")).ShouldBe(HttpStatusCode.OK);
         (await StatusAsync(client, HttpMethod.Post, "/api/v1/tests/states/batch")).ShouldBe(HttpStatusCode.OK, "a read sent with POST");
+        (await StatusAsync(client, HttpMethod.Get, "/api/v1/tests/states?view=configuration"))
+            .ShouldBe(HttpStatusCode.ServiceUnavailable, "it shows more than the operation side");
         (await StatusAsync(client, HttpMethod.Get, "/api/v1/tests/info")).ShouldBe(HttpStatusCode.OK, "anyone may read it");
         (await StatusAsync(client, HttpMethod.Post, "/api/v1/tests/commands")).ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await StatusAsync(client, HttpMethod.Post, "/api/v1/auth/tests/step-up")).ShouldBe(HttpStatusCode.ServiceUnavailable);

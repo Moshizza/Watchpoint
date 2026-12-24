@@ -184,9 +184,10 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             await transaction.DisposeAsync().ConfigureAwait(false);
             transaction = null;
 
-            // Step 6: after the commit.
+            // Step 6: after the commit. The audit comes first and depends on nothing else: neither on the modules or WP_CFG, nor on the caller still waiting.
+            await AuditAsync(row, changeSet.Approval, all).ConfigureAwait(false);
             await CompleteAsync(applied, context, ct).ConfigureAwait(false);
-            await AnnounceAsync(row, all, actor, ct).ConfigureAwait(false);
+            await AnnounceAsync(row, all, actor).ConfigureAwait(false);
             var published = publishing with { Status = DraftStatus.Published, Problems = [], UpdatedAt = now, Version = publishing.Version + 1 };
             await _drafts.TryReplaceAsync(published, publishing.Version, null, CancellationToken.None).ConfigureAwait(false);
             await DeleteSecretsAsync(draft.Id, version).ConfigureAwait(false);
@@ -293,22 +294,32 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         }
     }
 
-    private async Task AnnounceAsync(ConfigVersion row, List<AppliedEntry> all, UserId actor, CancellationToken ct)
+    private async Task AuditAsync(ConfigVersion row, ApprovalInfo? approval, List<AppliedEntry> all)
+    {
+        try
+        {
+            if (_audit is not null)
+            {
+                await _audit.PublishedAsync(row, approval, all, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            ConfigurationLog.AnnounceFailed(_logger, ex, row.Version);
+        }
+    }
+
+    private async Task AnnounceAsync(ConfigVersion row, List<AppliedEntry> all, UserId actor)
     {
         try
         {
             if (_sink is not null)
             {
                 var body = new ConfigPublishedBody(row.Version, row.Draft, [.. all.Select(e => new PublishedChange(e.Ref.Type, e.Ref.Id, e.Operation, e.NewVersion))], Node);
-                await _sink.AppendAsync(body, actor, row.PublishedAt, ct).ConfigureAwait(false);
-            }
-
-            if (_audit is not null)
-            {
-                await _audit.PublishedAsync(row, all, ct).ConfigureAwait(false);
+                await _sink.AppendAsync(body, actor, row.PublishedAt, CancellationToken.None).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             // Committed: the version stands; other nodes catch up on their next reload.
             ConfigurationLog.AnnounceFailed(_logger, ex, row.Version);

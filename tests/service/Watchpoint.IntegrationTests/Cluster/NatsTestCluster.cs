@@ -250,6 +250,26 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
     }
 
+    /// <summary>What a server has reserved for its streams and what it may store, in bytes.</summary>
+    public async Task<(long Reserved, long Max)> StorageAsync(int node, CancellationToken ct)
+    {
+        using var http = new HttpClient();
+        var url = new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{_monitorPorts[node]}/jsz"));
+        using var json = JsonDocument.Parse(await http.GetStringAsync(url, ct));
+        return (json.RootElement.GetProperty("reserved_storage").GetInt64(), json.RootElement.GetProperty("config").GetProperty("max_storage").GetInt64());
+    }
+
+    /// <summary>
+    /// Places and deletes a small stream: every server has just reported its storage, and reports the next change up to a second later.
+    /// </summary>
+    public async Task ReportStorageAsync(CancellationToken ct)
+    {
+        await using var connection = new NatsConnection(NatsOpts.Default with { Url = ClientUrl(0) });
+        var js = new NatsJSContext(connection);
+        await js.CreateStreamAsync(new StreamConfig("report", ["report"]) { NumReplicas = Size, MaxBytes = 1024 }, ct);
+        await js.DeleteStreamAsync("report", ct);
+    }
+
     private async Task<bool> RoutesCompleteAsync(HttpClient http, CancellationToken ct)
     {
         var running = Enumerable.Range(0, Size).Where(i => _processes[i] is not null).ToList();

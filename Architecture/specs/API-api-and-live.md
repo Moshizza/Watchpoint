@@ -115,7 +115,7 @@ g.MapPatch("/{id}", PatchDevice).RequirePermission(Permissions.RegistryEdit).Con
 | `.Idempotent()` | Honours `Idempotency-Key` (§5.5) |
 | `.WithPaging(defaultLimit = 100)` | Binds `limit`, `cursor`, `sort` |
 | `.Heavy()` | Applies the `heavy` rate limit policy |
-| `.OperationRead()` | A read of the operation side: goes on when the node cannot confirm the sessions (IDN §6.2). Everything not marked is refused then, so a new endpoint is refused by default; never for configuration, administration or exports. The list is fixed by IDN-U-169. Live topics have `ILiveTopic.OperationRead` |
+| `.OperationRead()` | A read of the operation side: goes on when the node cannot confirm the sessions (IDN §6.2). Everything not marked is refused then, so a new endpoint is refused by default; never for configuration, administration or exports. With `?view=configuration` (REG §11) a marked endpoint is refused too. The list is fixed by IDN-U-169. Live topics have `ILiveTopic.OperationRead` |
 
 An architecture test (API-U-030) asserts every endpoint has exactly one of
 `RequirePermission`/`RequireAuthentication`/`AllowAnonymous`, and a unique operation id (`WithName`); the host runs
@@ -145,6 +145,9 @@ public interface ICurrentUser
   endpoint using `GetVisibleScopeAsync` (e.g. REG `DeviceQuery.Within`) — the filter checks only
   that the user holds the permission somewhere.
 - Denied → 403 problem `common.forbidden` with arg `permission`.
+- The registry reads follow the user's scope by default and give whole lists only with `?view=configuration`
+  (REG §11). After `Resync("rightsChanged")` or `Resync("common.forbidden")` a client reads again what it holds
+  from REST, once per change, not once per subscription.
 
 ### 5.3 Client kind rule for configuration
 

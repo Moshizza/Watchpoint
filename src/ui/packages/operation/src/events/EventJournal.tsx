@@ -1,6 +1,9 @@
 import { DateTimeInput } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useOperationText } from '../commands/text.ts';
+import { useErrorText } from '../shared/errors.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { EventFilters } from './EventFilters.tsx';
 import { EventRow } from './EventRow.tsx';
 import { ExportButton, NoteForm } from './EventTools.tsx';
@@ -34,7 +37,8 @@ export function EventJournal({
   canAddNote = false,
   now = () => new Date(),
 }: EventJournalProps) {
-  const { t, errorText } = useOperationText();
+  const { t } = useOperationText();
+  const errorText = useErrorText();
   const [mode, setMode] = useState<'live' | 'history'>('live');
   const [filters, setFilters] = useState<Filters>({});
   const [range, setRange] = useState(() => {
@@ -48,6 +52,7 @@ export function EventJournal({
     [device, filters],
   );
   const live = useLiveEvents(mode === 'live' ? liveFilter(effective) : undefined);
+  const liveStale = useLiveStale();
   const history = useEventHistory(mode === 'history' ? applied : undefined);
 
   const apply = () => setApplied(historyQuery(effective, range.from.toISOString(), range.to.toISOString()));
@@ -133,9 +138,10 @@ export function EventJournal({
         fixedEntity={device !== undefined}
       />
 
+      {(mode === 'live' ? liveStale : history.outdated) ? <StaleNote /> : null}
       {history.error && mode === 'history' ? (
         <p role="alert" className="text-sm text-wp-state-alarm">
-          {errorText(history.error)}
+          {errorText(history.error).title}
         </p>
       ) : null}
 
@@ -155,7 +161,9 @@ export function EventJournal({
           ))}
         </tbody>
       </table>
-      {rows.length === 0 ? <p className="text-sm text-wp-text-muted">{t('eventJournal.empty')}</p> : null}
+      {rows.length === 0 && (mode === 'live' || history.data !== undefined) ? (
+        <p className="text-sm text-wp-text-muted">{t('eventJournal.empty')}</p>
+      ) : null}
       {mode === 'history' && history.hasNextPage ? (
         <button
           type="button"

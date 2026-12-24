@@ -282,7 +282,7 @@ Sign-in algorithm:
 | `sub` | user id |
 | `sid` | session id |
 | `ck` | client kind (`desktop`, `web`, `mobile`, `api`) |
-| `wks` | workstation id (if any) |
+| `wks` | workstation id, from the certificate (§12; omitted otherwise) |
 | `wkv` | `true` when the workstation proved its certificate (§12; omitted otherwise, UI warning) |
 | `adm` | `true` if administrator (omitted otherwise) |
 | `lang` | user language |
@@ -686,6 +686,9 @@ Keycloak) — no SAML code in Watchpoint.
   sets `ClientContext.WorkstationVerified`; the session stores it (`workstation_verified`) and the
   access token carries `wkv=true`. The flag is ignored for any other client kind. Without enrolment,
   `ck=desktop` is accepted but not verified (`wkv` absent, UI warning).
+- **A workstation is taken only from its certificate** (T3.16c): the session, the token (`wks`), the allowed workstations of a user, the kiosk
+  exit check and the alarm audiences (ALM §13) know the id that the certificate names, and nothing else. `workstationId` in the body of any other
+  sign-in has no effect. A user with allowed workstations therefore signs in from an enrolled desktop only (ids compare without case).
 - Sites can require enrolled workstations for configuration sessions
   (`Identity:RequireEnrolledWorkstationForConfiguration`, default false in v1): when on, an
   administrator or a user with any `config.*` permission (`IPermissionSummaryProvider`) signing in

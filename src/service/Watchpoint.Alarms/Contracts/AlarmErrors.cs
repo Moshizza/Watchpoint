@@ -24,6 +24,9 @@ public static class AlarmErrors
     /// <summary>A calendar does not exist.</summary>
     public const string RuleCalendarUnknown = "alarms.rule.calendar_unknown";
 
+    /// <summary>A stored rule runs without the device types that lack members it names.</summary>
+    public const string RuleTypesLeftOut = "alarms.rule.types_left_out";
+
     /// <summary>The procedure does not exist.</summary>
     public const string RuleProcedureUnknown = "alarms.rule.procedure_unknown";
 

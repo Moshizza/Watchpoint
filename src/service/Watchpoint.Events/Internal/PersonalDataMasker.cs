@@ -1,4 +1,5 @@
 using Watchpoint.Events.Contracts;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Events.Internal;
@@ -30,6 +31,13 @@ internal static class PersonalDataMasker
             }
         }
 
-        return e with { Payload = payload } with { Masked = true };
+        // A title argument named as a personal field would carry the same value.
+        var title = e.Title;
+        if (e.PersonalDataFields.Any(title.Args.ContainsKey))
+        {
+            title = Message.Of(title.Key, [.. title.Args.Select(a => (a.Key, e.PersonalDataFields.Contains(a.Key, StringComparer.Ordinal) ? MaskText : a.Value))]);
+        }
+
+        return e with { Payload = payload, Title = title, Masked = true };
     }
 }

@@ -71,8 +71,19 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new SubscriptionMatcher(Ancestors(sp.GetService<IRegistryReader>())));
         services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>(), sp.GetService<IAlarmViewerDirectory>()));
         services.TryAddSingleton(sp => new QuietHours(sp.GetService<IQuietHoursCalendar>()));
+        services.TryAddSingleton(sp =>
+        {
+            var users = sp.GetRequiredService<IUserDirectory>();
+            var groups = sp.GetService<IUserGroupService>();
+            var registry = sp.GetService<IRegistryReader>();
+            return new RecipientNames(
+                id => users.Get(id).TryGetValue(out var user, out _) ? user.DisplayName : null,
+                id => groups?.Get(id).TryGetValue(out var group, out _) == true ? group.Name : null,
+                id => registry?.GetLocation(id).TryGetValue(out var own, out _) == true ? [.. registry.GetAncestors(id).Append(own).Select(l => (l.Id, l.Name))] : [],
+                sp.GetRequiredService<IRightsEvaluator>(), sp.GetRequiredService<DefaultTemplates>(), sp.GetRequiredService<TimeProvider>());
+        });
         services.TryAddSingleton(sp => new MessageFactory(sp.GetRequiredService<TemplateCatalog>(), sp.GetRequiredService<Contracts.Templates.ITemplateRenderer>(),
-            sp.GetRequiredService<IOptions<NotificationsOptions>>(), SiteName(sp.GetService<IRegistryReader>())));
+            sp.GetRequiredService<IOptions<NotificationsOptions>>(), SiteName(sp.GetService<IRegistryReader>()), sp.GetRequiredService<RecipientNames>()));
         services.TryAddSingleton(sp => new NotificationRouter(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationConfigStore>(),
             sp.GetRequiredService<RecipientResolver>(), sp.GetRequiredService<SubscriptionMatcher>(), sp.GetRequiredService<AlarmVisibility>(),
             sp.GetRequiredService<QuietHours>(), sp.GetRequiredService<MessageFactory>(), sp.GetRequiredService<VerifiedAddresses>(),

@@ -24,7 +24,7 @@ public interface ILogConsumerFactory
     /// </summary>
     /// <param name="stream">The stream.</param>
     /// <param name="kindFilter">The kinds wanted, as in <see cref="CreateDurable"/>.</param>
-    /// <param name="fromSequence">The first sequence wanted; <see langword="null"/> for the records after the present end.</param>
+    /// <param name="fromSequence">The first sequence wanted (values below 1 mean the oldest there is); <see langword="null"/> for the records after the present end.</param>
     /// <param name="maxBatch">The largest batch (1 to 10,000).</param>
     /// <param name="pollInterval">How often an idle follower looks for new records.</param>
     /// <param name="ct">The cancellation token; cancelling ends the enumeration.</param>

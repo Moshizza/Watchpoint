@@ -10,7 +10,7 @@ export interface OperationServices {
   platform: OperationPlatform;
   api: ApiClient;
   auth: AuthProvider;
-  live: Pick<LiveClient, 'subscribe' | 'status' | 'serverTimeOffsetMs'>;
+  live: Pick<LiveClient, 'subscribe' | 'status' | 'serverTimeOffsetMs' | 'onRightsChanged'>;
   extensions: readonly OperationExtension[];
   /** Live connection status; the host passes `liveStatus.set` as the live client's `onStatus`. */
   liveStatus: LiveStatusFeed;

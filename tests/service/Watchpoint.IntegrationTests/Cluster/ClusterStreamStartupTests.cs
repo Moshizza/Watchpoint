@@ -82,10 +82,30 @@ public sealed class ClusterStreamStartupTests
         var ex = await Should.ThrowAsync<PipelineException>(() => start.WaitAsync(TimeSpan.FromSeconds(90), Ct));
         ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
         ex.Message.ShouldContain("cannot reserve");
+        ex.Message.ShouldContain("raise max_file_store");
 
         // With room at the floor the size is halved until it fits.
         await using var node = await PipelineNode.StartAsync(urls, Options(TooBig, 8 * Mb), Ct).WaitAsync(TimeSpan.FromSeconds(90), Ct);
         node.Logs.WithEventId(1604).ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    /// The meta leader learns up to a second later what a server has reserved. Streams placed meanwhile reserved more than there is, and
+    /// then the last one fitted at no size, for good (#461).
+    /// </summary>
+    [Fact]
+    public async Task PIP_I_025_Streams_of_a_cluster_never_reserve_more_than_there_is()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        await nats.ReportStorageAsync(Ct);
+
+        await using var node = await PipelineNode.StartAsync(nats.Urls, Options(1L << 50, 8 * Mb), Ct).WaitAsync(TimeSpan.FromSeconds(90), Ct);
+
+        for (var i = 0; i < nats.Size; i++)
+        {
+            var (reserved, max) = await nats.StorageAsync(i, Ct);
+            reserved.ShouldBeInRange(1, max, $"server {i}");
+        }
     }
 
     /// <summary>Starts a node whose log entries can be read while it starts.</summary>

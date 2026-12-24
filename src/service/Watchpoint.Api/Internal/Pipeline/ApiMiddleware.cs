@@ -194,7 +194,8 @@ internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApi
     {
         var request = context.Request;
         var metadata = context.GetEndpoint()?.Metadata;
-        if (!request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || metadata?.GetMetadata<OperationReadMarker>() is not null)
+        var operationRead = metadata?.GetMetadata<OperationReadMarker>() is not null && !(operationReadsOnly && AsksForConfiguration(request));
+        if (!request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || operationRead)
         {
             return false;
         }
@@ -214,4 +215,8 @@ internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApi
 
         return mutating && !request.Path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase);
     }
+
+    // ?view=configuration shows more than the operation side does (REG §11), on the same endpoints.
+    private static bool AsksForConfiguration(HttpRequest request) =>
+        request.Query["view"].Contains("configuration", StringComparer.OrdinalIgnoreCase);
 }

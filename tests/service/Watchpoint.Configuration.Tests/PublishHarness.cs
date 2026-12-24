@@ -37,7 +37,7 @@ internal sealed class PublishHarness : IDisposable
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
         { Node = Node };
         Publisher = new DraftPublisher(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval, Store, Time,
-            _loggers.CreateLogger<DraftPublisher>(), Scheduler);
+            _loggers.CreateLogger<DraftPublisher>(), Scheduler, Audit);
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
@@ -122,6 +122,9 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
 
     public string Module => module;
 
+    /// <summary>Called when the module takes over a publish.</summary>
+    public Action? OnComplete { get; set; }
+
     /// <summary>Refuse the next prepare with this error code.</summary>
     public string? RefuseWith { get; set; }
 
@@ -186,6 +189,7 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
         }
 
         Completed++;
+        OnComplete?.Invoke();
         if (FailComplete)
         {
             FailComplete = false;
@@ -338,8 +342,15 @@ internal sealed class FakeSink : IConfigPublishedSink
 {
     public List<(ConfigPublishedBody Body, UserId Actor)> Records { get; } = [];
 
+    public bool Fail { get; set; }
+
     public ValueTask AppendAsync(ConfigPublishedBody body, UserId actor, DateTimeOffset at, CancellationToken ct)
     {
+        if (Fail)
+        {
+            throw new InvalidOperationException("no stream");
+        }
+
         Records.Add((body, actor));
         return ValueTask.CompletedTask;
     }
@@ -347,11 +358,21 @@ internal sealed class FakeSink : IConfigPublishedSink
 
 internal sealed class FakeAudit : IConfigAudit
 {
-    public List<(ConfigVersion Version, IReadOnlyList<AppliedEntry> Entries)> Records { get; } = [];
+    public List<(ConfigVersion Version, ApprovalInfo? Approval, IReadOnlyList<AppliedEntry> Entries)> Records { get; } = [];
 
-    public ValueTask PublishedAsync(ConfigVersion version, IReadOnlyList<AppliedEntry> entries, CancellationToken ct)
+    public List<(ConfigAuditStep Step, UserId Actor, string? Reason, ApprovalInfo? Approval)> Steps { get; } = [];
+
+    public ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, IReadOnlyList<AppliedEntry> entries, CancellationToken ct)
     {
-        Records.Add((version, entries));
+        ct.ThrowIfCancellationRequested();
+        Records.Add((version, approval, entries));
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask ApprovalAsync(ConfigAuditStep auditStep, Draft draft, UserId actor, string? reason, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Steps.Add((auditStep, actor, reason, draft.Approval));
         return ValueTask.CompletedTask;
     }
 }

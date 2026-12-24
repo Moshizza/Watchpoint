@@ -1,6 +1,6 @@
 import { useCulture } from '@watchpoint/i18n';
 import { localize, type LocalizedName } from '@watchpoint/model';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useAvailableCommands, useSendCommand } from '../commands/hooks.ts';
 import {
   procedureProgress,
@@ -248,8 +248,14 @@ function Wait({ step, answered, onAnswer }: StepProps) {
   const total = durationMs(step.parameters?.duration);
   const [endsAt, setEndsAt] = useState<number>();
   const [now, setNow] = useState(() => Date.now());
+  const [over, setOver] = useState(false);
+  const finish = useEffectEvent(() => {
+    setOver(true);
+    onAnswer('waited');
+  });
+  // Not on `onAnswer`: it is new in every render of the parent, and each one would start the interval again.
   useEffect(() => {
-    if (endsAt === undefined || answered !== undefined) {
+    if (endsAt === undefined || over || answered !== undefined) {
       return undefined;
     }
     const timer = setInterval(() => {
@@ -257,13 +263,26 @@ function Wait({ step, answered, onAnswer }: StepProps) {
       setNow(current);
       if (current >= endsAt) {
         clearInterval(timer);
-        onAnswer('waited');
+        finish();
       }
     }, 250);
     return () => clearInterval(timer);
-  }, [endsAt, answered, onAnswer]);
+  }, [endsAt, over, answered]);
   if (answered !== undefined) {
     return <span className="text-sm">{t('alarms.procedure.waitDone')}</span>;
+  }
+  if (over) {
+    // The wait is over but its answer was not saved: the user sends it again.
+    return (
+      <button
+        type="button"
+        data-testid="step-done"
+        className="self-start rounded border border-wp-border px-2 text-sm"
+        onClick={() => onAnswer('waited')}
+      >
+        {t('alarms.procedure.done')}
+      </button>
+    );
   }
   if (endsAt === undefined) {
     return (

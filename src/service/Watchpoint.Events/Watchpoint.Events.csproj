@@ -11,6 +11,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The titles of system events live in the UI's app bundle (spec EVT §5); the export reads the same files. -->
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/en/app.json" LogicalName="Watchpoint.Events.i18n.en.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/fr/app.json" LogicalName="Watchpoint.Events.i18n.fr.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/ar/app.json" LogicalName="Watchpoint.Events.i18n.ar.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Model.Documents/Watchpoint.Model.Documents.csproj" />
