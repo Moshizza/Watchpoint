@@ -24,6 +24,11 @@ public sealed record MetricReading(string Metric, decimal Value, string? Unit, d
 /// </param>
 /// <param name="Message">A translatable explanation of <paramref name="State"/>, or null.</param>
 /// <param name="HelpKey">The documentation key, or null.</param>
+/// <param name="Scope">Whose item it is, or null for the scope of its collector.</param>
+/// <param name="Undecided">
+/// Whether <paramref name="State"/> is shown but neither raises nor ends a fault: a connection that is starting is no fault,
+/// and does not show either that the last one is over.
+/// </param>
 public sealed record HealthReading(
     string ItemId,
     string Category,
@@ -31,16 +36,24 @@ public sealed record HealthReading(
     IReadOnlyList<MetricReading> Metrics,
     HealthStatus? State = null,
     Message? Message = null,
-    string? HelpKey = null);
+    string? HelpKey = null,
+    HealthScope? Scope = null,
+    bool Undecided = false);
 
 /// <summary>Whose items a collector measures (spec HLT §5): it decides which node raises their system events.</summary>
 public enum HealthScope
 {
-    /// <summary>Items that this node alone reports (its resources, the connections it runs): it raises their events.</summary>
+    /// <summary>Items that this node alone reports (its resources, the passes it runs): it raises their events.</summary>
     Node,
 
     /// <summary>Items that every node measures alike (database, licence): one node of the cluster raises their events.</summary>
     Site,
+
+    /// <summary>
+    /// Items of work that runs on one node at a time and moves between them (a connection): the node that runs it measures
+    /// them, one node of the cluster raises their events from what every node sends.
+    /// </summary>
+    Roaming,
 }
 
 /// <summary>Measures one area of the node or the site every snapshot (spec HLT §5).</summary>

@@ -622,10 +622,14 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         AdjustAggregates(store, null, null, scopes, summary.State);
     }
 
+    /// <summary>Whether a partition holds a server.</summary>
+    public bool HasServers(int partition) => _partitions[partition].Snapshot().Any(s => s.Kind == EntityKind.Server);
+
     /// <summary>
     /// Recomputes <see cref="DeviceState.ServerUnavailable"/> of every device of a partition from the health of its
     /// server chain (spec STA §8.2 step 3), after the replay of every partition. A server is unavailable when it is
     /// offline, or unknown after it was heard from (the classification the runtime cascade reaches, STA §6.1).
+    /// Runs on the partition's worker, or before it starts.
     /// </summary>
     public void RecomputeServerUnavailable(int partition, DateTimeOffset now)
     {
@@ -637,11 +641,8 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
                 continue;
             }
 
-            var unavailable = IsServerChainUnavailable(device.ServerId);
-            if (unavailable != state.ServerUnavailable)
-            {
-                store.Set(state.EntityId, state with { ServerUnavailable = unavailable, UpdatedAt = now });
-            }
+            // With the summary, the aggregates and the change: a view that is open during a failover follows it.
+            SetServerUnavailable(partition, state.EntityId, IsServerChainUnavailable(device.ServerId), now);
         }
     }
 

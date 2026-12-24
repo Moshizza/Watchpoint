@@ -22,6 +22,7 @@ internal sealed class LiveClientModel(Func<object, string> key, Func<object, boo
     private long _position;
     private bool _positionFromDelta;
     private int _overtaken;
+    private int _snapshots;
     private Hold? _delta;
     private Hold? _snapshot;
 
@@ -58,6 +59,18 @@ internal sealed class LiveClientModel(Func<object, string> key, Func<object, boo
             lock (_lock)
             {
                 return _overtaken;
+            }
+        }
+    }
+
+    /// <summary>Gets the number of complete snapshots received.</summary>
+    public int Snapshots
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _snapshots;
             }
         }
     }
@@ -110,6 +123,7 @@ internal sealed class LiveClientModel(Func<object, string> key, Func<object, boo
                 return;
             }
 
+            _snapshots++;
             _view.Clear();
             foreach (var item in _chunks)
             {

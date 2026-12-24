@@ -37,7 +37,7 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
         var command = _h.Command(id);
         command.State.ShouldBe(CommandState.Succeeded, "not terminal: the effect is expected");
         _h.Processor.Verifier.Count(Partitioning.Of(_h.Door)).ShouldBe(1);
-        var watch = _h.Processor.Verifier.All(Partitioning.Of(_h.Door)).Single();
+        var watch = _h.Processor.Verifier.OfSucceeded(Partitioning.Of(_h.Door)).Single();
         watch.Id.ShouldBe(id);
         watch.Effect.Property.ShouldBe(CommandsHarness.Position);
         watch.Deadline.ShouldBe(command.CompletedAt!.Value + TimeSpan.FromSeconds(5));
@@ -74,6 +74,82 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
         _h.Command(id).State.ShouldBe(CommandState.Verified);
         _h.RecordsOf(id).Single(r => r.Envelope.Kind == CommandRecordKinds.Verified)
             .BodyAs<CommandVerificationBody>(CommandsHarness.Records).AfterMs.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CMD_U_067_An_effect_gone_before_the_result_still_verifies()
+    {
+        // The door opens and closes again while the system has not answered.
+        var id = await DispatchAsync(_h.Door);
+        await MoveAsync(_open);
+        await MoveAsync(_closed);
+        _h.Command(id).State.ShouldBe(CommandState.Dispatched, "nothing is reported before the result");
+
+        await _h.DeliverAsync(id, CommandRecordKinds.Succeeded, new CommandSucceededBody(id, 4000));
+
+        _h.Command(id).State.ShouldBe(CommandState.Verified);
+        var body = _h.RecordsOf(id).Single(r => r.Envelope.Kind == CommandRecordKinds.Verified).BodyAs<CommandVerificationBody>(CommandsHarness.Records);
+        body.Observed.ShouldBe(_open);
+        body.AfterMs.ShouldBe(0);
+        _h.Processor.Verifier.OfSucceeded(Partitioning.Of(_h.Door)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CMD_U_068_An_effect_from_before_the_dispatch_or_of_an_earlier_attempt_does_not_verify()
+    {
+        var id = (await _h.AcceptAsync(_h.Request(CommandsHarness.Open, target: _h.Door))).Id;
+        await MoveAsync(_open);
+        await MoveAsync(_closed);
+        await _h.DeliverAsync(id, CommandRecordKinds.Dispatched, new CommandDispatchedBody(id, 1, null));
+        await MoveAsync(_open);
+        await MoveAsync(_closed);
+        await _h.DeliverAsync(id, CommandRecordKinds.Queued, new CommandQueuedBody(id, _h.Command(id).Priority, 2));
+        await _h.DeliverAsync(id, CommandRecordKinds.Dispatched, new CommandDispatchedBody(id, 2, null));
+
+        await _h.DeliverAsync(id, CommandRecordKinds.Succeeded, new CommandSucceededBody(id, 10));
+
+        _h.Command(id).State.ShouldBe(CommandState.Succeeded);
+        _h.Time.Advance(TimeSpan.FromSeconds(5));
+        await _h.TickAsync();
+        _h.Command(id).State.ShouldBe(CommandState.Unverified);
+    }
+
+    [Fact]
+    public async Task CMD_U_069_A_dispatched_command_that_fails_is_watched_no_longer()
+    {
+        var id = await DispatchAsync(_h.Door);
+        await MoveAsync(_open);
+        _h.Time.Advance(TimeSpan.FromMinutes(1));
+        await _h.TickAsync();
+        _h.Command(id).State.ShouldBe(CommandState.Dispatched, "no verification deadline before the result");
+
+        await _h.DeliverAsync(id, CommandRecordKinds.TimedOut, new CommandIdBody(id));
+
+        _h.Command(id).State.ShouldBe(CommandState.TimedOut);
+        _h.Processor.Verifier.Count(Partitioning.Of(_h.Door)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CMD_U_070_An_effect_seen_only_during_the_replay_verifies_after_it()
+    {
+        var id = await DispatchAsync(_h.Door);
+        await MoveAsync(_open);
+        await MoveAsync(_closed);
+        await _h.DeliverAsync(id, CommandRecordKinds.Succeeded, new CommandSucceededBody(id, 10));
+        var partition = Partitioning.Of(_h.Door);
+        var records = _h.Log.Where(r => r.Envelope.P == partition && r.Envelope.Kind != CommandRecordKinds.Verified).ToList();
+
+        // Another node takes over before the verification was written: it has the records only.
+        await using var other = new CommandsHarness();
+        other.State.Set(_h.Door, CommandsHarness.Position, _closed);
+        other.Processor.OnRecords(partition, records, recovering: true);
+        other.Processor.Verifier.OfSucceeded(partition).Count.ShouldBe(1);
+
+        var emitter = new RecordingEmitter(partition, _h.Time.GetUtcNow());
+        other.Processor.CheckWatchers(emitter);
+
+        emitter.Records.Single().Kind.ShouldBe(CommandRecordKinds.Verified);
+        other.Processor.Verifier.Count(partition).ShouldBe(0);
     }
 
     [Fact]
@@ -347,6 +423,31 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
         var id = (await _h.AcceptAsync(_h.Request(path ?? CommandsHarness.Open, target: door))).Id;
         await SettleAsync(id, CommandRecordKinds.Succeeded);
         return id;
+    }
+
+    private async Task<CommandId> DispatchAsync(DeviceId door)
+    {
+        var id = (await _h.AcceptAsync(_h.Request(CommandsHarness.Open, target: door))).Id;
+        await _h.DeliverAsync(id, CommandRecordKinds.Dispatched, new CommandDispatchedBody(id, 1, null));
+        return id;
+    }
+
+    /// <summary>The door reports a position: first the state has it, then the commands subscriber gets the record.</summary>
+    private async Task MoveAsync(WpValue position)
+    {
+        _h.State.Set(_h.Door, CommandsHarness.Position, position);
+        await _h.PropertyAsync(_h.Door, CommandsHarness.Position, position);
+    }
+
+    private sealed class RecordingEmitter(int partition, DateTimeOffset now) : ICommandEmitter
+    {
+        public List<LogEnvelope> Records { get; } = [];
+
+        public int Partition => partition;
+
+        public DateTimeOffset Now => now;
+
+        public void Emit(LogEnvelope record) => Records.Add(record);
     }
 
     /// <summary>Dispatches a queued command and records its outcome.</summary>

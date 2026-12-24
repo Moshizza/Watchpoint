@@ -18,7 +18,7 @@ namespace Watchpoint.Integration.Mqtt.Tests;
 
 public sealed class MqttUnitTests
 {
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
@@ -210,6 +210,7 @@ public sealed class MqttUnitTests
         {
             host = "localhost",
             allowPlain = true,
+            tls = new { enabled = false },
             availability = new
             {
                 topic = "gateway/status",
@@ -249,12 +250,13 @@ public sealed class MqttUnitTests
     }
 
     [Fact]
-    public async Task MQTT_U_014_Rate_limiting_and_event_flood_dropping()
+    public async Task MQTT_U_014_Rate_limiting_and_flooding()
     {
         var settingsEl = JsonSerializer.SerializeToElement(new
         {
             host = "localhost",
             allowPlain = true,
+            tls = new { enabled = false },
             maxMessagesPerSecond = 2,
             mappings = new object[]
             {
@@ -298,6 +300,7 @@ public sealed class MqttUnitTests
         {
             host = "localhost",
             allowPlain = true,
+            tls = new { enabled = false },
             mappings = new object[]
             {
                 new
@@ -456,6 +459,7 @@ public sealed class MqttUnitTests
         {
             host = "localhost",
             allowPlain = true,
+            tls = new { enabled = false },
             mappings = new object[]
             {
                 new
@@ -614,6 +618,7 @@ public sealed class MqttUnitTests
         {
             host = "localhost",
             allowPlain = true,
+            tls = new { enabled = false },
             mappings = new object[]
             {
                 new { id = "r_ack", topic = "sensors/{id}/temp", qos = 1, device = new { nativeId = "{id}" }, payload = new { format = "number" }, property = "measurement.value" },

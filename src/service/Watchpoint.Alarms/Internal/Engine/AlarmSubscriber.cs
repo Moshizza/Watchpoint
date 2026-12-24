@@ -24,6 +24,11 @@ internal interface IAlarmRequestSink
     void Replay(PartitionContext context, LogRecord record)
     {
     }
+
+    /// <summary>A recovery is complete: the alarms of its partitions changed without a transition.</summary>
+    void Recovered()
+    {
+    }
 }
 
 /// <summary>The evaluation engines of the partitions and the log sequence each has processed (the recovery checkpoint of the <c>alarms</c> consumer).</summary>
@@ -136,6 +141,9 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
 
     /// <inheritdoc />
     public long? GetRecoveryCheckpoint(int partition) => evaluators.Sequence(partition);
+
+    /// <inheritdoc />
+    public void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) => sink.Recovered();
 
     /// <inheritdoc />
     public void OnTick(PartitionContext context)

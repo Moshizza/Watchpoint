@@ -14,6 +14,13 @@
               "testDecodeError": "La règle ne peut pas décoder la charge utile : {error}",
               "publish": "{bytes} octets publiés sur {topic} (QoS {qos}, conservé {retain}).",
               "stats": "{received} messages correspondant à une règle ; erreurs de décodage {decodeErrors}, regroupés {coalesced}, abandonnés {dropped}, appareils créés {devicesCreated}.\n{rules}\nDernière erreur : {lastError}"
+            },
+            "connection": {
+              "authentication": "Le broker a refusé le nom d’utilisateur, le mot de passe ou le certificat ({reason}).",
+              "tls": "Échec TLS : le certificat du broker n’est pas reconnu ou ne correspond pas à l’hôte, ou le broker a refusé le certificat client. {reason}",
+              "unreachable": "Le broker est injoignable : {reason}",
+              "clientCertificateMissing": "Un certificat client est demandé : saisissez le certificat et sa clé parmi les secrets.",
+              "refused": "Le broker a refusé la connexion ({reason})."
             }
           },
           "diagnostics": {
@@ -43,7 +50,119 @@
                 "not_connected": "Le connecteur n'est pas connecté au courtier.",
                 "publish_refused": "Le courtier a refusé le message ({reason}).",
                 "publish_failed": "Publication impossible : {reason}"
+              },
+              "settings": {
+                "plain_not_allowed": "Le TCP en clair exige « Autoriser le TCP en clair » (allowPlain = true) en plus de « Utiliser TLS » décoché. Cochez-le, ou utilisez TLS."
               }
+            }
+          },
+          "settings": {
+            "host": {
+              "label": "Hôte du broker",
+              "description": "Nom ou adresse IP du broker."
+            },
+            "port": {
+              "label": "Port",
+              "description": "Vide : 8883 avec TLS, 1883 sans."
+            },
+            "protocolVersion": {
+              "label": "Version MQTT",
+              "description": "5.0, 3.1.1 ou 3.1."
+            },
+            "allowPlain": {
+              "label": "Autoriser le TCP en clair",
+              "description": "Attention : sans TLS, le mot de passe et les messages circulent en clair. Nécessaire, avec « Utiliser TLS » décoché, pour un broker sans TLS."
+            },
+            "tls": {
+              "label": "TLS",
+              "description": "Chiffrement et vérification du broker.",
+              "enabled": {
+                "label": "Utiliser TLS",
+                "description": "La désactivation exige aussi « Autoriser le TCP en clair »."
+              },
+              "mode": {
+                "label": "Vérification du certificat",
+                "description": "system : certificats reconnus par l’ordinateur ; customCa : votre autorité de certification ; pin : un certificat précis."
+              },
+              "customCaCertificate": {
+                "label": "Certificat de l’autorité (PEM)",
+                "description": "Certificat de votre autorité, pour la vérification customCa."
+              },
+              "pinnedCertificateThumbprint": {
+                "label": "Empreinte du certificat épinglé",
+                "description": "Empreinte SHA-256 du certificat du broker, pour la vérification pin."
+              }
+            },
+            "clientId": {
+              "label": "Identifiant client",
+              "description": "Unique sur le broker ; vide pour un identifiant automatique."
+            },
+            "cleanSession": {
+              "label": "Session neuve",
+              "description": "Décochée : le broker conserve les messages QoS 1 et 2 pendant une coupure."
+            },
+            "keepAlive": {
+              "label": "Maintien de la connexion",
+              "description": "Silence maximal avant que le client interroge le broker."
+            },
+            "auth": {
+              "label": "Authentification",
+              "description": "Comment la connexion s’identifie.",
+              "username": {
+                "label": "Nom d’utilisateur",
+                "description": "Le mot de passe se saisit parmi les secrets."
+              },
+              "clientCertificate": {
+                "label": "Utiliser un certificat client",
+                "description": "Le certificat et la clé se saisissent parmi les secrets."
+              }
+            },
+            "availability": {
+              "label": "Disponibilité",
+              "description": "Sujet sur lequel une passerelle indique si elle est en ligne.",
+              "topic": {
+                "label": "Sujet de disponibilité",
+                "description": "Sujet des messages en ligne et hors ligne."
+              },
+              "onlinePayload": {
+                "label": "Message « en ligne »",
+                "description": "Contenu qui signifie en ligne."
+              },
+              "offlinePayload": {
+                "label": "Message « hors ligne »",
+                "description": "Contenu qui signifie hors ligne."
+              }
+            },
+            "mappings": {
+              "label": "Règles de correspondance",
+              "description": "Comment les sujets deviennent des équipements, des valeurs et des événements. Un événement qui ne doit pas être perdu exige qos 1 ou 2 : en qos 0, le broker peut l’abandonner et un flot de messages qos 0 s’accumule en mémoire."
+            },
+            "maxMessagesPerSecond": {
+              "label": "Limite de messages par seconde",
+              "description": "Au-delà, les valeurs sont regroupées ; les événements sont tous conservés."
+            },
+            "maxDevices": {
+              "label": "Limite d’équipements",
+              "description": "Nombre maximal d’équipements créés à partir des messages."
+            },
+            "staleAfter": {
+              "label": "Périmé après",
+              "description": "Silence après lequel une valeur n’est plus sûre."
+            },
+            "deviceOfflineAfter": {
+              "label": "Hors ligne après",
+              "description": "Silence après lequel un équipement est hors ligne."
+            }
+          },
+          "secrets": {
+            "password": {
+              "label": "Mot de passe"
+            },
+            "clientCertificate": {
+              "label": "Certificat client (PEM)"
+            },
+            "clientKey": {
+              "label": "Clé privée du client (PEM)"
             }
           }
         }
