@@ -38,6 +38,8 @@ public sealed class HistoryModule : IWatchpointModule
     /// <summary>The history jobs as the health module reads them (spec HLT §5).</summary>
     internal sealed class HistoryJobsSource(IHistoryMaintenance maintenance) : IHistoryJobsHealthSource
     {
+        public IReadOnlyList<HistoryJobSample> Passes() => [.. maintenance.Passes().Select(Sample)];
+
         public async ValueTask<HistoryJobsSample> SampleAsync(CancellationToken ct)
         {
             var status = await maintenance.GetAsync(ct).ConfigureAwait(false);
@@ -47,11 +49,11 @@ public sealed class HistoryModule : IWatchpointModule
                 HistoryPolicyJobs.None => false,
                 _ => null,
             };
-            return new HistoryJobsSample(databaseJobs,
-            [
-                .. status.Jobs.Select(j => new HistoryJobSample(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late)),
-            ]);
+            return new HistoryJobsSample(databaseJobs, [.. status.Jobs.Select(Sample)]);
         }
+
+        private static HistoryJobSample Sample(HistoryJob j) =>
+            new(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late);
 
         private static HistoryJobGroup Map(HistoryJobKind kind) => kind switch
         {

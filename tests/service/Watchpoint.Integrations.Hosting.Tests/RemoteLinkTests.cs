@@ -167,7 +167,9 @@ public sealed class RemoteLinkTests : IDisposable
         (await call.ResponseStream.MoveNext(Ct)).ShouldBeTrue();
         call.ResponseStream.Current.Shutdown.Reason.ShouldBe("revoked");
         link.Hosts.Find(host)!.State.ShouldBe(HostState.Unavailable);
-        await Should.ThrowAsync<RpcException>(() => HelloAsync(link, certificate, host));
+        var authenticated = _trust.Authenticated.Count;
+        await RefusedAsync(() => HelloAsync(link, certificate, host));
+        _trust.Authenticated.Count.ShouldBe(authenticated, "the revoked certificate did not get past the handshake");
     }
 
     [Fact]
@@ -583,6 +585,10 @@ public sealed class RemoteLinkTests : IDisposable
         return new Link(server, hosts, _pki);
     }
 
+    /// <summary>
+    /// The server refused the client certificate. With TLS 1.3 it does so after the client finished its handshake, so the refusal
+    /// reaches the client as a failed call or as an I/O error on its first write, whichever comes first.
+    /// </summary>
     private static async Task RefusedAsync(Func<Task> hello)
     {
         var refused = await Should.ThrowAsync<Exception>(hello);

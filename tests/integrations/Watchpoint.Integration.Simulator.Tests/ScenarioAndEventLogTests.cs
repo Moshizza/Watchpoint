@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Integration.Simulator.Engine.Scenario;
 using Watchpoint.Kernel.Testing;
@@ -167,5 +168,74 @@ public sealed class ScenarioAndEventLogTests
 
         context.Store.FlushCountAtLastSave.ShouldBeGreaterThan(0);
         context.Store.FlushCountAtLastSave.ShouldBe(context.Sink.FlushCount);
+    }
+
+    [Fact]
+    public async Task SIM_U_039_Events_held_when_the_connection_stops_are_caught_up_once_and_no_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var site = new SimulatedSite(new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 2));
+
+        // Before the connector exists: it reports live events itself.
+        Emit(site, "door-0001", "held1");
+        Emit(site, "door-0002", "known1");
+        Emit(site, "door-0001", "held2");
+        var last = Emit(site, "door-0002", "known2");
+        var (first, context) = await EmbeddedAsync(site);
+        context.Sink.Hold(_newDoor);
+
+        await first.CatchUpAsync(ct);
+
+        context.Sink.Events.Select(e => e.EventPath).ShouldBe(["held1", "known1", "held2", "known2"]);
+        BitConverter.ToUInt64((await context.Store.GetAsync(EventCursor.Key, ct))!).ShouldBe(last, "one unknown device does not hold back the cursor");
+        await first.CatchUpAsync(ct);
+        context.Sink.Events.Count.ShouldBe(4, "still held by this sink: not reported again");
+
+        // Stop (or crash) within the hold: the sink drops what it holds.
+        context.Sink.Close();
+        await first.DisposeAsync();
+        context.Sink.Events.Clear();
+        Emit(site, "door-0002", "known3");
+        var (second, _) = await EmbeddedAsync(site, context);
+        await second.CatchUpAsync(ct);
+
+        context.Sink.Events.Select(e => e.EventPath).ShouldBe(["held1", "held2", "known3"], "the lost events once, the delivered ones not again");
+        (await context.Store.GetAsync(EventCursor.HeldKey, ct)).ShouldBe([]);
+        var (third, _) = await EmbeddedAsync(site, context);
+        await third.CatchUpAsync(ct);
+        context.Sink.Events.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task SIM_U_040_Held_events_that_settle_are_not_caught_up_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var site = new SimulatedSite(new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 2));
+        var held = Emit(site, "door-0001", "held1");
+        var (first, context) = await EmbeddedAsync(site);
+        context.Sink.Hold(_newDoor);
+        await first.CatchUpAsync(ct);
+        (await context.Store.GetAsync(EventCursor.HeldKey, ct)).ShouldBe(BitConverter.GetBytes(held));
+
+        // Imported, or dropped as unknown for good: done either way.
+        context.Sink.Settle(_newDoor);
+
+        (await context.Store.GetAsync(EventCursor.HeldKey, ct)).ShouldBe([]);
+        var (second, _) = await EmbeddedAsync(site, context);
+        await second.CatchUpAsync(ct);
+        context.Sink.Events.Count.ShouldBe(1);
+    }
+
+    private static readonly DeviceKey _newDoor = new("sim-root", "door-0001");
+
+    private static ulong Emit(SimulatedSite site, string device, string name) =>
+        site.EmitEvent(device, name, new Dictionary<string, object?>(), TestTime.CreateProvider().GetUtcNow());
+
+    private static async Task<(SimulatorConnector Connector, TestConnectorContext Context)> EmbeddedAsync(SimulatedSite site, TestConnectorContext? context = null)
+    {
+        context ??= new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "embedded", doors = 2 }), TestTime.CreateProvider());
+        var connector = new SimulatorConnector(site);
+        (await connector.InitializeAsync(context, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        return (connector, context);
     }
 }

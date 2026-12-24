@@ -79,13 +79,19 @@ internal sealed class DraftPublisher(
             return forbidden;
         }
 
+        // It is the requester's publish: they still need the right to it, not only the approver.
+        if (await MayPublishAsync(draft, request.RequestedBy, ct).ConfigureAwait(false) is { } withdrawn)
+        {
+            return withdrawn;
+        }
+
         if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, null, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
         {
             return error;
         }
 
         _comments.TryRemove(id, out var comment);
-        return await PublishOrScheduleAsync(open, draft.Owner, comment, draft.PublishAt, ct).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -171,7 +177,7 @@ internal sealed class DraftPublisher(
         }
     }
 
-    /// <summary>Publishes the scheduled draft (as its owner); a refusal leaves it open with its problems.</summary>
+    /// <summary>Publishes the scheduled draft as the user who scheduled it, never with the owner's rights; a refusal leaves it open with its problems.</summary>
     internal async ValueTask FireAsync(DraftId id, CancellationToken ct)
     {
         _schedules.TryRemove(id, out _);
@@ -180,14 +186,25 @@ internal sealed class DraftPublisher(
             return;
         }
 
-        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, null, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
+        // The rights are those of now: they may have been taken away since the draft was scheduled.
+        var publisherId = draft.Approval?.RequestedBy ?? draft.Owner;
+        var forbidden = await MayPublishAsync(draft, publisherId, ct).ConfigureAwait(false);
+        IReadOnlyList<Problem>? problems = forbidden is null ? null
+            : [.. draft.Problems, new Problem(ProblemSeverity.Warning, forbidden.Code.Value, forbidden.Args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, [])];
+        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, problems, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, error.Code.Value);
             return;
         }
 
         _comments.TryRemove(id, out var comment);
-        if (!(await PublishNowAsync(open, draft.Owner, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
+        if (forbidden is not null)
+        {
+            ConfigurationLog.ScheduledFailed(logger, id.Value, forbidden.Code.Value);
+            return;
+        }
+
+        if (!(await PublishNowAsync(open, publisherId, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, refused.Code.Value);
         }
@@ -202,7 +219,7 @@ internal sealed class DraftPublisher(
                 return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "scheduling"));
             }
 
-            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, null, null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
+            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
             {
                 return error;
             }
@@ -217,7 +234,7 @@ internal sealed class DraftPublisher(
 
     private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
     {
-        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
+        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
         {
             return invalid;
         }

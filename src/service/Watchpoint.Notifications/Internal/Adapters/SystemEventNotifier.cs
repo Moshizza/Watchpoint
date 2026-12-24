@@ -227,4 +227,11 @@ internal sealed class NotifyingSystemEventPublisher(ISystemEventPublisher inner,
         await inner.PublishAsync(kind, payload, relatedEntity, origin, ct).ConfigureAwait(false);
         await _notifier.Value.HandleAsync(kind, payload, relatedEntity, ct).ConfigureAwait(false);
     }
+
+    public async ValueTask PublishAsync(
+        Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+    {
+        await inner.PublishAsync(eventId, kind, payload, relatedEntity, origin, ct).ConfigureAwait(false);
+        await _notifier.Value.HandleAsync(kind, payload, relatedEntity, ct).ConfigureAwait(false);
+    }
 }

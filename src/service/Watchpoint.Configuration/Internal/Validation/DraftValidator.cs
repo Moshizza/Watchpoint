@@ -29,18 +29,24 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
         return Sort(problems);
     }
 
-    /// <summary>Validates what only the whole draft decides: the licence projection.</summary>
+    /// <summary>Validates what only the whole draft decides: the modules' rules on all their entries together, and the licence projection.</summary>
     /// <param name="view">The draft view.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The problems.</returns>
     public async Task<IReadOnlyList<Problem>> ValidateWholeAsync(DraftView view, CancellationToken ct)
     {
-        if (licence is null)
+        List<Problem> problems = [];
+        foreach (var type in view.Entries.Select(e => types.Find(e.Ref.Type)).OfType<IConfigurableObjectType>().DistinctBy(t => t.Module, StringComparer.Ordinal))
         {
-            return [];
+            problems.AddRange((await type.ValidateDraftAsync(view, ct).ConfigureAwait(false)).Select(p => p with { Object = null }));
         }
 
-        return Sort(await licence.ProjectAsync([.. view.Entries], view, ct).ConfigureAwait(false));
+        if (licence is not null)
+        {
+            problems.AddRange(await licence.ProjectAsync([.. view.Entries], view, ct).ConfigureAwait(false));
+        }
+
+        return Sort(problems);
     }
 
     /// <summary>Orders problems deterministically.</summary>

@@ -499,9 +499,13 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-055 | U | MessagePack DTO round-trip for every item type (schema snapshot test) |
 | API-U-056 | U | Workstation endpoints: permissions (`admin.workstations.view` / `manage`), body validation, enrol and revoke answers, kiosk exit check 204 / 403 (DSK §11.1) |
 | API-U-057 | U | Desktop sign-in: 404 off the mTLS listener and for other paths on it; no or refused certificate → 401 `identity.signin.workstation_certificate_invalid`; accepted → sign-in answer with `wkv`, workstation id from the certificate; `/system/info` `desktopSignInPort` |
+| API-U-058 | U | User endpoints (IDN §7.2): `config.users.view` / `edit`; full user JSON without secrets, detail `mfaEnrolled` and `ETag`; create `201` with `Location` and `ETag`; PATCH needs If-Match (`428`), maps fields, `null` → clear flags, refused fields → `400` paths; service refusals (`412`, `404`); delete `204` |
+| API-U-059 | U | Password reset (`mustChange` default, empty → `/password`, policy errors), lockout state, unlock and MFA reset (`204`, unknown user `404`), permissions |
+| API-U-060 | U | Sessions: own / `user=` / `all=true` (both → `/query/all`), `side` in each item, refusals forwarded; revoke reason forwarded, default `api`, over 500 characters → `/query/reason` |
 | API-U-061 | U | Devices topic: server availability without a change of the overall state | Device in maintenance, server lost then back → deltas with `serverUnavailable` true, then false, no `overall`; the properties are `good` again |
 | API-U-062 | U | A snapshot of added items does not outrank deltas on their way | Change of A numbered but not delivered, filter gains B (devices; aggregates; after a resume) → the delta of A has a greater sequence than the snapshot of B; a change an aggregates snapshot already holds sends nothing, newer counts go with their own change |
 | API-U-063 | U | Items of one change travel in one delta | Location and parent change together → one delta with both scopes, pending ones merge per scope; a batch is one message on the wire |
+| API-U-064 | U | User administration refusals: `identity.user.admin_required` (IDN U8/U9) → `403` for password, PATCH and DELETE; a `sessionPolicy` member of the wrong type → field `invalid_format`, a missing one → `required`; nothing written |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -536,4 +540,5 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
+| T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-060, API-U-064 |
 | T1.25d | §8.4, §8.5 (`devices`, `aggregates`) | API-U-061…API-U-063 |

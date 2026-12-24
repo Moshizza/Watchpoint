@@ -363,7 +363,12 @@
     },
     "provider": {
       "not_found": "This sign-in provider does not exist or is disabled.",
-      "secret_unavailable": "The secret of the sign-in provider cannot be read (secret vault unavailable)."
+      "secret_unavailable": "The secret of the sign-in provider cannot be read (secret vault unavailable).",
+      "users_affected": "{count} accounts sign in through this provider and will no longer be able to.",
+      "mapping_empty": "A mapping needs a template or at least one user group.",
+      "template_invalid": "This user is not a template.",
+      "insecure_transport": "Passwords would cross the network unprotected: use TLS, or allow it explicitly.",
+      "certificate_invalid": "This is not a valid certificate (PEM)."
     },
     "refresh": {
       "invalid": "Your session has ended; please sign in again.",
@@ -396,12 +401,14 @@
       "revoked": "Your session was closed; please sign in again."
     },
     "user": {
-      "admin_required": "Only an administrator can create or promote administrators.",
+      "admin_required": "Only an administrator can do this: create or change administrators, change how another user signs in, restore a deleted account, or manage sign-in providers.",
       "last_administrator": "At least one active administrator must remain.",
       "login_taken": "The login name {login} is already used.",
       "not_found": "User {userId} was not found.",
       "self_change_forbidden": "You cannot change your own administrator, enabled or kind settings.",
-      "external_account": "This account signs in through a directory or provider: it has no Watchpoint password."
+      "external_account": "This account signs in through a directory or provider: it has no Watchpoint password.",
+      "no_password": "An administrator must set a password for {login}: until then this account cannot sign in.",
+      "login_invalid": "A login name has 2 to 64 letters, digits or the characters . _ @ -"
     },
     "webauthn": {
       "not_configured": "Security keys are not configured on this site."

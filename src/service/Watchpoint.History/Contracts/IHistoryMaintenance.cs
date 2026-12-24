@@ -17,13 +17,17 @@ public enum HistoryPolicyJobs
 
 /// <summary>The history jobs as they stand now.</summary>
 /// <param name="PolicyJobs">Whether the policy jobs could be read.</param>
-/// <param name="Jobs">The policy jobs and the passes of this node.</param>
+/// <param name="Jobs">The policy jobs.</param>
 public sealed record HistoryMaintenanceStatus(HistoryPolicyJobs PolicyJobs, IReadOnlyList<HistoryJob> Jobs);
 
 /// <summary>Reports whether retention, compression and the aggregates keep running (spec HLT §5).</summary>
 public interface IHistoryMaintenance
 {
-    /// <summary>Reads the status; a failure to read is part of the result, not an exception.</summary>
+    /// <summary>The retention, compression and aggregate passes of this node that have run; no database query.</summary>
+    /// <returns>The passes.</returns>
+    IReadOnlyList<HistoryJob> Passes();
+
+    /// <summary>Reads the policy jobs; a failure to read is part of the result, not an exception.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The status.</returns>
     ValueTask<HistoryMaintenanceStatus> GetAsync(CancellationToken ct);

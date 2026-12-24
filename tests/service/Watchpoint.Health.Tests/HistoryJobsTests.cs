@@ -7,23 +7,30 @@ using static Watchpoint.Health.Tests.Readings;
 
 namespace Watchpoint.Health.Tests;
 
-/// <summary>HLT-U-040…042: the history jobs item (spec HLT §5).</summary>
+/// <summary>HLT-U-042…045: the history jobs item (spec HLT §5).</summary>
 public sealed class HistoryJobsTests
 {
     private static readonly TimeSpan _day = TimeSpan.FromDays(1);
 
     private readonly ThresholdEvaluator _evaluator = new(() => ThresholdSet.Defaults);
     private readonly Source _source = new();
+    private static readonly HealthNode _node = new(Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e"), "node-a", []);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private async Task<Dictionary<string, HealthItem>> RunAsync(params double[] seconds)
     {
-        var collector = new HistoryJobsCollector(_source);
+        IHealthCollector[] collectors = [new HistoryJobsCollector(_source), new HistoryPassCollector(_node, _source)];
         IReadOnlyList<HealthItem> items = [];
         foreach (var s in seconds.DefaultIfEmpty(0))
         {
-            items = _evaluator.Evaluate(await collector.CollectAsync(At(s), Ct), At(s)).Items;
+            List<HealthReading> readings = [];
+            foreach (var collector in collectors)
+            {
+                readings.AddRange(await collector.CollectAsync(At(s), Ct));
+            }
+
+            items = _evaluator.Evaluate(readings, At(s)).Items;
         }
 
         return items.ToDictionary(i => i.Id);
@@ -40,7 +47,7 @@ public sealed class HistoryJobsTests
     [InlineData(20, 0.1, HealthStatus.Error)]
     [InlineData(0, 2.0, HealthStatus.Warning)]
     [InlineData(0, 4.0, HealthStatus.Error)]
-    public async Task HLT_U_040_failures_and_missed_runs_of_the_job_schedule_have_thresholds(int failures, double intervals, HealthStatus expected)
+    public async Task HLT_U_042_failures_and_missed_runs_of_the_job_schedule_have_thresholds(int failures, double intervals, HealthStatus expected)
     {
         _source.Sample = new(true, [Job(failures, intervals)]);
 
@@ -48,7 +55,7 @@ public sealed class HistoryJobsTests
     }
 
     [Fact]
-    public async Task HLT_U_043_a_job_not_due_yet_and_a_job_catching_up_after_an_outage_are_fine()
+    public async Task HLT_U_045_a_job_not_due_yet_and_a_job_catching_up_after_an_outage_are_fine()
     {
         // A new installation: never ran, not due.
         _source.Sample = new(true, [new(HistoryJobGroup.Retention, "events", true, _day, null, 0, null, null)]);
@@ -62,7 +69,7 @@ public sealed class HistoryJobsTests
     }
 
     [Fact]
-    public async Task HLT_U_041_the_item_shows_the_worst_job_and_its_own_schedule()
+    public async Task HLT_U_043_the_item_shows_the_worst_job_and_its_own_schedule()
     {
         _source.Sample = new(true,
         [
@@ -86,17 +93,22 @@ public sealed class HistoryJobsTests
     }
 
     [Fact]
-    public async Task HLT_U_042_without_database_jobs_the_node_passes_count_and_unreadable_statistics_are_unknown()
+    public async Task HLT_U_044_without_database_jobs_the_node_passes_count_and_unreadable_statistics_are_unknown()
     {
         // Not measured yet: nothing, rather than green.
         _source.Sample = new(false, []);
-        (await RunAsync()).ShouldBeEmpty();
+        (await RunAsync()).Keys.ShouldBe(["history.compression"]);
 
-        _source.Sample = new(false, [Job(failures: 3, table: null)]);
+        // Without database jobs: the node passes are the node's own items; compression says it is not used.
+        _source.Node = [Job(failures: 3, table: null)];
         var items = await RunAsync(0, 120);
-        items.Keys.ShouldBe(["history.retention"]);
-        items["history.retention"].Status.ShouldBe(HealthStatus.Warning);
-        items["history.retention"].Message!.Key.ShouldBe("health.messages.historyPassFailing");
+        items.Keys.Order(StringComparer.Ordinal).ShouldBe([$"history.{_node.Id:N}.retention", "history.compression"]);
+        var pass = items[$"history.{_node.Id:N}.retention"];
+        pass.Status.ShouldBe(HealthStatus.Warning);
+        pass.Message!.Key.ShouldBe("health.messages.historyPassFailing");
+        ((IHealthCollector)new HistoryPassCollector(_node, _source)).Scope.ShouldBe(HealthScope.Node);
+        new HistoryJobsCollector(_source).Scope.ShouldBe(HealthScope.Site);
+        _source.Node = [];
 
         _source.Sample = new(null, []);
         items = await RunAsync(240);
@@ -111,6 +123,10 @@ public sealed class HistoryJobsTests
     private sealed class Source : IHistoryJobsHealthSource
     {
         public HistoryJobsSample Sample { get; set; } = new(false, []);
+
+        public IReadOnlyList<HistoryJobSample> Node { get; set; } = [];
+
+        public IReadOnlyList<HistoryJobSample> Passes() => Node;
 
         public ValueTask<HistoryJobsSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(Sample);
     }

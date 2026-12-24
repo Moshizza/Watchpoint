@@ -306,6 +306,9 @@ internal sealed class RecordingEventPublisher : ISystemEventPublisher
 {
     public List<(string Kind, IReadOnlyDictionary<string, WpValue> Payload)> Published { get; } = [];
 
+    public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
+        PublishAsync(kind, payload, relatedEntity, origin, ct);
+
     public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
     {
         Published.Add((kind, payload));

@@ -7,6 +7,7 @@ using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Hosting;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Host;
+using Watchpoint.Testing;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -296,24 +297,34 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
         public async Task ReadyAsync()
         {
             using var http = new HttpClient();
-            await Eventually.UntilAsync(
-                () =>
-                {
-                    Host.HasExited.ShouldBeFalse(Host.StoppedDescription());
-                    try
+            var answer = "no answer";
+            try
+            {
+                await Eventually.UntilAsync(
+                    async () =>
                     {
-                        using var response = http.Send(new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{Host.MainPort}/health/ready"), Ct);
-                        return response.StatusCode == HttpStatusCode.OK;
-                    }
-                    catch (HttpRequestException)
-                    {
-                        return false;
-                    }
-                },
-                TimeSpan.FromSeconds(90),
-                "the node is ready",
-                TimeSpan.FromMilliseconds(200),
-                Ct);
+                        Host.HasExited.ShouldBeFalse(Host.StoppedDescription());
+                        try
+                        {
+                            using var response = await http.GetAsync(new Uri($"http://127.0.0.1:{Host.MainPort}/health/ready"), Ct);
+                            answer = $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}";
+                            return response.StatusCode == HttpStatusCode.OK;
+                        }
+                        catch (HttpRequestException ex)
+                        {
+                            answer = ex.Message;
+                            return false;
+                        }
+                    },
+                    TimeSpan.FromSeconds(90),
+                    "the node is ready",
+                    TimeSpan.FromMilliseconds(200),
+                    Ct);
+            }
+            catch (TestAssertionException ex)
+            {
+                throw new TestAssertionException($"{ex.Message} Last answer of /health/ready: {answer}. Host output:{Environment.NewLine}{Host.Output}");
+            }
         }
 
         public async Task DevicesImportedAsync(string db) =>

@@ -58,17 +58,19 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
     private sealed record Pass(DateTimeOffset Since, int Failures, string? Error);
 }
 
-/// <summary>The policy jobs of the store with the passes of this node.</summary>
+/// <summary>The policy jobs of the store and the passes of this node.</summary>
 internal sealed class HistoryMaintenance(IHistoryStore store, HistoryPassLog passes) : IHistoryMaintenance
 {
+    public IReadOnlyList<HistoryJob> Passes() => passes.Snapshot();
+
     public async ValueTask<HistoryMaintenanceStatus> GetAsync(CancellationToken ct)
     {
         try
         {
             var jobs = await store.GetPolicyJobsAsync(ct).ConfigureAwait(false);
             return jobs is null
-                ? new HistoryMaintenanceStatus(HistoryPolicyJobs.None, passes.Snapshot())
-                : new HistoryMaintenanceStatus(HistoryPolicyJobs.Read, [.. jobs, .. passes.Snapshot()]);
+                ? new HistoryMaintenanceStatus(HistoryPolicyJobs.None, [])
+                : new HistoryMaintenanceStatus(HistoryPolicyJobs.Read, jobs);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -78,7 +80,7 @@ internal sealed class HistoryMaintenance(IHistoryStore store, HistoryPassLog pas
         catch (Exception)
 #pragma warning restore CA1031
         {
-            return new HistoryMaintenanceStatus(HistoryPolicyJobs.Unreadable, passes.Snapshot());
+            return new HistoryMaintenanceStatus(HistoryPolicyJobs.Unreadable, []);
         }
     }
 }

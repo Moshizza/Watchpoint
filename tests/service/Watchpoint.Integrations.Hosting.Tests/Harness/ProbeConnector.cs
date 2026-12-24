@@ -4,6 +4,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Testing.Fakes;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 
@@ -106,7 +107,9 @@ internal sealed class CountingContext(TestConnectorContext inner) : IConnectorCo
 
     public ISecretAccessor Secrets => inner.Secrets;
 
-    public IObservationSink Sink => CountingSink;
+    public IObservationSink Sink => SinkOverride ?? CountingSink;
+
+    public IObservationSink? SinkOverride { get; set; }
 
     public IDeviceMap Devices => inner.Devices;
 
@@ -133,6 +136,58 @@ internal sealed class CountingContext(TestConnectorContext inner) : IConnectorCo
     public CancellationToken Stopping => inner.Stopping;
 
     public T GetSettings<T>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) => inner.GetSettings(typeInfo);
+}
+
+/// <summary>Records like the test sink and holds the events of one device, as the node's sink does while it is not imported.</summary>
+internal sealed class HoldingSink(TestObservationSink inner, DeviceKey held) : IObservationSink, IHeldReportSink
+{
+    private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private long _total;
+
+    public long HeldTotal => Interlocked.Read(ref _total);
+
+    /// <summary>Gets the ids of the reports made with one.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<Guid> Ids { get; } = new();
+
+    /// <summary>The held device is imported, or its hold ended.</summary>
+    public void Settle() => _settled.TrySetResult();
+
+    /// <summary>The connection stops within the hold.</summary>
+    public void Close() => _settled.TrySetCanceled();
+
+    public void ReportAs(Guid id, Action report)
+    {
+        Ids.Enqueue(id);
+        report();
+    }
+
+    public Task SettleAsync(string serverNativeId, string? deviceNativeId, CancellationToken ct) =>
+        new DeviceKey(serverNativeId, deviceNativeId ?? string.Empty) == held ? _settled.Task : Task.CompletedTask;
+
+    public void ReportProperty(DeviceKey device, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null, string? unit = null, Guid? causedByCommand = null) =>
+        inner.ReportProperty(device, propertyPath, value, quality, sourceTime, unit, causedByCommand);
+
+    public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null)
+    {
+        inner.ReportEvent(device, eventPath, payload, sourceTime);
+        if (device == held)
+        {
+            Interlocked.Increment(ref _total);
+        }
+    }
+
+    public void ReportDeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null) =>
+        inner.ReportDeviceHealth(device, connectivity, faults, reason);
+
+    public void ReportServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null) =>
+        inner.ReportServerHealth(serverNativeId, connectivity, faults, reason);
+
+    public void ReportServerProperty(string serverNativeId, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null) =>
+        inner.ReportServerProperty(serverNativeId, propertyPath, value, quality, sourceTime);
+
+    public void ReportInventoryChanged(InventorySnapshot partialOrComplete) => inner.ReportInventoryChanged(partialOrComplete);
+
+    public ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
 }
 
 /// <summary>Records like the test sink; a report on a device whose native id starts with <c>unknown</c> counts as an unknown device.</summary>

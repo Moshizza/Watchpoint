@@ -6,7 +6,9 @@ namespace Watchpoint.Cluster.Internal.Membership;
 /// <summary>
 /// The quorum of this node (spec CLU §4): it has quorum while its writes to the cluster KV succeed. Without a successful
 /// write for <see cref="ClusterSettings.QuorumLossTimeout"/> it is isolated: every lease is dropped (all owned work stops),
-/// commands and changes are refused with <c>cluster.no_quorum</c>. The next successful write ends the isolation.
+/// commands and changes are refused with <c>cluster.no_quorum</c>. The next successful write ends the isolation. A node that
+/// had no successful write yet (slow start, no majority) also has no quorum after that time, but it lost nothing: it is
+/// logged apart (3507), not as a quorum loss (T9.02e).
 /// </summary>
 internal sealed class QuorumMonitor
 {
@@ -16,6 +18,7 @@ internal sealed class QuorumMonitor
     private readonly Lock _gate = new();
     private DateTimeOffset _lastSuccess;
     private bool _hasQuorum = true;
+    private bool _everHeld;
 
     public QuorumMonitor(ClusterSettings settings, TimeProvider time, ILogger logger)
     {
@@ -40,7 +43,7 @@ internal sealed class QuorumMonitor
         }
     }
 
-    /// <summary>Gets the time of the last successful write.</summary>
+    /// <summary>Gets the time of the last successful write; the start of the node before the first.</summary>
     public DateTimeOffset LastSuccess
     {
         get
@@ -58,17 +61,23 @@ internal sealed class QuorumMonitor
     /// </summary>
     public void ReportSuccess()
     {
-        bool regained;
+        bool regained, first;
         lock (_gate)
         {
             _lastSuccess = _time.GetUtcNow();
             regained = !_hasQuorum;
             _hasQuorum = true;
+            first = !_everHeld;
+            _everHeld = true;
         }
 
         if (regained)
         {
-            ClusterLog.QuorumRegained(_logger);
+            if (!first)
+            {
+                ClusterLog.QuorumRegained(_logger);
+            }
+
             Changed?.Invoke(true);
         }
     }
@@ -79,7 +88,7 @@ internal sealed class QuorumMonitor
     /// <summary>Isolates the node when no write succeeded for the quorum loss timeout.</summary>
     public void Check()
     {
-        bool lost;
+        bool lost, held;
         lock (_gate)
         {
             lost = _hasQuorum && _time.GetUtcNow() - _lastSuccess >= _settings.QuorumLossTimeout;
@@ -87,11 +96,21 @@ internal sealed class QuorumMonitor
             {
                 _hasQuorum = false;
             }
+
+            held = _everHeld;
         }
 
         if (lost)
         {
-            ClusterLog.QuorumLost(_logger);
+            if (held)
+            {
+                ClusterLog.QuorumLost(_logger);
+            }
+            else
+            {
+                ClusterLog.QuorumNotReached(_logger, (long)_settings.QuorumLossTimeout.TotalSeconds);
+            }
+
             Changed?.Invoke(false);
         }
     }

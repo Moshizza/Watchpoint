@@ -80,4 +80,6 @@ internal sealed class HostSink(string instance, ObservationBatcher batcher) : IO
         batcher.Enqueue(new Observation { InstanceId = instance, InventoryChanged = partialOrComplete.ToProto() });
 
     public ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct) => batcher.FlushAsync(instance, ct);
+
+    public ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<Model.DeviceKey> devices, CancellationToken ct) => batcher.FlushAsync(instance, devices, ct);
 }

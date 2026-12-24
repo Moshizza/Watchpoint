@@ -341,7 +341,11 @@ public sealed record HistoryJobsSample(bool? DatabaseJobs, IReadOnlyList<History
 /// <summary>The history jobs (spec HLT §5), registered by the host over the history module.</summary>
 public interface IHistoryJobsHealthSource
 {
-    /// <summary>Reads the jobs.</summary>
+    /// <summary>The passes this node runs itself, without a query.</summary>
+    /// <returns>The passes that have run.</returns>
+    IReadOnlyList<HistoryJobSample> Passes();
+
+    /// <summary>Reads the database policy jobs, the same on every node.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The jobs.</returns>
     ValueTask<HistoryJobsSample> SampleAsync(CancellationToken ct);

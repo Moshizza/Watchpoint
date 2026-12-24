@@ -27,13 +27,14 @@ public sealed class HistoryMaintenanceTests
 
         var status = await maintenance.GetAsync(ct);
         status.PolicyJobs.ShouldBe(HistoryPolicyJobs.None);
-        var job = status.Jobs.ShouldHaveSingleItem();
+        status.Jobs.ShouldBeEmpty();
+        var job = maintenance.Passes().ShouldHaveSingleItem();
         (job.ConsecutiveFailures, job.SinceSuccess, job.Error).ShouldBe((2, TimeSpan.FromDays(3), "InvalidOperationException"));
 
         passes.Succeeded(HistoryJobKind.Retention);
         store.PolicyJobsError = new InvalidOperationException("permission denied");
         status = await maintenance.GetAsync(ct);
         status.PolicyJobs.ShouldBe(HistoryPolicyJobs.Unreadable);
-        status.Jobs.ShouldHaveSingleItem().ConsecutiveFailures.ShouldBe(0);
+        maintenance.Passes().ShouldHaveSingleItem().ConsecutiveFailures.ShouldBe(0);
     }
 }

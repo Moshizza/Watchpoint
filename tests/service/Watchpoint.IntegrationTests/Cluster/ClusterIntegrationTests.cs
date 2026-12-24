@@ -136,6 +136,34 @@ public sealed class ClusterIntegrationTests
     }
 
     [Fact]
+    public async Task CLU_I_021_Two_nodes_open_the_same_buckets_at_once_without_a_lost_answer()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        await using var a = new NatsConnection(NatsOpts.Default with { Url = nats.ClientUrl(0) });
+        await using var b = new NatsConnection(NatsOpts.Default with { Url = nats.ClientUrl(1) });
+        var id = "t_open_" + Guid.NewGuid().ToString("N")[..8];
+        await OpenWhenReadyAsync(a, id);
+        await OpenWhenReadyAsync(b, id);
+
+        // Like two nodes starting together: each opens its buckets one after the other. A request that JetStream leaves without
+        // an answer throws KvUnavailableException (after 5 s), so passing means that every one was answered.
+        async Task OpenAllAsync(NatsConnection node)
+        {
+            for (var i = 0; i < 9; i++)
+            {
+                await JetStreamClusterKv.OpenAsync(node, $"{id}_{i}", replicas: 3, Ct);
+            }
+        }
+
+        await Task.WhenAll(OpenAllAsync(a), OpenAllAsync(b));
+
+        // A bucket that exists with another configuration is updated.
+        await JetStreamClusterKv.OpenAsync(a, id + "_grow", replicas: 1, Ct);
+        await JetStreamClusterKv.OpenAsync(b, id + "_grow", replicas: 3, Ct);
+        (await new NatsJSContext(a).GetStreamAsync($"KV_{id}_grow", cancellationToken: Ct)).Info.Config.NumReplicas.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task CLU_I_006_Lease_store_renews_5000_leases_every_2_seconds()
     {
         const int Leases = 5000;

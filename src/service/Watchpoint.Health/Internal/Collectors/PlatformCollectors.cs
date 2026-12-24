@@ -10,6 +10,8 @@ internal sealed class DatabaseCollector(IDatabaseHealthSource? source) : IHealth
 
     public string Category => HealthCategories.Database;
 
+    public HealthScope Scope => HealthScope.Site;
+
     public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {
         if (source is null)
@@ -54,6 +56,8 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
     public string Name => "EventLog";
 
     public string Category => HealthCategories.EventLog;
+
+    public HealthScope Scope => HealthScope.Site;
 
     public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {

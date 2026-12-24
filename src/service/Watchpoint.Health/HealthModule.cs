@@ -16,6 +16,7 @@ using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Health.Internal.History;
 using Watchpoint.Health.Internal.Sources;
 using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -52,6 +53,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
         services.AddSingleton<IHealthCollector>(sp => new DatabaseCollector(sp.GetService<IDatabaseHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new HistoryJobsCollector(sp.GetService<IHistoryJobsHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new HistoryPassCollector(Self(sp), sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new EventLogCollector(sp.GetService<IEventLogHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PipelineCollector(Self(sp), sp.GetService<IPipelineHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
@@ -69,9 +71,13 @@ public static class HealthModule
         services.AddSingleton<IHealthSnapshotObserver>(sp => sp.GetRequiredService<HealthHistory>());
         services.AddSystemEvents(HealthEventKinds.Definitions);
         services.AddSingleton<IHealthTransitionSink, SystemEventTransitionSink>();
+        // One node of a cluster reports the site-wide items; without a cluster every lease is held.
+        services.TryAddSingleton(sp => new SiteHealthReporter(Self(sp), sp.GetService<ILeaseGate>() ?? new AlwaysHeldLeaseGate(),
+            sp.GetRequiredService<IHealthSnapshotChannel>(), () => sp.GetRequiredService<IHealthEnvironment>().Members, sp.GetRequiredService<ThresholdEvaluator>(),
+            sp.GetRequiredService<ISystemEventPublisher>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SiteHealthReporter>>()));
         services.TryAddSingleton(sp => new NodeHealthMonitor(Self(sp), sp.GetServices<IHealthCollector>(), sp.GetRequiredService<ThresholdEvaluator>(),
             sp.GetRequiredService<IHealthSnapshotChannel>(), sp.GetServices<IHealthTransitionSink>(), sp.GetServices<IHealthSnapshotObserver>(),
-            sp.GetRequiredService<ILogger<NodeHealthMonitor>>()));
+            sp.GetRequiredService<ILogger<NodeHealthMonitor>>(), sp.GetRequiredService<SiteHealthReporter>()));
         services.TryAddSingleton(sp => new ClusterHealthAggregator(sp.GetRequiredService<IHealthSnapshotChannel>(), () => sp.GetRequiredService<IHealthEnvironment>().Members));
         services.TryAddSingleton(sp => new CapacityAdvisor(sp.GetRequiredService<IHealthHistoryStore>(), () => sp.GetRequiredService<IHealthEnvironment>().Members,
             CapacityTable.Default, sp.GetRequiredService<ILogger<CapacityAdvisor>>()));

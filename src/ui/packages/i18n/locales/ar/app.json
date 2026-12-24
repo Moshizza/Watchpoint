@@ -431,6 +431,16 @@
           }
         }
       }
+    },
+    "family": {
+      "operation": {
+        "alarms": "الإنذارات",
+        "commands": "الأوامر",
+        "devices": "الأجهزة",
+        "workspace": "مساحة العمل"
+      },
+      "configuration": "الإعداد",
+      "administration": "الإدارة"
     }
   },
   "commands": {
@@ -1146,6 +1156,7 @@
       "audit": "التدقيق",
       "drafts": "المسودات",
       "versions": "الإصدارات",
+      "workstations": "محطات العمل",
       "health": "حالة النظام"
     },
     "groups": {
@@ -1158,6 +1169,7 @@
       "sessions": "الجلسات",
       "audit": "التدقيق",
       "history": "المسودات والسجل",
+      "workstations": "محطات العمل",
       "system": "النظام"
     },
     "home": {
@@ -1483,6 +1495,549 @@
         "key": "المفتاح",
         "familyId": "العائلة",
         "color": "اللون"
+      }
+    },
+    "workstations": {
+      "name": "الاسم",
+      "os": "نظام التشغيل",
+      "shell": "إصدار الواجهة",
+      "enrolled": "تاريخ التسجيل",
+      "enrolledBy": "{at} بواسطة {by}",
+      "lastSeen": "آخر ظهور",
+      "never": "أبدًا",
+      "certificate": "انتهاء الشهادة",
+      "state": "الحالة",
+      "actions": "الإجراءات",
+      "states": {
+        "active": "نشطة",
+        "revoked": "ملغاة",
+        "expired": "الشهادة منتهية"
+      },
+      "none": "لا توجد محطة عمل مسجلة.",
+      "newCode": "رمز تسجيل جديد",
+      "create": "إنشاء الرمز",
+      "codeName": "اسم المحطة (اختياري)",
+      "codeValidity": "صالح لمدة (بالدقائق)",
+      "codeOnce": "أدخل هذا الرمز على المحطة. يُعرض مرة واحدة فقط.",
+      "codeExpires": "ينتهي {at}",
+      "copy": "نسخ",
+      "copied": "تم النسخ",
+      "revoke": "إلغاء",
+      "revokeNamed": "إلغاء {name}",
+      "revokeTitle": "إلغاء {name}؟",
+      "revokeText": "تُرفض شهادة المحطة من الآن ويتم تسجيل خروج جلساتها."
+    },
+    "users": {
+      "template": "قالب",
+      "clientKinds": {
+        "desktop": "سطح المكتب",
+        "web": "الويب",
+        "mobile": "الجوال",
+        "api": "واجهة برمجية"
+      },
+      "editor": {
+        "tabs": "أقسام المستخدم",
+        "noGroup": "هذا المستخدم ليس في أي مجموعة.",
+        "tab": {
+          "identity": "الهوية",
+          "security": "الأمان",
+          "groups": "المجموعات",
+          "rights": "الصلاحيات",
+          "sessions": "الجلسات",
+          "audit": "التدقيق"
+        }
+      },
+      "rights": {
+        "title": "الصلاحيات",
+        "add": "إضافة صلاحية",
+        "discard": "تجاهل التغييرات",
+        "none": "لم تُمنح أي صلاحية.",
+        "otherFamily": "أخرى",
+        "edit": "تعديل",
+        "remove": "إزالة",
+        "editNamed": "تعديل {permission}",
+        "removeNamed": "إزالة {permission}",
+        "scheduled": "التقويم {calendar}",
+        "manual": "يدوي",
+        "copiedFrom": "منسوخة من {user}",
+        "directoryMapping": "مجموعة الدليل {group}",
+        "ownReadOnly": "لا يمكنك تغيير صلاحياتك: يجب أن يقوم بذلك مسؤول آخر."
+      },
+      "grant": {
+        "addTitle": "إضافة صلاحية",
+        "editTitle": "تعديل الصلاحية",
+        "apply": "تطبيق",
+        "permission": "الصلاحية",
+        "sensitive": "حساسة",
+        "sensitiveWarning": "هذه الصلاحية حساسة: تمنح الوصول إلى الأمان أو البيانات الشخصية. امنحها بحذر.",
+        "scope": "النطاق",
+        "everything": "الكل",
+        "scopeEverythingOnly": "تنطبق هذه الصلاحية على النظام بأكمله.",
+        "scopeKinds": {
+          "locations": "المواقع",
+          "sites": "المواقع الرئيسية",
+          "servers": "الخوادم",
+          "devices": "الأجهزة",
+          "categories": "الفئات",
+          "types": "أنواع الأجهزة",
+          "tagsAny": "بأي من هذه الوسوم",
+          "tagsExclude": "باستثناء هذه الوسوم"
+        },
+        "schedule": "تقويم الجدولة",
+        "always": "دائمًا",
+        "constraintsTitle": "القيود",
+        "constraints": {
+          "requireReason": "السبب مطلوب",
+          "requireFourEyes": "شخص ثانٍ مطلوب",
+          "requireStepUp": "إعادة المصادقة مطلوبة",
+          "maxDurationSeconds": "المدة القصوى (بالثواني)",
+          "priorityMin": "أدنى أولوية",
+          "priorityMax": "أعلى أولوية",
+          "clientKinds": "فقط من",
+          "maxLookbackSeconds": "أقصى سجل (بالثواني)"
+        },
+        "chips": {
+          "maxDuration": "{seconds} ث كحد أقصى",
+          "priority": "الأولوية {min}–{max}",
+          "maxLookback": "السجل حتى {seconds} ث"
+        }
+      },
+      "inspector": {
+        "title": "الصلاحيات الفعلية",
+        "permission": "الصلاحية",
+        "pick": "اختر صلاحية",
+        "searchDevice": "البحث عن الأجهزة",
+        "device": "الجهاز",
+        "anyDevice": "بدون جهاز (النظام)",
+        "allowed": "مسموح",
+        "denied": "مرفوض",
+        "noGrant": "لا يوجد منح يعطي هذه الصلاحية.",
+        "reasons": {
+          "matched": "مطابق",
+          "permission": "صلاحية أخرى",
+          "scope": "لا يشمل هذا الجهاز",
+          "schedule": "خارج تقويمه"
+        }
+      },
+      "groups": {
+        "new": "مجموعة جديدة",
+        "none": "لا توجد مجموعات مستخدمين.",
+        "name": "الاسم",
+        "description": "الوصف",
+        "members": "الأعضاء",
+        "managers": "المديرون",
+        "memberCount": "{count, plural, =0 {لا أعضاء} zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}}",
+        "remove": "إزالة",
+        "removeNamed": "إزالة {name}",
+        "pick": "إضافة إلى {list}",
+        "pickUser": "اختر مستخدمًا",
+        "add": "إضافة",
+        "save": "حفظ",
+        "saved": "تم حفظ المجموعة.",
+        "delete": "حذف"
+      },
+      "copy": {
+        "tabs": "عروض نسخ الصلاحيات",
+        "tab": {
+          "copy": "نسخ",
+          "history": "السجل",
+          "compare": "مقارنة المستخدمين"
+        },
+        "steps": "الخطوات",
+        "stepLabel": "{n}. {name}",
+        "step": {
+          "source": "المصدر",
+          "targets": "الأهداف",
+          "what": "ما يُنسخ",
+          "scope": "ترجمة النطاق",
+          "preview": "معاينة",
+          "apply": "تطبيق"
+        },
+        "source": "المستخدم المصدر",
+        "pickSource": "اختر المصدر",
+        "templateOption": "{name} (قالب)",
+        "targetGroups": "المجموعات",
+        "groupOption": "{name} ({count, plural, zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}})",
+        "targetUsers": "المستخدمون",
+        "searchUsers": "البحث عن المستخدمين",
+        "exclusions": "الاستثناءات",
+        "skipAdministrators": "عدم تغيير المسؤولين",
+        "skipDisabled": "عدم تغيير المستخدمين المعطلين",
+        "targetCount": "{users, plural, zero {لا مستخدمين} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}} و{groups, plural, zero {لا مجموعات} one {مجموعة واحدة} two {مجموعتان} few {# مجموعات} many {# مجموعة} other {# مجموعة}} ({members, plural, zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}})",
+        "what": "ما يُنسخ",
+        "whatItems": {
+          "grants": "الصلاحيات",
+          "clientAccess": "وصول التطبيقات",
+          "workstations": "قيود محطات العمل",
+          "sessionPolicy": "سياسة الجلسات",
+          "groupMemberships": "عضوية المجموعات",
+          "notificationSubscriptions": "اشتراكات الإشعارات",
+          "language": "اللغة",
+          "mfaPolicy": "سياسة التحقق بخطوتين"
+        },
+        "mode": "الوضع",
+        "modes": {
+          "replace": "استبدال",
+          "merge": "دمج",
+          "remove": "إزالة"
+        },
+        "modeExplanations": {
+          "replace": "تحصل الأهداف على ما لدى المصدر تمامًا: يُزال ما لديها وليس لدى المصدر.",
+          "merge": "يُضاف ما لدى المصدر إلى ما لدى الأهداف؛ لا يُزال شيء.",
+          "remove": "يُسحب من الأهداف ما لدى المصدر."
+        },
+        "noReferences": "لا تشير صلاحيات المصدر إلى أي موقع أو خادم أو جهاز أو وسم: لا شيء للترجمة.",
+        "referenceKind": "النوع",
+        "reference": "يشير إلى",
+        "mapTo": "في النسخة",
+        "kinds": {
+          "location": "موقع",
+          "server": "خادم",
+          "device": "جهاز",
+          "tag": "وسم"
+        },
+        "keep": "إبقاء",
+        "mapNamed": "استبدال {name} بـ",
+        "allMapped": "تم استبدال كل المراجع.",
+        "unmapped": "{count, plural, zero {لا مراجع تبقى كما هي:} one {مرجع واحد يبقى كما هو:} two {مرجعان يبقيان كما هما:} few {# مراجع تبقى كما هي:} many {# مرجعًا يبقى كما هو:} other {# مرجع يبقى كما هو:}}",
+        "preview": "معاينة",
+        "next": "التالي",
+        "back": "رجوع",
+        "totals": "يتغير {users, plural, zero {لا أحد} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}: {added} مضافة، {removed} مزالة، {changed} معدلة.",
+        "validFor": "هذه المعاينة صالحة لمدة {time}.",
+        "expired": "انتهت صلاحية المعاينة: أعد المعاينة.",
+        "previewAgain": "إعادة المعاينة",
+        "warnings": "التحذيرات",
+        "targetSummary": "{added} مضافة، {removed} مزالة، {changed} معدلة",
+        "diff": {
+          "Added": "مضافة",
+          "Removed": "مزالة",
+          "Changed": "معدلة"
+        },
+        "fieldChange": "{field}: {before} ← {after}",
+        "fields": {
+          "clientAccess": "وصول التطبيقات",
+          "workstations": "محطات العمل",
+          "sessionPolicy": "سياسة الجلسات",
+          "groupMemberships": "المجموعات",
+          "notificationSubscriptions": "اشتراكات الإشعارات",
+          "language": "اللغة",
+          "mfaPolicy": "التحقق بخطوتين",
+          "groups": "المجموعات"
+        },
+        "skippedGrant": "لا تُنسخ {permission}: {reason}",
+        "skippedTargets": "مستخدمون لم يتغيروا",
+        "reason": "السبب",
+        "apply": "تطبيق النسخ",
+        "applied": "تم نسخ صلاحيات {count, plural, zero {لا أحد} one {مستخدم واحد} two {مستخدمين} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}.",
+        "awaitingApproval": "النسخ بانتظار الموافقة.",
+        "openDraft": "فتح المسودة",
+        "openOperation": "عرضه في السجل",
+        "newCopy": "نسخ جديد",
+        "noHistory": "لا يوجد نسخ صلاحيات بعد.",
+        "when": "التاريخ",
+        "targets": "المستخدمون",
+        "actions": "الإجراءات",
+        "undo": "تراجع",
+        "reapply": "إعادة التطبيق",
+        "undone": "تم التراجع",
+        "isUndo": "تراجع عن نسخ",
+        "loadingPreview": "جارٍ إعداد معاينة جديدة…",
+        "administratorsHidden": "يُستبعد المسؤولون وحسابات الطوارئ: لا يعدّلها إلا المسؤول."
+      },
+      "compare": {
+        "a": "المستخدم أ",
+        "b": "المستخدم ب",
+        "pick": "اختر مستخدمًا",
+        "kinds": {
+          "OnlyInA": "لدى المستخدم أ فقط ({count})",
+          "OnlyInB": "لدى المستخدم ب فقط ({count})",
+          "Different": "مختلفة ({count})",
+          "Identical": "متطابقة ({count})"
+        }
+      },
+      "save": "حفظ",
+      "discard": "تجاهل التغييرات",
+      "kind": {
+        "person": "شخص",
+        "template": "قالب",
+        "script": "برنامج نصي",
+        "federation": "اتحاد",
+        "breakGlass": "حساب الطوارئ"
+      },
+      "authSource": {
+        "local": "حساب محلي",
+        "directory": "الدليل (LDAP)",
+        "oidc": "تسجيل دخول موحّد (OIDC)",
+        "none": "بدون تسجيل دخول"
+      },
+      "mfa": {
+        "inherit": "الافتراضي للموقع",
+        "required": "إلزامي",
+        "notRequired": "غير إلزامي"
+      },
+      "languages": {
+        "en": "English",
+        "fr": "Français",
+        "ar": "العربية"
+      },
+      "validity": {
+        "always": "دائماً",
+        "until": "حتى {at}",
+        "expired": "انتهت في {at}",
+        "from": "اعتباراً من {at}"
+      },
+      "grid": {
+        "search": "بحث",
+        "group": "المجموعة",
+        "kind": "النوع",
+        "drift": "الاختلاف عن القالب",
+        "any": "الكل",
+        "selectAll": "تحديد كل المستخدمين المعروضين",
+        "select": "تحديد {name}",
+        "selected": "{count, plural, zero {لم يُحدَّد أي مستخدم} one {مستخدم واحد محدَّد} two {مستخدمان محدَّدان} few {# مستخدمين محدَّدين} many {# مستخدماً محدَّداً} other {# مستخدم محدَّد}}",
+        "yes": "نعم",
+        "no": "لا",
+        "never": "أبداً",
+        "none": "لا يوجد مستخدم يطابق هذه المرشحات.",
+        "columns": {
+          "name": "الاسم",
+          "login": "اسم الدخول",
+          "kind": "النوع",
+          "groups": "المجموعات",
+          "enabled": "مفعّل",
+          "validity": "الصلاحية",
+          "lastSignIn": "آخر تسجيل دخول",
+          "mfa": "المصادقة المتعددة",
+          "drift": "القالب"
+        }
+      },
+      "drift": {
+        "status": {
+          "NotFromTemplate": "ليس من قالب",
+          "InSync": "متزامن",
+          "TemplateChanged": "تغيّر القالب",
+          "ModifiedManually": "عُدِّل يدوياً",
+          "TemplateChangedAndModified": "تغيّر القالب وعُدِّل"
+        },
+        "tooltip": "من القالب {template}: {added} مضافة يدوياً، {missing} ناقصة، {changed} معدّلة",
+        "reapply": "إعادة التطبيق"
+      },
+      "bulk": {
+        "title": "إجراء جماعي",
+        "onSelection": "إجراء على التحديد…",
+        "onGroup": "إجراء على مجموعة…",
+        "group": "المجموعة",
+        "pickGroup": "اختر مجموعة",
+        "action": "الإجراء",
+        "validUntil": "نهاية الصلاحية الجديدة",
+        "confirm": "تأكيد",
+        "actions": {
+          "disable": "تعطيل",
+          "extendValidity": "تمديد الصلاحية",
+          "signOut": "تسجيل الخروج",
+          "forcePasswordChange": "فرض تغيير كلمة المرور",
+          "resetMfa": "إعادة تعيين المصادقة المتعددة"
+        },
+        "summary": {
+          "disable": "{count, plural, zero {لن يُعطَّل أي مستخدم.} one {سيُعطَّل مستخدم واحد.} two {سيُعطَّل مستخدمان.} few {سيُعطَّل # مستخدمين.} many {سيُعطَّل # مستخدماً.} other {سيُعطَّل # مستخدم.}}",
+          "extendValidity": "{count, plural, zero {لن تتغير أي صلاحية.} one {ستُمدَّد صلاحية مستخدم واحد.} two {ستُمدَّد صلاحية مستخدمَين.} few {ستُمدَّد صلاحية # مستخدمين.} many {ستُمدَّد صلاحية # مستخدماً.} other {ستُمدَّد صلاحية # مستخدم.}}",
+          "signOut": "{count, plural, zero {لن يُسجَّل خروج أي مستخدم.} one {سيُسجَّل خروج مستخدم واحد من كل جلساته.} two {سيُسجَّل خروج مستخدمَين من كل جلساتهما.} few {سيُسجَّل خروج # مستخدمين من كل جلساتهم.} many {سيُسجَّل خروج # مستخدماً من كل جلساتهم.} other {سيُسجَّل خروج # مستخدم من كل جلساتهم.}}",
+          "forcePasswordChange": "{count, plural, zero {لن يُطلب من أي مستخدم تغيير كلمة المرور.} one {سيتعين على مستخدم واحد تغيير كلمة المرور عند الدخول التالي.} two {سيتعين على مستخدمَين تغيير كلمة المرور عند الدخول التالي.} few {سيتعين على # مستخدمين تغيير كلمة المرور عند الدخول التالي.} many {سيتعين على # مستخدماً تغيير كلمة المرور عند الدخول التالي.} other {سيتعين على # مستخدم تغيير كلمة المرور عند الدخول التالي.}}",
+          "resetMfa": "{count, plural, zero {لن تُعاد تعيين أي مصادقة متعددة.} one {ستُعاد تعيين المصادقة المتعددة لمستخدم واحد.} two {ستُعاد تعيين المصادقة المتعددة لمستخدمَين.} few {ستُعاد تعيين المصادقة المتعددة لـ# مستخدمين.} many {ستُعاد تعيين المصادقة المتعددة لـ# مستخدماً.} other {ستُعاد تعيين المصادقة المتعددة لـ# مستخدم.}}"
+        },
+        "done": "تم.",
+        "failed": "{count, plural, zero {لم يفشل أي مستخدم} one {فشل لمستخدم واحد: {users}} two {فشل لمستخدمَين: {users}} few {فشل لـ# مستخدمين: {users}} many {فشل لـ# مستخدماً: {users}} other {فشل لـ# مستخدم: {users}}}",
+        "skippedProtected": "{count, plural, zero {لم يُستبعد أي حساب.} one {استُبعد حساب واحد لمسؤول أو للطوارئ: لا يعدّله إلا مسؤول.} two {استُبعد حسابان لمسؤول أو للطوارئ: لا يعدّلهما إلا مسؤول.} few {استُبعدت # حسابات لمسؤولين أو للطوارئ: لا يعدّلها إلا مسؤول.} many {استُبعد # حسابًا لمسؤولين أو للطوارئ: لا يعدّلها إلا مسؤول.} other {استُبعد # حساب لمسؤولين أو للطوارئ: لا يعدّلها إلا مسؤول.}}"
+      },
+      "identity": {
+        "source": "الحساب: {source} {provider}",
+        "fromDirectory": "يأتي من الدليل: عدّله هناك.",
+        "displayName": "الاسم",
+        "login": "اسم الدخول",
+        "email": "البريد الإلكتروني",
+        "phone": "الهاتف",
+        "language": "اللغة",
+        "timeZone": "المنطقة الزمنية",
+        "timeZoneHint": "اسم IANA، مثل Europe/Paris؛ الفراغ يستخدم منطقة الموقع.",
+        "validFrom": "صالح اعتباراً من",
+        "validUntil": "صالح حتى",
+        "enabled": "مفعّل"
+      },
+      "security": {
+        "password": "كلمة المرور",
+        "newPassword": "كلمة المرور الجديدة",
+        "mustChange": "يجب تغييرها عند الدخول التالي",
+        "resetPassword": "إعادة تعيين كلمة المرور",
+        "passwordReset": "أُعيد تعيين كلمة المرور.",
+        "noLocalPassword": "يسجّل هذا الحساب الدخول عبر الدليل أو مزوّد الهوية: لا توجد له كلمة مرور محلية.",
+        "lockedUntil": "مقفل حتى {at}",
+        "notLocked": "{count, plural, zero {غير مقفل} one {غير مقفل (محاولة فاشلة حديثة واحدة)} two {غير مقفل (محاولتان فاشلتان حديثتان)} few {غير مقفل (# محاولات فاشلة حديثة)} many {غير مقفل (# محاولة فاشلة حديثة)} other {غير مقفل (# محاولة فاشلة حديثة)}}",
+        "unlock": "إلغاء القفل",
+        "mfa": "المصادقة متعددة العوامل",
+        "mfaEnrolled": "مسجَّل",
+        "mfaNotEnrolled": "غير مسجَّل",
+        "mfaPolicy": "سياسة المصادقة المتعددة",
+        "resetMfa": "إعادة تعيين المصادقة المتعددة",
+        "mfaReset": "أُعيد تعيين المصادقة المتعددة: سيسجّل المستخدم من جديد عند الدخول التالي.",
+        "resetMfaTitle": "إعادة تعيين المصادقة المتعددة لـ{name}؟",
+        "resetMfaText": "تُحذف أدوات المصادقة ورموز الاسترداد؛ ويسجّل من جديد عند الدخول التالي.",
+        "clients": "العملاء المسموح بهم",
+        "clientsHint": "عدم تحديد أي عميل يسمح بكل العملاء.",
+        "workstations": "محطات العمل المسموح بها",
+        "workstationsHint": "عدم التحديد يسمح بكل محطات العمل.",
+        "sessionPolicy": "سياسة الجلسات",
+        "maxSessions": "الجلسات المتزامنة",
+        "maxSessionsHint": "0 يعني بلا حد.",
+        "idleLock": "القفل عند الخمول (دقائق)",
+        "maxLength": "أطول جلسة (دقائق)",
+        "passwordAdminOnly": "لا يعيّن كلمة مرور مستخدم آخر إلا المسؤول."
+      },
+      "audit": {
+        "none": "لا توجد سجلات لهذا المستخدم خلال آخر 30 يوماً.",
+        "open": "فتح في عارض التدقيق",
+        "noPermission": "يتطلب عرض سجل التدقيق صلاحية التدقيق."
+      },
+      "adminOnly": "لا يمكن إلا للمسؤول تعديل حساب مسؤول أو حساب الطوارئ."
+    },
+    "maintenance": {
+      "open": "الصيانة",
+      "title": "بدء الصيانة",
+      "scope": "النطاق",
+      "wholeSite": "الموقع بأكمله",
+      "someLocations": "بعض المواقع",
+      "locations": "المواقع",
+      "scopeRequired": "اختر موقعاً واحداً على الأقل.",
+      "reason": "السبب",
+      "reasonShort": "أدخل سبباً من 5 أحرف على الأقل.",
+      "expectedEnd": "النهاية المتوقعة",
+      "endBounds": "بين 5 دقائق و30 يوماً من الآن.",
+      "endTooSoon": "يجب أن تكون النهاية المتوقعة بعد أكثر من 5 دقائق من الآن.",
+      "endTooLate": "يجب ألا تتجاوز النهاية المتوقعة 30 يوماً من الآن.",
+      "quick": {
+        "plus1h": "+ساعة",
+        "plus4h": "+4 ساعات",
+        "endOfDay": "نهاية اليوم"
+      },
+      "autoEnd": "الإنهاء تلقائياً عند النهاية المتوقعة",
+      "notifications": "الإشعارات",
+      "notification": {
+        "continue": "الاستمرار كالمعتاد",
+        "suppress": "إيقاف",
+        "criticalOnly": "الحرجة فقط"
+      },
+      "pauseAutomations": "إيقاف الأتمتة غير المتعلقة بالسلامة مؤقتاً",
+      "notifyGroup": "المجموعة المراد إشعارها",
+      "noGroup": "لا أحد",
+      "next": "عرض التأثير",
+      "back": "رجوع",
+      "start": "بدء الصيانة",
+      "impact": {
+        "sessions": "{count, plural, zero {لن تُغلق أي جلسة تشغيل} one {ستُغلق جلسة تشغيل واحدة} two {ستُغلق جلستا تشغيل} few {ستُغلق # جلسات تشغيل} many {ستُغلق # جلسة تشغيل} other {ستُغلق # جلسة تشغيل}}",
+        "devices": "{count, plural, zero {لا يتأثر أي جهاز} one {يتأثر جهاز واحد} two {يتأثر جهازان} few {تتأثر # أجهزة} many {يتأثر # جهازاً} other {يتأثر # جهاز}}",
+        "alarms": "{count, plural, zero {لا يتأثر أي إنذار مفتوح} one {يتأثر إنذار مفتوح واحد} two {يتأثر إنذاران مفتوحان} few {تتأثر # إنذارات مفتوحة} many {يتأثر # إنذاراً مفتوحاً} other {يتأثر # إنذار مفتوح}}",
+        "lockedOut": "محظور الوصول",
+        "keepingAccess": "يحتفظون بالوصول",
+        "stillRunning": "يستمر في العمل",
+        "confirm": "{count, plural, zero {أفهم أنه لن يُسجَّل خروج أي مشغّل} one {أفهم أنه سيُسجَّل خروج مشغّل واحد} two {أفهم أنه سيُسجَّل خروج مشغّلَين} few {أفهم أنه سيُسجَّل خروج # مشغّلين} many {أفهم أنه سيُسجَّل خروج # مشغّلاً} other {أفهم أنه سيُسجَّل خروج # مشغّل}}"
+      },
+      "banner": "الصيانة جارية ({scope}) حتى {end}: {reason}",
+      "extend": "تمديد",
+      "extendTitle": "تمديد الصيانة",
+      "end": "إنهاء الصيانة",
+      "endTitle": "إنهاء الصيانة؟",
+      "endConfirm": "يستعيد المشغّلون الوصول وتُستأنف الإشعارات."
+    },
+    "audit": {
+      "export": "تصدير CSV",
+      "filters": {
+        "from": "من",
+        "to": "إلى",
+        "actor": "الفاعل",
+        "actions": "الإجراءات",
+        "objectType": "نوع الكائن",
+        "objectId": "معرّف الكائن",
+        "outcome": "النتيجة",
+        "minSeverity": "الحد الأدنى للخطورة",
+        "text": "نص",
+        "correlationId": "معرّف الارتباط",
+        "any": "الكل",
+        "apply": "بحث"
+      },
+      "family": {
+        "identity": "الهوية",
+        "config": "الإعدادات",
+        "rights": "الصلاحيات",
+        "commands": "الأوامر",
+        "alarms": "الإنذارات",
+        "secrets": "الأسرار",
+        "maintenance": "الصيانة",
+        "integrations": "التكاملات",
+        "privacy": "الخصوصية",
+        "audit": "التدقيق"
+      },
+      "columns": {
+        "occurredAt": "الوقت",
+        "action": "الإجراء",
+        "actor": "الفاعل",
+        "objects": "الكائنات",
+        "outcome": "النتيجة",
+        "severity": "الخطورة"
+      },
+      "outcome": {
+        "success": "نجاح",
+        "failure": "فشل",
+        "denied": "مرفوض"
+      },
+      "severity": {
+        "normal": "عادية",
+        "sensitive": "حساسة",
+        "critical": "حرجة"
+      },
+      "detail": {
+        "title": "سجل تدقيق",
+        "actor": "الفاعل",
+        "via": "عبر {via}",
+        "reason": "السبب",
+        "objects": "الكائنات",
+        "changes": "التغييرات",
+        "details": "التفاصيل"
+      },
+      "verification": {
+        "valid": "تم التحقق من السلسلة",
+        "unknown": "لم يتم التحقق بعد",
+        "broken": "{count, plural, zero {لا توجد سلاسل معطوبة} one {سلسلة معطوبة واحدة} two {سلسلتان معطوبتان} few {# سلاسل معطوبة} many {# سلسلة معطوبة} other {# سلسلة معطوبة}}",
+        "verifyNow": "تحقق الآن",
+        "job": {
+          "running": "جارٍ التحقق…",
+          "succeeded": "انتهى التحقق",
+          "failed": "فشل التحقق",
+          "cancelled": "أُلغي التحقق"
+        }
+      }
+    },
+    "sessions": {
+      "none": "لا توجد جلسات نشطة.",
+      "select": "تحديد",
+      "actions": "الإجراءات",
+      "selectOne": "تحديد جلسة {user}",
+      "signOut": "تسجيل الخروج",
+      "signOutOne": "تسجيل خروج {user}",
+      "signOutSelected": "{count, plural, zero {تسجيل خروج المحدَّد} one {تسجيل خروج جلسة واحدة} two {تسجيل خروج جلستين} few {تسجيل خروج # جلسات} many {تسجيل خروج # جلسة} other {تسجيل خروج # جلسة}}",
+      "signOutTitle": "{count, plural, zero {تسجيل خروج الجلسات} one {تسجيل خروج جلسة واحدة} two {تسجيل خروج جلستين} few {تسجيل خروج # جلسات} many {تسجيل خروج # جلسة} other {تسجيل خروج # جلسة}}",
+      "reason": "السبب (يُسجَّل في التدقيق)",
+      "side": {
+        "operation": "التشغيل",
+        "configuration": "الإعدادات"
+      },
+      "columns": {
+        "user": "المستخدم",
+        "client": "العميل",
+        "workstation": "محطة العمل",
+        "ip": "عنوان IP",
+        "started": "البدء",
+        "lastActivity": "آخر نشاط",
+        "side": "الجانب"
       }
     },
     "alarms": {
@@ -2151,6 +2706,14 @@
       }
     }
   },
+  "maintenance": {
+    "stillRunning": {
+      "alarms": "معالجة الإنذارات وإنذارات السلامة",
+      "connections": "الاتصال بالأجهزة وجمع الحالات",
+      "events": "تسجيل الأحداث",
+      "history": "تسجيل السجل التاريخي"
+    }
+  },
   "health": {
     "status": {
       "ok": "سليم",
@@ -2192,8 +2755,11 @@
       "fileIntegrity": "سلامة الملفات",
       "gateway": "بوابة الفيديو {name}",
       "historyAggregates": "تجميعات السجل",
+      "historyAggregatesNode": "تجميعات السجل على {node}",
       "historyCompression": "ضغط السجل",
+      "historyCompressionNode": "ضغط السجل على {node}",
       "historyRetention": "الاحتفاظ بالسجل",
+      "historyRetentionNode": "الاحتفاظ بالسجل على {node}",
       "host": "مضيف التكامل {name}",
       "licence": "الترخيص",
       "load": "حِمل {node}",
