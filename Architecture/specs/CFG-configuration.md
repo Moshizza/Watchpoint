@@ -459,7 +459,7 @@ with translated field labels from the object type's schema.
   included) as a whole. Without conflict, or with `resolved`, the entry takes the result and `BaseVersion` = live version.
 - Publish, approval and scheduling go through `IDraftPublisher`: `PublishDraftAsync(draft, actor, expectedVersion, comment,
   publishAt?)` (publish permission of every type and edit permission of every entry, T3.02g; approval when `Configuration:ApprovalRequiredFor` lists a type →
-  `AwaitingApproval`; `publishAt` in the future → `Scheduled`, an SCH one-shot trigger, re-armed at start-up),
+  `AwaitingApproval`; `publishAt` in the future → `Scheduled`, an SCH one-shot trigger, armed again at the start and on the node that takes over; missed while no node ran → published late, SCH §5),
   `ApproveAsync` (`config.approve`, which `config.publish` does not include; the requester, the owner and the collaborators cannot, `config.approval.self_forbidden`; then published or scheduled, author = who asked for
   the publish), `RejectAsync(reason)` (draft `Open` again with the warning `config.approval.rejected`, args `reason`, `by`).
   Without SCH, a scheduled publish is `common.unavailable`.

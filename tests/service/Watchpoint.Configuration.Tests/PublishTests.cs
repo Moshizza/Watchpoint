@@ -232,8 +232,36 @@ public sealed class PublishTests : IDisposable
         var later = await _h.DraftAsync((LocationType, 2, EntryOperation.Create, LocationJson("Wing"), null));
         (await _h.Publisher.PublishDraftAsync(later.Id, Alice, later.Version, null, at, Ct)).ShouldBeSuccess();
         _h.Scheduler.Pending.Clear();
-        await _h.Publisher.ResumeSchedulesAsync(Ct);
+        using var restarted = _h.NewPublisher(_h.Scheduler);
+        await restarted.ResumeSchedulesAsync(Ct);
         _h.Scheduler.Pending.Keys.ShouldBe(["draft:" + later.Id.Value.ToString("D")]);
+    }
+
+    [Fact]
+    public async Task CFG_U_109_A_scheduled_draft_that_comes_due_twice_is_published_once_and_a_cut_off_one_stays_scheduled()
+    {
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        var at = _h.Time.GetUtcNow().AddHours(2);
+        (await _h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "night change", at, Ct)).ShouldBeSuccess();
+        var key = "draft:" + draft.Id.Value.ToString("D");
+        var (_, publish) = _h.Scheduler.Pending[key];
+
+        // Asked again every minute: an armed schedule stays as it is.
+        await _h.Publisher.ResumeSchedulesAsync(Ct);
+        _h.Scheduler.Pending[key].Callback.ShouldBeSameAs(publish);
+
+        // The node stops firing before it began: the draft waits for the next one.
+        await Should.ThrowAsync<OperationCanceledException>(async () => await publish(new CancellationToken(canceled: true)));
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Scheduled);
+
+        // Two nodes at the same moment.
+        var elsewhere = new FakeScheduler();
+        using var other = _h.NewPublisher(elsewhere);
+        await other.ResumeSchedulesAsync(Ct);
+        await Task.WhenAll(publish(Ct).AsTask(), elsewhere.FireAsync(key));
+
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Published);
+        _h.Store.Versions.Count.ShouldBe(1);
     }
 
     [Fact]

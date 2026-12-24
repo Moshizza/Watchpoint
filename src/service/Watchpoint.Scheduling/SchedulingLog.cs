@@ -24,6 +24,18 @@ internal static partial class SchedulingLog
     [LoggerMessage(EventId = 2355, Level = LogLevel.Warning, Message = "ICS import contained unsupported element or property: '{Warning}'")]
     public static partial void IcsWarning(ILogger logger, string warning);
 
+    [LoggerMessage(EventId = 2357, Level = LogLevel.Warning, Message = "Trigger {Owner}/{Key}: its last fire time could not be read or stored")]
+    public static partial void TriggerStateFailed(ILogger logger, Exception exception, string owner, string key);
+
+    [LoggerMessage(EventId = 2358, Level = LogLevel.Error, Message = "Trigger {Owner}/{Key} of {ScheduledAt} failed")]
+    public static partial void TriggerCallbackFailed(ILogger logger, Exception exception, string owner, string key, DateTimeOffset scheduledAt);
+
+    [LoggerMessage(EventId = 2359, Level = LogLevel.Information, Message = "This node fires the time triggers")]
+    public static partial void SchedulerActive(ILogger logger);
+
+    [LoggerMessage(EventId = 2360, Level = LogLevel.Warning, Message = "The triggers of {Owner} could not be registered; tried again in a minute")]
+    public static partial void TriggerOwnerFailed(ILogger logger, Exception exception, string owner);
+
     [LoggerMessage(EventId = 2356, Level = LogLevel.Warning, Message = "{Kind} {Id} uses the calendar '{CalendarKey}', which does not exist: it is not in force until the calendar is back or replaced.")]
     public static partial void CalendarMissing(ILogger logger, string kind, Guid id, string calendarKey);
 }
