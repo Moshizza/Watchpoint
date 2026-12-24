@@ -86,7 +86,16 @@
     },
     "failures": {
       "type": "array",
-      "default": []
+      "default": [],
+      "x-wp-items": {
+        "type": "object",
+        "required": ["command", "mode", "probability"],
+        "properties": {
+          "command": { "type": "string" },
+          "mode": { "type": "string", "enum": ["refuse", "timeout", "error", "noEffect"] },
+          "probability": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
     },
     "scenario": {
       "type": "string",

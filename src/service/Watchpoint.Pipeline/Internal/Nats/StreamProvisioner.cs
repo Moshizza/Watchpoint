@@ -229,7 +229,9 @@ internal sealed class StreamProvisioner(
                 if (candidate.MaxBytes <= floor)
                 {
                     throw new PipelineException(
-                        PipelineErrors.StreamIncompatible(desired.Name, $"JetStream cannot reserve {candidate.MaxBytes} bytes: {ex.Message}"), ex);
+                        PipelineErrors.StreamIncompatible(desired.Name, $"JetStream cannot reserve {candidate.MaxBytes} bytes: {ex.Message}. "
+                            + "The streams that exist have reserved the storage limit of the servers, or more: raise max_file_store on every NATS server "
+                            + "and restart them (the bundled server takes 20 % of the free disk: free or add disk space); no data is lost."), ex);
                 }
 
                 candidate = candidate with { MaxBytes = Math.Max(candidate.MaxBytes / 2, floor) };

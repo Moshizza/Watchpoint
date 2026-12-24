@@ -13,17 +13,14 @@ namespace Watchpoint.ArchitectureTests;
 /// </summary>
 public sealed class ConnectorSettingsRules
 {
-    // Per connector folder: the source file and the class or method that reads the settings, and the known gaps.
-    private static readonly Dictionary<string, (string File, string Member, string[] Undeclared)> _readers = new(StringComparer.Ordinal)
+    // Per connector folder: the source file and the class or method that reads the settings.
+    private static readonly Dictionary<string, (string File, string Member)> _readers = new(StringComparer.Ordinal)
     {
-        // The members of a unit: "units" declares no items (to be declared by the owner of the Modbus connector).
-        ["Watchpoint.Integration.Modbus"] = ("src/ModbusConnector.cs", "ParseSettings",
-            ["unitId", "template", "offset", "prefix", "maxGap", "maxRegisters", "customNames", "exclude"]),
-        ["Watchpoint.Integration.Mqtt"] = ("src/MqttSettingsParser.cs", "MqttSettingsParser", []),
-        ["Watchpoint.Integration.Ping"] = ("src/Targets.cs", "PingSettingsParser", []),
-        // The members of a failure: "failures" declares no items.
-        ["Watchpoint.Integration.Simulator"] = ("Mapping/SimMapping.cs", "ParseSettings", ["command", "probability"]),
-        ["Watchpoint.Integration.Snmp"] = ("src/SnmpSettings.cs", "SnmpSettingsParser", []),
+        ["Watchpoint.Integration.Modbus"] = ("src/ModbusConnector.cs", "ParseSettings"),
+        ["Watchpoint.Integration.Mqtt"] = ("src/MqttSettingsParser.cs", "MqttSettingsParser"),
+        ["Watchpoint.Integration.Ping"] = ("src/Targets.cs", "PingSettingsParser"),
+        ["Watchpoint.Integration.Simulator"] = ("Mapping/SimMapping.cs", "ParseSettings"),
+        ["Watchpoint.Integration.Snmp"] = ("src/SnmpSettings.cs", "SnmpSettingsParser"),
     };
 
     private static readonly HashSet<string> _readingMethods = new(StringComparer.Ordinal)
@@ -63,9 +60,7 @@ public sealed class ConnectorSettingsRules
 
             var read = Read(Path.Combine(folder, reader.File), reader.Member);
             read.ShouldNotBeEmpty($"{name}: {reader.Member} reads nothing, the list above is out of date");
-            problems.AddRange(read.Except(declared).Except(reader.Undeclared).Select(setting => $"{name}: '{setting}' is read but not declared"));
-            problems.AddRange(reader.Undeclared.Where(gap => declared.Contains(gap) || !read.Contains(gap))
-                .Select(gap => $"{name}: '{gap}' is no longer a gap, remove it from the list"));
+            problems.AddRange(read.Except(declared).Select(setting => $"{name}: '{setting}' is read but not declared"));
         }
 
         checkedConnectors.Order().ShouldBe(_readers.Keys.Order());

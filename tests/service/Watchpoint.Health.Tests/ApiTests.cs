@@ -78,7 +78,7 @@ public sealed class ApiTests : IDisposable
         var subscription = (await topic.CreateAsync(null!, default, null, sink, Ct)).ShouldBeSuccess();
         var outcome = await subscription.StartAsync(Ct);
         outcome.Sequence.ShouldBe(1);
-        sink.Snapshots.ShouldHaveSingleItem().ShouldBeOfType<HealthSnapshot>().Items.Count.ShouldBe(2);
+        Read<HealthSnapshot>(sink.Snapshots.ShouldHaveSingleItem()).Items.Count.ShouldBe(2);
 
         // Unchanged: nothing sent.
         time.Advance(TimeSpan.FromSeconds(10));
@@ -96,7 +96,7 @@ public sealed class ApiTests : IDisposable
         var (sequence, delta, key) = sink.Deltas.ShouldHaveSingleItem();
         sequence.ShouldBe(2);
         key.ShouldBe("health");
-        var changed = delta.ShouldBeOfType<HealthDelta>();
+        var changed = Read<HealthDelta>(delta);
         changed.Changed.ShouldHaveSingleItem().Id.ShouldBe($"node.{_node.Id:N}.cpu");
         changed.Removed.ShouldBeEmpty();
 
@@ -152,6 +152,8 @@ public sealed class ApiTests : IDisposable
         dto.Defaults.ShouldContain(d => d.Metric == HealthMetrics.NodeCpu && d.Direction == "above" && d.Warning == 80 && d.SustainSeconds == 120);
         JsonSerializer.Serialize(dto, ApiJson.Options).ShouldContain("\"sustainSeconds\":120");
     }
+
+    private static T Read<T>(object item) => JsonSerializer.Deserialize<T>(item.ShouldBeOfType<HealthLiveItem>().Json, ApiJson.Options)!;
 
     private sealed class RecordingSink : ILiveSink
     {

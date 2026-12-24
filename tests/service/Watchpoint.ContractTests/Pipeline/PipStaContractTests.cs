@@ -277,16 +277,16 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
         _ => node?.DeepClone(),
     };
 
-    /// <summary>The server scope's counters equal a recount of the states of the server and its devices.</summary>
+    /// <summary>The server scope's counters equal a recount of the states of its devices.</summary>
     private static async Task ConsistentAggregatesAsync(ContractNode node, TestSite site)
     {
         var states = node.Get<IStateReader>();
-        var expected = states.GetMany([site.Server.Id.Value, .. site.Doors.Select(d => d.Id.Value)])
+        var expected = states.GetMany([.. site.Doors.Select(d => d.Id.Value)])
             .GroupBy(s => s.Summary.State).ToDictionary(g => g.Key, g => g.Count());
         await Eventually.UntilAsync(() =>
         {
             var counts = node.Get<IAggregateReader>().Get(new AggregateScope(AggregateScopeKind.Server, site.Server.Id.Value));
-            return counts.Total == site.Doors.Count + 1 && expected.All(e => counts.ByState.GetValueOrDefault(e.Key) == e.Value);
-        }, TestTimeouts.Container, "the server's aggregates match its devices' states", ct: Ct);
+            return counts.Total == site.Doors.Count && expected.All(e => counts.ByState.GetValueOrDefault(e.Key) == e.Value);
+        }, TestTimeouts.Container, "the server scope's aggregates match its devices' states", ct: Ct);
     }
 }

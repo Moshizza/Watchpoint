@@ -59,9 +59,12 @@ export const decodeJob = (raw: readonly unknown[]): LiveJob => ({
 });
 
 /** The live statuses of every connection by id (topic `connections`); a change also refreshes what REST gave. */
-export function useLiveConnections(enabled = true): ReadonlyMap<string, LiveConnection> {
+export function useLiveConnections(enabled = true): {
+  statuses: ReadonlyMap<string, LiveConnection>;
+  accessEnded: boolean;
+} {
   const queryClient = useQueryClient();
-  const { items } = useLiveCollection<LiveConnection>('connections', enabled ? {} : undefined, {
+  const { items, accessEnded = false } = useLiveCollection<LiveConnection>('connections', enabled ? {} : undefined, {
     key: (item) => item.id,
     decode: decodeConnection,
   });
@@ -72,7 +75,7 @@ export function useLiveConnections(enabled = true): ReadonlyMap<string, LiveConn
       void queryClient.invalidateQueries({ queryKey: integrationKeys.connections });
     }
   }, [states, queryClient]);
-  return items;
+  return { statuses: items, accessEnded };
 }
 
 /** The status to show: the live one over REST's, whose reason arguments and counters it keeps when they still apply. */

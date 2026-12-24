@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { LiveClient, SubscriptionHandlers } from './client.ts';
+import { accessEndedReason, type LiveClient, type SubscriptionHandlers } from './client.ts';
 
 /** The part of {@link LiveClient} the topic hooks use (`FakeLiveHub` of `@watchpoint/testing` satisfies it). */
 export type LiveSubscriber = Pick<LiveClient, 'subscribe'>;
@@ -58,6 +58,8 @@ export interface LiveCollection<T> {
   readonly items: ReadonlyMap<string, T>;
   /** False until the first complete snapshot (and again after a resync). */
   readonly ready: boolean;
+  /** The right to view the topic was lost: the server ended the subscription, or refused it (API §8.6). */
+  readonly accessEnded?: boolean;
 }
 
 export interface LiveCollectionOptions<T> {
@@ -103,6 +105,11 @@ export function useLiveCollection<T>(
     onResync: () => {
       pending.current = new Map();
       setState({ items: new Map(), ready: false });
+    },
+    onError: (error) => {
+      if (error.code === accessEndedReason) {
+        setState({ items: new Map(), ready: false, accessEnded: true });
+      }
     },
     ...(options.decode === undefined ? {} : { decodeSnapshotItem: options.decode, decodeDeltaItem: options.decode }),
   });

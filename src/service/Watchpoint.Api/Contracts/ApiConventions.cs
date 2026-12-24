@@ -14,6 +14,15 @@ public static partial class ApiConventions
     [GeneratedRegex("^[A-Z][A-Za-z]*_[A-Z][a-z]+[A-Za-z0-9]*$", RegexOptions.CultureInvariant)]
     private static partial Regex OperationIdPattern();
 
+    /// <summary>The largest request body read from a caller who is not signed in (API §4.1).</summary>
+    public const long MaxUnauthenticatedBodyBytes = 64 * 1024;
+
+    /// <summary>The body limit of a request without sign-in to <paramref name="endpoint"/>.</summary>
+    /// <param name="endpoint">The endpoint, if the request matched one.</param>
+    /// <returns>The limit in bytes.</returns>
+    public static long UnauthenticatedBodyLimit(Microsoft.AspNetCore.Http.Endpoint? endpoint) =>
+        endpoint?.Metadata.GetMetadata<UnauthenticatedBodyLimit>()?.Bytes ?? MaxUnauthenticatedBodyBytes;
+
     /// <summary>The convention violations of <paramref name="endpoints"/> (empty when none).</summary>
     /// <param name="endpoints">The endpoints.</param>
     /// <returns>One message per violation.</returns>
@@ -65,3 +74,7 @@ public static partial class ApiConventions
         }
     }
 }
+
+/// <summary>An endpoint with its own authentication that takes more than <see cref="ApiConventions.MaxUnauthenticatedBodyBytes"/> without sign-in.</summary>
+/// <param name="Bytes">The limit in bytes.</param>
+public sealed record UnauthenticatedBodyLimit(long Bytes);

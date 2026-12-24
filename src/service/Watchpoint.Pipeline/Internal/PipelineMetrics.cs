@@ -21,10 +21,19 @@ internal sealed class PipelineMetrics : IDisposable
     private readonly Counter<long> _subscriberErrors;
     private readonly Counter<long> _sideEffectsFailed;
     private Func<IEnumerable<Measurement<int>>>? _partitionQueues;
+    private const int LatencySamples = 2048;
+    private static readonly TimeSpan _latencyWindow = TimeSpan.FromMinutes(1);
+    private readonly TimeProvider _time;
+    private readonly long[] _latencyAt = new long[LatencySamples];
+    private readonly double[] _latencies = new double[LatencySamples];
+    private long _latencyCount;
+    private long _observationCount;
+    private long _coalescedCount;
     private Func<IEnumerable<Measurement<int>>>? _sideEffectQueues;
 
-    public PipelineMetrics(IMeterFactory? meterFactory = null)
+    public PipelineMetrics(IMeterFactory? meterFactory = null, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _meter = meterFactory?.Create(MeterName) ?? new Meter(MeterName);
         _records = _meter.CreateCounter<long>("watchpoint.pipeline.records", "{records}", "Records appended to the event log.");
         _appendDuration = _meter.CreateHistogram<double>("watchpoint.pipeline.append.duration", "ms", "Duration of an append call until all records are acknowledged.");
@@ -60,6 +69,12 @@ internal sealed class PipelineMetrics : IDisposable
             IngestOutcome.Rejected => "rejected",
             _ => "disabled",
         };
+        Interlocked.Increment(ref _observationCount);
+        if (outcome == IngestOutcome.Coalesced)
+        {
+            Interlocked.Increment(ref _coalescedCount);
+        }
+
         if (code is null)
         {
             _observations.Add(1, new KeyValuePair<string, object?>("connection", connection), new KeyValuePair<string, object?>("outcome", name));
@@ -74,7 +89,42 @@ internal sealed class PipelineMetrics : IDisposable
         }
     }
 
-    public void IngestCompleted(TimeSpan latency) => _ingestLatency.Record(latency.TotalMilliseconds);
+    public void IngestCompleted(TimeSpan latency)
+    {
+        _ingestLatency.Record(latency.TotalMilliseconds);
+        var slot = (int)((Interlocked.Increment(ref _latencyCount) - 1) % LatencySamples);
+        _latencies[slot] = latency.TotalMilliseconds;
+        Volatile.Write(ref _latencyAt[slot], _time.GetTimestamp());
+    }
+
+    /// <summary>Observations settled since the node started.</summary>
+    public long ObservationCount => Interlocked.Read(ref _observationCount);
+
+    /// <summary>Observations coalesced since the node started.</summary>
+    public long CoalescedCount => Interlocked.Read(ref _coalescedCount);
+
+    /// <summary>The 95th percentile latency of the newest observations of the last minute, 0 without any.</summary>
+    public double RecentLatencyP95Ms()
+    {
+        var now = _time.GetTimestamp();
+        var filled = (int)Math.Min(Interlocked.Read(ref _latencyCount), LatencySamples);
+        var recent = new List<double>(filled);
+        for (var i = 0; i < filled; i++)
+        {
+            if (_time.GetElapsedTime(Volatile.Read(ref _latencyAt[i]), now) <= _latencyWindow)
+            {
+                recent.Add(_latencies[i]);
+            }
+        }
+
+        if (recent.Count == 0)
+        {
+            return 0;
+        }
+
+        recent.Sort();
+        return recent[(int)Math.Ceiling(recent.Count * 0.95) - 1];
+    }
 
     public void SubscriberCalled(string subscriber, TimeSpan duration) =>
         _subscriberDuration.Record(duration.TotalMilliseconds, new KeyValuePair<string, object?>("subscriber", subscriber));

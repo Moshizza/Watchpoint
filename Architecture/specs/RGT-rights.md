@@ -194,6 +194,11 @@ Performance:
   devices/locations and declares its own invalidation (`Changed` event).
 - Each invalidation that changes a user's effective rights publishes `rights.changed { userIds }`
   on `WP_SYS` (API re-filters live subscriptions, API §8.6).
+- **Time**: the end or beginning of a grant schedule, and of a user's validity, changes no data. Each node computes the next
+  such moment (`IRightsCalendars.NextTransition`, asked once per calendar) and sleeps until then, at most a minute at a time
+  so that a clock set forward or back is noticed. At that moment the users whose grants in force differ are published the
+  same way, 50 users every 100 ms. A change of grants, users or calendars sets the moment again. In a cluster each node
+  publishes for itself, so `rights.changed` appears once per node.
 
 ### 6.1 Adapters
 
@@ -421,6 +426,7 @@ groups). Skip reasons and warnings: §8.
 |---|---|---|
 | 2801 | Information | Rights changed for {Count} users (version {Version}) |
 | 2802 | Warning | Could not publish rights.changed |
+| 2803 | Warning | Could not apply the grant schedules; tried again |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
@@ -513,6 +519,12 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-093 | Rights copy by a non-administrator skips administrators (`rights.copy.target_administrator`) even with `skipAdministrators: false`; an administrator's copy includes them |
 | RGT-U-094 | `PUT /users/{id}/grants` with a calendar that does not exist → `400 rights.grant.calendar_unknown`, nothing stored (T3.02f) |
 | RGT-U-095 | Grants report their calendars by user, without those of deleted accounts, and hold them while they are published; refused when one went meanwhile (T3.02f) |
+| RGT-U-120 | The end and the beginning of a grant schedule publish `rights.changed` at that moment, not before |
+| RGT-U-121 | A calendar edited meanwhile, or a grant given afterwards, moves the moment |
+| RGT-U-122 | Nothing is published when the grants in force stay the same (overlapping grant, administrator) |
+| RGT-U-123 | The validity of a user begins and ends their rights the same way |
+| RGT-U-124 | Many users of the same moment are published in batches |
+| RGT-U-125 | The moment follows the calendar's time zone across the change to summer time (integration project) |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |

@@ -82,6 +82,7 @@ public sealed class ClusterStreamStartupTests
         var ex = await Should.ThrowAsync<PipelineException>(() => start.WaitAsync(TimeSpan.FromSeconds(90), Ct));
         ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
         ex.Message.ShouldContain("cannot reserve");
+        ex.Message.ShouldContain("raise max_file_store");
 
         // With room at the floor the size is halved until it fits.
         await using var node = await PipelineNode.StartAsync(urls, Options(TooBig, 8 * Mb), Ct).WaitAsync(TimeSpan.FromSeconds(90), Ct);

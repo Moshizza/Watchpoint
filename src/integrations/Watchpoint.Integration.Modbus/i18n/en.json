@@ -33,6 +33,38 @@
             "units": {
               "label": "Units",
               "description": "Modbus slave units configured on this connector."
+            },
+            "unitId": {
+              "label": "Unit ID",
+              "description": "Modbus address of the slave unit."
+            },
+            "template": {
+              "label": "Template",
+              "description": "File that describes the registers of the unit."
+            },
+            "offset": {
+              "label": "Address offset",
+              "description": "Added to every register address of the template."
+            },
+            "prefix": {
+              "label": "Name prefix",
+              "description": "Put before the names of the devices of this unit."
+            },
+            "maxGap": {
+              "label": "Largest gap",
+              "description": "Unused registers that one read request may include."
+            },
+            "maxRegisters": {
+              "label": "Registers per request",
+              "description": "Most registers one read request asks for."
+            },
+            "customNames": {
+              "label": "Custom names",
+              "description": "Names that replace those of the template, by device."
+            },
+            "exclude": {
+              "label": "Excluded devices",
+              "description": "Devices of the template that are left out."
             }
           },
           "errors": {

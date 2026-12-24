@@ -59,4 +59,9 @@
   <!-- The script host process from script-host/ (SCR §4). -->
   <Import Project="../../../src/service/Watchpoint.ScriptHost/ScriptHost.Deploy.targets" />
 
+  <ItemGroup>
+    <!-- The registry, calendars and users of the rights unit tests, for the live lists that follow schedules. -->
+    <Compile Include="../Watchpoint.Rights.Tests/Harness.cs" Link="Api/RightsHarness.cs" />
+  </ItemGroup>
+
 </Project>

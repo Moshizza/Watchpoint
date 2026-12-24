@@ -26,6 +26,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>The next read breaks off with "unavailable" after this many messages.</summary>
     public int? BreakNextReadAfter { get; set; }
 
+    /// <summary>Questions for the state of a stream get no answer.</summary>
+    public bool StateUnavailable { get; set; }
+
     /// <summary>The storage JetStream can reserve for streams (sum of <see cref="StreamSettings.MaxBytes"/>).</summary>
     public long StorageLimit { get; set; } = long.MaxValue;
 
@@ -137,6 +140,11 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
 
     public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct)
     {
+        if (StateUnavailable)
+        {
+            throw new BrokerUnavailableException("injected: no answer");
+        }
+
         lock (_gate)
         {
             if (!_streams.TryGetValue(stream, out var s))

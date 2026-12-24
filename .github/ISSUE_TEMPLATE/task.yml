@@ -1,5 +1,5 @@
 name: Task
-description: A unit of work from Architecture/tasks.md (normally created by the project lead).
+description: A unit of work from Architecture/tasks/ (normally created by the project lead).
 title: "T<x.yy> <title>"
 labels: [task]
 body:
@@ -14,7 +14,7 @@ body:
     id: description
     attributes:
       label: Task
-      description: Copy of the task description from tasks.md.
+      description: Copy of the task description from its file in Architecture/tasks/.
     validations:
       required: true
   - type: input

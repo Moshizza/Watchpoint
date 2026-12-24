@@ -101,6 +101,8 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<ExternalAccountProvisioner>();
         services.AddSingleton<DirectorySignIn>();
 
+        services.AddSingleton<SignInFailureCounter>();
+        services.AddSingleton<IIdentityStatistics>(sp => sp.GetRequiredService<SignInFailureCounter>());
         services.AddSingleton<AuthenticationService>();
         services.AddSingleton<IAuthenticationService>(sp => sp.GetRequiredService<AuthenticationService>());
         services.AddSingleton<OidcStateStore>();
