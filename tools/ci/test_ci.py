@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import importlib
 import io
 import json
 import pathlib
@@ -11,10 +12,13 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path[:0] = [str(pathlib.Path(__file__).parent), str(pathlib.Path(__file__).parents[1])]
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
 import shards  # noqa: E402
+import tasks  # noqa: E402
+
+next_task = importlib.import_module("next-task")
 
 
 def case(name, method="M", explicit=False):
@@ -97,7 +101,7 @@ class Changes(unittest.TestCase):
         return tuple(decided.values())
 
     def test_decisions(self):
-        self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks.md"), (False, False, False))
+        self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks/T1.07.md"), (False, False, False))
         self.assertEqual(self.decide("Architecture/specs/TST-test-infrastructure.md"), (False, True, False))
         self.assertEqual(self.decide("README.md", "src/a.cs"), (True, False, True))
         self.assertEqual(self.decide("src/integrations/X/docs/setup.md"), (True, False, True))
@@ -145,6 +149,63 @@ class CiOk(unittest.TestCase):
         self.assertEqual(set(ci_ok.FULL_ONLY), {job for job, condition in conditions.items() if "outputs.quick != 'true'" in condition})
         for job, output in ci_ok.CONDITIONS.items():
             self.assertIn(f"needs.changes.outputs.{output} == 'true'", conditions[job], job)
+
+
+class TaskFiles(unittest.TestCase):
+    """tools/tasks.py and tools/next-task.py."""
+
+    @staticmethod
+    def files(*rows, agents=("claude-atlas",)):
+        """rows: (id, deps, owner, status)"""
+        files = {f"{tasks.AGENTS}/{name}.md": f"# {name}\n\n- Responsible: Somebody\n- Added: 2026-12-24\n" for name in agents}
+        for tid, deps, owner, status in rows:
+            files[f"{tasks.TASKS}/{tid}.md"] = (f"# {tid}\n\nSome work\n\n- Spec: REG §4\n- Deps: {deps}\n- Tests: —\n- Issue: #1, #2\n"
+                                                f"- Owner: {owner}\n- Status: {status}\n")
+        return files
+
+    def problems(self, *rows, **changed):
+        return [p.split(": ", 1)[1] for p in tasks.check(self.files(*rows, **changed))]
+
+    def test_good_files_have_no_problem(self):
+        self.assertEqual([], self.problems(
+            ("T1.07", "—", "claude-atlas/T1.07-registry", "done"), ("T1.07b", "T1.07", "claude-atlas/T1.07b-more", "in progress"),
+            ("T1.07b2", "T1.07…T1.07b", "—", "todo"), ("T12.01", "T1.07, T1.07b2", "—", "blocked (vendor docs)")))
+
+    def test_every_mistake_is_named(self):
+        done = ("T1.07", "—", "claude-atlas/T1.07-registry", "done")
+        for row, text in (
+                (("T1.08", "T1.09", "—", "todo"), "dependency T1.09 does not exist"),
+                (("T1.08", "T1.07…T1.09", "—", "todo"), "dependency T1.09 does not exist"),
+                (("T1.08", "T1.07 and more", "—", "todo"), "Deps must be"),
+                (("T1.08", "", "—", "todo"), "deps is empty"),
+                (("T1.08", "—", "—", "finished"), "is not a status"),
+                (("T1.08", "—", "—", "done"), "has an owner"),
+                (("T1.08", "—", "claude-atlas/T1.08-x", "todo"), "is not todo"),
+                (("T1.09", "—", "claude-nobody/T1.09-x", "done"), "is not a branch of anybody")):
+            self.assertTrue(any(text in p for p in self.problems(done, row)), (row, self.problems(done, row)))
+        cycle, = self.problems(done, ("T1.08", "T1.09", "—", "todo"), ("T1.09", "T1.08", "—", "todo"))
+        self.assertEqual("T1.08, T1.09.", cycle)
+
+    def test_file_that_is_not_in_the_format(self):
+        path = f"{tasks.TASKS}/T1.07.md"
+        good = self.files(("T1.07", "—", "—", "todo"))[path]
+        for name, text in ((path, good.replace("# T1.07", "# T1.08")), (path, good.replace("- Spec: REG §4\n", "")), (path, good + "- Status: done\n"),
+                           (path, good.replace("Some work", "Some work\nand more")), (path, ""), (f"{tasks.TASKS}/notes.md", good), (path + ".orig", good)):
+            self.assertEqual(1, len(tasks.check({name: text})), (name, text))
+
+    def test_next_task(self):
+        rows = [("T0.16a", "—", "claude-atlas/x", "done"), ("T1.07", "—", "claude-atlas/x", "done"), ("T1.07c", "T1.07", "—", "todo"),
+                ("T1.10", "T1.07", "claude-atlas/x", "done"), ("T1.09", "T1.10, T1.07c", "—", "todo"), ("T1.11", "T1.07…T1.10", "—", "todo"),
+                ("T10.01", "T0.16a", "—", "todo"), ("T2.01", "—", "—", "blocked")]
+        sheet, _, problems = tasks.read(self.files(*rows))
+        self.assertEqual([], problems)
+        ordered = tasks.in_order(sheet)
+        self.assertEqual(["T0.16a", "T1.07", "T1.07c", "T1.10", "T1.09", "T1.11", "T2.01", "T10.01"], [t["id"] for t in ordered])
+        self.assertEqual(["T1.07", "T1.07c", "T1.09", "T1.10"], ordered[5]["dep_ids"])
+        self.assertEqual(["T1.07c", "T10.01"], [t["id"] for t in next_task.available(ordered, set())])
+        started = next_task.started_in("refs/heads/x/T1.07c-y\nrefs/heads/T0.16a-z\nrefs/heads/jules-1/T3.02b2-q")
+        self.assertEqual({"T1.07c", "T0.16a", "T3.02b2"}, started)
+        self.assertEqual(["T10.01"], [t["id"] for t in next_task.available(ordered, started)])
 
 
 class E2ePorts(unittest.TestCase):
