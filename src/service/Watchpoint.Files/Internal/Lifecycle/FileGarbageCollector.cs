@@ -11,15 +11,21 @@ namespace Watchpoint.Files.Internal.Lifecycle;
 /// same rows that a reference or an upload locks, and looks again under the lock.
 /// </summary>
 internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, FilesSettings settings,
-    TimeProvider time, ILogger<FileGarbageCollector> logger)
+    StoreIdentity identity, FileStoreStatus status, TimeProvider time, ILogger<FileGarbageCollector> logger)
 {
     /// <summary>How long a deleted file keeps its row and its content.</summary>
     public static readonly TimeSpan PurgeAfter = TimeSpan.FromDays(7);
 
     private const int Batch = 1000;
+    private const int LargeSweep = 1000;
 
     public async Task<GcReport> RunAsync(CancellationToken ct)
     {
+        if (!await identity.CheckAsync(ct).ConfigureAwait(false))
+        {
+            return new GcReport(0, 0, 0);
+        }
+
         var deleted = await SoftDeleteAsync(ct).ConfigureAwait(false);
         var (purged, freed) = await PurgeAsync(ct).ConfigureAwait(false);
         var (orphans, orphanBytes) = await SweepOrphansAsync(ct).ConfigureAwait(false);
@@ -97,26 +103,50 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
     // What a crash left between the rename and the row. Old only, and checked again under the blob's lock.
     private async Task<(int Count, long Bytes)> SweepOrphansAsync(CancellationToken ct)
     {
-        var before = time.GetUtcNow() - settings.UnreferencedGrace;
+        // As long as a purge waits: a database restored from yesterday's backup still finds what is newer.
+        var before = time.GetUtcNow() - PurgeAfter;
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var count = 0;
         long bytes = 0;
         // Asked in groups: most blobs have a row, and there may be very many.
-        foreach (var group in blobs.Enumerate().Where(b => b.Written < before).Select(b => b.Sha256).Chunk(500))
+        var total = 0;
+        List<string> orphans = [];
+        foreach (var group in blobs.Enumerate().Chunk(500))
         {
-            var known = await db.Files.Where(f => group.Contains(f.Sha256)).Select(f => f.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
-            foreach (var sha256 in group.Except(known))
-            {
-                await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-                await db.LockBlobAsync(settings.Node.Value, sha256, ct).ConfigureAwait(false);
-                if (!await db.Files.AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false))
-                {
-                    bytes += blobs.Delete(sha256);
-                    count++;
-                }
+            total += group.Length;
+            var old = group.Where(b => b.Written < before).Select(b => b.Sha256).ToArray();
+            var known = await db.Files.Where(f => old.Contains(f.Sha256)).Select(f => f.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
+            orphans.AddRange(old.Except(known));
+        }
 
-                await transaction.CommitAsync(ct).ConfigureAwait(false);
+        // So many at once is more likely a mistake than what crashes leave: an operator looks first.
+        if (orphans.Count > LargeSweep && orphans.Count * 10 > total && !settings.AllowLargeSweep)
+        {
+            if (status.Problem != FileStoreStatus.SweepHeld)
+            {
+                FilesLog.SweepHeld(logger, orphans.Count, total);
             }
+
+            status.Problem = FileStoreStatus.SweepHeld;
+            return (0, 0);
+        }
+
+        if (status.Problem == FileStoreStatus.SweepHeld)
+        {
+            status.Problem = null;
+        }
+
+        foreach (var sha256 in orphans)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await db.LockBlobAsync(settings.Node.Value, sha256, ct).ConfigureAwait(false);
+            if (!await db.Files.AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false))
+            {
+                bytes += blobs.Delete(sha256);
+                count++;
+            }
+
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
         return (count, bytes);

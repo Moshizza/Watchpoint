@@ -16,6 +16,8 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
 
     public DbSet<CategoryUsageRecord> Categories => Set<CategoryUsageRecord>();
 
+    public DbSet<StoreRecord> Stores => Set<StoreRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_files");
@@ -79,6 +81,14 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.Node).HasColumnName("node_id");
             b.Property(e => e.Sha256).HasColumnName("sha256").HasMaxLength(64).IsFixedLength();
             b.Property(e => e.Revision).HasColumnName("revision");
+        });
+
+        modelBuilder.Entity<StoreRecord>(b =>
+        {
+            b.ToTable("stores");
+            b.HasKey(e => e.Node);
+            b.Property(e => e.Node).HasColumnName("node_id").ValueGeneratedNever();
+            b.Property(e => e.StoreId).HasColumnName("store_id");
         });
 
         modelBuilder.Entity<CategoryUsageRecord>(b =>
@@ -157,4 +167,11 @@ internal sealed class CategoryUsageRecord
     public string Category { get; set; } = string.Empty;
 
     public long Revision { get; set; }
+}
+
+internal sealed class StoreRecord
+{
+    public Guid Node { get; set; }
+
+    public Guid StoreId { get; set; }
 }
