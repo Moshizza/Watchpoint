@@ -92,13 +92,20 @@ test('E-012 refused and unverified commands', async () => {
   expect(refused[0]!.failure).toMatchObject({ category: 'refusedBySystem' });
 
   // Step 2: door mode lockedDown, then "Open" → Failed with the simulator's "locked down" message.
-  // The door mode is set by a timeline step (C-SIM §6.5): `doorMode.setMode lockedDown` is a critical command that
-  // needs a reason and a step-up proof the desktop prompt does not offer for an argument-dependent risk (#282).
-  await admin.setSimulatorSettings('Simulator', {
-    failures: [],
-    scenario: JSON.stringify({ steps: [{ at: 'PT1S', device: 'door-0003', set: { 'doorMode.mode': 'lockedDown' } }] }),
+  // `lockedDown` is critical by argument: the prompt asks for the reason and the step-up proof before sending.
+  const setMode = page.getByTestId('command-doorMode.setMode');
+  await sendCommandFromPage(page, setMode, {
+    confirm: false,
+    parameters: async (form) => {
+      await form.getByRole('combobox').selectOption('lockedDown');
+    },
   });
-  await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 10_000 }).toBe('lockedDown');
+  const dialog = page.getByTestId('confirm-dialog');
+  await dialog.getByTestId('command-reason').fill('Lockdown drill');
+  await dialog.getByTestId('dialog-confirm').click();
+  await page.getByTestId('step-up-secret').fill(operatorPassword);
+  await page.getByTestId('dialog-confirm').click();
+  await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 15_000 }).toBe('lockedDown');
   const lockedDown = await open(page, command, admin, door.id, 'failed');
   await expect(lockedDown).toContainText(await simulatorText('en', 'errors.lockedDown'));
 

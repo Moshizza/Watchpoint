@@ -193,10 +193,40 @@ internal sealed class CommandService(
                 RequiresReason: definition.Risk == Risk.Critical || constraints.ReasonRequired,
                 RequiresStepUp: who is CommandIssuer.User && validator.RequiresStepUp(definition.Risk, constraints),
                 RequiresApproval: constraints.ApprovalRequired,
-                definition.Batchable));
+                definition.Batchable,
+                ByArgument(who, target, definition, now)));
         }
 
         return available;
+    }
+
+    // CMD §5 step 5: the values that raise the risk, each with what the request would then require. The request is checked again.
+    private List<ArgumentRequirement> ByArgument(CommandIssuer who, Device target, CommandDefinition definition, DateTimeOffset now)
+    {
+        var raised = new List<ArgumentRequirement>();
+        foreach (var (argument, values) in definition.RiskByArgument.OrderBy(a => a.Key, StringComparer.Ordinal))
+        {
+            foreach (var (value, risk) in values.OrderBy(v => v.Key, StringComparer.Ordinal))
+            {
+                if (risk <= definition.Risk)
+                {
+                    continue;
+                }
+
+                var arguments = new Dictionary<string, WpValue> { [argument] = WpValue.Enum(value) };
+                var decision = authorizer.Authorize(who, target, definition, risk, arguments, now);
+                if (decision.Allowed)
+                {
+                    var constraints = decision.Constraints;
+                    raised.Add(new ArgumentRequirement(argument, value, risk,
+                        RequiresReason: risk == Risk.Critical || constraints.ReasonRequired,
+                        RequiresStepUp: who is CommandIssuer.User && validator.RequiresStepUp(risk, constraints),
+                        RequiresApproval: constraints.ApprovalRequired));
+                }
+            }
+        }
+
+        return raised;
     }
 
     private async Task<Result<CommandAccepted>> RequestOneAsync(CommandRequest request, DeviceId target, GroupDecision? group, DateTimeOffset now, CancellationToken ct)

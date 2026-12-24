@@ -32,11 +32,17 @@ export function commonBatchableCommands(perDevice: readonly (readonly AvailableC
   if (first === undefined) {
     return [];
   }
-  return first.filter(
-    (candidate) =>
-      candidate.batchable &&
-      rest.every((list) => list.some((other) => other.command === candidate.command && other.batchable)),
-  );
+  return first
+    .filter(
+      (candidate) =>
+        candidate.batchable &&
+        rest.every((list) => list.some((other) => other.command === candidate.command && other.batchable)),
+    )
+    .map((candidate) => ({
+      ...candidate,
+      // Any device's need is asked for: the grants may differ from one device to another.
+      byArgument: perDevice.flatMap((list) => list.find((c) => c.command === candidate.command)?.byArgument ?? []),
+    }));
 }
 
 /** The body of `POST /api/v1/commands`. */

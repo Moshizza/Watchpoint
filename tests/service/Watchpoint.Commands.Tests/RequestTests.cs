@@ -423,6 +423,17 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public void CMD_U_077_Available_commands_say_what_the_arguments_that_raise_the_risk_require()
+    {
+        var unlock = _h.Service.GetAvailable(_h.Door, _h.User(_h.Supervisor)).Single(c => c.Path == CommandsHarness.UnlockFor);
+
+        unlock.EffectiveRisk.ShouldBe(Risk.Normal);
+        var raised = unlock.ByArgument.ShouldHaveSingleItem();
+        (raised.Argument, raised.Value, raised.EffectiveRisk, raised.RequiresReason, raised.RequiresStepUp)
+            .ShouldBe(("mode", "emergency", Risk.Critical, true, true));
+    }
+
+    [Fact]
     public void CMD_U_026_Available_commands_reflect_the_authorizer_constraints()
     {
         var limited = _h.AddDoor(TestIds.Device(3), unsupported: "tamper");

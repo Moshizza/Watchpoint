@@ -293,6 +293,9 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 | sensitive | `ConfirmDialog` naming the device and the effect (translation `….confirm`), optional reason |
 | critical | Confirm + mandatory reason; step-up authentication if required (password/TOTP/passkey, IDN §10); four-eyes: shows "waiting for approval" with approver hint; cancel possible |
 
+A value that raises the risk (`riskByArgument`) counts as that risk: `commands/available` says per such value what it requires
+(`byArgument`), and the prompt asks for it after the parameters, before sending. The server checks the request again.
+
 - Inline status after sending (from live topic `commands` filtered on own commands):
   `Sending… → Queued → Sent → Succeeded ✓ → Verified ✓✓` or `Failed ✗ <translated reason>` /
   `Timed out` / `Rejected (<reason>)` / `Not verified ⚠`. Status stays visible 10 s after the end,

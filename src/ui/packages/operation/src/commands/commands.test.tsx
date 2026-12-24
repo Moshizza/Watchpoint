@@ -164,6 +164,45 @@ describe('command buttons', () => {
     expect(sent(server)[0]).toMatchObject({ reason: 'Maintenance', stepUpToken: 'proof-1' });
   });
 
+  it('UIO-U-076 a command made critical by an argument asks for the reason and step-up before sending', async () => {
+    const server = serverWith([
+      available('doorMode.setMode', {
+        parameters: {
+          type: 'object',
+          properties: { mode: { type: 'string', enum: ['normal', 'lockedDown'], default: 'lockedDown' } },
+        },
+        byArgument: [
+          {
+            argument: 'mode',
+            value: 'lockedDown',
+            effectiveRisk: 'critical',
+            requiresReason: true,
+            requiresStepUp: true,
+            requiresApproval: false,
+          },
+        ],
+      }),
+    ]);
+    server.on('POST /api/v1/auth/step-up', () => json({ stepUpToken: 'proof-1', expiresAt: '2026-12-09T10:05:00Z' }));
+    await renderDevice(server);
+    fireEvent.click(screen.getByTestId('command-button'));
+    fireEvent.click(await screen.findByTestId('command-parameters-send'));
+
+    const confirm = screen.getByTestId<HTMLButtonElement>('dialog-confirm');
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('command-reason'), { target: { value: 'Intrusion' } });
+    fireEvent.click(confirm);
+    fireEvent.change(await screen.findByTestId('step-up-secret'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+
+    await waitFor(() => expect(sent(server)).toHaveLength(1));
+    expect(sent(server)[0]).toMatchObject({
+      arguments: { mode: 'lockedDown' },
+      reason: 'Intrusion',
+      stepUpToken: 'proof-1',
+    });
+  });
+
   it('UIO-U-077 four-eyes waiting state and cancel', async () => {
     const server = serverWith(
       [available('armable.disarm', { effectiveRisk: 'critical', requiresReason: true, requiresApproval: true })],

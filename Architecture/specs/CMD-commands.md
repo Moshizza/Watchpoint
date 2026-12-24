@@ -413,7 +413,9 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
   (a fresh step-up proof when the group needs one — proofs are single-use); `202` with the new group. Others get
   `commands.command.not_found`.
 - **Available commands** (`GET /devices/{id}/commands`): `[{ command, parameters, effectiveRisk, requiresReason,
-  requiresStepUp, requiresApproval, batchable }]`, empty for an unknown device or a caller who may run nothing.
+  requiresStepUp, requiresApproval, batchable, byArgument }]`, empty for an unknown device or a caller who may run nothing.
+  `byArgument` (T1.25i) is `[{ argument, value, effectiveRisk, requiresReason, requiresStepUp, requiresApproval }]`: what
+  each value of `riskByArgument` that raises the risk would require (§5 step 5). The request is checked again when sent.
 
 Live topics (per-node sequence, no resume: a reconnecting client gets a new snapshot):
 
@@ -554,6 +556,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
 | CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
 | CMD-U-067 | U | A recovery with the lists open: commands of the stored snapshot and of the replay reach `commands` and `approvals`, a replayed child moves its group in `commandGroups` (T1.25g) |
+| CMD-U-077 | U | Available commands say, for each argument value that raises the risk, what it requires (T1.25i) |
 | CMD-I-001 | I | End-to-end open door on simulator → Succeeded → Verified records in the log |
 | CMD-I-002 | I | Simulator refusal → Failed with package message key resolvable in en/fr/ar |
 | CMD-I-003 | I | Simulator timeout mode → TimedOut at deadline |
