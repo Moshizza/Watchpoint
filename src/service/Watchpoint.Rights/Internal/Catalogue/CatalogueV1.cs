@@ -49,9 +49,10 @@ internal static class CatalogueV1
             "config.integrations.view", "config.integrations.edit", "config.integrations.install", "config.integrations.operate",
             "config.calendars.view", "config.calendars.edit", "config.history.view", "config.history.edit", "config.users.view", "config.users.edit", "config.rights.view", "config.rights.edit",
             "config.publish", "config.approve", "config.locks.break", "config.maintenance", "config.notifications.view", "config.notifications.edit", "config.system.health",
+            "config.licence",
         })
         {
-            yield return Def(code, "configuration", "configuration", PermissionScopeKind.None, sensitive: code is "config.rights.edit" or "config.users.edit" or "config.history.edit");
+            yield return Def(code, "configuration", "configuration", PermissionScopeKind.None, sensitive: code is "config.rights.edit" or "config.users.edit" or "config.history.edit" or "config.licence");
         }
 
         foreach (var code in new[] { "admin.audit.view", "admin.sessions.view", "admin.sessions.manage", "admin.workstations.view", "admin.workstations.manage", "admin.health.view", "admin.diagnostics.export", "admin.privacy" })

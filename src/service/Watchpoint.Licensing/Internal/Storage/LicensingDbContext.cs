@@ -38,7 +38,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
                 b.Property(e => e.Document).HasColumnType("jsonb");
             }
 
-            b.HasIndex(e => e.Current).HasFilter("current = true");
+            b.HasIndex(e => e.Current).HasFilter("current = true").IsUnique();
         });
 
         modelBuilder.Entity<ClockGuardRecord>(b =>
@@ -49,6 +49,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.MaxSeenUtc).HasColumnName("max_seen_utc");
             b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
             b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
+            b.Property(e => e.Resets).HasColumnName("resets");
         });
 
         modelBuilder.Entity<StatusHistoryRecord>(b =>
@@ -114,6 +115,8 @@ internal sealed class ClockGuardRecord
     public string Signature { get; set; } = string.Empty;
 
     public string SigningKey { get; set; } = string.Empty;
+
+    public int Resets { get; set; }
 }
 
 /// <summary>One recorded <c>LicenceStatus</c> transition (spec LIC §12), for history and troubleshooting.</summary>

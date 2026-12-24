@@ -167,6 +167,10 @@
         "checkpointCreated": "Audit checkpoint created",
         "retentionPurged": "Audit records purged",
         "exported": "Audit trail exported"
+      },
+      "licence": {
+        "activated": "Licence imported",
+        "importRefused": "Licence import refused"
       }
     }
   },
@@ -444,6 +448,10 @@
             "label": "Edit history settings",
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
+        },
+        "licence": {
+          "label": "Manage the licence",
+          "description": "See the licence panel, request a licence and import one."
         }
       }
     },

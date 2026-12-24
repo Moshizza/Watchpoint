@@ -11,7 +11,8 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <param name="MaxSeenUtc">The maximum UTC time observed.</param>
 /// <param name="Signature">The HMAC-SHA256 signature (base64), over <paramref name="MaxSeenUtc"/> with <paramref name="SigningKey"/>.</param>
 /// <param name="SigningKey">The signing key (base64).</param>
-internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Signature, string SigningKey);
+/// <param name="Resets">How often the guard was reset; a record of an earlier count no longer counts.</param>
+internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Signature, string SigningKey, int Resets = 0);
 
 /// <summary>The outcome of a clock guard check (spec LIC §7.6).</summary>
 /// <param name="MaxSeenUtc">The maximum UTC time observed across all checks (including this one).</param>
@@ -50,11 +51,12 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         // tampering, so the largest value that verifies counts. Only a record that does not verify was edited.
         byte[]? key = null;
         DateTimeOffset? seen = null;
+        var resets = 0;
         var tampered = false;
-        foreach (var (signingKey, max, signature) in new[]
+        foreach (var (signingKey, max, signature, count) in new[]
         {
-            dbRecord is null ? default : (dbRecord.SigningKey, dbRecord.MaxSeenUtc, dbRecord.Signature),
-            fileRecord is null ? default : (fileRecord.SigningKey, fileRecord.MaxSeenUtc, fileRecord.Signature),
+            dbRecord is null ? default : (dbRecord.SigningKey, dbRecord.MaxSeenUtc, dbRecord.Signature, dbRecord.Resets),
+            fileRecord is null ? default : (fileRecord.SigningKey, fileRecord.MaxSeenUtc, fileRecord.Signature, fileRecord.Resets),
         })
         {
             if (signingKey is null)
@@ -62,14 +64,17 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
                 continue;
             }
 
-            if (!TryVerify(signingKey, max, signature, out var verifiedKey))
+            if (!TryVerify(signingKey, max, count, signature, out var verifiedKey))
             {
                 tampered = true;
                 continue;
             }
 
             key ??= verifiedKey;
-            seen = seen is { } other && other > max ? other : max;
+            if (seen is null || count > resets || (count == resets && max > seen))
+            {
+                (seen, resets) = (max, count);
+            }
         }
 
         key ??= RandomNumberGenerator.GetBytes(32);
@@ -77,23 +82,45 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
 
         var rolledBack = now < maxSeen - RollbackTolerance;
         var newMax = now > maxSeen ? now : maxSeen;
-        await PersistAsync(db, dbRecord, key, newMax, ct).ConfigureAwait(false);
+        await PersistAsync(db, dbRecord, key, newMax, resets, ct).ConfigureAwait(false);
         return new ClockGuardResult(newMax, rolledBack, tampered);
     }
 
-    private async Task PersistAsync(LicensingDbContext db, ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, CancellationToken ct)
+    /// <summary>
+    /// Starts again from the current time (spec LIC §9): the clock was ahead and has been corrected. The count of resets
+    /// makes the older records of the other nodes worthless.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="true"/> when a later time than now had been seen.</returns>
+    public async Task<bool> ResetAsync(CancellationToken ct)
     {
-        var signature = Sign(key, maxSeen);
+        var current = await CheckAsync(ct).ConfigureAwait(false);
+        var now = time.GetUtcNow();
+        if (current.MaxSeenUtc <= now)
+        {
+            return false;
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var row = await db.ClockGuard.AsTracking().FirstAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
+        await PersistAsync(db, row, Convert.FromBase64String(row.SigningKey), now, row.Resets + 1, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task PersistAsync(LicensingDbContext db, ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, int resets, CancellationToken ct)
+    {
+        var signature = Sign(key, maxSeen, resets);
         var keyBase64 = Convert.ToBase64String(key);
         if (existing is null)
         {
-            db.ClockGuard.Add(new ClockGuardRecord { Id = RowId, MaxSeenUtc = maxSeen, Signature = signature, SigningKey = keyBase64 });
+            db.ClockGuard.Add(new ClockGuardRecord { Id = RowId, MaxSeenUtc = maxSeen, Signature = signature, SigningKey = keyBase64, Resets = resets });
         }
         else
         {
             existing.MaxSeenUtc = maxSeen;
             existing.Signature = signature;
             existing.SigningKey = keyBase64;
+            existing.Resets = resets;
         }
 
         try
@@ -105,7 +132,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
             // Another node created the row first; the next check reads it.
         }
 
-        WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64));
+        WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64, resets));
     }
 
     private ClockGuardFileRecord? ReadFile()
@@ -136,18 +163,20 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         AtomicFile.Write(filePath, JsonSerializer.Serialize(record, LicensingJsonContext.Default.ClockGuardFileRecord));
     }
 
-    private static string Sign(byte[] key, DateTimeOffset maxSeen)
+    // A record that was never reset is signed as before, so that the records of older versions still verify.
+    private static string Sign(byte[] key, DateTimeOffset maxSeen, int resets)
     {
-        var bytes = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(maxSeen.ToString("O", CultureInfo.InvariantCulture)));
+        var text = maxSeen.ToString("O", CultureInfo.InvariantCulture);
+        var bytes = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(resets == 0 ? text : string.Create(CultureInfo.InvariantCulture, $"{resets}|{text}")));
         return Convert.ToBase64String(bytes);
     }
 
-    private static bool TryVerify(string signingKey, DateTimeOffset maxSeen, string signature, out byte[] key)
+    private static bool TryVerify(string signingKey, DateTimeOffset maxSeen, int resets, string signature, out byte[] key)
     {
         try
         {
             key = Convert.FromBase64String(signingKey);
-            return CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen)), Convert.FromBase64String(signature));
+            return CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen, resets)), Convert.FromBase64String(signature));
         }
         catch (FormatException)
         {

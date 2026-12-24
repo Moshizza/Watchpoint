@@ -2517,6 +2517,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licensing/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Licence state; details with config.licence */
+        get: operations["Licensing_Status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licensing/footprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["Licensing_Footprints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licensing/licences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Licence history */
+        get: operations["Licensing_Licences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licensing/licence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a licence (step-up) */
+        post: operations["Licensing_Import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/messages": {
         parameters: {
             query?: never;
@@ -3884,6 +3951,10 @@ export interface components {
             /** Format: uuid */
             defaultLocation: null | string;
         };
+        ImportLicenceBody: {
+            licence: null | string;
+            stepUpToken: null | string;
+        };
         ImportOverridesBody: {
             name: null | components["schemas"]["LocalizedName"];
             /** Format: uuid */
@@ -3966,6 +4037,34 @@ export interface components {
          * @enum {unknown}
          */
         LdapTlsMode: "ldaps" | "startTls" | "none";
+        LicenceIssueDto: {
+            kind: string;
+            /** Format: date-time */
+            since: unknown;
+            /** Format: date-time */
+            graceUntil: unknown;
+            details: null | Record<string, never>;
+        };
+        /** @enum {unknown} */
+        LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
+        LicenceStatusDto: {
+            state: string;
+            issues: components["schemas"]["LicenceIssueDto"][];
+            /** Format: date-time */
+            evaluatedAt: unknown;
+            licence: null | components["schemas"]["LicenceSummary"];
+            usage: null | components["schemas"]["Usage"];
+        };
+        LicenceSummary: {
+            licenceId: string;
+            /** Format: int32 */
+            version: number;
+            edition: string;
+            modelKind: components["schemas"]["LicenceModelKind"];
+            /** Format: date-time */
+            validUntil: unknown;
+            nodeMatches: components["schemas"]["NodeFootprintMatch"][];
+        };
         LifecyclePolicy: {
             /** @default true */
             acknowledgeRequired: boolean;
@@ -3999,6 +4098,17 @@ export interface components {
             clientInstanceId: null | string;
             code: null | string;
             assertion: null | string;
+        };
+        NodeFootprintDto: {
+            components: {
+                [key: string]: string;
+            };
+            matches: components["schemas"]["NodeFootprintMatch"][];
+        };
+        NodeFootprintMatch: {
+            nodeId: string;
+            /** Format: int32 */
+            matchedCount: number;
         };
         NoteBody: {
             text: null | string;
@@ -4382,6 +4492,23 @@ export interface components {
             received: number[][];
             /** Format: uuid */
             fileId?: null | string;
+        };
+        Usage: {
+            /** Format: double */
+            deviceUnits: number;
+            /** Format: int32 */
+            desktopSeats: number;
+            /** Format: int32 */
+            webSeats: number;
+            /** Format: int32 */
+            mobileUsers: number;
+            /** Format: int32 */
+            nodes: number;
+            /** Format: int32 */
+            remoteHosts: number;
+            features: string[];
+            /** Format: date-time */
+            evaluatedAt: unknown;
         };
         UserId: unknown;
         UserNotificationSettings: {
@@ -15952,6 +16079,257 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_Status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceStatusDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_Footprints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeFootprintDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_Licences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_Import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportLicenceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

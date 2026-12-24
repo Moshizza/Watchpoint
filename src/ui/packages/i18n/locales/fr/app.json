@@ -167,6 +167,10 @@
         "checkpointCreated": "Point de contrôle d’audit créé",
         "retentionPurged": "Enregistrements d’audit purgés",
         "exported": "Journal d’audit exporté"
+      },
+      "licence": {
+        "activated": "Licence importée",
+        "importRefused": "Importation de licence refusée"
       }
     }
   },
@@ -444,6 +448,10 @@
             "label": "Modifier les réglages de l'historique",
             "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
+        },
+        "licence": {
+          "label": "Gérer la licence",
+          "description": "Consulter la page de licence, demander une licence et en importer une."
         }
       }
     },

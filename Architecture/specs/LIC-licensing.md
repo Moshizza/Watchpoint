@@ -82,6 +82,8 @@ Watchpoint.Licensing/
   Until then the release set is empty and a licence is refused (`licensing.licence.no_release_key`); `RetiredKeyIds` are
   refused always and never used again. No setting, environment variable or table adds a key; tests use keys made in the run.
 - Unknown payload fields are ignored (forward compatibility); `format` major version must be 1.
+- The file is untrusted: at most 256 Ki characters, no duplicate properties, and the order is format, signature over the
+  payload as it is, then the payload's content.
 - Edition defaults (limits, included seats/integrations, options) are a table in
   `Licensing.Format/Editions.cs`; explicit quotas in the payload override them.
 
@@ -198,6 +200,13 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 
 ## 9. Import, activation, check-in (T7.02)
 
+- A person imports with `config.licence` and a step-up proof (body `{ licence: <text of the file>, stepUpToken }`); every
+  accepted and refused import is audited (`licence.activated`, `licence.importRefused`). An earlier version of the current
+  licence is refused (`licensing.licence.superseded`). One row is current (unique index). Every node looks every 15 s
+  whether the current row is the one it evaluated, and evaluates again when not.
+- A clock that jumped ahead and was corrected: an imported licence issued after every one accepted so far, and not after
+  the server's time, starts the clock guard again from now. The guard counts its resets, so the older records of the
+  other nodes no longer count.
 - Import (`POST /api/v1/licensing/licence` with `.wplic`, or automatic from the portal): validate
   (§7 steps 2–5 against the current node set) → on success store as current (previous kept in
   history), audit `licence.activated`, notify configurators, `licensing.statusChanged`.
@@ -281,18 +290,20 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
 imported_by, current bool, accepted_installation_id), `requests` (id, kind, document jsonb, status, portal_request_id,
 submitted_at, updated_at, message), `trial` (installation_id, started_at, signature),
-`clock_guard` (max_seen_utc, signature), `status_history` (at, state, issues jsonb).
+`clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb).
 
 | Key | Default |
 |---|---|
 | `Licensing:PortalUrl` | `https://licensing.watchpoint.example` (placeholder until the company domain exists) |
 | `Licensing:PortalKeyPin` | SHA-256 of the portal TLS public key (shipped) |
 | `Licensing:ValidationInterval` | 10 min |
+| `Licensing:CurrentLicenceCheckInterval` | 15 s |
 | `Licensing:RequestPollInterval` | 15 min |
 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 `licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
 matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
+`licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
