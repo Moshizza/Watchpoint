@@ -510,8 +510,6 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-075 | U | Aggregates count devices, not servers | |
 | STA-U-076 | U | A partly visible scope counts only the visible devices | |
 | STA-U-077 | U | A scope without a visible device counts like an unknown one | |
-| STA-U-078 | U | A stored position that is not in the log (#469) | Log rolled back / another stream → goes on from the end / the beginning, the state kept, the lower checkpoint written |
-| STA-U-079 | U | A system position past the end (#469) | Reset when the end of `WP_SYS` is known, else unchanged |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
@@ -529,6 +527,5 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.11d | §6.4 (consistency check while the workers write) | STA-U-058…STA-U-062 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
 | T9.02g | §8.1 (snapshots in a cluster, #447), §8.3, §11 (1721…1724) | STA-U-065…STA-U-074, STA-I-007 |
-| T9.02k | §8.4, §11 (1725…1727) | STA-U-078, STA-U-079 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
 | T9.02h | §8.2 (availability of servers after a failover or restart) | STA-U-063, STA-U-064 |
