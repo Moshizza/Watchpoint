@@ -23,6 +23,8 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore, 
 
     public IReadOnlyList<RightGrant> GetGrants(UserId user) => _byUser.TryGetValue(user, out var g) ? g : [];
 
+    public IReadOnlyCollection<UserId> GetUsers() => [.. _byUser.Keys];
+
     /// <summary>The users with grants, with their grants.</summary>
     /// <returns>The grants by user.</returns>
     public IReadOnlyList<(UserId User, IReadOnlyList<RightGrant> Grants)> All() => [.. _byUser.Where(g => g.Value.Count > 0).Select(g => (g.Key, g.Value))];

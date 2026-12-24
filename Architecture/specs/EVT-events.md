@@ -215,6 +215,7 @@ requested resume point is older than the log retention).
 | 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
 | 2531 | Warning | Live system event feed stopped; restarting |
 | 2532 | Warning | Live events snapshot failed; sending an empty snapshot |
+| 2533 | Warning | Live events: the subscriber's rights could not be read; event not sent |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 `watchpoint.events.live.subscriptions` (gauge).
@@ -248,6 +249,7 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-030 | U | Events declared with `AddSystemEvents` are in the catalogue from its creation |
 | EVT-U-031 | U | An event keeps the record id its publisher chose |
 | EVT-U-032 | U | An event declares its subject fields, which exist in its payload; the built-in events have one and the identity sink keeps it (T5.04c) |
+| EVT-U-040 | U | The `events` topic reads rights again for every snapshot and event | A right ends without a resync → its events are not sent; a resync shows the rights of that moment |
 | X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |
