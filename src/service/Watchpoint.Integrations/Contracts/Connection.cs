@@ -80,7 +80,11 @@ public enum ConnectionState
 /// <param name="LastConnectedAt">When the connector last reported connected.</param>
 /// <param name="Counters">The counters since the node started.</param>
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
-    DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters);
+    DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
+{
+    /// <summary>Gets the newest active package version above the connection's that serves its server type; <see langword="null"/> when there is none (IRT §11).</summary>
+    public SemVersion? UpdateAvailable { get; init; }
+}
 
 /// <summary>The counters of a connection since the node started.</summary>
 /// <param name="ObservationsAccepted">Observations accepted, unchanged or coalesced by the ingest.</param>
