@@ -255,7 +255,7 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 - **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
   `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
   `notified`), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
-  text, never the id) and the workstation when the entry has one; personal-data fields of the raised payload are masked without
+  text, never the id) and the workstation's name when the entry has one; personal-data fields of the raised payload are masked without
   `operate.personalData.view`.
 - **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent
   new band (`platform.playSound(band, false)`; none for info). The critical loop (`playSound("critical", true)`) runs

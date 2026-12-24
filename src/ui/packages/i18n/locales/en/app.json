@@ -990,7 +990,7 @@
     "count": "×{count}",
     "siteTime": "Site time ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Group {id}",
+    "unknownGroup": "Unknown group",
     "unknownUser": "Unknown user",
     "select": "Select {title}",
     "selected": "{count} selected",

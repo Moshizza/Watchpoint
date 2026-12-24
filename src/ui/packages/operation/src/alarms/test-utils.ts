@@ -29,6 +29,7 @@ export function alarm(overrides: Partial<AlarmItem> = {}): AlarmItem {
     escalationLevel: 0,
     acknowledgedByName: null,
     ownerUserName: null,
+    ownerGroupName: null,
     removed: false,
     ...overrides,
   };

@@ -990,7 +990,7 @@
     "count": "×{count}",
     "siteTime": "توقيت الموقع ({zone})",
     "noOwner": "—",
-    "ownerGroup": "المجموعة {id}",
+    "unknownGroup": "مجموعة غير معروفة",
     "unknownUser": "مستخدم غير معروف",
     "select": "تحديد {title}",
     "selected": "{count} محدد",

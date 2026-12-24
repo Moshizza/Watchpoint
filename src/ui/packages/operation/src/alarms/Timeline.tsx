@@ -34,7 +34,7 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
   const short = entry.kind.startsWith('alarm.') ? entry.kind.slice('alarm.'.length) : entry.kind;
   const label = translateOr(t, `alarms.timeline.kinds.${short}`, entry.kind);
   const body = entry.body;
-  const workstation = field(body, 'workstation');
+  const workstation = entry.actorWorkstationName ?? undefined;
   let detail: string | undefined;
   switch (short) {
     case 'commented':

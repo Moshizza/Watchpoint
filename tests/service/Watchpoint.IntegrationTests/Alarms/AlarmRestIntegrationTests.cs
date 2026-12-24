@@ -8,6 +8,8 @@ using Watchpoint.IntegrationTests.Api;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Alarms;
@@ -17,7 +19,7 @@ namespace Watchpoint.IntegrationTests.Alarms;
 [Trait("layer", "I")]
 [Trait("spec", "ALM")]
 [Collection(SerialHostProcesses.Name)]
-public sealed class AlarmRestIntegrationTests(AlarmNodeFixture node) : IClassFixture<AlarmNodeFixture>
+public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IClassFixture<AlarmDesktopNodeFixture>
 {
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(120);
 
@@ -72,19 +74,24 @@ public sealed class AlarmRestIntegrationTests(AlarmNodeFixture node) : IClassFix
     [Fact]
     public async Task ALM_I_025_The_timeline_names_the_actor_and_the_workstation_of_the_session()
     {
-        using var client = node.Client(await node.SignInAsync("desktop", Ct, workstationId: "WKS-7"));
+        using var admin = await AdminAsync();
+        using var workstation = await EnrolledWorkstation.EnrolAsync(admin, "Desk 7", node.DesktopPort, Ct);
+        using var signedIn = await workstation.Desktop.PostAsJsonAsync("api/v1/auth/desktop/sign-in",
+            new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = "desk-" + Guid.NewGuid().ToString("N") }, Ct);
+        using var client = node.Client(JsonNode.Parse(await signedIn.Content.ReadAsStringAsync(Ct))!["accessToken"]!.GetValue<string>());
         client.DefaultRequestHeaders.Add("X-Workstation", "somebody else's");
         var alarm = await OpenForcedAsync(client);
-        using var comment = await client.PostAsJsonAsync($"api/v1/alarms/{alarm.Id}/comment", new { text = "seen from WKS-7" }, Ct);
+        using var comment = await client.PostAsJsonAsync($"api/v1/alarms/{alarm.Id}/comment", new { text = "seen from desk 7" }, Ct);
         ((int)comment.StatusCode).ShouldBeLessThan(300);
 
         JsonNode? entry = null;
         await ApiNodeFixture.PollAsync(async () => (entry = JsonNode.Parse(await client.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct))!["timeline"]!.AsArray()
-            .FirstOrDefault(e => e!["body"]!["detail"]?["text"]?.GetValue<string>() == "seen from WKS-7")) is not null, _wait, "the comment is in the timeline", Ct);
+            .FirstOrDefault(e => e!["body"]!["detail"]?["text"]?.GetValue<string>() == "seen from desk 7")) is not null, _wait, "the comment is in the timeline", Ct);
 
         var me = JsonNode.Parse(await client.GetStringAsync("api/v1/auth/me", Ct))!;
         entry!["actorUserName"]!.GetValue<string>().ShouldBe((me["user"] ?? me)["displayName"]!.GetValue<string>());
-        entry["body"]!["workstation"]!.GetValue<string>().ShouldBe("WKS-7", "from the session, not from the header");
+        entry["body"]!["workstation"]!.GetValue<string>().ShouldBe(workstation.Id, "from the session, not from the header");
+        entry["actorWorkstationName"]!.GetValue<string>().ShouldBe("Desk 7");
     }
 
     [Fact]
@@ -124,5 +131,21 @@ public sealed class AlarmRestIntegrationTests(AlarmNodeFixture node) : IClassFix
         using var response = await anonymous.GetAsync("api/v1/alarms", Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+}
+
+/// <summary>The node of <see cref="AlarmNodeFixture"/> with an https address too, hence with the desktop certificate sign-in port.</summary>
+public sealed class AlarmDesktopNodeFixture(PostgresContainerFixture postgres) : AlarmNodeFixture(postgres)
+{
+    internal int DesktopPort { get; } = TestPorts.Free();
+
+    protected override void Configure(Dictionary<string, JsonNode> sections)
+    {
+        base.Configure(sections);
+        sections["Http"] = new JsonObject
+        {
+            ["Urls"] = new JsonArray($"http://127.0.0.1:{TestPorts.Free()}", $"https://127.0.0.1:{TestPorts.Free()}"),
+            ["DesktopSignIn"] = new JsonObject { ["Port"] = DesktopPort },
+        };
     }
 }

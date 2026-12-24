@@ -61,6 +61,8 @@ public sealed class LiveTests : AlarmRig
     private sealed class Viewers : IAlarmViewerDirectory
     {
         public AlarmViewer Viewer(UserId user) => new(user == _member ? new HashSet<UserGroupId> { _operators } : []);
+
+        public string? GroupName(UserGroupId group, string language) => group == _operators ? $"Operators ({language})" : null;
     }
 
     private sealed class User(SessionId session, IVisibleScope? scope = null, UserId? user = null, ChangingScope? changing = null) : ICurrentUser
@@ -133,7 +135,7 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_185_An_alarm_carries_the_names_of_who_acknowledged_and_owns_it()
+    public async Task ALM_U_188_An_alarm_carries_the_names_of_who_acknowledged_and_owns_it()
     {
         var ct = TestContext.Current.CancellationToken;
         _names.Set(_op.User!.Value, "Olga Operator");
@@ -150,8 +152,16 @@ public sealed class LiveTests : AlarmRig
         // Renamed or deleted: the next answer says it as it is now; the id of a deleted user has no name.
         _names.Set(_op.User!.Value, "Olga Renamed");
         _names.Set(_member, null);
-        var again = _topic.Dto(_query.Get(alarm.Id).Value);
+        var again = _topic.Dto(_query.Get(alarm.Id).Value, "en");
         (again.AcknowledgedByName, again.OwnerUser, again.OwnerUserName).ShouldBe(("Olga Renamed", _member.Value, null));
+
+        // A group, in the reader's language; an unknown one has no name.
+        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, _operators), null, ct)).IsSuccess.ShouldBeTrue();
+        await subscription.SettledAsync();
+        (sink.Deltas[^1].OwnerGroup, sink.Deltas[^1].OwnerGroupName).ShouldBe((_operators.Value, "Operators (en)"));
+        _topic.Dto(_query.Get(alarm.Id).Value, "fr").OwnerGroupName.ShouldBe("Operators (fr)");
+        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, UserGroupId.New()), null, ct)).IsSuccess.ShouldBeTrue();
+        _topic.Dto(_query.Get(alarm.Id).Value, "en").OwnerGroupName.ShouldBeNull();
     }
 
     [Fact]

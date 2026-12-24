@@ -413,9 +413,10 @@ filter (live) — see §13. That is for the audience only: who acted, and from w
 claims), never from a header.
 
 **Names of users** (T2.16c). Whoever may read an alarm may read the display name of who acted on it: the alarm DTO (REST and
-live) carries `acknowledgedByName` and `ownerUserName` next to the ids, a timeline entry `actorUserName`. The server reads them from
-memory (`IUserNames`, IDN §4) when it answers, so a rename shows with the next answer or change of the alarm; `null` for an unknown or
-deleted user. Records hold no names. The body of a timeline entry holds `workstation` when the session of the actor named one.
+live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the reader's language) next to the ids, a timeline entry
+`actorUserName` and `actorWorkstationName`. The server reads them from
+memory (`IUserNames`, IDN §4; groups through `IAlarmViewerDirectory`; workstations from their store, one query per answer) when it answers, so a rename shows with the next answer or change of the alarm; `null` for an unknown or
+deleted one. Records hold no names. The body of a timeline entry holds the id of the `workstation` when the session of the actor has one.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =

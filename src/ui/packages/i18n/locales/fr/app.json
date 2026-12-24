@@ -990,7 +990,7 @@
     "count": "×{count}",
     "siteTime": "Heure du site ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Groupe {id}",
+    "unknownGroup": "Groupe inconnu",
     "unknownUser": "Utilisateur inconnu",
     "select": "Sélectionner {title}",
     "selected": "{count, plural, one {# sélectionnée} other {# sélectionnées}}",

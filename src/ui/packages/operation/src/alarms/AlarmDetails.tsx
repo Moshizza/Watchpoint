@@ -86,7 +86,7 @@ function Summary({ alarm, resolvedAt }: { alarm: AlarmItem; resolvedAt: string |
           {alarm.ownerUser !== null
             ? (alarm.ownerUserName ?? t('alarms.unknownUser'))
             : alarm.ownerGroup !== null
-              ? t('alarms.ownerGroup', { id: alarm.ownerGroup })
+              ? (alarm.ownerGroupName ?? t('alarms.unknownGroup'))
               : t('alarms.noOwner')}
         </Row>
         <Row label={t('alarms.details.occurrences')} testId="details-count">

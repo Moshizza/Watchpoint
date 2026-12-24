@@ -92,7 +92,7 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   // A High tone is one pattern (three beeps, < 1 s); nothing plays once acknowledged (one bounded settle wait).
   await page.waitForTimeout(3_000);
   expect(await tonesSince(page, acknowledgedAt + 1_000), 'no tone after acknowledgement').toEqual([]);
-  // The administrator comments from the workstation "e2e" (the desktop signs in without one).
+  // A colleague comments: the operator reads their name too.
   await admin.comment(id, 'Seen');
 
   // Step 3: +60 s the door closes → Resolved, then auto-closed (no report required by the template).
@@ -121,11 +121,10 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   for (const [index, kind] of kinds.entries()) {
     await expect(entries.nth(index)).toHaveAttribute('data-kind', kind);
   }
-  // Who acted, by name, and the workstation of the session: the operator reads both, also of a colleague.
+  // Who acted, by name, also a colleague (the workstation: ALM-I-025, it needs an enrolled one).
   await expect(entries.nth(1)).toContainText('Operator');
   await expect(entries.nth(1)).not.toContainText(operator.id);
   await expect(entries.nth(2)).toContainText((await admin.user(adminLogin)).displayName);
-  await expect(entries.nth(2)).toContainText('e2e');
   // From the device page → Alarms: the tab lists open alarms only, so the closed alarm's history is not reachable.
   if (knownIssue(issues.deviceAlarmHistory)) {
     await openLocation(page, ['HQ', 'Building A', 'Floor 0']);

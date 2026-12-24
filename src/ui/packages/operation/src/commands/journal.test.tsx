@@ -210,7 +210,7 @@ describe('command journal', () => {
     expect(asked()).toEqual([100, 100, 50, 1]);
   });
 
-  it('UIO-U-113 a command without a known issuer or device shows a neutral text, never the id', async () => {
+  it('UIO-U-118 a command without a known issuer or device shows a neutral text, never the id', async () => {
     const server = fakeServer();
     server.on('GET /api/v1/devices', () => json({ items: [], nextCursor: null }));
     const view = await renderOperation(<CommandJournal canViewAll={false} />, { server });
@@ -310,7 +310,7 @@ describe('command data that may not be current', () => {
     expect(screen.queryByText('No command is available on all selected devices.')).toBeNull();
   });
 
-  it('UIO-U-113 a server fault keeps the bulk commands and results, marked stale', async () => {
+  it('UIO-U-118 a server fault keeps the bulk commands and results, marked stale', async () => {
     const { server, refetch } = await openBulk();
 
     server.on('GET /api/v1/devices/:id/commands', () => problem(503, 'http.503'));

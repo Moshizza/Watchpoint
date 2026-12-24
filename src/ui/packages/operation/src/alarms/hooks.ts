@@ -97,6 +97,8 @@ export interface TimelineEntry {
   actorUserName?: string | null;
   actorSession?: string | null;
   clientKind?: number | null;
+  /** The workstation the actor's session was signed in with, when it had one. */
+  actorWorkstationName?: string | null;
   body: Record<string, unknown> | null;
 }
 

@@ -32,7 +32,7 @@ function Owner({ alarm }: { alarm: AlarmItem }) {
     return <>{alarm.ownerUserName ?? t('alarms.unknownUser')}</>;
   }
   if (alarm.ownerGroup !== null) {
-    return <>{t('alarms.ownerGroup', { id: alarm.ownerGroup })}</>;
+    return <>{alarm.ownerGroupName ?? t('alarms.unknownGroup')}</>;
   }
   return <>{t('alarms.noOwner')}</>;
 }

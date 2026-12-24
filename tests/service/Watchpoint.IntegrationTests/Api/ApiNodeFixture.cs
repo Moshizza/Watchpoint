@@ -179,12 +179,12 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         return client;
     }
 
-    /// <summary>Signs the seeded administrator in from <paramref name="clientKind"/> (and a workstation) and returns the access token.</summary>
-    internal async Task<string> SignInAsync(string clientKind, CancellationToken ct, string? workstationId = null)
+    /// <summary>Signs the seeded administrator in from <paramref name="clientKind"/> and returns the access token.</summary>
+    internal async Task<string> SignInAsync(string clientKind, CancellationToken ct)
     {
         using var anonymous = Client();
         using var response = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
-            new { login = "admin", password = "Dev-Watchpoint-1!", clientKind, clientInstanceId = "api-tests-" + Guid.NewGuid().ToString("N"), workstationId }, ct);
+            new { login = "admin", password = "Dev-Watchpoint-1!", clientKind, clientInstanceId = "api-tests-" + Guid.NewGuid().ToString("N") }, ct);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!;
         return body["accessToken"]?.GetValue<string>()
             ?? throw new InvalidOperationException("Sign-in did not return tokens: " + body.ToJsonString());
