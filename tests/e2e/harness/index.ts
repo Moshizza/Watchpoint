@@ -27,7 +27,7 @@ export {
   type Tone,
 } from './m2.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
-export { locationAggregate, openDevice, openLocation } from './explorer.ts';
+export { locationAggregate, openDevice, openLocation, showDevice } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';
 export { lastPropertyValues, readEventLog, type LogRecord } from './log.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
