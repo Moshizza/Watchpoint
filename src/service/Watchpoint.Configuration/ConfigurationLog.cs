@@ -40,4 +40,13 @@ internal static partial class ConfigurationLog
 
     [LoggerMessage(EventId = 1321, Level = LogLevel.Information, Message = "Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates")]
     public static partial void Imported(ILogger logger, Guid draftId, Guid userId, int creates, int updates);
+
+    [LoggerMessage(EventId = 1331, Level = LogLevel.Warning, Message = "The publish of draft {DraftId} as version {Version} was interrupted by the stop of its node, and is finished now")]
+    public static partial void InterruptedFinished(ILogger logger, Guid draftId, long version);
+
+    [LoggerMessage(EventId = 1332, Level = LogLevel.Warning, Message = "The publish of draft {DraftId} was interrupted by the stop of its node before anything was applied; the draft is {Status} again")]
+    public static partial void InterruptedReopened(ILogger logger, Guid draftId, Contracts.DraftStatus status);
+
+    [LoggerMessage(EventId = 1333, Level = LogLevel.Error, Message = "Could not settle interrupted publishes; tried again in a minute")]
+    public static partial void RecoveryFailed(ILogger logger, Exception exception);
 }

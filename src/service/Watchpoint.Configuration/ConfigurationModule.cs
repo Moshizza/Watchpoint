@@ -109,6 +109,9 @@ public static class ConfigurationModule
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
             sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>()));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
+        services.TryAddSingleton<PublishRecovery>();
+        services.TryAddSingleton<PublishRecoveryService>();
+        services.AddHostedService(sp => sp.GetRequiredService<PublishRecoveryService>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
     }
@@ -174,6 +177,14 @@ public static class ConfigurationModule
     {
         ArgumentNullException.ThrowIfNull(provider);
         return provider.GetRequiredService<DraftPublisher>().ResumeSchedulesAsync(ct);
+    }
+
+    /// <summary>Lets the node settle interrupted publishes, now and every minute (start-up, phase Runtime: the modules are loaded).</summary>
+    /// <param name="provider">The services.</param>
+    public static void StartPublishRecovery(IServiceProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        provider.GetRequiredService<PublishRecoveryService>().Start();
     }
 
     private sealed class SettingsApprovalPolicy(ConfigurationSettings settings) : IApprovalPolicy

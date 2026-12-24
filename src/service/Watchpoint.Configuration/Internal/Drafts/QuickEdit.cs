@@ -63,7 +63,7 @@ internal sealed class QuickEdit(
 
         if (approval.RequiresApproval([.. entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
         {
-            if (!(await drafts.RequestApprovalAsync(draft, actor, ct).ConfigureAwait(false)).TryGetValue(out var waiting, out var waitError))
+            if (!(await drafts.RequestApprovalAsync(draft, actor, comment, ct).ConfigureAwait(false)).TryGetValue(out var waiting, out var waitError))
             {
                 return waitError;
             }

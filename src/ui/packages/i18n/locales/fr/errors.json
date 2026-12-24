@@ -194,6 +194,7 @@
       "conflict": "D'autres modifications ont été publiées depuis votre début ; résolvez d'abord les conflits.",
       "in_progress": "Une autre publication est en cours ; réessayez dans un instant.",
       "not_supported": "Les objets de type {type} ne peuvent pas encore être publiés.",
+      "interrupted": "La publication a été interrompue par l'arrêt du service. Rien n'a été modifié : publiez à nouveau.",
       "failed": "La publication a échoué et rien n'a été modifié ({reason})."
     },
     "approval": {

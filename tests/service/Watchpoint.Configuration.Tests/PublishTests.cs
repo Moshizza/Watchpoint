@@ -508,10 +508,11 @@ public sealed class PublishTests : IDisposable
         (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "again", at.AddHours(1), Ct)).ShouldBeSuccess();
         h.Time.Advance(TimeSpan.FromMinutes(5));
         (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Scheduled);
-        var approved = asked with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
+        var again = asked with { Comment = "again" };
+        var approved = again with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
         h.Audit.Steps.ShouldBe([
-            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked),
-            (ConfigAuditStep.ApprovalRequested, Alice, "again", asked), (ConfigAuditStep.Approved, Bob, null, approved),
+            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked with { Comment = "please" }), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked with { Comment = "please" }),
+            (ConfigAuditStep.ApprovalRequested, Alice, "again", again), (ConfigAuditStep.Approved, Bob, null, approved),
         ]);
         h.Audit.Records.ShouldBeEmpty();
         h.Time.Advance(TimeSpan.FromHours(1));

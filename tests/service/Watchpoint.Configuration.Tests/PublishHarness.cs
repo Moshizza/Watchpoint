@@ -37,6 +37,7 @@ internal sealed class PublishHarness : IDisposable
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
         { Node = Node };
         Publisher = NewPublisher(Scheduler);
+        Recovery = new PublishRecovery(Config.Stored, Store, Orchestrator, Publisher, Time, _loggers.CreateLogger<PublishRecovery>());
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
@@ -68,6 +69,8 @@ internal sealed class PublishHarness : IDisposable
     public PublishOrchestrator Orchestrator { get; }
 
     public DraftPublisher Publisher { get; }
+
+    public PublishRecovery Recovery { get; }
 
     public VersionService Versions { get; }
 
@@ -273,6 +276,19 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         return new FakeTransaction(this);
     }
 
+    public async Task<IPublishTransaction?> TryBeginAsync(CancellationToken ct)
+    {
+        if (!await _lock.WaitAsync(0, ct))
+        {
+            return null;
+        }
+
+        Interlocked.Increment(ref _inside);
+        return new FakeTransaction(this);
+    }
+
+    public Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct) => Task.FromResult(Versions.FirstOrDefault(v => v.Version.Draft == draft));
+
     public Task<VersionRecord?> GetAsync(long version, CancellationToken ct) => Task.FromResult(Versions.FirstOrDefault(v => v.Version.Version == version));
 
     public Task<IReadOnlyList<ConfigVersion>> ListAsync(VersionQuery query, int skip, int take, CancellationToken ct) =>
@@ -320,6 +336,8 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
             _done = true;
             return Task.CompletedTask;
         }
+
+        public Task RollbackAsync() => Task.CompletedTask;
 
         public ValueTask DisposeAsync()
         {
