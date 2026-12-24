@@ -50,7 +50,7 @@ public static class Program
     {
         watchpointJsonPath ??= ResolveWatchpointJsonPath(args ?? []);
 
-        configBuilder.AddJsonFile(watchpointJsonPath, optional: true, reloadOnChange: true);
+        AddWatchpointJson(configBuilder, watchpointJsonPath);
 
         if (envSource is not null)
         {
@@ -67,12 +67,28 @@ public static class Program
         }
     }
 
+    // With polling (DOTNET_USE_POLLING_FILE_WATCHER) the framework starts no FileSystemWatcher, so its provider is safe.
+    private static void AddWatchpointJson(IConfigurationBuilder configBuilder, string path)
+    {
+        var polling = System.Environment.GetEnvironmentVariable("DOTNET_USE_POLLING_FILE_WATCHER");
+        if (polling is "1" || string.Equals(polling, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            configBuilder.AddJsonFile(path, optional: true, reloadOnChange: true);
+            return;
+        }
+
+        var file = Path.GetFullPath(path);
+        configBuilder.AddJsonFile(new ConfigFileProvider(Path.GetDirectoryName(file)!), Path.GetFileName(file), optional: true, reloadOnChange: true);
+    }
+
     /// <summary>Main entry point.</summary>
     /// <param name="args">Command-line arguments.</param>
     /// <returns>Exit code.</returns>
     public static async Task<int> Main(string[] args)
     {
-        var builder = WebApplication.CreateBuilder(args);
+        // The builder's own appsettings.json sources would watch the whole working directory with the framework's
+        // watcher (see ConfigFileProvider): the node has no such file to reload.
+        var builder = WebApplication.CreateBuilder([.. args, "--hostBuilder:reloadConfigOnChange=false"]);
 
         // Security check (spec HST §12, HST-U-014)
         var allowElevated = args.Contains("--allow-elevated", StringComparer.OrdinalIgnoreCase);
