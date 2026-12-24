@@ -2915,7 +2915,7 @@
     "ui": {
       "overall": "État général : {status}",
       "updated": "Mis à jour {at}",
-      "nodes": "Nœuds",
+      "nodes": "Nœuds du cluster",
       "roles": "Rôles : {roles}",
       "neverSeen": "Jamais vu",
       "noItems": "Rien n’est signalé dans cette catégorie.",
@@ -2958,6 +2958,21 @@
           "connections": "Diagnostic des connexions",
           "cluster": "État du cluster"
         }
+      },
+      "link": "Santé du système",
+      "events": "Événements système liés (7 derniers jours)",
+      "noEvents": "Aucun événement.",
+      "sparkline": "{metric} sur les 6 dernières heures, de {min} à {max}",
+      "thresholds": {
+        "open": "Seuils…",
+        "title": "Seuils de santé",
+        "hint": "Une valeur différente de la valeur par défaut s’applique à tout le site. Un champ vide supprime ce seuil.",
+        "sustain": "Pendant (secondes)",
+        "field": "{metric} : {field}",
+        "reset": "Par défaut",
+        "resetMetric": "Rétablir la valeur par défaut de {metric}",
+        "cancel": "Annuler",
+        "save": "Enregistrer"
       }
     }
   }

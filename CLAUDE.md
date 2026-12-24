@@ -45,6 +45,9 @@ issue that you took it (with the branch name).
 `Architecture/agents/`). Never edit a row in `tasks.md`: it holds only the instructions. A new task is
 a new file; whoever assigns it creates it.
 
+New test and task rows of a spec go in `Architecture/specs/tests/<spec>/<task-id>.md`, never in the spec's own
+tables; take ids with `python3 tools/spec_tests.py next <prefix>` / `next-event <spec>` (Architecture/README.md §2).
+
 People working without an agent follow the same pattern with their GitHub username, e.g.
 `moshizza/T1.04-storage`.
 

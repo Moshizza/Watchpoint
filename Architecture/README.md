@@ -39,6 +39,13 @@ Every spec follows the same template:
 | 12. Tests | Test cases with ids, layer, setup, steps, expected result |
 | 13. Tasks | Task ids from [tasks.md](tasks.md) that implement the spec |
 
+The tables of sections 12 and 13 are **frozen**: edit a row there, never add one. A new row goes in
+`Architecture/specs/tests/<spec file name>/<task-id>.md` (for example `specs/tests/HLT-health/T1.02.md`), under
+`## Tests` or `## Tasks`, in a table with the columns of the spec's table. `tools/spec_tests.py table HLT` shows
+old and new rows together; `next HLT-U` and `next-event HLT` name a free test id and log event id, also
+counting what is pushed on other branches. A branch that added rows to a frozen table runs
+`tools/spec_tests.py move`, commits, then merges `main`. A new spec writes its own two tables.
+
 Code blocks in specs are **sketches**: they fix names, signatures, fields and semantics.
 Implementers may add private members, overloads and helper classes, but must not change
 public names or semantics without updating the spec in the same pull request.
