@@ -438,7 +438,9 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
   device covered, the group's own). A group without any covered device answers `commands.command.not_found` and is not on
   the topic. The topic sends a group again only when this part changed, and a change of rights resyncs it.
 - **Available commands** (`GET /devices/{id}/commands`): `[{ command, parameters, effectiveRisk, requiresReason,
-  requiresStepUp, requiresApproval, batchable }]`, empty for an unknown device or a caller who may run nothing.
+  requiresStepUp, requiresApproval, batchable, byArgument }]`, empty for an unknown device or a caller who may run nothing.
+  `byArgument` (T1.25i) is `[{ argument, value, effectiveRisk, requiresReason, requiresStepUp, requiresApproval }]`: what
+  each value of `riskByArgument` that raises the risk would require (§5 step 5). The request is checked again when sent.
 
 Live topics (per-node sequence, no resume: a reconnecting client gets a new snapshot):
 

@@ -190,6 +190,12 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var forAlice = await GetArrayAsync(alice, $"api/v1/devices/{doors[0].Value}/commands");
             forBob.ShouldContain("openable.open");
             forBob.ShouldContain("doorMode.setMode");
+            // The values that make `setMode` critical: offered to the administrator only, as the request itself would be.
+            async Task<IEnumerable<string>> Raising(HttpClient client) =>
+                (await GetArrayAsync(client, $"api/v1/devices/{doors[0].Value}/commands")).Single(c => c!["command"]!.GetValue<string>() == "doorMode.setMode")!
+                    ["byArgument"]!.AsArray().Select(r => r!["value"]!.GetValue<string>());
+            (await Raising(bob)).ShouldContain("lockedDown");
+            (await Raising(alice)).ShouldBeEmpty();
 
             // The door's definitions are normal or sensitive: an operator may run them all (critical comes only from
             // arguments). Each entry says what running it takes. Unknown users may run nothing.
