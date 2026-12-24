@@ -27,6 +27,9 @@ internal static partial class StateLog
     [LoggerMessage(EventId = 1726, Level = LogLevel.Warning, Message = "The end of {Stream} cannot be read: the stored positions are not checked against it")]
     public static partial void StreamEndUnknown(ILogger logger, LogStream stream, Exception exception);
 
+    [LoggerMessage(EventId = 1727, Level = LogLevel.Warning, Message = "The journal entry about records missing from {Stream} could not be written")]
+    public static partial void LostRecordsNotReported(ILogger logger, string stream, Exception exception);
+
     [LoggerMessage(EventId = 1724, Level = LogLevel.Warning, Message = "Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost}")]
     public static partial void GainedBehindTheLog(ILogger logger, string kept, string lost);
 

@@ -622,6 +622,11 @@
         "title": "فشلت إحدى عمليات الخدمة"
       }
     },
+    "eventLog": {
+      "recordsLost": {
+        "title": "سجلات من سجل الأحداث مفقودة"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "تأخّر في كتابة السجل التاريخي"
@@ -2765,6 +2770,7 @@
       "disk": "القرص {volume} في {node}",
       "eventLogCluster": "عنقود سجل الأحداث",
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
+      "eventLogPositions": "مواضع سجل الأحداث",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
       "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
@@ -2798,6 +2804,7 @@
       "connectionState": "حالة الاتصال: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
+      "eventLogRecordsLost": "فُقد سجل الأحداث أو استُعيد؛ قد تكون بعض السجلات مفقودة",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
       "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",

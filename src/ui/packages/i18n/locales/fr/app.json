@@ -622,6 +622,11 @@
         "title": "Échec d’un processus du service"
       }
     },
+    "eventLog": {
+      "recordsLost": {
+        "title": "Des enregistrements du journal d'événements manquent"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "Retard d’écriture de l’historique"
@@ -2765,6 +2770,7 @@
       "disk": "Disque {volume} de {node}",
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
+      "eventLogPositions": "Positions du journal d'événements",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
       "failedSignIns": "Connexions échouées sur {node}",
@@ -2798,6 +2804,7 @@
       "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",
       "databaseUnreachable": "La base de données est injoignable.",
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
+      "eventLogRecordsLost": "Le journal d'événements a été perdu ou restauré ; des enregistrements peuvent manquer",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
       "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",

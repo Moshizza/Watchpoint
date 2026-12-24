@@ -140,6 +140,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `maintenance.started`, `maintenance.ended`, `maintenance.overdue`, `maintenance.reminder` | MNT (M3) | warning / info / warning / info |
 | `integrations.hostCrashLoop` | IHO | fault |
 | `history.lagWarning` | HIS | warning |
+| `eventLog.recordsLost` | STA (T9.02k) | fault |
 | `rights.changed` | RGT | info |
 | `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.*` | LIC (M7) | various |

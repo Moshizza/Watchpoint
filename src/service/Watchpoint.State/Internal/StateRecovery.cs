@@ -25,6 +25,7 @@ internal sealed class StateRecovery : IStateLifecycle
     private readonly IStateStore _persistence;
     private readonly IRegistryReader _registry;
     private readonly IEventLogReader? _log;
+    private readonly ILostRecordsReport? _report;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly bool[] _completed = new bool[Partitioning.PartitionCount];
@@ -35,7 +36,7 @@ internal sealed class StateRecovery : IStateLifecycle
     private volatile bool _restored;
     private volatile bool _recovered;
 
-    public StateRecovery(StateStore store, Snapshotter snapshotter, IStateStore persistence, IRegistryReader registry, TimeProvider time, ILogger<StateRecovery> logger, IEventLogReader? log = null)
+    public StateRecovery(StateStore store, Snapshotter snapshotter, IStateStore persistence, IRegistryReader registry, TimeProvider time, ILogger<StateRecovery> logger, IEventLogReader? log = null, ILostRecordsReport? report = null)
     {
         _store = store;
         _snapshotter = snapshotter;
@@ -44,6 +45,7 @@ internal sealed class StateRecovery : IStateLifecycle
         _time = time;
         _logger = logger;
         _log = log;
+        _report = report;
     }
 
     /// <inheritdoc />
@@ -448,6 +450,15 @@ internal sealed class StateRecovery : IStateLifecycle
         var systemRead = false;
         var plan = new Dictionary<(int, int), Planned>();
         var lost = new List<string>();
+        var worst = new Dictionary<LogStream, (long Old, long New)>();
+        void Worst(LogStream stream, long old, long now)
+        {
+            if (!worst.TryGetValue(stream, out var other) || old > other.Old)
+            {
+                worst[stream] = (old, now);
+            }
+        }
+
         var participants = _snapshotter.Participants;
         for (var slot = 0; slot <= participants.Count; slot++)
         {
@@ -477,11 +488,13 @@ internal sealed class StateRecovery : IStateLifecycle
                 if (log.Reset)
                 {
                     lost.Add($"{consumer}/{partition} {LogStream.Log} {saved.Log}->{log.Position}");
+                    Worst(LogStream.Log, saved.Log, log.Position);
                 }
 
                 if (system.Reset)
                 {
                     lost.Add($"{consumer}/{partition} {LogStream.Sys} {saved.System}->{system.Position}");
+                    Worst(LogStream.Sys, saved.System, system.Position);
                 }
 
                 var systemStream = saved.System > 0 ? systemEnd?.Stream ?? saved.SystemStream : null;
@@ -498,7 +511,30 @@ internal sealed class StateRecovery : IStateLifecycle
             StateLog.LogLostOrRestored(_logger, string.Join(", ", lost));
         }
 
+        foreach (var (stream, (old, now)) in worst)
+        {
+            await ReportAsync(stream == LogStream.Log ? "WP_LOG" : "WP_SYS", old, now, ct).ConfigureAwait(false);
+        }
+
         return plan;
+    }
+
+    private async Task ReportAsync(string stream, long old, long now, CancellationToken ct)
+    {
+        if (_report is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _report.ReportAsync(stream, old, now, ct).ConfigureAwait(false);
+        }
+        catch (PipelineException ex)
+        {
+            // The error in the node log is all there is when the log takes no record.
+            StateLog.LostRecordsNotReported(_logger, stream, ex);
+        }
     }
 
     private static (long Position, bool Reset) Go(long saved, long? savedStream, LogStreamEnd? end)

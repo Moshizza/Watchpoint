@@ -399,11 +399,11 @@ public sealed class RecoveryTests
         restarted.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(expected);
         participant.Continued[partition].ShouldBe((new SnapshotPosition(expected), true));
         restarted.Store.Get(devices[0].Id.Value).Value.Properties[TestTypes.Position].Value.ShouldBe(WpValue.Enum("closed"));
-        restarted.Snapshotter.ResetsPending.ShouldBeTrue();
+        restarted.Snapshotter.Pending.ShouldBeTrue();
 
         (await restarted.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
         restarted.Persistence.CheckpointOf("state", partition).ShouldBe(expected);
-        restarted.Snapshotter.ResetsPending.ShouldBeFalse();
+        restarted.Snapshotter.Pending.ShouldBeFalse();
     }
 
     [Theory]

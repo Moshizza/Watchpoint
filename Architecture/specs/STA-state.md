@@ -377,6 +377,10 @@ stream as the leader gives it, `WP_LOG` and, for system alarms, `WP_SYS`:
 The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
 checkpoint is written only from the one that was read (STO §7.3), so a former owner of the partition cannot do it.
 
+The operator gets one system event per recovery and stream (`eventLog.recordsLost`: stream, old and new position; log 1727 when it cannot
+be written), and the health item `log.positions` is Warning until every affected partition of the node has written a snapshot against the
+new stream.
+
 ## 9. Settings
 
 | Key | Default | Range |
@@ -406,6 +410,7 @@ checkpoint is written only from the one that was read (STO §7.3), so a former o
 | 1724 | Warning | Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost} |
 | 1725 | Error | The event log was lost or restored from a backup: stored positions are not in it, records may be missing. Gone on from: {Positions} |
 | 1726 | Warning | The end of {Stream} cannot be read: the stored positions are not checked against it |
+| 1727 | Warning | The journal entry about records missing from {Stream} could not be written |
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
@@ -524,6 +529,6 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.11d | §6.4 (consistency check while the workers write) | STA-U-058…STA-U-062 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
 | T9.02g | §8.1 (snapshots in a cluster, #447), §8.3, §11 (1721…1724) | STA-U-065…STA-U-074, STA-I-007 |
-| T9.02k | §8.4, §11 (1725, 1726) | STA-U-078, STA-U-079 |
+| T9.02k | §8.4, §11 (1725…1727) | STA-U-078, STA-U-079 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
 | T9.02h | §8.2 (availability of servers after a failover or restart) | STA-U-063, STA-U-064 |

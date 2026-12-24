@@ -15,7 +15,7 @@ namespace Watchpoint.State.Internal;
 /// next interval. In a cluster only the partitions of this node are written, each under the lease it was collected under; what was
 /// collected from a partition lost meanwhile is kept for the case that it comes back.
 /// </summary>
-internal sealed class Snapshotter : IAsyncDisposable
+internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
 {
     private readonly StateStore _store;
     private readonly IPartitionWork _work;
@@ -120,7 +120,7 @@ internal sealed class Snapshotter : IAsyncDisposable
     }
 
     /// <summary>Gets a value indicating whether a partition of this node still has a checkpoint of a lost stream stored.</summary>
-    public bool ResetsPending
+    public bool Pending
     {
         get
         {
