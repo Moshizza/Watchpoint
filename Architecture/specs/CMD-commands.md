@@ -379,6 +379,21 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
   - `ICommandService.GetGroup(id)` (counters and one child per target) and `RetryFailedAsync(id, issuer, reason?, stepUp?)`:
     the retry takes the children that failed, timed out or expired, and is validated again as a new group (a fresh step-up
     proof when needed; the original reason by default); no such child → `commands.group.nothing_to_retry`.
+  - **Client key** (T2.03b, #450): `commandGroup.requested` also carries `clientKey` (the `ClientCommandId`) and `content`, a hash of
+    the target as given (a selector, not the devices it selects), command, arguments, reason, priority, not-before and timeout; never
+    the step-up proof. `WP_SYS` decides for the whole cluster, so the same request gives the same group after a restart and on another node:
+    - Before a request with a key counts as new, the node reads the `commandGroup.requested` records (PIP §5.4 follower) up to the end the
+      stream has at that moment. If the log does not answer, the request fails with `pipeline.log.unavailable`: never a second group.
+    - Same identity, key and content within `Commands:IdempotencyWindow` → the existing group (id, number of targets), nothing is
+      written. Another content, or a key that a single command holds → `commands.group.key_reused`.
+    - The node that took the request repeats its answer. Any other node, and this one after a restart, checks rights, reason and step-up again
+      (a fresh proof when needed); it refuses when the issuer may command none of the targets any more.
+    - Two nodes at the same moment: both write, then read up to the end; the first record counts, the other node requests no child
+      and returns that group.
+    - Once a group is recorded its children are requested even when the client goes away. When the log stops answering right after the
+      record, the repeat on this node goes on with the group. When the node dies before the last child is requested, the missing
+      children are **not** requested by a repeat: it returns the group, and the user sees which devices got no command.
+    - A request without a key reads nothing and is always new.
   - Groups are kept in memory until 24 h after completion; they are not rebuilt after a restart (the children are, through
     the pending store).
 
@@ -445,7 +460,7 @@ and failure as JSON text (`issuerJson`, `argumentsJson`, `failureJson`), because
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
 `commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
-`commands.group.nothing_to_retry`,
+`commands.group.nothing_to_retry`, `commands.group.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):
 `errors.commands.approval.rejected` (arg `reason`). Codes of other modules returned as they are:
@@ -550,6 +565,11 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-064 | U | Group completed record |
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
 | CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
+| CMD-U-072 | U | Group request with a key sent again on a node that knows only the log (restart, failover), also with a selector that now selects more → same group, no command; new after 24 h, for another user, without a key (T2.03b) |
+| CMD-U-073 | U | The key with another target, command, arguments, reason, priority, time, or held by a single command → `commands.group.key_reused`; order of the devices and the step-up proof do not count |
+| CMD-U-074 | U | The same request at the same moment, on one node and on two → one group, one command per device |
+| CMD-U-075 | U | Log without an answer → refused, no group; log gone right after the record → the repeat goes on with the same group |
+| CMD-U-076 | U | Repeat on another node: rights and step-up checked again; no proof in the record |
 | CMD-I-001 | I | End-to-end open door on simulator → Succeeded → Verified records in the log |
 | CMD-I-002 | I | Simulator refusal → Failed with package message key resolvable in en/fr/ar |
 | CMD-I-003 | I | Simulator timeout mode → TimedOut at deadline |
@@ -565,6 +585,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-I-013 | I | Group API and retry |
 | CMD-I-014 | I | Cancel via API |
 | CMD-I-015 | I | Command records consumed by HIS into history (with T2.13) |
+| CMD-I-016 | I | Group request with a key sent again after a restart → same group, no second command; other content → 409 |
 
 ## 16. Tasks
 
@@ -573,6 +594,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.01 | §4–§6 | CMD-U-001…CMD-U-030 |
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
+| T2.03b | §10 (client key) | CMD-U-072…CMD-U-076, CMD-I-016 |
 | T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
 
