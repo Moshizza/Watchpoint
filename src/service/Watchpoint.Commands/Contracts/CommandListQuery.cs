@@ -10,6 +10,7 @@ namespace Watchpoint.Commands.Contracts;
 /// <param name="To">Only the commands requested before this instant.</param>
 /// <param name="Group">Only the children of this group.</param>
 /// <param name="Within">Only the commands to these devices (the caller's visible scope), <see langword="null"/> for all.</param>
+/// <param name="Own">With <paramref name="Within"/>: also the commands issued under this identity, to any device.</param>
 public sealed record CommandListQuery(
     UserId? Issuer = null,
     DeviceId? Device = null,
@@ -17,7 +18,8 @@ public sealed record CommandListQuery(
     DateTimeOffset? From = null,
     DateTimeOffset? To = null,
     CommandId? Group = null,
-    IReadOnlySet<DeviceId>? Within = null)
+    IReadOnlySet<DeviceId>? Within = null,
+    UserId? Own = null)
 {
     /// <summary>Whether <paramref name="command"/> passes every filter.</summary>
     /// <param name="command">The command.</param>
@@ -31,6 +33,6 @@ public sealed record CommandListQuery(
             && (From is not { } from || command.RequestedAt >= from)
             && (To is not { } to || command.RequestedAt < to)
             && (Group is not { } group || command.GroupId == group)
-            && (Within is not { } within || within.Contains(command.Target));
+            && (Within is not { } within || within.Contains(command.Target) || (Own is { } own && command.Issuer.Identity == own));
     }
 }

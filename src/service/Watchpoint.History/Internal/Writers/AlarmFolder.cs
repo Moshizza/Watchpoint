@@ -48,7 +48,7 @@ internal sealed class AlarmFolder(ILogRecordTypeRegistry registry, IHistoryEnric
                 body.Actor?.User,
                 body.Actor?.Session,
                 body.Actor?.ClientKind,
-                HistoryJson.Serialize(new HistoryAlarmTimelineBody(body.State, body.Priority, body.Count, body.Detail, body.Actor?.Workstation, body.Actor?.WorkstationName))));
+                HistoryJson.Serialize(new HistoryAlarmTimelineBody(body.EffectiveState, body.Priority, body.Count, body.Detail, body.Actor?.Workstation, body.Actor?.WorkstationName))));
         }
 
         return ([.. folded.Values], timeline);
@@ -121,7 +121,7 @@ internal sealed class AlarmFolder(ILogRecordTypeRegistry registry, IHistoryEnric
             source?.LocationIds,
             source?.TypeId,
             source?.TagKeys,
-            (short)body.State,
+            (short)body.EffectiveState,
             body.InitialPriority,
             body.Priority,
             body.Count,

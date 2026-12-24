@@ -381,6 +381,9 @@
       "limit_reached": "Vous avez atteint le maximum de {max} sessions ouvertes ; fermez-en une d'abord.",
       "not_found": "La session {sessionId} est introuvable."
     },
+    "sessions": {
+      "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que votre session est toujours valide. Vous pouvez consulter, mais rien modifier."
+    },
     "signin": {
       "client_not_allowed": "Ce compte ne peut pas se connecter depuis cette application.",
       "disabled": "Ce compte est désactivé.",
@@ -883,7 +886,8 @@
   },
   "files": {
     "file": {
-      "not_found": "Le fichier est introuvable."
+      "not_found": "Le fichier est introuvable.",
+      "referenced": "Le fichier est encore utilisé et ne peut pas être supprimé."
     },
     "category": {
       "unknown": "Catégorie de fichier inconnue ({category})."
@@ -894,7 +898,9 @@
     "content": {
       "type_not_allowed": "Ce type de fichier n'est pas accepté ici.",
       "type_mismatch": "Le contenu du fichier ne correspond pas à son type ({type}).",
-      "range_invalid": "La partie demandée est en dehors du fichier."
+      "range_invalid": "La partie demandée est en dehors du fichier.",
+      "invalid": "Le fichier a été refusé par le contrôle du contenu ({check}).",
+      "infected": "Une menace a été détectée dans le fichier ; il n'a pas été enregistré."
     },
     "quota": {
       "exceeded": "L'espace de stockage de ce type de fichier est plein (limite : {limit} octets)."
@@ -905,6 +911,9 @@
     "blob": {
       "missing": "Le contenu du fichier manque sur le serveur.",
       "elsewhere": "Le contenu du fichier se trouve sur un autre nœud ({node})."
+    },
+    "scanner": {
+      "unavailable": "Le fichier ne peut pas être analysé pour le moment ; réessayez plus tard."
     }
   }
 }

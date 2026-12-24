@@ -1,8 +1,13 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Files.Contracts;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -57,11 +62,92 @@ public sealed class FilesIntegrationTests(PostgresContainerFixture postgres)
         (await after.GetInfoAsync(kept.Id, Ct)).Value.Sha256.ShouldBe(kept.Sha256);
     }
 
+    [Fact]
+    public async Task FIL_I_004_An_upload_the_scanner_finds_infected_is_refused_and_recorded_as_quarantined()
+    {
+        // Stands in for clamd: INSTREAM, and a threat when the bytes hold the marker. No real scanner runs in CI.
+        var marker = "watchpoint-test-threat"u8.ToArray();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var served = ServeAsync(listener, marker);
+        await using var node = await ConnectionNode.StartAsync(postgres, "fil-i004", new NodeOptions([new FilesModule()], new Dictionary<string, string?>
+        {
+            ["Files:MinFreeBytes"] = "0",
+            ["Files:Scanner"] = "clamd",
+            ["Files:ScannerAddress"] = $"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}",
+        }, null), Ct);
+        node.Services.GetRequiredService<IFileCategories>().Register(
+            new FileCategory(Category, "test", 1_000_000, new HashSet<string> { "application/octet-stream" }));
+
+        var result = await node.Services.GetRequiredService<IFileStore>().PutAsync(
+            new NewFile("a.bin", "application/octet-stream", Category, null, "test"), new MemoryStream(marker), Ct);
+
+        result.Error.Code.Value.ShouldBe(FileErrors.Infected);
+        await served;
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_files.files WHERE state = 2 AND metadata->>'threat' = 'Test.Threat'", Ct)).ShouldBe(1);
+        Directory.Exists(Path.Combine(node.Data, "files", "blobs")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task FIL_I_006_Collectors_never_remove_a_file_that_gets_a_reference()
+    {
+        await using var node = await StartAsync("i006");
+        var files = Register(node);
+        var references = node.Services.GetRequiredService<IFileReferences>();
+        var collector = node.Services.GetRequiredService<FileGarbageCollector>();
+        List<FileId> stored = [];
+        for (var i = 0; i < 40; i++)
+        {
+            stored.Add((await PutAsync(files, Content((byte)i))).Value.Id);
+        }
+
+        // Long enough without a reference to be due.
+        (await node.ScalarAsync<long>("WITH aged AS (UPDATE wp_files.files SET created_at = now() - interval '2 days' RETURNING 1) SELECT count(*) FROM aged", Ct))
+            .ShouldBe(40);
+
+        var adding = stored.Select(id => Task.Run(() => references.AddAsync(new FileRef(id, "test", "plan", id.Value), Ct), Ct)).ToList();
+        var collecting = Enumerable.Range(0, 2).Select(_ => Task.Run(() => collector.RunAsync(Ct), Ct)).ToList();
+        var added = await Task.WhenAll(adding);
+        await Task.WhenAll(collecting);
+
+        for (var i = 0; i < stored.Count; i++)
+        {
+            var info = await files.GetInfoAsync(stored[i], Ct);
+            info.IsSuccess.ShouldBe(added[i].IsSuccess);
+            (await references.GetAsync(stored[i], Ct)).Count.ShouldBe(added[i].IsSuccess ? 1 : 0);
+        }
+    }
+
+    private static async Task ServeAsync(TcpListener listener, byte[] marker)
+    {
+        using var client = await listener.AcceptTcpClientAsync(Ct);
+        var stream = client.GetStream();
+        await stream.ReadExactlyAsync(new byte["zINSTREAM\0".Length], Ct);
+        var content = new MemoryStream();
+        var length = new byte[4];
+        while (true)
+        {
+            await stream.ReadExactlyAsync(length, Ct);
+            var size = BinaryPrimitives.ReadInt32BigEndian(length);
+            if (size == 0)
+            {
+                break;
+            }
+
+            var chunk = new byte[size];
+            await stream.ReadExactlyAsync(chunk, Ct);
+            content.Write(chunk);
+        }
+
+        var found = content.ToArray().AsSpan().IndexOf(marker) >= 0;
+        await stream.WriteAsync(found ? "stream: Test.Threat FOUND\0"u8.ToArray() : "stream: OK\0"u8.ToArray(), Ct);
+    }
+
     private static byte[] Content(byte fill)
     {
         var bytes = new byte[200_000];
         Array.Fill(bytes, fill);
-        ((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).CopyTo(bytes);
+        ((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 1, 0, 0, 0, 1]).CopyTo(bytes);
         return bytes;
     }
 

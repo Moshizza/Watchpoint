@@ -31,7 +31,7 @@ internal static class AuthEndpoints
         auth.MapPost("/sign-out", SignOutAsync).RequireAuthentication().WithName("Auth_SignOut").WithSummary("Revoke the current session");
         auth.MapPost("/change-password", ChangePasswordAsync).AllowAnonymous().WithName("Auth_ChangePassword")
             .WithSummary("Change the password (access token with current password, or changeToken)");
-        auth.MapGet("/me", MeAsync).RequireAuthentication().WithName("Auth_GetMe").WithSummary("Current user, session and permissions");
+        auth.MapGet("/me", MeAsync).RequireAuthentication().OperationRead().WithName("Auth_GetMe").WithSummary("Current user, session and permissions");
         auth.MapPost("/mfa/verify", VerifyMfaAsync).AllowAnonymous().WithName("Auth_VerifyMfa").WithSummary("Complete a sign-in with a second factor");
         auth.MapPost("/mfa/enrol/totp", BeginEnrolmentAsync).AllowAnonymous().WithName("Auth_BeginTotpEnrolment").WithSummary("Start the TOTP enrolment of a sign-in");
         auth.MapPost("/mfa/enrol/totp/confirm", CompleteEnrolmentAsync).AllowAnonymous().WithName("Auth_ConfirmTotpEnrolment")

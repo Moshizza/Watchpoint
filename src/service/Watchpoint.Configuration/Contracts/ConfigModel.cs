@@ -201,7 +201,16 @@ public sealed record Draft(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? PublishAt,
     ApprovalInfo? Approval,
-    long Version);
+    long Version)
+{
+    /// <summary>Gets what the draft was made to undo; <see langword="null"/> for any other draft.</summary>
+    public DraftRollback? Rollback { get; init; }
+}
+
+/// <summary>What a rollback draft undoes (spec CFG §7.3).</summary>
+/// <param name="Version">The version.</param>
+/// <param name="Restore"><see langword="false"/> to undo that version, <see langword="true"/> to go back to it, undoing every later one.</param>
+public sealed record DraftRollback(long Version, bool Restore);
 
 /// <summary>
 /// A change set: the entries of a draft frozen for publishing (spec CFG §7). Nothing in it has touched the live configuration;

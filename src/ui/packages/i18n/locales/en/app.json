@@ -157,6 +157,7 @@
       },
       "privacy": {
         "personalDataViewed": "Personal data viewed",
+        "personalDataPurged": "Personal data of the history purged",
         "subjectExported": "Subject data exported",
         "subjectErased": "Subject data erased",
         "eventsExported": "Events exported"
@@ -2796,12 +2797,14 @@
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
       "fileCategory": "Files: {category}",
+      "fileStore": "File store",
       "fileIntegrity": "File integrity",
       "gateway": "Video gateway {name}",
       "historyAggregates": "History aggregates",
       "historyAggregatesNode": "History aggregates on {node}",
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
+      "historyPrivacyNode": "Removal of personal data on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
@@ -2837,6 +2840,8 @@
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
+      "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
+      "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "scriptHostDown": "The script host is down.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
     },

@@ -69,7 +69,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
 | 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
-| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner) |
+| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
 
 ### 4.1 Limits
@@ -115,6 +115,7 @@ g.MapPatch("/{id}", PatchDevice).RequirePermission(Permissions.RegistryEdit).Con
 | `.Idempotent()` | Honours `Idempotency-Key` (§5.5) |
 | `.WithPaging(defaultLimit = 100)` | Binds `limit`, `cursor`, `sort` |
 | `.Heavy()` | Applies the `heavy` rate limit policy |
+| `.OperationRead()` | A read of the operation side: goes on when the node cannot confirm the sessions (IDN §6.2). Everything not marked is refused then, so a new endpoint is refused by default; never for configuration, administration or exports. With `?view=configuration` (REG §11) a marked endpoint is refused too. The list is fixed by IDN-U-169. Live topics have `ILiveTopic.OperationRead` |
 
 An architecture test (API-U-030) asserts every endpoint has exactly one of
 `RequirePermission`/`RequireAuthentication`/`AllowAnonymous`, and a unique operation id (`WithName`); the host runs
@@ -300,11 +301,11 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
   record; for `connections`/`system`/`jobs` a per-node counter (resume not supported: always
   snapshot).
 - **Feed epoch** (T9.02, CLU §7): these sequences belong to one server process — in a cluster each node has its own change
-  feed and holds only the state of its partitions. Every accepted `Subscribe`/`UpdateSubscription` result carries the
+  feed (it holds the state of every partition, STA §8.5, but numbers the changes on its own). Every accepted `Subscribe`/`UpdateSubscription` result carries the
   process's `FeedEpoch` (random per process start); the client keeps it with the subscription and sends it back with
   `ResumeFrom`. A `ResumeFrom` without an epoch, or with another one (another node after a failover, a restarted process),
   is ignored: snapshot, `Resumed=false` — never a resume against an unrelated sequence range. Continuous resume across
-  nodes (cluster-wide live fan-out) is not provided (T9.02b if needed).
+  nodes is not provided: the client gets a snapshot of the other node.
 - `ResumeFrom` given with the current epoch and the topic can serve changes since that sequence (STA
   `GetChangesSince`) → `Resumed=true`, then deltas; otherwise snapshot.
 - Deltas of one subscription are delivered **in sequence order**; the client ignores deltas with a
@@ -405,7 +406,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
   `rights.changed` (also published when a schedule begins or ends, RGT §6) and, as a safety net, every second. The client drops its state,
   shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
   topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
-- **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
+- **Session revoked** (on another node: seen within about 2 s, IDN §6.2) → `Closing("sessionRevoked")` then close.
 - **Closing** (every reason): the message goes ahead of everything else, and the connection is cut 250 ms after the decision to
   close it. Cut at once, a loaded node loses the reason now and then (T3.17: about 2 of 1,000 under load, none with the delay), and the client reconnects instead of
   showing why. The cut waits for nothing else: a client that does not read holds up every send, the closing message included, and is

@@ -157,6 +157,7 @@
       },
       "privacy": {
         "personalDataViewed": "Données personnelles consultées",
+        "personalDataPurged": "Données personnelles de l’historique purgées",
         "subjectExported": "Données d’une personne exportées",
         "subjectErased": "Données d’une personne effacées",
         "eventsExported": "Événements exportés"
@@ -2796,12 +2797,14 @@
       "eventLogStorage": "Stockage du journal d’événements",
       "failedSignIns": "Connexions échouées sur {node}",
       "fileCategory": "Fichiers : {category}",
+      "fileStore": "Stockage de fichiers",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",
       "historyAggregates": "Agrégats de l’historique",
       "historyAggregatesNode": "Agrégats de l’historique sur {node}",
       "historyCompression": "Compression de l’historique",
       "historyCompressionNode": "Compression de l’historique sur {node}",
+      "historyPrivacyNode": "Suppression des données personnelles sur {node}",
       "historyRetention": "Rétention de l’historique",
       "historyRetentionNode": "Rétention de l’historique sur {node}",
       "host": "Hôte d’intégration {name}",
@@ -2837,6 +2840,8 @@
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
+      "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
+      "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
     },

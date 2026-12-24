@@ -69,6 +69,30 @@ describe('auth provider', () => {
     });
   });
 
+  it('IDN-U-170 a node that cannot check the session now (5xx) does not sign the user out; a refusal does', async () => {
+    const answers: Record<string, unknown> = {
+      '/api/v1/auth/sign-in': tokens(1),
+      '/api/v1/auth/refresh': new ApiError({ status: 503, code: 'identity.sessions.unconfirmed' }),
+    };
+    const { auth, store } = setup('desktop', answers);
+    await auth.signIn('admin', 'secret');
+
+    expect(await auth.refresh()).toBe(false);
+    answers['/api/v1/auth/refresh'] = new ApiError({ status: 500, code: 'common.internal' });
+    expect(await auth.refresh()).toBe(false);
+    expect(auth.session?.sessionId).toBe('session-1');
+    expect(await auth.getAccessToken()).toBe('access-1');
+    expect(store.saveRefreshToken).not.toHaveBeenCalledWith(undefined);
+
+    answers['/api/v1/auth/refresh'] = tokens(2);
+    expect(await auth.refresh()).toBe(true);
+    expect(await auth.getAccessToken()).toBe('access-2');
+
+    answers['/api/v1/auth/refresh'] = new ApiError({ status: 401, code: 'identity.refresh.invalid' });
+    expect(await auth.refresh()).toBe(false);
+    expect(auth.session).toBeUndefined();
+  });
+
   it('UIC-U-026 sign-in handles the mfa and changePassword outcomes', async () => {
     const mfa = setup('web', {
       '/api/v1/auth/sign-in': { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },

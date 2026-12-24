@@ -3,10 +3,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
+using Watchpoint.Files.Internal.Scanning;
 using Watchpoint.Files.Internal.Storage;
+using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Storage.Contracts;
 
@@ -35,9 +39,20 @@ public static class FilesModule
         services.TryAddSingleton(sp => new LocalBlobStore(settings.Directory, sp.GetRequiredService<IDiskSpace>(), settings.MinFreeBytes));
         services.TryAddSingleton<IFileCategories, FileCategories>();
         services.TryAddSingleton<IFileReplicator, NoopReplicator>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, ImageValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, SvgSanitizer>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, PdfValidator>());
+        services.TryAddSingleton(Scanner(configuration.GetSection("Files")));
+        services.AddLoggingAuditSink();
         services.TryAddSingleton<FileStore>();
         services.TryAddSingleton<IFileStore>(sp => sp.GetRequiredService<FileStore>());
         services.TryAddSingleton<IFileReferences>(sp => sp.GetRequiredService<FileStore>());
+        services.TryAddSingleton<IFileStatistics>(sp => sp.GetRequiredService<FileStore>());
+        services.TryAddSingleton<FileStoreStatus>();
+        services.TryAddSingleton<StoreIdentity>();
+        services.TryAddSingleton<FileGarbageCollector>();
+        services.TryAddSingleton<FileIntegrityCheck>();
+        services.AddHostedService<FileLifecycleService>();
         return services;
     }
 
@@ -54,12 +69,56 @@ public static class FilesModule
         }
     }
 
+    /// <summary>
+    /// Ties an empty directory to the database, or reports that the two do not belong together; before anything uploads.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task.</returns>
+    public static Task CheckStoreAsync(IServiceProvider services, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<StoreIdentity>().CheckAsync(ct);
+    }
+
     private static FilesSettings ReadSettings(IConfigurationSection section, string directory, NodeId node)
     {
         var minFree = Bytes(section, "MinFreeBytes") ?? FilesSettings.DefaultMinFreeBytes;
         var quotas = section.GetSection("Quotas").GetChildren()
             .ToDictionary(c => c.Key, c => Bytes(section.GetSection("Quotas"), c.Key)!.Value, StringComparer.Ordinal);
-        return new FilesSettings(directory, node, minFree, quotas);
+        var accept = section["ScannerFailurePolicy"] switch
+        {
+            null or "" or "reject" => false,
+            "accept" => true,
+            _ => throw new InvalidOperationException($"{section.Path}:ScannerFailurePolicy must be reject or accept."),
+        };
+        TimeSpan? grace = null;
+        if (section["UnreferencedGrace"] is { Length: > 0 } text)
+        {
+            grace = TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && parsed >= TimeSpan.FromHours(1)
+                ? parsed
+                : throw new InvalidOperationException($"{section.Path}:UnreferencedGrace must be a time of an hour or more, e.g. 1.00:00:00.");
+        }
+
+        return new FilesSettings(directory, node, minFree, quotas, accept, grace, section["AdoptStore"],
+            string.Equals(section["AllowLargeSweep"], "true", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IFileScanner Scanner(IConfigurationSection section)
+    {
+        switch (section["Scanner"])
+        {
+            case null or "" or "none":
+                return new NoopScanner();
+            case "clamd":
+                var address = section["ScannerAddress"] is { Length: > 0 } a ? a : "localhost:3310";
+                var colon = address.LastIndexOf(':');
+                return colon > 0 && ushort.TryParse(address.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                    ? new ClamdScanner(address[..colon].Trim('[', ']'), port, TimeSpan.FromMinutes(2))
+                    : throw new InvalidOperationException($"{section.Path}:ScannerAddress must be host:port.");
+            default:
+                throw new InvalidOperationException($"{section.Path}:Scanner must be none or clamd.");
+        }
     }
 
     private static long? Bytes(IConfigurationSection section, string key)

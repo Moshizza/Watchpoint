@@ -77,7 +77,7 @@ public interface IFileStore
     string CreateSignedUrl(FileId id, TimeSpan lifetime, string? disposition = null);              // /api/v1/files/{id}/content?exp=&sig=
 }
 public sealed record NewFile(string Name, string? ContentType, FileCategory Category, UserId? CreatedBy, string? CreatedByModule,
-    TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null);
+    TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null, bool Generated = false);
 
 public sealed record FileRef(FileId File, string OwnerModule, string EntityType, Guid EntityId, string? Role /* "background", "snapshot" */);
 
@@ -90,7 +90,8 @@ public interface IFileReferences
     Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct);
 }
 
-public interface IFileValidator { string Category { get; } ValueTask<Result<ValidatedFile>> ValidateAsync(Stream content, NewFile file, CancellationToken ct); }
+public interface IFileValidator { IReadOnlySet<string> ContentTypes { get; } ValueTask<Result<ValidatedFile>> ValidateAsync(Stream content, NewFile file, CancellationToken ct); }
+// ValidatedFile(Stream? Replacement, IReadOnlyDictionary<string,string> Metadata); ScanResult(ScanVerdict Verdict, string? Detail)
 public interface IFileScanner { ValueTask<ScanResult> ScanAsync(Stream content, CancellationToken ct); }  // Clean | Infected(name) | Error
 public interface IFileReplicator                                   // M9 (CLU); single node: NoopReplicator
 {
@@ -139,7 +140,7 @@ stored in a registered category. v1 categories:
 - Writers and the garbage collector of all nodes serialise on a row per (node, sha256) in `wp_files.blobs`; an upload
   renames the blob and inserts the file row under that lock. A crash leaves at most a file in `tmp/` (removed at start) or
   a blob without a row (removed by the collector after the grace period). The blob folders are flushed after the rename.
-- Integrity: a weekly job re-hashes a sample (1 % or 10 GB, whichever smaller) of blobs; mismatch →
+- Integrity (§7): a weekly job re-hashes a sample (1 % or 10 GB, whichever smaller) of blobs; mismatch →
   `files.integrity.mismatch` health warning, file quarantined, replicator asked for a good copy
   (M9).
 - Disk space: before accepting uploads, free space must stay above `Files:MinFreeBytes`
@@ -182,23 +183,52 @@ client page, which requests a signed URL with the user's own session.
    is installed. Without a declared type, the magic bytes decide. Text types must be UTF-8 with no control characters.
    `ContentSniffer`: magic bytes must match the declared type (PNG, JPEG, PDF, ZIP/XLSX, MP4,
    SVG/XML, JSON, CSV text) → mismatch `files.content.type_mismatch`.
-3. Category validator (`IFileValidator`): images decoded header-only (dimensions ≤ 30,000 px,
-   decompression-bomb guard: width × height ≤ 400 MP); SVG sanitised (§6.4); PDF: header and
-   xref sanity, JavaScript/launch actions rejected; packages: deferred to IRT signature check.
-4. Scanner (`Files:Scanner = none | clamd`, `clamd` = ClamAV daemon over TCP INSTREAM, free and
-   external): infected → state Quarantined, upload refused `files.content.infected`, audit
-   `files.quarantined`; scanner error → policy `Files:ScannerFailurePolicy` (`reject` default for
-   uploads by users, `accept` for module-produced files).
+3. Validator of the content type (`IFileValidator`); a refusal is `files.content.invalid` with the argument `check`.
+   - PNG and JPEG: header only, sides 1 to 30,000 px (`dimensions`), width × height ≤ 400 MP (`pixels`); metadata `width`,
+     `height`.
+   - SVG: sanitised (§6.4).
+   - PDF: §6.5. Not run on a file marked `NewFile.Generated`, which Watchpoint wrote itself.
+   - Packages: deferred to the IRT signature check.
+4. Scanner (`Files:Scanner = none | clamd`, `clamd` = ClamAV daemon over TCP INSTREAM, free and external), on the bytes as
+   uploaded. Infected → `files.content.infected`, a row in state Quarantined that records name, sender, hash and threat
+   (**the content is not kept**), audit `files.quarantined`. Such a row cannot be opened, copied or referenced and does not
+   count against a quota. Scanner error or timeout → `Files:ScannerFailurePolicy` (`reject`, the default:
+   `files.scanner.unavailable`; `accept`); generated files are always kept. clamd refuses files over its `StreamMaxLength`
+   (25 MB by default), which is such an error: raise it to the largest category that users upload.
+
+Names with Unicode direction overrides or isolates (U+202A–202E, U+2066–2069) are refused: they can show a false extension.
+Right-to-left names (Arabic) are not affected.
 
 ### 6.4 SVG sanitiser
 
-Allow-list parser (XmlReader with DTD processing prohibited, no external entities): elements
-`svg, g, defs, symbol, use (local refs only), path, rect, circle, ellipse, line, polyline,
-polygon, text, tspan, title, desc, linearGradient, radialGradient, stop, clipPath, mask,
-pattern, image (data: URIs of PNG/JPEG only), style (CSS without url(), @import, expression)`;
-attributes geometry/presentation only; all `on*` attributes, `javascript:`, external `href`,
-`foreignObject`, `script` removed. The sanitised SVG is what is stored (original discarded);
-metadata `sanitised=true` and counts of removed items.
+A new document is built from an allow-list; anything else is left out with all it contains. The input is read with DTDs
+prohibited and no resolver, at most 200,000 elements and 200 levels (`limits`, `xml`, `root`).
+
+- Elements: `svg, g, defs, symbol, use, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, title, desc,
+  linearGradient, radialGradient, stop, clipPath, mask, pattern, image, style`.
+- Attributes: geometry and presentation only, plus `id`, `class`, `style`, `xml:space`, `xml:lang`.
+- `href`: `#id` on `use`, `pattern` and gradients; on `image` only a PNG or JPEG `data:` URI within the image limits.
+- CSS (attributes, `style` element): no escape, comment, at-rule or `javascript:`; only listed functions; `url()` only `#id`.
+- `use` expanded to what a renderer draws: at most 1,000,000 elements and no cycle (`expansion`).
+
+The sanitised SVG is what is stored (original discarded); metadata `sanitised=true` and `removed=<count>`.
+
+### 6.5 PDF check
+
+No PDF library: a strict check that refuses what it cannot read, so some legitimate PDFs are refused.
+
+- At most 64 MB (`size`), with `%%EOF` and `startxref` (`structure`).
+- Names `JavaScript`, `Rendition`, `RichMediaExecute`, `OnInstantiate` (every way to a script; not `JS`, which turns up by
+  chance in image data), `Launch`, `XFA`, `Encrypt` (`#xx` escapes undone) anywhere in the file or in any stream that
+  inflates (`javascript`, `launch`, `xfa`, `encrypted`); so are the encodings `LZW`, `ASCII85`, `ASCIIHex`, `RunLength`,
+  `Crypt` (`filter`).
+- `/Filter` is Flate, one image codec, or Flate then an image codec, never indirect; object streams take no `DecodeParms`
+  (`filter`).
+- Inflated data at most 30 × the file size (at least 8 MB, at most 256 MB) over at most 10,000 streams (`inflate_limit`,
+  `structure`).
+
+It is not a full parser: an object hidden inside the data of another stream and rearranged by a predictor is not seen. PDFs are
+served as attachments only.
 
 ## 7. References, GC and retention
 
@@ -206,13 +236,29 @@ metadata `sanitised=true` and counts of removed items.
   synoptics) call `ReplaceForEntityAsync` inside their CFG publish transaction, so references
   follow published configuration exactly (drafts reference files as `draft` owner entries that are
   replaced at publish or dropped on discard).
-- **GC** (hourly): files with no references, older than `Files:UnreferencedGrace` (default 24 h),
-  and no retention → soft-deleted; soft-deleted rows older than 7 days purged with their blob if
-  unshared.
-- **Retention**: files with `ExpiresAt` passed are soft-deleted even if referenced (the
-  reference becomes dangling; owners handle missing files — e.g. an alarm snapshot shows "expired").
-- Quotas: per category `QuotaBytes` (site settings) → uploads refused `files.quota.exceeded`;
-  usage exposed in HLT.
+- **Store identity**: a random id in `<Paths:Files>/store-id` and in `wp_files.stores` (per node), written together when the
+  node has no blob and no file row. Collection, purge, sweep and integrity check run only while both agree; otherwise nothing
+  is removed or changed, one error is logged (2335) and health shows it. A fresh or wrong database and a disk that is not
+  mounted are caught this way. To accept the directory as it is, set `Files:AdoptStore` to the value the log names
+  (`<id on disk>:<id in the database>`) and restart; a new id is written, so the setting adopts nothing a second time.
+- **GC** (hourly, on any node; each removal locks the row that references and uploads lock, then looks again):
+  - soft delete: files with no retention and no reference, stored and last released more than `Files:UnreferencedGrace`
+    (default 24 h, at least 1 h) ago. Files the integrity check quarantined are kept.
+  - purge: rows soft-deleted 7 days ago are removed by the node that stored them, with their blob unless a file that is not
+    deleted has the same content.
+  - orphans: a blob written more than 7 days ago with no row at all (a crash between rename and row; a database restored
+    from a recent backup still finds what is newer). More than 1,000 of them and more than 10 % of the blobs are not removed
+    (2336, health) unless `Files:AllowLargeSweep` is `true`.
+- **Retention**: files with `ExpiresAt` passed are soft-deleted even if referenced (the reference becomes dangling; owners
+  handle missing files — e.g. an alarm snapshot shows "expired").
+- A soft-deleted file cannot be referenced again. A configuration module that can roll back to an earlier version keeps a
+  reference for every version it can return to.
+- Quotas: per category `QuotaBytes` (site settings) → uploads refused `files.quota.exceeded`; usage exposed in HLT through
+  `IFileStatistics`.
+- Integrity (weekly, this node's blobs): 1 % of their bytes, at most 10 GB, at least one blob. A blob with another hash is
+  read a second time, then asked from a peer; without a good copy its files are quarantined (2330, health error) and the
+  content is kept until a file is deleted. A blob that is **absent** or cannot be read counts as an integrity issue but
+  changes no file: reading answers `files.blob.missing`, the check looks for it each time, and the file works when it is back.
 
 ## 8. Replication interface (implemented in M9)
 
@@ -228,8 +274,9 @@ redirect, no health error, never a quarantine. The collector of a node purges on
 
 | Table | Columns |
 |---|---|
-| `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
+| `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, released_at, integrity_failed, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
 | `blobs` | node_id, sha256, revision — PK (node_id, sha256); the lock of a blob |
+| `stores` | node_id (PK), store_id |
 | `category_usage` | category (PK), revision; the lock under which a quota is checked |
 | `file_refs` | file_id, owner_module, entity_type, entity_id, role — PK (file_id, owner_module, entity_type, entity_id, role); index (owner_module, entity_type, entity_id) |
 | `upload_sessions` | id, name, category, size, sha256, created_by, created_at, expires_at, received jsonb (ranges), tmp_path |
@@ -241,12 +288,14 @@ redirect, no health error, never a quarantine. The collector of a node purges on
 | `Paths:Files` | `<Data>/files` |
 | `Files:MinFreeBytes` | 5 GB |
 | `Files:UnreferencedGrace` | 24 h |
+| `Files:AdoptStore` | — (the value error 2335 names) |
+| `Files:AllowLargeSweep` | false |
 | `Files:Scanner` / `ScannerAddress` / `ScannerFailurePolicy` | none / `localhost:3310` / reject |
 | `Files:Quotas:<category>` | per category table |
 
 Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown`,
 `files.size.too_large`, `files.content.type_not_allowed`, `files.content.type_mismatch`,
-`files.content.invalid` (validator), `files.content.infected`, `files.quota.exceeded`,
+`files.content.invalid` (validator), `files.content.infected`, `files.scanner.unavailable`, `files.quota.exceeded`,
 `files.disk.full`, `files.upload.not_found`, `files.upload.range_invalid`,
 `files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
 `files.content.range_invalid`, `files.blob.missing`, `files.blob.elsewhere`.
@@ -258,11 +307,16 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 | 2300 | Debug | File {FileId} stored ({Category}, {Size} bytes) |
 | 2301 | Warning | Upload rejected: {Reason} |
 | 2310 | Warning | File {FileId} quarantined: {Threat} |
-| 2320 | Information | GC: {Deleted} files soft-deleted, {Purged} blobs purged, {Freed} bytes freed |
+| 2311 | Warning | The scanner failed: {Reason} |
+| 2320 | Information | GC: {Deleted} files soft-deleted, {Purged} purged, {Freed} bytes freed |
+| 2321 | Information | File {FileId} deleted: {Reason} |
 | 2330 | Error | Blob integrity mismatch for {Sha256} |
 | 2331 | Error | Disk free space below minimum |
 | 2332 | Error | The blob of file {FileId} is missing |
 | 2333 | Information | Removed {Count} unfinished uploads |
+| 2334 | Error | File collection or integrity check failed |
+| 2335 | Error | The file directory {Directory} does not belong to this database … set Files:AdoptStore to {Value} |
+| 2336 | Error | {Orphans} of {Total} blobs have no file in the database: they are kept |
 
 Metrics: `watchpoint.files.bytes` (gauge per category), `watchpoint.files.uploads` (counter,
 result), `watchpoint.files.downloads` (counter, category).
@@ -294,7 +348,7 @@ result), `watchpoint.files.downloads` (counter, category).
 | FIL-I-001 | I | Upload 1 GB resumable with interruption and resume over HTTP |
 | FIL-I-002 | I | Concurrent identical uploads deduplicated without corruption |
 | FIL-I-003 | I | Crash during write leaves no partial blob (tmp cleaned at start) |
-| FIL-I-004 | I | ClamAV container (`clamav/clamav`) detects EICAR test file |
+| FIL-I-004 | I | `clamd` scanner against a fake speaking INSTREAM: infected upload refused and recorded as quarantined (no real scanner in CI) |
 | FIL-I-005 | I | CFG publish with SYN-like references then rollback: references follow versions |
 
 ## 13. Tasks

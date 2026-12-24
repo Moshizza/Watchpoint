@@ -9,6 +9,9 @@ using Shouldly;
 using Watchpoint.Hosting;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Passwords;
+using Watchpoint.Identity.Internal.Sessions;
+using Watchpoint.Kernel.Cluster;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
 using Watchpoint.Testing.Containers;
@@ -99,27 +102,30 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
     }
 
     [Fact]
-    public async Task IDN_I_003_Session_revocation_publishes_session_revoked_record()
+    public async Task IDN_I_003_A_session_revoked_on_one_node_is_refused_on_the_other()
     {
-        var db = await DatabaseAsync(nameof(IDN_I_003_Session_revocation_publishes_session_revoked_record));
-        await using var node = await NodeAsync(db);
+        var db = await DatabaseAsync(nameof(IDN_I_003_A_session_revoked_on_one_node_is_refused_on_the_other));
+        static void InCluster(IServiceCollection s) => s.AddSingleton<IWorkOwnership>(new TestWorkOwnership());
+        await using var a = await NodeAsync(db, configure: InCluster);
+        await using var b = await NodeAsync(db, configure: InCluster);
+        (await a.Services.GetRequiredService<IUserDirectory>().CreateAsync(new NewUser(Login: "revoke.test", DisplayName: "Revoke Test"), "SecureUserSecret1!", _systemCtx, Ct))
+            .IsSuccess.ShouldBeTrue();
+        var signed = (await a.Services.GetRequiredService<IAuthenticationService>().SignInLocalAsync(
+            new SignInRequest("revoke.test", "SecureUserSecret1!", new ClientContext(ClientKind.Desktop, "inst-1")), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        var (registryOfA, registryOfB) = (a.Services.GetRequiredService<ISessionRegistry>(), b.Services.GetRequiredService<SessionRegistry>());
 
-        var dir = node.Services.GetRequiredService<IUserDirectory>();
-        var auth = node.Services.GetRequiredService<IAuthenticationService>();
-        var registry = node.Services.GetRequiredService<ISessionRegistry>();
+        await registryOfB.ReadAsync(Ct);
+        registryOfB.ListActive(new SessionQuery()).ShouldHaveSingleItem().Id.ShouldBe(signed.Tokens.Session);
 
-        var user = new NewUser(Login: "revoke.test", DisplayName: "Revoke Test");
-        var created = await dir.CreateAsync(user, "SecureUserSecret1!", _systemCtx, Ct);
-        created.IsSuccess.ShouldBeTrue();
+        // The clocks of the nodes are those of the test, far from the clock of the database: only the latter counts.
+        await registryOfA.RevokeAsync(signed.Tokens.Session, "Security revocation test", null, Ct);
+        registryOfB.IsRevoked(signed.Tokens.Session).ShouldBeFalse("not read yet");
+        await registryOfB.ReadAsync(Ct);
 
-        var client = new ClientContext(ClientKind.Desktop, "inst-1");
-        var signed = (await auth.SignInLocalAsync(new SignInRequest("revoke.test", "SecureUserSecret1!", client), Ct)).Value as SignInOutcome.Signed;
-        var sid = signed!.Tokens.Session;
-
-        await registry.RevokeAsync(sid, "Security revocation test", null, Ct);
-
-        registry.IsRevoked(sid).ShouldBeTrue();
-        node.Logs.WithEventId(2720).ShouldHaveSingleItem().MessageTemplate.ShouldContain("revoked");
+        registryOfB.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
+        registryOfB.MayMissRevocations.ShouldBeFalse();
+        a.Logs.WithEventId(2720).ShouldHaveSingleItem().MessageTemplate.ShouldContain("revoked");
+        (await ScalarAsync<bool>(db.ConnectionString, "SELECT bool_and(abs(extract(epoch FROM now() - changed_at)) < 60 AND side = 'Operation') FROM wp_identity.sessions")).ShouldBeTrue();
     }
 
     [Fact]

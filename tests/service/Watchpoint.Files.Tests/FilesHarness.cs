@@ -1,12 +1,16 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Storage;
+using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Time;
@@ -20,7 +24,7 @@ internal sealed class FilesHarness : IDisposable
     public const string Plan = "test.plan";
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 
-    public FilesHarness(long? quota = null)
+    public FilesHarness(long? quota = null, long max = 1000)
     {
         Directory = System.IO.Directory.CreateTempSubdirectory("wp-files-").FullName;
         _connection.Open();
@@ -30,10 +34,20 @@ internal sealed class FilesHarness : IDisposable
             db.Database.EnsureCreated();
         }
 
-        Categories.Register(new FileCategory(Plan, "test", 1000,
+        Categories.Register(new FileCategory(Plan, "test", max,
             new HashSet<string> { "image/png", "image/jpeg", "image/svg+xml", "application/pdf", "text/csv", "application/json" },
             QuotaBytes: quota));
+        Categories.Register(new FileCategory(Kept, "test", max, new HashSet<string> { "image/png" }, DefaultRetention: TimeSpan.FromDays(30)));
         Store = Create(Node);
+
+        // As the node does at start, before anything is uploaded.
+        var id = Guid.NewGuid();
+        File.WriteAllText(Path.Combine(Directory, "store-id"), id.ToString("D"));
+        using (var db = Factory.CreateDbContext())
+        {
+            db.Stores.Add(new StoreRecord { Node = Node.Value, StoreId = id });
+            db.SaveChanges();
+        }
     }
 
     public string Directory { get; }
@@ -52,20 +66,62 @@ internal sealed class FilesHarness : IDisposable
 
     public FileStore Store { get; }
 
-    public FileStore Create(NodeId node, string? directory = null)
+    public FakeScanner Scanner { get; } = new();
+
+    public RecordingAudit Audit { get; } = new();
+
+    public FileStore Create(NodeId node, string? directory = null, bool acceptOnScanError = false)
     {
-        var settings = new FilesSettings(directory ?? Directory, node, 100, new Dictionary<string, long>());
+        var settings = Settings(node, directory, acceptOnScanError);
         return new FileStore(Factory, new LocalBlobStore(settings.Directory, Disk, settings.MinFreeBytes), Categories, Replicator,
-            settings, Clock, NullLogger<FileStore>.Instance);
+            [new ImageValidator(), new SvgSanitizer(), new PdfValidator()], Scanner, Audit, settings, Status, Clock, NullLogger<FileStore>.Instance);
     }
+
+    public const string Kept = "test.kept";
+
+    public FileGarbageCollector Collector => CreateCollector(Node);
+
+    public FileStoreStatus Status { get; } = new();
+
+    public StoreIdentity Identity(NodeId node, string? directory = null, string? adopt = null) => new(Factory,
+        new LocalBlobStore(directory ?? Directory, Disk, 100), Settings(node, directory) with { AdoptStore = adopt }, Status,
+        NullLogger<StoreIdentity>.Instance);
+
+    public FileGarbageCollector CreateCollector(NodeId node, string? directory = null) => new(Factory, new LocalBlobStore(directory ?? Directory, Disk, 100),
+        Settings(node, directory), Identity(node, directory), Status, Clock, NullLogger<FileGarbageCollector>.Instance);
+
+    public FileIntegrityCheck Integrity => new(Factory, Blobs(), Replicator, Settings(Node), Identity(Node), Status, NullLogger<FileIntegrityCheck>.Instance);
+
+    /// <summary>Makes a blob look as old as the clock says.</summary>
+    public void Age(string sha) => File.SetLastWriteTimeUtc(BlobPath(sha), Clock.GetUtcNow().UtcDateTime);
 
     public static byte[] Png(int length = 40, byte fill = 1)
     {
         var bytes = new byte[length];
         Array.Fill(bytes, fill);
-        ((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).CopyTo(bytes);
+        // The signature and the header of a 1 × 1 image; the rest is filler.
+        RealPng(1, 1).AsSpan(0, Math.Min(length, 24)).CopyTo(bytes);
         return bytes;
     }
+
+    /// <summary>A PNG header with these dimensions; only the header is read.</summary>
+    private FilesSettings Settings(NodeId node, string? directory = null, bool acceptOnScanError = false) =>
+        new(directory ?? Directory, node, 100, new Dictionary<string, long>(), acceptOnScanError);
+
+    private LocalBlobStore Blobs() => new(Directory, Disk, 100);
+
+    public static byte[] RealPng(int width, int height)
+    {
+        var bytes = new byte[33];
+        ((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R']).CopyTo(bytes);
+        BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(16), width);
+        BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(20), height);
+        return bytes;
+    }
+
+    public static byte[] Jpeg(int width, int height) =>
+        [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x0B, 0x08,
+            (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9];
 
     public static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
@@ -97,6 +153,24 @@ internal sealed class FilesHarness : IDisposable
         public FilesDbContext CreateDbContext() =>
             new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
                 new StorageContextInfo(FilesDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
+    }
+}
+
+internal sealed class FakeScanner : IFileScanner
+{
+    public ScanResult Result { get; set; } = new(ScanVerdict.Clean);
+
+    public ValueTask<ScanResult> ScanAsync(Stream content, CancellationToken ct) => ValueTask.FromResult(Result);
+}
+
+internal sealed class RecordingAudit : IAuditSink
+{
+    public List<AuditRecord> Records { get; } = [];
+
+    public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+    {
+        Records.Add(record);
+        return ValueTask.CompletedTask;
     }
 }
 

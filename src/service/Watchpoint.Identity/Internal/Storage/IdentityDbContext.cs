@@ -113,6 +113,12 @@ internal sealed class SessionEntity
 
     /// <summary>The name the client gave its workstation, not verified (spec IDN §12).</summary>
     public string? WorkstationName { get; set; }
+
+    /// <summary>The side of the site (<see cref="Contracts.SessionSide"/>); null in rows older than the column.</summary>
+    public string? Side { get; set; }
+
+    /// <summary>When the row was created or revoked, by the clock of the database: what the other nodes read since (spec IDN §6.2).</summary>
+    public DateTimeOffset ChangedAt { get; set; }
 }
 
 /// <summary>EF Core entity for a TOTP enrolment (spec IDN §10 table <c>mfa_totp</c>): the secret lives in the vault, only its id is here.</summary>
@@ -394,7 +400,10 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
             b.Property(s => s.RevokedReason).HasColumnName("revoked_reason");
             b.Property(s => s.WorkstationVerified).HasColumnName("workstation_verified").HasDefaultValue(false);
             b.Property(s => s.WorkstationName).HasColumnName("workstation_name").HasMaxLength(Contracts.WorkstationNames.MaxLength);
+            b.Property(s => s.Side).HasColumnName("side");
+            b.Property(s => s.ChangedAt).HasColumnName("changed_at");
             b.HasIndex(s => s.UserId);
+            b.HasIndex(s => s.ChangedAt);
         });
 
         modelBuilder.Entity<TotpEntity>(b =>
@@ -898,6 +907,43 @@ internal sealed class WorkstationsMigration : Migration
     {
         migrationBuilder.DropTable(name: "workstation_enrolment_codes", schema: "wp_identity");
         migrationBuilder.DropTable(name: "workstations", schema: "wp_identity");
+    }
+}
+
+[DbContext(typeof(IdentityPostgresDbContext))]
+[Migration("20261224120000_SessionChanges")]
+internal sealed class SessionChangesMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<string>(
+            name: "side",
+            schema: "wp_identity",
+            table: "sessions",
+            type: "character varying(16)",
+            maxLength: 16,
+            nullable: true);
+
+        // The rows that exist count as changed now: every node that reads the table for the first time reads them all anyway.
+        migrationBuilder.AddColumn<DateTimeOffset>(
+            name: "changed_at",
+            schema: "wp_identity",
+            table: "sessions",
+            type: "timestamp(3) with time zone",
+            nullable: false,
+            defaultValueSql: "now()");
+        migrationBuilder.CreateIndex(
+            name: "ix_sessions_changed_at",
+            schema: "wp_identity",
+            table: "sessions",
+            column: "changed_at");
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropIndex(name: "ix_sessions_changed_at", schema: "wp_identity", table: "sessions");
+        migrationBuilder.DropColumn(name: "changed_at", schema: "wp_identity", table: "sessions");
+        migrationBuilder.DropColumn(name: "side", schema: "wp_identity", table: "sessions");
     }
 }
 

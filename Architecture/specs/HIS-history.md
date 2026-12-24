@@ -170,6 +170,9 @@ transaction of the publish (CFG §7.1), because the history store (`wp_history`)
 were written by hand in tables of the same names in `wp_history`; those tables remain and the node does not read them. The history service
 starts once the migrations have run.
 
+The privacy purge (§12) keeps three small tables in `wp_history`: `personal_fields (kind, field)`, `purged_days (table_name, day, rows,
+purged_at)` and `late_days (id, table_name, day)`. None holds personal data.
+
 Value mapping: Bool → `v_bool`; Int/Decimal → `v_num`; Enum/String → `v_text`;
 Timestamp → `v_text` (ISO 8601 UTC, ms); Duration → `v_num` (seconds); Geo/List/Object → `v_json` (the WpValue JSON form); Null → no
 column set. A series reads `v_num` back as a decimal and `v_text` as a string (history keeps the column, not the property type).
@@ -302,9 +305,29 @@ EVT §7.1). History stores events, health events, system events and operator not
   bucket". Bucketed numeric values: min, average, max, count.
 - Statement timeout `History:QueryTimeout` (30 s) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout
   is `history.query.timeout`.
-- API endpoints (permissions `operate.history.view` + scope): `GET /api/v1/history/alarms`,
-  `/history/commands`, `/history/series?device=&path=&from=&to=&bucket=`, `/history/counts` (used
-  by RPT and dashboards); events go through EVT (`/events`). (API task: not part of T2.13.)
+
+### 7.1 REST endpoints (T5.01c)
+
+| Endpoint | Module | Permission | Filters |
+|---|---|---|---|
+| `GET /api/v1/history/commands?from=&to=` | CMD | as `GET /commands`: the caller's own, to any device; others need `commands.viewAll`, within its scope | `device`, `state`, `path`, `location`, `mine` |
+| `GET /api/v1/history/alarms?from=&to=` | ALM | `alarms.view` + ALM §13 | `device`, `state`, `rule`, `location`, `minPriority`, `maxPriority`, `falseAlarm` |
+| `GET /api/v1/history/alarms/{id}?raisedAt=` | ALM | same | One alarm with its timeline, for alarms `GET /alarms/{id}` no longer remembers (closed for 24 h) |
+
+- They live in CMD and ALM, which know who may read what. Events go through EVT (`/events`). `/history/series` and `/history/counts` are
+  not served yet; property series will need `operate.history.view`.
+- **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
+  Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
+  `raisedAt` is the range of the single read.
+- **Rights are part of the SQL**, never a filter over the page afterwards: pages are full, and a cursor says nothing about hidden rows.
+  What the caller may not see is not found. The scope is read at every request, so a grant outside its schedule gives nothing.
+  Measured with 10,000 visible devices and 3 million commands a year, 31 days: 0.1 s when they have rows; 0.3 s in the worst case, when
+  none has a row and the whole range is read.
+- **Names** of users and workstations as in the recent answers (CMD §11, ALM §8): as they are now, `null` for an unknown or deleted user.
+- **Cursors** of these endpoints carry a mark of the user and the filters: used by another user or with other filters they are
+  `common.cursor.invalid`. A change of scope between two pages does not invalidate them.
+- The `state` of an alarm record: until T5.01c a closed alarm was recorded as `shelved` and a shelved one as `closed`. Records are read
+  with `AlarmTransitionBody.EffectiveState`, which tells them apart by `closedAt`.
 
 ## 8. Retention (T5.01)
 
@@ -376,9 +399,40 @@ reads the raw table).
 
 ## 12. Privacy (T5.02)
 
-- After the personal-data retention: `PrivacyPurger` (daily) sets `personal = NULL` and replaces
-  `person_refs` values with `HMAC-SHA256(siteKey, value)` truncated to 16 hex chars
-  (pseudonymised: still groupable, not reversible; `siteKey` in SEC).
+**Purge.** `PrivacyPurger` removes the personal data of rows older than the personal data retention (§8). It looks every
+hour, so a day is purged once all of it (UTC) is past the limit: personal data lives up to one day and one pass longer than the limit.
+
+| Table | Removed | Replaced by a pseudonym |
+|---|---|---|
+| `events` | `personal`; the personal fields of the kind in `payload` and `title_args` (rows written for an unknown device) | `person_refs`; `holderRef` and `credentialRef` in `payload` and `title_args` |
+| `alarm_timeline` | in `body.detail`, the title arguments (`titleArg.<field>`) named like any personal field, and those of the two references | – |
+| `property_changes` | in an object value, the fields that the events of the same capability declare personal | `holderRef` and `credentialRef` in an object value |
+
+- **Which fields**: those that the types of the catalogue declare (`personalData` of an event, MOD) and those once split off into
+  `personal` (system events). `personal_fields` keeps them for good: a removed package leaves its rows behind.
+- **At the writing**, an object property such as `accessEvents.lastAccess` is stored without the fields its capability's events declare
+  personal: a property row has no part that only readers with the right see. The event keeps the name, the live state is whole. An event of a
+  device or type this node does not know is split by what any type declares for its kind.
+- **Pseudonym**: `pseudonym:` + 16 hex digits of `HMAC-SHA256(key, reference)`. The key is random, one per calendar month (UTC) of the rows, in
+  the vault (SEC, owner `history`, `history.pseudonyms.<yyyy-MM>`). It is destroyed once the whole month is purged: nobody can then find a
+  person by computing the pseudonyms of all known references. Rows of one person can be grouped within a month, not over months. A row that
+  comes for a month whose key is destroyed gets a new key, so its pseudonym differs from the others of the month.
+- **Unit**: one UTC day of one table in one transaction: all of it or nothing. A stopped or failed purge goes on with that day (back-off 1 s to
+  60 s). `purged_days` keeps what is done. One node purges at a time (advisory lock). It rests between two days as long as the day took (at
+  most 30 s): the first purge of an existing installation goes through all old days like this.
+- **Recording never waits**: rows of compressed chunks are updated in place, which locks these rows only; the chunk is compressed again in the
+  same transaction. Only a write to that same old day (a late record) can wait, for the time of the compression.
+- **Late rows**: a batch with rows more than 12 h old notes their days in `late_days` in its own transaction; the purge takes such a day
+  again.
+- **Dry run**: `IHistoryPrivacy.PreviewPurgeAsync` counts the rows per table that a purge would change now, and changes nothing.
+- **Audit**: a pass that changed rows writes `privacy.personalDataPurged` with the limit, the number of days and the rows by table, never a
+  reference or a pseudonym.
+- **Health** (HLT §5): an item of the node; two days behind is a warning. Rows of before the first purge count from that purge on.
+- **What it does not reach**: names that people typed (operator notes, alarm reports, reasons of commands), names in notifications already sent
+  (NOT), the event log for its window (below) and **database backups**. A backup made before the purge holds the data and the key until the
+  backup is deleted: with the default schedule (DEP §9, 14 daily backups) 14 days more. After a restore, the purge does its days again. The disk space with
+  the old row versions is reused by the database's own clean-up (autovacuum), usually within hours.
+
 - **Subject requests** (permission `admin.privacy`): `POST /api/v1/privacy/search { personRef }` →
   counts and sample of events; `POST /api/v1/privacy/export { personRef }` → job exporting all
   matching events (JSON); `POST /api/v1/privacy/erase { personRef, reason }` → pseudonymise
@@ -395,7 +449,7 @@ reads the raw table).
 Settings: `History:BatchSize` (5,000; 1–10,000), `History:LagWarning` (`PT5M`; PT1S–P1D), `History:QueryTimeout`
 (`PT30S`; PT1S–PT10M), `History:Archive:*`, retention settings (§8, in `wp_historyconfig.settings`, not `appsettings`). Fixed by the
 module (tests shorten them): consumer `MaxWait` 1 s, retry back-off 1 s → 60 s, policy override reload 1 min, last-stored cache
-500,000 keys, schema upkeep every 6 h, retention re-applied every 24 h (a fixed interval, not pinned to 03:30 site time),
+500,000 keys, schema upkeep every 6 h, retention re-applied every 24 h (a fixed interval, not pinned to 03:30 site time), privacy purge every 1 h (rest between two days at most 30 s),
 fallback aggregate jobs tick every 15 min.
 
 Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query.range_too_large`
@@ -417,7 +471,8 @@ Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query
 | 3212 | Debug | Fallback aggregates refreshed: {Rows} rows across {Count} aggregates |
 | 3213 | Warning | History retention setting {Category} '{Value}' is invalid ({Reason}); using the default |
 | 3220 | Information | Archived {Rows} rows of {Table} for {Day} |
-| 3230 | Information | Privacy purge pseudonymised {Rows} rows |
+| 3230 | Information | Privacy purge removed the personal data of {Rows} rows in {Days} days of history |
+| 3231 | Warning | Privacy purge failed ({Error}); retrying |
 
 Metrics: `watchpoint.history.written` (counter by table), `watchpoint.history.lag` (gauge seconds by
 consumer), `watchpoint.history.batch.duration` (histogram by consumer), `watchpoint.history.size` (gauge bytes
@@ -478,7 +533,7 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-026 | I | A job is not late before it is due, nor for the time the database server was off |
 | HIS-U-057 | U | Failing passes are counted; unreadable job statistics are part of the status |
 | HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
-| HIS-U-049…055 | U | Privacy: purge after retention, HMAC pseudonymisation stable per site, subject search/export/erase, audit hooks |
+| HIS-U-049…055 | U | Privacy purge: limit, pseudonyms per month, destroyed keys, failure, audit, lateness, dry run |
 | HIS-U-056 | U | A failed retention pass is retried with back-off |
 
 (Ranges `…` group individually numbered cases in code.)

@@ -2,8 +2,10 @@ using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Storage;
 using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
@@ -13,13 +15,14 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 namespace Watchpoint.Files.Internal;
 
 internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, IFileCategories categories,
-    IFileReplicator replicator, FilesSettings settings, TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences
+    IFileReplicator replicator, IEnumerable<IFileValidator> validators, IFileScanner scanner, IAuditSink audit, FilesSettings settings,
+    FileStoreStatus status, TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences, IFileStatistics
 {
     private const int MaxNameLength = 255;
     private const int MaxMetadataEntries = 20;
     private const int MaxMetadataLength = 1024;
 
-    // Stored only once a validator has read them (FIL §6.3): none yet, so they are refused.
+    // Never stored unless a validator has read them (FIL §6.3).
     private static readonly string[] _needValidator = ["image/svg+xml", "application/pdf"];
 
     public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct)
@@ -78,6 +81,40 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         var length = Math.Min(range?.Length ?? long.MaxValue, row.Size - offset);
         stream.Position = offset;
         return new FileContent(ToInfo(row, category), new BoundedStream(stream, length), offset, length);
+    }
+
+    public async Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var locked = await db.Files.Where(f => f.Id == id.Value && f.State != (short)FileState.Deleted)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Revision, f => f.Revision + 1), ct).ConfigureAwait(false);
+        if (locked == 0)
+        {
+            return NotFound(id);
+        }
+
+        if (await db.References.AnyAsync(r => r.FileId == id.Value, ct).ConfigureAwait(false))
+        {
+            return Error.Conflict(FileErrors.FileReferenced, ("id", id.ToString()));
+        }
+
+        var now = time.GetUtcNow();
+        await db.Files.Where(f => f.Id == id.Value).ExecuteUpdateAsync(
+            s => s.SetProperty(f => f.State, (short)FileState.Deleted).SetProperty(f => f.DeletedAt, now), ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        FilesLog.Deleted(logger, id.Value, reason);
+        return Result.Success();
+    }
+
+    public async Task<FilesStatistics> SampleAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var used = await db.Files.Where(f => f.State != (short)FileState.Deleted && f.State != (short)FileState.Quarantined)
+            .GroupBy(f => f.Category).Select(g => new { g.Key, Bytes = g.Sum(f => f.Size) }).ToDictionaryAsync(g => g.Key, g => g.Bytes, ct)
+            .ConfigureAwait(false);
+        var issues = await db.Files.CountAsync(f => f.IntegrityFailed && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false);
+        return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues + status.Missing.Count, status.Problem);
     }
 
     public async Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct)
@@ -159,9 +196,12 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     {
         ArgumentNullException.ThrowIfNull(reference);
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         var row = ToRecord(reference);
+        await ReleaseAsync(db, [row.FileId], ct).ConfigureAwait(false);
         await db.References.Where(r => r.FileId == row.FileId && r.OwnerModule == row.OwnerModule && r.EntityType == row.EntityType
             && r.EntityId == row.EntityId && r.Role == row.Role).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -191,11 +231,21 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         await using var own = connection is null ? await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
 
         // In one order everywhere, so that two publications cannot block each other; all before anything changes.
-        foreach (var file in references.Select(r => r.File).Distinct().OrderBy(f => f.Value))
+        var wanted = references.Select(r => r.File.Value).ToHashSet();
+        var dropped = await db.References.Where(r => r.OwnerModule == ownerModule && r.EntityType == entityType && r.EntityId == entityId)
+            .Select(r => r.FileId).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var file in wanted.Union(dropped).Order().ToList())
         {
-            if (!await db.TryLockFileAsync(file.Value, ct).ConfigureAwait(false))
+            if (wanted.Contains(file))
             {
-                return NotFound(file);
+                if (!await db.TryLockFileAsync(file, ct).ConfigureAwait(false))
+                {
+                    return NotFound(FileId.From(file));
+                }
+            }
+            else
+            {
+                await ReleaseAsync(db, [file], ct).ConfigureAwait(false);
             }
         }
 
@@ -230,14 +280,14 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             return Invalid("name");
         }
 
-        var metadata = file.Metadata ?? new Dictionary<string, string>();
+        var metadata = new Dictionary<string, string>(file.Metadata ?? new Dictionary<string, string>(), StringComparer.Ordinal);
         if (metadata.Count > MaxMetadataEntries || metadata.Any(e => e.Key.Length + e.Value.Length > MaxMetadataLength))
         {
             return Invalid("metadata");
         }
 
         var declared = file.ContentType?.Split(';')[0].Trim().ToLowerInvariant();
-        if (declared is not null && (!category.AllowedContentTypes.Contains(declared) || _needValidator.Contains(declared)))
+        if (declared is not null && !category.AllowedContentTypes.Contains(declared))
         {
             return Error.Unprocessable(FileErrors.TypeNotAllowed, ("type", declared));
         }
@@ -264,11 +314,13 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             return error;
         }
 
+        Stream? replacement = null;
         using (temp)
         {
             sniffer.Complete();
             var type = declared ?? sniffer.Detect();
-            if (type is null || !category.AllowedContentTypes.Contains(type) || _needValidator.Contains(type))
+            var validator = type is null ? null : validators.FirstOrDefault(v => v.ContentTypes.Contains(type));
+            if (type is null || !category.AllowedContentTypes.Contains(type) || (validator is null && _needValidator.Contains(type)))
             {
                 return Error.Unprocessable(FileErrors.TypeNotAllowed, ("type", type));
             }
@@ -278,40 +330,139 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
                 return Error.Unprocessable(FileErrors.TypeMismatch, ("type", type));
             }
 
-            var row = NewRow(category, name, type, temp.Size, temp.Sha256, file.CreatedBy?.Value, file.CreatedByModule,
-                file.Retention ?? category.DefaultRetention, JsonSerializer.Serialize(metadata));
-            await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using (var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false))
+            // Watchpoint's own PDFs (reports) are not searched for scripts; everything else is read by its validator.
+            if (validator is not null && !(file.Generated && type == "application/pdf"))
             {
-                if (await CheckQuotaAsync(db, category, row.Size, ct).ConfigureAwait(false) is { } full)
+                var checkedFile = await ValidateAsync(validator, temp, file, ct).ConfigureAwait(false);
+                if (!checkedFile.TryGetValue(out var validated, out var refused))
                 {
-                    return full;
+                    return refused;
                 }
 
-                // Under the blob's lock the collector cannot remove it between the rename and the row. A crash leaves at most
-                // a blob without a row, which the collector removes.
-                await db.LockBlobAsync(row.Node, row.Sha256, ct).ConfigureAwait(false);
-                blobs.Commit(temp);
-                db.Files.Add(row);
-                if (file.InitialReference is { } reference)
+                foreach (var (key, value) in validated.Metadata)
                 {
-                    db.References.Add(ToRecord(reference with { File = FileId.From(row.Id) }));
+                    metadata[key] = value;
                 }
 
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                await transaction.CommitAsync(ct).ConfigureAwait(false);
+                replacement = validated.Replacement;
             }
 
-            var info = ToInfo(row, category);
-            await replicator.OnStoredAsync(info, ct).ConfigureAwait(false);
-            return info;
+            // The upload as it came is scanned, not what a validator made of it.
+            var scan = await ScanAsync(temp, ct).ConfigureAwait(false);
+            if (scan.Verdict == ScanVerdict.Infected)
+            {
+                return await QuarantineAsync(file, category, name, type, temp, scan.Detail ?? "unknown", ct).ConfigureAwait(false);
+            }
+
+            if (scan.Verdict == ScanVerdict.Error && !file.Generated && !settings.AcceptOnScanError)
+            {
+                return Error.Unavailable(FileErrors.ScannerUnavailable);
+            }
+
+            if (replacement is null)
+            {
+                return await KeepAsync(file, category, name, type, temp, metadata, ct).ConfigureAwait(false);
+            }
+
+            await using (replacement.ConfigureAwait(false))
+            {
+                var rewritten = await blobs.WriteTempAsync(replacement, category.MaxFileBytes, null, ct).ConfigureAwait(false);
+                if (!rewritten.TryGetValue(out var clean, out var failed))
+                {
+                    return failed;
+                }
+
+                using (clean)
+                {
+                    return await KeepAsync(file, category, name, type, clean, metadata, ct).ConfigureAwait(false);
+                }
+            }
         }
+    }
+
+    private static async Task<Result<ValidatedFile>> ValidateAsync(IFileValidator validator, TempBlob temp, NewFile file, CancellationToken ct)
+    {
+        var stream = File.OpenRead(temp.Path);
+        await using (stream.ConfigureAwait(false))
+        {
+            return await validator.ValidateAsync(stream, file, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<ScanResult> ScanAsync(TempBlob temp, CancellationToken ct)
+    {
+        var stream = File.OpenRead(temp.Path);
+        await using (stream.ConfigureAwait(false))
+        {
+            var result = await scanner.ScanAsync(stream, ct).ConfigureAwait(false);
+            if (result.Verdict == ScanVerdict.Error)
+            {
+                FilesLog.ScanFailed(logger, result.Detail ?? "unknown");
+            }
+
+            return result;
+        }
+    }
+
+    // A record of who sent what; the content itself is not kept.
+    private async Task<Result<FileInfo>> QuarantineAsync(NewFile file, FileCategory category, string name, string type, TempBlob temp,
+        string threat, CancellationToken ct)
+    {
+        var row = NewRow(category, name, type, temp.Size, temp.Sha256, file.CreatedBy?.Value, file.CreatedByModule,
+            category.DefaultRetention, JsonSerializer.Serialize(new Dictionary<string, string> { ["threat"] = threat }));
+        row.State = (short)FileState.Quarantined;
+        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
+        {
+            db.Files.Add(row);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        FilesLog.Quarantined(logger, row.Id, threat);
+        var actor = file.CreatedBy is { } user
+            ? AuditActor.User(user.Value, user.ToString())
+            : AuditActor.System(file.CreatedByModule ?? "files");
+        await audit.WriteAsync(new AuditRecord(new AuditAction("files.quarantined"), AuditOutcome.Denied, actor,
+            [new AuditObjectRef("files.file", row.Id, name)], threat,
+            null, AuditSeverity.Sensitive), ct).ConfigureAwait(false);
+        return Error.Unprocessable(FileErrors.Infected);
+    }
+
+    private async Task<Result<FileInfo>> KeepAsync(NewFile file, FileCategory category, string name, string type, TempBlob temp,
+        Dictionary<string, string> metadata, CancellationToken ct)
+    {
+        var row = NewRow(category, name, type, temp.Size, temp.Sha256, file.CreatedBy?.Value, file.CreatedByModule,
+            file.Retention ?? category.DefaultRetention, JsonSerializer.Serialize(metadata));
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false))
+        {
+            if (await CheckQuotaAsync(db, category, row.Size, ct).ConfigureAwait(false) is { } full)
+            {
+                return full;
+            }
+
+            // Under the blob's lock the collector cannot remove it between the rename and the row. A crash leaves at most
+            // a blob without a row, which the collector removes.
+            await db.LockBlobAsync(row.Node, row.Sha256, ct).ConfigureAwait(false);
+            blobs.Commit(temp);
+            db.Files.Add(row);
+            if (file.InitialReference is { } reference)
+            {
+                db.References.Add(ToRecord(reference with { File = FileId.From(row.Id) }));
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        }
+
+        var info = ToInfo(row, category);
+        await replicator.OnStoredAsync(info, ct).ConfigureAwait(false);
+        return info;
     }
 
     private async Task<Error?> CheckQuotaAsync(FilesDbContext db, FileCategory category, long size, CancellationToken ct)
     {
         await db.LockCategoryAsync(category.Code, ct).ConfigureAwait(false);
-        var quota = settings.Quotas.TryGetValue(category.Code, out var configured) ? configured : category.QuotaBytes;
+        var quota = QuotaOf(category);
         if (quota is not { } limit)
         {
             return null;
@@ -321,6 +472,17 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             .SumAsync(f => f.Size, ct).ConfigureAwait(false);
         return used + size > limit ? Error.Unprocessable(FileErrors.QuotaExceeded, ("limit", limit)) : null;
     }
+
+    // Locks the files and notes that a reference may be going: the grace before collection starts from here.
+    private Task<int> ReleaseAsync(FilesDbContext db, Guid[] files, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return db.Files.Where(f => files.Contains(f.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.ReleasedAt, now).SetProperty(f => f.Revision, f => f.Revision + 1), ct);
+    }
+
+    private long? QuotaOf(FileCategory category) =>
+        settings.Quotas.TryGetValue(category.Code, out var configured) ? configured : category.QuotaBytes;
 
     // Another node's content, verified against the hash before it is kept.
     private async Task<FileStream?> FetchAsync(FileRecord row, CancellationToken ct)
@@ -393,8 +555,11 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     private static bool TryName(string given, out string name)
     {
         name = given[(given.LastIndexOfAny(['/', '\\']) + 1)..].Trim();
-        return name.Length is > 0 and <= MaxNameLength && name is not ("." or "..") && !name.Any(char.IsControl);
+        return name.Length is > 0 and <= MaxNameLength && name is not ("." or "..") && !name.Any(c => char.IsControl(c) || IsDirectionOverride(c));
     }
+
+    // Embeddings, overrides and isolates can show "exe.png" for "gnp.exe"; right-to-left letters need none of them.
+    private static bool IsDirectionOverride(char c) => c is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 
     private static FileRefRecord ToRecord(FileRef r) =>
         new() { FileId = r.File.Value, OwnerModule = r.OwnerModule, EntityType = r.EntityType, EntityId = r.EntityId, Role = r.Role ?? string.Empty };

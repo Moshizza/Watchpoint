@@ -46,6 +46,10 @@ public static class IdentityErrors
     public static Error TokenRevoked() =>
         Error.Create(ErrorKind.Unauthenticated, "identity.token.revoked");
 
+    /// <summary>Unavailable: this node has not been able to read the revoked sessions for a minute; only reading goes on (spec IDN §6.2).</summary>
+    public static Error SessionsUnconfirmed() =>
+        Error.Create(ErrorKind.Unavailable, "identity.sessions.unconfirmed");
+
     /// <summary>Unauthenticated: Refresh token invalid or expired.</summary>
     public static Error RefreshInvalid() =>
         Error.Create(ErrorKind.Unauthenticated, "identity.refresh.invalid");

@@ -166,8 +166,7 @@ internal sealed class StateRecovery : IStateLifecycle
         }
 
         var now = _time.GetUtcNow();
-        var registered = new HashSet<Guid>();
-        foreach (var info in RegisteredEntities().Where(i => partitions.Contains(Partitioning.Of(i.Id)) && registered.Add(i.Id)))
+        void Apply(EntityInfo info)
         {
             if (stored is null || kept.Contains((0, Partitioning.Of(info.Id))))
             {
@@ -180,13 +179,7 @@ internal sealed class StateRecovery : IStateLifecycle
             }
         }
 
-        foreach (var partition in partitions)
-        {
-            foreach (var id in _store.PartitionStore(partition).Snapshot().Select(s => s.EntityId).Where(id => !registered.Contains(id)).ToList())
-            {
-                _store.RemoveEntity(id, now);
-            }
-        }
+        var registered = FollowRegistry(partitions, Apply, now);
 
         if (stored is null)
         {
@@ -249,7 +242,60 @@ internal sealed class StateRecovery : IStateLifecycle
     /// </summary>
     public void OnPartitionRecovered(int partition)
     {
+        _store.SetOwned(partition);
         _store.RecomputeServerUnavailable(partition, _time.GetUtcNow());
+        Complete(partition, check: true);
+    }
+
+    /// <summary>
+    /// Partitions of other nodes caught up with the log (spec STA §8.4): their entities follow the registry, whose changes were not
+    /// applied to them while they moved, and the derived fields are recomputed.
+    /// </summary>
+    /// <param name="partitions">The partitions.</param>
+    public void OnFollowing(IReadOnlyCollection<int> partitions)
+    {
+        ArgumentNullException.ThrowIfNull(partitions);
+        var now = _time.GetUtcNow();
+        foreach (var partition in partitions)
+        {
+            _store.SetFollowed(partition);
+        }
+
+        FollowRegistry(partitions, info => _store.UpdateEntity(info, now), now);
+        foreach (var partition in partitions)
+        {
+            _store.RecomputeServerUnavailable(partition, now);
+        }
+
+        foreach (var partition in partitions)
+        {
+            // The workers of the owned partitions run: the periodic check (§6.4) compares the counters on them.
+            Complete(partition, check: false);
+        }
+    }
+
+    /// <summary>Applies the registry to the entities of partitions and removes those it no longer has.</summary>
+    private HashSet<Guid> FollowRegistry(IReadOnlyCollection<int> partitions, Action<EntityInfo> apply, DateTimeOffset now)
+    {
+        var registered = new HashSet<Guid>();
+        foreach (var info in RegisteredEntities().Where(i => partitions.Contains(Partitioning.Of(i.Id)) && registered.Add(i.Id)))
+        {
+            apply(info);
+        }
+
+        foreach (var partition in partitions)
+        {
+            foreach (var id in _store.PartitionStore(partition).Snapshot().Select(s => s.EntityId).Where(id => !registered.Contains(id)).ToList())
+            {
+                _store.RemoveEntity(id, now);
+            }
+        }
+
+        return registered;
+    }
+
+    private void Complete(int partition, bool check)
+    {
         if (_completed[partition])
         {
             return;
@@ -261,7 +307,11 @@ internal sealed class StateRecovery : IStateLifecycle
             return;
         }
 
-        _store.RunAggregateConsistencyCheck(_logger);
+        if (check)
+        {
+            _store.RunAggregateConsistencyCheck(_logger);
+        }
+
         var duration = (long)_time.GetElapsedTime(_started).TotalMilliseconds;
         var replayed = Interlocked.Read(ref _replayed);
         StateLog.StateRecovered(_logger, _restoredEntities, replayed, duration);

@@ -7,11 +7,14 @@ namespace Watchpoint.Events.Internal.Live;
 /// Feeds the live topic from partition records (spec EVT §8): a partition subscriber after state, health derivation and commands.
 /// Replayed records are not delivered (a subscriber gets its snapshot from history).
 /// </summary>
-internal sealed class LiveEventSubscriber(RecordProjector projector, EventsTopic topic, ILogger<LiveEventSubscriber> logger) : IPartitionSubscriber
+internal sealed class LiveEventSubscriber(RecordProjector projector, EventsTopic topic, ILogger<LiveEventSubscriber> logger) : IPartitionFollower
 {
     public int Order => 400;
 
     public string Name => "events.live";
+
+    /// <summary>What happened on the partitions of other nodes, for the clients of this one.</summary>
+    public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records) => OnRecords(context, records);
 
     public void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records)
     {

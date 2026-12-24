@@ -8,6 +8,10 @@ internal sealed class FakeHistoryStore : IHistoryStore
     private readonly Lock _gate = new();
     private int _failures;
 
+    public FakePrivacyStore PrivacyStore { get; } = new();
+
+    public IHistoryPrivacyStore Privacy => PrivacyStore;
+
     public List<IReadOnlyList<HistoryEventRow>> EventWrites { get; } = [];
 
     public List<(IReadOnlyList<HistoryAlarmRow> Alarms, IReadOnlyList<HistoryAlarmTimelineRow> Timeline)> AlarmWrites { get; } = [];
@@ -46,7 +50,13 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public Func<HistorySeriesRequest, IReadOnlyList<HistorySeriesRow>>? SeriesQuery { get; set; }
 
+    public Func<HistoryCommandFilter, IReadOnlyList<HistoryCommandRow>>? CommandQuery { get; set; }
+
     public List<HistoryEventFilter> EventFilters { get; } = [];
+
+    public List<HistoryAlarmFilter> AlarmFilters { get; } = [];
+
+    public List<HistoryCommandFilter> CommandFilters { get; } = [];
 
     public List<HistorySeriesRequest> SeriesRequests { get; } = [];
 
@@ -88,14 +98,20 @@ internal sealed class FakeHistoryStore : IHistoryStore
         return Task.FromResult(EventQuery?.Invoke(filter, limit) ?? []);
     }
 
-    public Task<IReadOnlyList<HistoryAlarmRow>> QueryAlarmsAsync(HistoryAlarmFilter filter, int limit, TimeSpan timeout, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<HistoryAlarmRow>>([]);
+    public Task<IReadOnlyList<HistoryAlarmRow>> QueryAlarmsAsync(HistoryAlarmFilter filter, int limit, TimeSpan timeout, CancellationToken ct)
+    {
+        AlarmFilters.Add(filter);
+        return Task.FromResult<IReadOnlyList<HistoryAlarmRow>>([]);
+    }
 
     public Task<IReadOnlyList<HistoryAlarmTimelineRow>> GetAlarmTimelineAsync(Guid alarmId, TimeSpan timeout, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<HistoryAlarmTimelineRow>>([]);
 
-    public Task<IReadOnlyList<HistoryCommandRow>> QueryCommandsAsync(HistoryCommandFilter filter, int limit, TimeSpan timeout, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<HistoryCommandRow>>([]);
+    public Task<IReadOnlyList<HistoryCommandRow>> QueryCommandsAsync(HistoryCommandFilter filter, int limit, TimeSpan timeout, CancellationToken ct)
+    {
+        CommandFilters.Add(filter);
+        return Task.FromResult(CommandQuery?.Invoke(filter) ?? []);
+    }
 
     public Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct)
     {

@@ -10,6 +10,30 @@ internal static partial class FilesLog
     [LoggerMessage(EventId = 2301, Level = LogLevel.Warning, Message = "Upload rejected: {Reason}")]
     public static partial void Rejected(ILogger logger, string reason);
 
+    [LoggerMessage(EventId = 2310, Level = LogLevel.Warning, Message = "File {FileId} quarantined: {Threat}")]
+    public static partial void Quarantined(ILogger logger, Guid fileId, string threat);
+
+    [LoggerMessage(EventId = 2311, Level = LogLevel.Warning, Message = "The scanner failed: {Reason}")]
+    public static partial void ScanFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 2320, Level = LogLevel.Information, Message = "GC: {Deleted} files soft-deleted, {Purged} purged, {Freed} bytes freed")]
+    public static partial void Collected(ILogger logger, int deleted, int purged, long freed);
+
+    [LoggerMessage(EventId = 2321, Level = LogLevel.Information, Message = "File {FileId} deleted: {Reason}")]
+    public static partial void Deleted(ILogger logger, Guid fileId, string reason);
+
+    [LoggerMessage(EventId = 2330, Level = LogLevel.Error, Message = "Blob integrity mismatch for {Sha256}")]
+    public static partial void IntegrityMismatch(ILogger logger, string sha256);
+
+    [LoggerMessage(EventId = 2334, Level = LogLevel.Error, Message = "File collection or integrity check failed")]
+    public static partial void LifecycleFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2335, Level = LogLevel.Error, Message = "The file directory {Directory} does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted. If it is meant, set Files:AdoptStore to {Value} and restart")]
+    public static partial void NotThisDatabase(ILogger logger, string directory, string value);
+
+    [LoggerMessage(EventId = 2336, Level = LogLevel.Error, Message = "{Orphans} of {Total} blobs have no file in the database: they are kept. Check the database; to remove them, set Files:AllowLargeSweep to true")]
+    public static partial void SweepHeld(ILogger logger, int orphans, int total);
+
     [LoggerMessage(EventId = 2331, Level = LogLevel.Error, Message = "Disk free space below minimum")]
     public static partial void DiskFull(ILogger logger);
 

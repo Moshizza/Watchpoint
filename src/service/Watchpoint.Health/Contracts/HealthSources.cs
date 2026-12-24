@@ -216,9 +216,10 @@ public sealed record FileCategorySample(string Category, long UsedBytes, long? Q
 
 /// <summary>The file storage health (FIL).</summary>
 /// <param name="Categories">Usage per category.</param>
-/// <param name="IntegrityIssues">Files whose content does not match their hash.</param>
+/// <param name="IntegrityIssues">Files whose content does not match their hash, and blobs not found.</param>
 /// <param name="ReplicationBacklog">Files not yet replicated to the other nodes.</param>
-public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, int IntegrityIssues, long ReplicationBacklog);
+/// <param name="Problem">A health message key when the store has stopped collecting, else null.</param>
+public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, int IntegrityIssues, long ReplicationBacklog, string? Problem = null);
 
 /// <summary>Measures the file storage.</summary>
 public interface IFilesHealthSource
@@ -331,6 +332,9 @@ public enum HistoryJobGroup
 
     /// <summary>Aggregate refresh.</summary>
     Aggregates,
+
+    /// <summary>Removal of personal data; always a pass of the node.</summary>
+    Privacy,
 }
 
 /// <summary>One history job.</summary>

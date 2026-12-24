@@ -6,6 +6,9 @@ public static class FileErrors
     /// <summary>No such file.</summary>
     public const string FileNotFound = "files.file.not_found";
 
+    /// <summary>The file cannot be deleted: something references it.</summary>
+    public const string FileReferenced = "files.file.referenced";
+
     /// <summary>The category is not registered.</summary>
     public const string CategoryUnknown = "files.category.unknown";
 
@@ -17,6 +20,15 @@ public static class FileErrors
 
     /// <summary>The bytes are not of the declared type.</summary>
     public const string TypeMismatch = "files.content.type_mismatch";
+
+    /// <summary>A validator refused the file; the <c>check</c> argument says which check.</summary>
+    public const string ContentInvalid = "files.content.invalid";
+
+    /// <summary>The scanner found a threat.</summary>
+    public const string Infected = "files.content.infected";
+
+    /// <summary>The scanner did not answer and uploads are refused then.</summary>
+    public const string ScannerUnavailable = "files.scanner.unavailable";
 
     /// <summary>The requested part is outside the file.</summary>
     public const string RangeInvalid = "files.content.range_invalid";

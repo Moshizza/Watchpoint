@@ -7,10 +7,8 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.History.Internal.Writers;
 
 /// <summary>Maps <c>event</c>, <c>sysevent</c> and <c>operator.note</c> records to event rows (spec HIS §4–§5).</summary>
-internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEnrichment enrichment, ITypeCatalog catalog)
+internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEnrichment enrichment, ITypeCatalog catalog, Privacy.PersonalFields declared)
 {
-    private static readonly string[] _personRefFields = ["holderRef", "credentialRef"];
-
     /// <summary>Maps one record; <see langword="null"/> for a kind that is not an event.</summary>
     /// <param name="record">The record.</param>
     /// <param name="stream">The stream it was read from: <c>WP_SYS</c> records get sequence 0.</param>
@@ -59,13 +57,14 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
         }
     }
 
-    private IReadOnlyList<string> PersonalFieldsOf(HistorySource? source, string path)
+    /// <summary>The fields the type of the source declares; for an unknown source or type, what any type declares for the event.</summary>
+    private IReadOnlyCollection<string> PersonalFieldsOf(HistorySource? source, string path)
     {
         if (source is null || !EventPath.Parse(path).TryGetValue(out var eventPath, out _)
             || !catalog.Get(source.TypeRef).TryGetValue(out var type, out _)
             || !type.Events.TryGetValue(eventPath, out var definition))
         {
-            return [];
+            return declared.OfEvent(path);
         }
 
         return definition.PersonalDataFields;
@@ -79,7 +78,7 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
         EventCategory category,
         Severity severity,
         IReadOnlyDictionary<string, WpValue> payload,
-        IReadOnlyList<string> personalFields,
+        IReadOnlyCollection<string> personalFields,
         string titleKey,
         bool device)
     {
@@ -89,7 +88,7 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
         List<string> refs = [];
         foreach (var (name, value) in payload)
         {
-            if (Array.IndexOf(_personRefFields, name) >= 0 && value.TryAsString(out var reference) && reference.Length > 0)
+            if (HistoryPersonReferences.Fields.Contains(name, StringComparer.Ordinal) && value.TryAsString(out var reference) && reference.Length > 0)
             {
                 refs.Add(reference);
             }

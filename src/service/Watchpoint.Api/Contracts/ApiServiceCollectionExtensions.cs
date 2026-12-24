@@ -60,6 +60,7 @@ public static class ApiServiceCollectionExtensions
         services.TryAddSingleton<ApiMetrics>();
         services.AddMetrics();
         services.AddLiveHub(configuration, isProduction);
+        services.AddSingleton<IApiWriteGate, Internal.Auth.UnconfirmedSessionsGate>();
         services.ConfigureHttpJsonOptions(o => ApiJson.Apply(o.SerializerOptions));
         services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         services.AddRateLimiter(o => RateLimits.Configure(o, options.RateLimits));

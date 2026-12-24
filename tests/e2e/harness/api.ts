@@ -93,7 +93,7 @@ export interface ConnectionSummary {
   id: string;
   name: { default: string };
   enabled: boolean;
-  status: { state: string; reason: unknown };
+  status: { state: string; reason: unknown; lastConnectedAt: string | null };
 }
 
 /**
@@ -308,12 +308,10 @@ export class ApiDriver {
     const notBefore = Date.now();
     await this.connectionAction(connection.id, 'restart');
     const deadline = notBefore + 30_000;
-    // The restart passes through stopping/starting; wait for a fresh "connected" after it.
-    let left = false;
+    // The restart can be over before the first look: wait for a new connect, not for the states on the way.
     while (Date.now() < deadline) {
-      const state = await this.connectionState(name);
-      left ||= state !== 'connected';
-      if (left && state === 'connected') {
+      const { state, lastConnectedAt } = (await this.connection(name)).status;
+      if (state === 'connected' && lastConnectedAt !== connection.status.lastConnectedAt) {
         return { notBefore, notAfter: Date.now() };
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

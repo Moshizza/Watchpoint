@@ -167,6 +167,53 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
+
+    [Fact]
+    public async Task ALM_I_026_A_closed_alarm_is_found_in_the_history_of_its_device_with_its_timeline()
+    {
+        using var admin = await AdminAsync();
+        AlarmDto? raised = null;
+        await ApiNodeFixture.PollAsync(async () =>
+            (raised = (await admin.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!
+                .FirstOrDefault(a => a.RuleKey == "it.door.forced" && a.AcknowledgedAt is null)) is not null, _wait, "a forced-door alarm", Ct);
+        using (var ack = await admin.PostAsync($"api/v1/alarms/{raised!.Id}/acknowledge", null, Ct))
+        {
+            ack.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        static string Iso(DateTimeOffset t) => Uri.EscapeDataString(t.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+        var window = $"from={Iso(raised.RaisedAt.AddDays(-300))}&to={Iso(raised.RaisedAt.AddDays(1))}";
+        System.Text.Json.Nodes.JsonNode? item = null;
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            var page = await admin.GetFromJsonAsync<System.Text.Json.Nodes.JsonNode>($"api/v1/history/alarms?device={raised.Device}&state=closed&{window}", Ct);
+            item = page!["items"]!.AsArray().FirstOrDefault(a => a!["id"]!.GetValue<string>() == raised.Id.ToString());
+            return item is not null;
+        }, _wait, "the closed alarm in the history of its device", Ct);
+        item!["ruleKey"]!.GetValue<string>().ShouldBe("it.door.forced");
+        item["ruleName"].ShouldNotBeNull();
+        item["acknowledgedAt"].ShouldNotBeNull();
+        item["acknowledgedByName"].ShouldNotBeNull();
+        item["closedAt"].ShouldNotBeNull();
+
+        var detail = await admin.GetFromJsonAsync<System.Text.Json.Nodes.JsonNode>(
+            $"api/v1/history/alarms/{raised.Id}?raisedAt={Uri.EscapeDataString(item["raisedAt"]!.GetValue<string>())}", Ct);
+        detail!["alarm"]!["state"]!.GetValue<string>().ShouldBe("closed");
+        detail["timeline"]!.AsArray().Select(e => e!["kind"]!.GetValue<string>()).ShouldContain("alarm.raised");
+        detail["timeline"]!.AsArray().Single(e => e!["kind"]!.GetValue<string>() == "alarm.acknowledged")!["actorUserName"].ShouldNotBeNull();
+
+        // Another time is another alarm; a request without a time range is refused, and so is a long one without a device.
+        (await StatusAsync($"api/v1/history/alarms/{raised.Id}?raisedAt={Iso(raised.RaisedAt.AddSeconds(-5))}")).ShouldBe(HttpStatusCode.NotFound);
+        (await StatusAsync($"api/v1/history/alarms/{raised.Id}")).ShouldBe(HttpStatusCode.BadRequest);
+        (await StatusAsync($"api/v1/history/alarms?device={raised.Device}")).ShouldBe(HttpStatusCode.BadRequest);
+        (await StatusAsync($"api/v1/history/alarms?{window}")).ShouldBe(HttpStatusCode.BadRequest);
+
+        async Task<HttpStatusCode> StatusAsync(string path)
+        {
+            using var response = await admin.GetAsync(path, Ct);
+            return response.StatusCode;
+        }
+    }
 }
 
 /// <summary>The node of <see cref="AlarmNodeFixture"/> with an https address too, hence with the desktop certificate sign-in port.</summary>
