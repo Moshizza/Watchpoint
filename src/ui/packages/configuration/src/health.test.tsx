@@ -163,6 +163,20 @@ describe('system health dashboard', () => {
     expect(request?.url.searchParams.get('from')).not.toBeNull();
   });
 
+  it('HLT-U-052 an open dashboard says that access ended', async () => {
+    const h = await renderConfig({
+      initialEntries: ['/config/health'],
+      permissions: ['admin.health.view'],
+      routes: { 'GET /api/v1/health': () => snapshot() },
+    });
+    await screen.findByTestId('health-dashboard');
+
+    act(() => h.live.emitError('health', 'common.forbidden'));
+
+    await screen.findByTestId('config-access-ended');
+    expect(screen.queryByTestId('health-dashboard')).toBeNull();
+  });
+
   it('HLT-U-029 hidden without admin.health.view', async () => {
     await renderConfig({
       permissions: ['config.view'],

@@ -281,6 +281,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-048 | A connection that is faulted on the next node too raises no second event |
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-052 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks

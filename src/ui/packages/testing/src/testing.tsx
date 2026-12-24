@@ -21,6 +21,7 @@ export interface FakeLiveSubscription<TItem = unknown, TDelta = unknown> {
     onSnapshot: (items: TItem[], sequence: number, complete: boolean) => void;
     onDelta: (delta: TDelta, sequence: number) => void;
     onResync: (reason: string) => void;
+    onError?: (error: { code: string }) => void;
   };
   lastSequence: number;
 }
@@ -40,6 +41,7 @@ export class FakeLiveHub {
       onSnapshot: (items: TItem[], sequence: number, complete: boolean) => void;
       onDelta: (delta: TDelta, sequence: number) => void;
       onResync: (reason: string) => void;
+      onError?: (error: { code: string }) => void;
     },
   ) {
     const sub: FakeLiveSubscription<unknown, unknown> = {
@@ -84,6 +86,10 @@ export class FakeLiveHub {
       sub.lastSequence = sequence;
       sub.handlers.onDelta(delta, sequence);
     }
+  }
+
+  emitError(topic: string, code: string) {
+    this.subscriptions.get(topic)?.handlers.onError?.({ code });
   }
 
   emitResync(topic: string, reason = 'resync') {
