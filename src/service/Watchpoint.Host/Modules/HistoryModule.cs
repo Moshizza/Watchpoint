@@ -53,13 +53,14 @@ public sealed class HistoryModule : IWatchpointModule
         }
 
         private static HistoryJobSample Sample(HistoryJob j) =>
-            new(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late);
+            new(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late, j.WaitingDays);
 
         private static HistoryJobGroup Map(HistoryJobKind kind) => kind switch
         {
             HistoryJobKind.Retention => HistoryJobGroup.Retention,
             HistoryJobKind.Compression => HistoryJobGroup.Compression,
             HistoryJobKind.Privacy => HistoryJobGroup.Privacy,
+            HistoryJobKind.Archive => HistoryJobGroup.Archive,
             _ => HistoryJobGroup.Aggregates,
         };
     }

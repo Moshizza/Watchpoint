@@ -14,6 +14,9 @@ public enum HistoryJobKind
 
     /// <summary>Removes the personal data of old rows (spec HIS §12).</summary>
     Privacy,
+
+    /// <summary>Writes rows past retention to the archive, and drops them (spec HIS §11).</summary>
+    Archive,
 }
 
 /// <summary>The run statistics of one history job (spec HLT §5): a TimescaleDB policy job, or a pass the node runs itself.</summary>
@@ -31,6 +34,7 @@ public enum HistoryJobKind
 /// </param>
 /// <param name="ConsecutiveFailures">The runs that failed since the last success.</param>
 /// <param name="Error">The code of the last failure (SQLSTATE or exception type), never its message; null when none or not readable.</param>
+/// <param name="WaitingDays">The days of history that wait for the archive; null for other jobs.</param>
 public sealed record HistoryJob(
     HistoryJobKind Kind,
     string? Table,
@@ -39,4 +43,5 @@ public sealed record HistoryJob(
     TimeSpan? SinceSuccess,
     int ConsecutiveFailures,
     string? Error,
-    TimeSpan? Late);
+    TimeSpan? Late,
+    int? WaitingDays = null);

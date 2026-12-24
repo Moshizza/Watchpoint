@@ -689,7 +689,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         await ExecuteSqlAsync(db.ConnectionString, """
             DO $$ BEGIN EXECUTE format('CREATE VIEW public.pin AS SELECT * FROM %s', (SELECT c FROM show_chunks('wp_history.events') c LIMIT 1)); END $$
             """);
-        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, archive: false, Ct);
         await ExecuteSqlAsync(db.ConnectionString, """
             SELECT alter_job(job_id, schedule_interval => INTERVAL '1 second', retry_period => INTERVAL '1 second', next_start => now())
             FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'events'
@@ -744,7 +744,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         var now = Now();
         await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
-        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, archive: false, Ct);
         await store.ApplyCompressionAsync(Ct);
         await store.EnsureAggregatesSchemaAsync(Ct);
 
@@ -788,7 +788,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         var recentRow = EventRow(now.AddDays(-1));
         (await store.WriteEventsAsync([oldRow, recentRow], Ct)).ShouldBe(2);
 
-        var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+        var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, archive: false, Ct);
         result.ChunksDropped.ShouldContainKeyAndValue("events", 0); // TimescaleDB drops on its own schedule, not synchronously.
 
         await RunJobAsync(db.ConnectionString, "events", "%retention%");
@@ -833,7 +833,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         (await store.WriteEventsAsync([oldRow], Ct)).ShouldBe(1);
         (await ScalarAsync<long>(cs, $"SELECT count(*) FROM wp_history.{oldName}")).ShouldBe(1);
 
-        var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(30) }, now, Ct);
+        var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(30) }, now, archive: false, Ct);
         result.ChunksDropped["events"].ShouldBeGreaterThanOrEqualTo(1);
         (await ScalarAsync<int>(cs, $"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'wp_history' AND table_name = '{oldName}'")).ShouldBe(0);
 
@@ -1036,10 +1036,10 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
             return reader.GetInt32(1);
         }
 
-        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(10) }, Now(), Ct);
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(10) }, Now(), archive: false, Ct);
         (await DropAfterDaysAsync()).ShouldBe(10);
 
-        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(20) }, Now(), Ct);
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(20) }, Now(), archive: false, Ct);
         (await DropAfterDaysAsync()).ShouldBe(20);
     }
 
@@ -1110,7 +1110,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         async Task<Dictionary<string, string>> ApplyOnFourNodesAsync(int days)
         {
             var retention = tables.ToDictionary(t => t, _ => TimeSpan.FromDays(days));
-            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.ApplyRetentionAsync(retention, Now(), Ct)));
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.ApplyRetentionAsync(retention, Now(), archive: false, Ct)));
             (await ScalarAsync<int>(
                 db.ConnectionString,
                 $"SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND (config->>'drop_after')::interval = INTERVAL '{days} days'")).ShouldBe(tables.Length);

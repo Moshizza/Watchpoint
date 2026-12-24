@@ -28,15 +28,20 @@ internal sealed partial class PostgresHistoryStore
         return result;
     }
 
-    public async Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct)
+    public async Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, bool archive, CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         var dropped = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (!archive)
+        {
+            await EndArchiveAsync(connection, ct).ConfigureAwait(false);
+        }
+
         if (await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
         {
             foreach (var (table, retention) in retentionByTable)
             {
-                await ApplyRetentionPolicyAsync(connection, table, Days(retention), ct).ConfigureAwait(false);
+                await ApplyRetentionPolicyAsync(connection, table, archive && _tables.Contains(table, StringComparer.Ordinal) ? null : Days(retention), ct).ConfigureAwait(false);
 
                 // TimescaleDB drops chunks on its own background schedule, not synchronously with this call.
                 dropped[table] = 0;
@@ -55,7 +60,7 @@ internal sealed partial class PostgresHistoryStore
             await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
             await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
             var existing = await ExistingPartitionsAsync(connection, transaction, table, ct).ConfigureAwait(false);
-            var toDrop = HistoryPartitionPlanner.PlanDrop(existing, now, retention);
+            var toDrop = archive ? [] : HistoryPartitionPlanner.PlanDrop(existing, now, retention);
             foreach (var partition in toDrop)
             {
                 await ExecuteAsync(connection, transaction, $"DROP TABLE IF EXISTS wp_history.{partition.Name}", ct).ConfigureAwait(false);
@@ -369,22 +374,22 @@ internal sealed partial class PostgresHistoryStore
 
     /// <summary>
     /// Replaces the retention policy only when its limit changed: removing a policy stops its running job and erases its run statistics.
-    /// The advisory lock serialises the nodes, which otherwise delete the same job at once.
+    /// The advisory lock serialises the nodes, which otherwise delete the same job at once. No limit: no policy, the archive drops.
     /// </summary>
-    private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int days, CancellationToken ct)
+    private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int? days, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
         const string Unchanged = """
-            SELECT EXISTS (SELECT 1 FROM timescaledb_information.jobs
-            WHERE hypertable_schema = 'wp_history' AND hypertable_name = @table AND proc_name = 'policy_retention'
-              AND (config->>'drop_after')::interval = make_interval(days => @days))
+            SELECT (SELECT (config->>'drop_after')::interval FROM timescaledb_information.jobs
+            WHERE hypertable_schema = 'wp_history' AND hypertable_name = @table AND proc_name = 'policy_retention')
+              IS NOT DISTINCT FROM make_interval(days => @days)
             """;
         await using (var command = new NpgsqlCommand(Unchanged, connection, transaction))
         {
             command.Parameters.AddWithValue("table", table);
-            command.Parameters.AddWithValue("days", days);
+            command.Parameters.Add(new NpgsqlParameter("days", NpgsqlDbType.Integer) { Value = (object?)days ?? DBNull.Value });
             if ((bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!)
             {
                 return;
@@ -392,7 +397,11 @@ internal sealed partial class PostgresHistoryStore
         }
 
         await ExecuteAsync(connection, transaction, $"SELECT remove_retention_policy('wp_history.{table}', if_exists => true)", ct).ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, $"SELECT add_retention_policy('wp_history.{table}', INTERVAL '{days} days')", ct).ConfigureAwait(false);
+        if (days is not null)
+        {
+            await ExecuteAsync(connection, transaction, $"SELECT add_retention_policy('wp_history.{table}', INTERVAL '{days} days')", ct).ConfigureAwait(false);
+        }
+
         await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 

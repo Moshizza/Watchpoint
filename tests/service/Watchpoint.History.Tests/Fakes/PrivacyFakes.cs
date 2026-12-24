@@ -78,7 +78,7 @@ internal sealed class FakePrivacyStore : IHistoryPrivacyStore
             return Task.CompletedTask;
         }
 
-        public Task<HistoryPurgePlan> PlanAsync(DateOnly before, CancellationToken ct) =>
+        public Task<HistoryPurgePlan> PlanAsync(DateOnly before, IReadOnlyDictionary<string, DateOnly> sooner, CancellationToken ct) =>
             Task.FromResult(new HistoryPurgePlan([.. store.Days.Keys.Where(d => d < before).Select(d => new HistoryPurgeDay("events", d))], store.FirstPurge));
 
         public async Task<long> PurgeDayAsync(

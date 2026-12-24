@@ -169,3 +169,38 @@ CREATE TABLE IF NOT EXISTS wp_history.late_days (
   table_name text   NOT NULL,
   day        date   NOT NULL
 );
+
+-- The archive (spec HIS §11). A sealed day gets no rows any more: the writers put them into waiting_<table>. A dropped day stays sealed.
+CREATE TABLE IF NOT EXISTS wp_history.archived_days (
+  table_name text        NOT NULL,
+  day        date        NOT NULL,
+  sealed_at  timestamptz NOT NULL,
+  rows       bigint      NULL,
+  dropped_at timestamptz NULL,
+  PRIMARY KEY (table_name, day)
+);
+
+CREATE TABLE IF NOT EXISTS wp_history.archived_files (
+  table_name text        NOT NULL,
+  day        date        NOT NULL,
+  number     int         NOT NULL,
+  path       text        NOT NULL,
+  rows       bigint      NOT NULL,
+  bytes      bigint      NOT NULL,
+  sha256     text        NOT NULL,
+  written_at timestamptz NOT NULL,
+  PRIMARY KEY (table_name, day, number)
+);
+
+-- The identity of the archive folder; one row.
+CREATE TABLE IF NOT EXISTS wp_history.archive_target (
+  only_one boolean PRIMARY KEY DEFAULT true CHECK (only_one),
+  id       uuid    NOT NULL
+);
+
+-- archive_state: 0 as written, 1 being cleaned of personal data, 2 ready for the archive.
+CREATE TABLE IF NOT EXISTS wp_history.waiting_events (LIKE wp_history.events INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (id, time));
+CREATE TABLE IF NOT EXISTS wp_history.waiting_alarms (LIKE wp_history.alarms INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (id, time));
+CREATE TABLE IF NOT EXISTS wp_history.waiting_alarm_timeline (LIKE wp_history.alarm_timeline INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (record_id, time));
+CREATE TABLE IF NOT EXISTS wp_history.waiting_commands (LIKE wp_history.commands INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (id, time));
+CREATE TABLE IF NOT EXISTS wp_history.waiting_property_changes (LIKE wp_history.property_changes INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (record_id, time));

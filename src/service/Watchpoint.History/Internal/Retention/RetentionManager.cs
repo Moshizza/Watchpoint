@@ -73,7 +73,7 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
             var overrides = await store.GetRetentionOverridesAsync(ct).ConfigureAwait(false);
             var resolved = HistoryRetentionSettings.Resolve(overrides, logger);
             var retentionByTable = resolved.ToTableRetention();
-            var result = await store.ApplyRetentionAsync(retentionByTable, time.GetUtcNow(), ct).ConfigureAwait(false);
+            var result = await store.ApplyRetentionAsync(retentionByTable, time.GetUtcNow(), settings.ArchivePath is not null, ct).ConfigureAwait(false);
             foreach (var (table, chunks) in result.ChunksDropped)
             {
                 if (chunks > 0)
