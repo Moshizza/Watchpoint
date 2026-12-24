@@ -1,10 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
-using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Npgsql;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 
 namespace Watchpoint.IntegrationTests.Host;
 
@@ -42,31 +41,6 @@ internal sealed class HostProcess : IAsyncDisposable
     public string Output => _output.ToString();
 
     public int ExitCode => _process.ExitCode;
-
-    private static readonly object _portLock = new();
-    private static readonly HashSet<int> _issuedPorts = [];
-
-    /// <summary>
-    /// A free loopback port, never handed out twice by this process: the port is released before the caller binds it, so
-    /// without the memory two concurrent callers (a host's Kestrel and another host's NATS) could be given the same one.
-    /// </summary>
-    public static int GetFreePort()
-    {
-        lock (_portLock)
-        {
-            while (true)
-            {
-                using var listener = new TcpListener(IPAddress.Loopback, 0);
-                listener.Start();
-                var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                listener.Stop();
-                if (_issuedPorts.Add(port))
-                {
-                    return port;
-                }
-            }
-        }
-    }
 
     /// <summary>Why a host that stopped is worth reading: its exit code and the last lines it wrote.</summary>
     public string StoppedDescription() => $"the host stopped (exit code {(HasExited ? ExitCode.ToString(CultureInfo.InvariantCulture) : "running")}). Host output:{Environment.NewLine}{Output}";
@@ -145,8 +119,8 @@ internal sealed class HostProcess : IAsyncDisposable
         IReadOnlyDictionary<string, string>? environment = null,
         string? dataDirectory = null)
     {
-        var mainPort = GetFreePort();
-        var managementPort = GetFreePort();
+        var mainPort = TestPorts.Free();
+        var managementPort = TestPorts.Free();
         var tempDir = dataDirectory ?? NewDataDirectory(name);
         var config = new JsonObject
         {
@@ -171,7 +145,7 @@ internal sealed class HostProcess : IAsyncDisposable
         // would collide on it, so each one gets a free port unless the test chose one.
         if (config["Http"] is JsonObject http && http["DesktopSignIn"] is null)
         {
-            http["DesktopSignIn"] = new JsonObject { ["Port"] = GetFreePort() };
+            http["DesktopSignIn"] = new JsonObject { ["Port"] = TestPorts.Free() };
         }
 
         var configPath = Path.Combine(tempDir, "watchpoint.json");
