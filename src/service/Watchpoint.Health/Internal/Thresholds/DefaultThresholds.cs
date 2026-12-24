@@ -37,4 +37,25 @@ internal static class DefaultThresholds
         new(CertificateDaysLeft, ThresholdDirection.Below, 30, 7, TimeSpan.Zero),
         new(BackupAge, ThresholdDirection.Above, 26, 72, TimeSpan.Zero),
     }.ToDictionary(r => r.Metric, StringComparer.Ordinal);
+
+    /// <summary>The unit of the thresholds of each metric that has one, as its collector reads it; the others count.</summary>
+    public static IReadOnlyDictionary<string, string> Units { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [NodeCpu] = "%",
+        [NodeMemory] = "%",
+        [NodeDiskFree] = "%",
+        [NodeDiskFreeGb] = "GB",
+        [ClockOffset] = "s",
+        [DbLatencyP95] = "ms",
+        [DbConnections] = "%",
+        [DbReplicationLag] = "s",
+        [LogStorage] = "%",
+        [LogConsumerLag] = "records",
+        [LogEffectiveRetention] = "s",
+        [PipelineLatencyP95] = "ms",
+        [PipelineBacklog] = "records",
+        [FilesQuota] = "%",
+        [CertificateDaysLeft] = "days",
+        [BackupAge] = "h",
+    };
 }

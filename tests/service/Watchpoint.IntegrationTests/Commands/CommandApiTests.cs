@@ -66,6 +66,10 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var log = await node.ReadLogAsync(Ct);
             log.Count(r => r.Envelope.Kind == CommandRecordKinds.Requested && r.Envelope.Corr.Command?.Value == id).ShouldBe(1);
 
+            // The same key with another content: refused, not answered with the first command.
+            (await PostAsync(alice, "api/v1/commands", new { target = new { deviceId = doors[1].Value }, body.command, body.arguments, body.clientCommandId },
+                HttpStatusCode.Conflict))["code"]!.GetValue<string>().ShouldBe("commands.key_reused");
+
             // A refused request: the error carries the id of the rejected command, recorded in the log.
             var refused = await PostAsync(alice, "api/v1/commands",
                 new { target = new { deviceId = Guid.CreateVersion7() }, command = "openable.open", arguments = new { } }, HttpStatusCode.NotFound);

@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -14,7 +16,9 @@ internal sealed class QuickEdit(
     IConfigObjectTypeRegistry types,
     IConfigurationAuthorizer authorizer,
     IApprovalPolicy approval,
-    IPublishService? publisher) : IQuickEdit
+    IPublishService? publisher,
+    ILogger logger,
+    IConfigAudit? audit = null) : IQuickEdit
 {
     public async Task<Result<QuickEditResult>> ApplyAsync(IReadOnlyList<EntryRequest> entries, UserId actor, string? comment, CancellationToken ct)
     {
@@ -26,10 +30,11 @@ internal sealed class QuickEdit(
                 return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", request.Ref.Type));
             }
 
+            // Whether the permission covers this object is checked with its new content, when the entry is set.
             foreach (var access in new[] { ConfigAccess.Edit, ConfigAccess.Publish })
             {
                 var permission = type.PermissionFor(access);
-                if (!await authorizer.IsAllowedAsync(actor, permission, request.Ref, ct).ConfigureAwait(false))
+                if (!await authorizer.IsAllowedAsync(actor, permission, null, ct).ConfigureAwait(false))
                 {
                     return ConfigurationErrors.Forbidden(permission.Value);
                 }
@@ -58,9 +63,13 @@ internal sealed class QuickEdit(
 
         if (approval.RequiresApproval([.. entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
         {
-            return (await drafts.RequestApprovalAsync(draft, actor, ct).ConfigureAwait(false)).TryGetValue(out var waiting, out var waitError)
-                ? new QuickEditResult(QuickEditStatus.AwaitingApproval, waiting.Id, null, draft.Problems)
-                : waitError;
+            if (!(await drafts.RequestApprovalAsync(draft, actor, ct).ConfigureAwait(false)).TryGetValue(out var waiting, out var waitError))
+            {
+                return waitError;
+            }
+
+            await audit.RecordAsync(logger, ConfigAuditStep.ApprovalRequested, waiting, actor, comment).ConfigureAwait(false);
+            return new QuickEditResult(QuickEditStatus.AwaitingApproval, waiting.Id, null, draft.Problems);
         }
 
         if (publisher is null)

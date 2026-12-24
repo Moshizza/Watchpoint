@@ -11,6 +11,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Notifications.Internal.Adapters;
@@ -197,11 +198,15 @@ internal sealed class SystemEventNotifier(
         {
             ["id"] = period.Id.ToString(),
             ["reason"] = period.Reason,
-            ["scope"] = period.Scope.WholeSite ? "site" : string.Join(", ", (period.Scope.Locations ?? []).Select(l => l.Value)),
-            ["startedBy"] = period.StartedBy.Value.ToString(),
+            [RecipientNames.StartedById] = period.StartedBy.Value, // Names are for the recipient to see or not: RecipientNames puts them in.
             ["startedAt"] = period.StartedAt.ToString("O", CultureInfo.InvariantCulture),
             ["expectedEnd"] = period.ExpectedEnd.ToString("O", CultureInfo.InvariantCulture),
         };
+        if (!period.Scope.WholeSite)
+        {
+            data[RecipientNames.LocationIds] = new JsonArray([.. (period.Scope.Locations ?? []).Select(l => (JsonNode?)JsonValue.Create(l.Value))]);
+        }
+
         if (payload.TryGetValue("minutesLeft", out var minutes))
         {
             data["minutesLeft"] = int.TryParse(Text(minutes), NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) ? m : 0;

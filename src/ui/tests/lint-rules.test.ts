@@ -30,3 +30,23 @@ it.each([
 it('UIC-U-002 a fixture following the conventions has no problems', () => {
   expect(results.get('clean.tsx')).toEqual([]);
 });
+
+it.each([
+  ["export const failed = (q: { status: string }) => q.status === 'error';", 1],
+  ["export const fine = (q: { status: string }) => q.status !== 'error';", 1],
+  ["export const failed = ({ status }: { status: string }) => 'error' === status;", 1],
+  [
+    "export const failed = (q: { status: string }) => { switch (q.status) { case 'error': return 1; default: return 0; } };",
+    1,
+  ],
+  ['export const failed = (q: { isLoadingError: boolean }) => q.isLoadingError;', 1],
+  ["export const failed = (job: { status: string }) => job.status === 'failed';", 0],
+  ["export const failed = (event: { severity: string }) => event.severity === 'error';", 0],
+])('UIO-U-116 the operation package does not test the state of a failed query: %s', async (code, expected) => {
+  const eslint = new ESLint({ cwd: workspaceRoot });
+  // An existing file, for the rules that need its TypeScript project.
+  const filePath = join(workspaceRoot, 'packages', 'operation', 'src', 'shared', 'keptQuery.ts');
+  const [result] = await eslint.lintText(code, { filePath });
+  expect(result?.messages.filter((message) => message.fatal)).toEqual([]);
+  expect(result?.messages.filter((message) => message.ruleId === 'no-restricted-syntax')).toHaveLength(expected);
+});

@@ -1,6 +1,8 @@
 import { observeElementRect, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { usePreferences } from '../shared/preferences.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { useAcknowledge } from './actions.ts';
 import { AlarmRow } from './AlarmRow.tsx';
 import { useAlarms } from './AlarmsContext.tsx';
@@ -171,7 +173,7 @@ function Filters(props: { value: AlarmFilters; onApply(filters: AlarmFilters): v
           <option value="">{t('alarms.filters.anyCategory')}</option>
           {['device', 'health', 'system', 'operator'].map((c) => (
             <option key={c} value={c}>
-              {t(`eventJournal.categories.${c}`)}
+              {t(`eventJournal.category.${c}`)}
             </option>
           ))}
         </select>
@@ -267,6 +269,7 @@ export interface AlarmConsoleProps {
 export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
   const { t } = useAlarmText();
   const { live: all, me, open } = useAlarms();
+  const liveStale = useLiveStale();
   const [filters, setFilters] = useState<AlarmFilters>({});
   const subscription = alarmLiveFilter(filters);
   const filtered = Object.keys(subscription).length > 0;
@@ -398,6 +401,7 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
           </button>
         </div>
       </div>
+      {liveStale ? <StaleNote /> : null}
       {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
       <Filters key={JSON.stringify(filters)} value={filters} onApply={setFilters} />
       <div
