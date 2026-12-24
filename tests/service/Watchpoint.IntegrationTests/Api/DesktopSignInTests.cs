@@ -9,6 +9,7 @@ using Shouldly;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Api;
@@ -26,8 +27,8 @@ public sealed class DesktopSignInTests(PostgresContainerFixture postgres)
     public async Task API_I_026_Enrol_then_sign_in_with_the_workstation_certificate_on_the_mTLS_port()
     {
         await using var db = await postgres.CreateDatabaseAsync(nameof(DesktopSignInTests), Ct);
-        var port = HostProcess.GetFreePort();
-        var desktopPort = HostProcess.GetFreePort();
+        var port = TestPorts.Free();
+        var desktopPort = TestPorts.Free();
         var seed = Path.Combine(Path.GetTempPath(), $"wp-seed-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(seed, """
             { "site": { "name": "Desktop site", "timeZone": "Europe/Paris" }, "locations": [ { "key": "hq", "name": "HQ", "kind": "site" } ], "users": [ { "login": "admin", "password": "Dev-Watchpoint-1!", "administrator": true } ] }
