@@ -581,12 +581,6 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | REG-I-011 | I | Revision persisted across node restart | Node A (no pipeline) applies 2 batches, stops; node B on the same database applies one → `revision.value` = 3, outbox holds revisions 1…3 unsent with context and changes, `created_at` ascending |
 | REG-I-012 | I | Snapshot loads without a pooled connection | `Pooling=false` (every access opens a connection): the start-up load works, and so does a first write on a node not loaded yet (#369) |
 | REG-I-013 | I | A commit during the load is never half read | Load blocked on the servers' table; another node commits a location and its server → both visible or neither, with the matching revision (T1.10c) |
-| REG-I-014 | I | Reads of a user with rights on a part | The visible path, servers (with parents), tags and families only |
-| REG-I-015 | I | Not visible answers like not existing | Locations, servers, devices, children, links → 404 with the same code |
-| REG-I-016 | I | Nothing visible; an empty granted room | Empty lists; the room and the way to it |
-| REG-I-017 | I | Configuration view | Whole lists only with `view=configuration` and a configuration view permission; 403 and 400 otherwise |
-| REG-I-018 | I | Links and their ends | A link with an end outside the rights is not listed |
-| REG-I-019 | I | Every registry read states its rule | The GET routes of the generated API are exactly those with a rule |
 
 ## 15. Tasks
 
@@ -599,5 +593,4 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | T1.07c | §5, §6, §9 (code aligned to the spec), §4 R1 (readiness `siteId`), §12 (health check) | REG-U-001…REG-U-051 adapted, REG-U-053, REG-U-054…REG-U-067 (new members and error codes) |
 | T1.09c | §6 (record size before commit, `IRegistryRecordLimit`), §9 (`bytes`) | REG-U-052, REG-U-068 |
 | T1.10c | §7.1 (start-up load), §12 (not loaded) | REG-U-071, REG-U-072, REG-I-012, REG-I-013 |
-| T1.09d | §11 (reads within the user's rights, configuration view) | REG-I-014…REG-I-019, UIC-U-067 |
 | T1.25i | §11 (`id` filter) | REG-U-073 |
