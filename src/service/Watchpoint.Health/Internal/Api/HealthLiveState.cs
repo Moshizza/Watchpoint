@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Kernel.Text;
@@ -20,18 +21,13 @@ internal sealed record HealthDelta(
     IReadOnlyList<NodeHealth> Nodes,
     IReadOnlyList<HealthItem> Changed,
     IReadOnlyList<string> Removed,
-    IReadOnlyList<Recommendation> Recommendations) : ILiveDeltaItem
+    IReadOnlyList<Recommendation> Recommendations)
 {
     /// <summary>Folds a later delta into this one, for a client that has not read this one yet.</summary>
-    /// <param name="later">The later delta.</param>
+    /// <param name="next">The later delta.</param>
     /// <returns>The combined delta.</returns>
-    public object Merge(object later)
+    public HealthDelta Merge(HealthDelta next)
     {
-        if (later is not HealthDelta next)
-        {
-            return later;
-        }
-
         var changed = Changed.Where(i => !next.Removed.Contains(i.Id) && !next.Changed.Any(n => n.Id == i.Id)).Concat(next.Changed).ToList();
         var removed = Removed.Where(id => !next.Changed.Any(n => n.Id == id)).Union(next.Removed).ToList();
         return next with { Changed = changed, Removed = removed };
@@ -39,25 +35,19 @@ internal sealed record HealthDelta(
 }
 
 /// <summary>Publishes the cluster snapshot every <see cref="Interval"/> as deltas to the <c>health</c> subscribers.</summary>
-internal sealed class HealthLiveState
+internal sealed class HealthLiveState(ILogger<HealthLiveState>? logger = null)
 {
     /// <summary>How often the snapshot is published.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
     private readonly Lock _lock = new();
-    private readonly List<Action<long, HealthDelta>> _observers = [];
-    private HealthSnapshot? _snapshot;
-    private long _sequence;
+    private volatile HealthSnapshot? _snapshot;
 
-    /// <summary>The latest snapshot and its sequence.</summary>
-    /// <returns>The snapshot, or null before the first publication.</returns>
-    public (long Sequence, HealthSnapshot? Snapshot) Current()
-    {
-        lock (_lock)
-        {
-            return (_sequence, _snapshot);
-        }
-    }
+    /// <summary>Gets the deltas, in order.</summary>
+    public LiveFeed<HealthDelta> Feed { get; } = new(HealthTopic.TopicName, logger);
+
+    /// <summary>Gets the latest snapshot, or null before the first publication.</summary>
+    public HealthSnapshot? Current => _snapshot;
 
     /// <summary>Publishes a new snapshot; nothing is sent when nothing changed.</summary>
     /// <param name="snapshot">The snapshot.</param>
@@ -65,49 +55,21 @@ internal sealed class HealthLiveState
     public HealthDelta? Publish(HealthSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        HealthDelta delta;
-        long sequence;
-        Action<long, HealthDelta>[] observers;
         lock (_lock)
         {
             var previous = _snapshot;
             _snapshot = snapshot;
-            delta = Diff(previous, snapshot);
+            var delta = Diff(previous, snapshot);
             if (previous is not null && delta.Changed.Count == 0 && delta.Removed.Count == 0 && previous.Overall == snapshot.Overall
                 && previous.Nodes.SequenceEqual(snapshot.Nodes, NodeComparer.Instance) && SameRecommendations(previous.Recommendations, snapshot.Recommendations))
             {
                 return null;
             }
 
-            sequence = ++_sequence;
-            observers = [.. _observers];
+            // Under the lock: a delta is the difference with the one before it. Publishing only queues.
+            Feed.Publish(delta);
+            return delta;
         }
-
-        foreach (var observer in observers)
-        {
-            observer(sequence, delta);
-        }
-
-        return delta;
-    }
-
-    /// <summary>Adds an observer of the deltas.</summary>
-    /// <param name="observer">The observer.</param>
-    /// <returns>Disposing it stops the observation.</returns>
-    public IDisposable Observe(Action<long, HealthDelta> observer)
-    {
-        lock (_lock)
-        {
-            _observers.Add(observer);
-        }
-
-        return new Observation(() =>
-        {
-            lock (_lock)
-            {
-                _observers.Remove(observer);
-            }
-        });
     }
 
     internal static HealthDelta Diff(HealthSnapshot? previous, HealthSnapshot current)
@@ -139,10 +101,5 @@ internal sealed class HealthLiveState
             x is not null && y is not null && x.NodeId == y.NodeId && x.Name == y.Name && x.Status == y.Status && x.Roles.SequenceEqual(y.Roles);
 
         public int GetHashCode(NodeHealth obj) => obj.NodeId.GetHashCode();
-    }
-
-    private sealed class Observation(Action dispose) : IDisposable
-    {
-        public void Dispose() => dispose();
     }
 }

@@ -115,7 +115,8 @@ public interface IClusterMembership
   to the `QuorumMonitor`. As built: isolation drops every held lease (their work stops), the readiness check
   `cluster` turns Degraded (reason `noQuorum`), and the API refuses mutating requests with `cluster.no_quorum`
   (503) through `IApiWriteGate` (API §4); every response then carries `Wp-Read-Only: cluster.no_quorum`, which
-  clients show as the banner. Reads and sign-in stay up.
+  clients show as the banner. Reads and sign-in stay up, also the reads of the operation side that are sent with POST
+  (`.OperationRead()`, API §5.1). A node that cannot reach the database has its own rule (IDN §6.2).
 - **Start of a node** (T9.02e, CLU-U-085…088): a node that had no acknowledged write yet has no quorum after
   `QuorumLossTimeout` either (same health, same refusals, state still `Joining`), but it lost nothing: it logs 3507 once
   instead of 3502, and its first quorum is not logged as regained (3503).

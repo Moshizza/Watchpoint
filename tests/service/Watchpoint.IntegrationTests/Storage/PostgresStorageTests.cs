@@ -4,6 +4,7 @@ using Shouldly;
 using Testcontainers.PostgreSql;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Storage;
@@ -87,7 +88,7 @@ public sealed class PostgresStorageTests(PostgresContainerFixture postgres)
     public async Task STO_I_005_Health_check_unhealthy_when_database_stops()
     {
         DockerAvailability.Ensure(new ContainerFixtureOptions());
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var container = new PostgreSqlBuilder(ContainerImages.TimescaleDb).WithPortBinding(port, 5432).Build();
         await container.StartAsync(Ct);
         await using var node = new StorageNode(container.GetConnectionString());
@@ -138,13 +139,6 @@ public sealed class PostgresStorageTests(PostgresContainerFixture postgres)
         }
 
         status.ShouldBe(expected, $"within {timeout}");
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static async Task<T> ScalarAsync<T>(string connectionString, string sql, string? parameter = null)

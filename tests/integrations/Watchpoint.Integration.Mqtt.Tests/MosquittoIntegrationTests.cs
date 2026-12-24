@@ -139,6 +139,7 @@ public sealed class MosquittoIntegrationTests : IClassFixture<MosquittoFixture>
             host = _fixture.Host,
             port = _fixture.PlainPort,
             allowPlain = true,
+            tls = new { enabled = false },
             clientId = clientId,
             cleanSession = false,
             protocolVersion = "5.0",
@@ -277,6 +278,7 @@ public sealed class MosquittoIntegrationTests : IClassFixture<MosquittoFixture>
             host = _fixture.Host,
             port = _fixture.PlainPort,
             allowPlain = true,
+            tls = new { enabled = false },
             protocolVersion = "3.1.1",
             cleanSession = true,
             mappings = new object[]
@@ -355,6 +357,7 @@ public sealed class MosquittoIntegrationTests : IClassFixture<MosquittoFixture>
             host = _fixture.Host,
             port = _fixture.PlainPort,
             allowPlain = true,
+            tls = new { enabled = false },
             protocolVersion = "5.0",
             cleanSession = true,
             maxMessagesPerSecond = 50000,

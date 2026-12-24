@@ -1,10 +1,18 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Health.Contracts;
+using Watchpoint.Host.Nats;
 using Watchpoint.Hosting;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Scheduling.Contracts;
+using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -25,7 +33,17 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
+        var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
+        var bundled = node.Nats.Mode == NatsMode.Bundled;
+        services.AddSingleton<IEventLogHealthSource>(sp => new EventLogSource(sp.GetRequiredService<IEventLogStatistics>(), snapshotInterval,
+            () => bundled ? sp.GetService<NatsProcessSpecFactory>()?.MaxFileStoreBytes : null));
+        services.AddSingleton<IPipelineHealthSource>(sp => new PipelineSource(sp.GetRequiredService<IPipelineStatistics>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ISecurityHealthSource>(sp => new SecuritySource(
+            () => Program.ServerCertificate(node, sp), () => sp.GetRequiredService<ISiteCertificateService>().GetCaCertificate(),
+            sp.GetRequiredService<IIdentityProviderStore>().ListAsync, sp.GetRequiredService<IAuditStatistics>(),
+            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
         services.AddStartupTask<HealthStartupTask>();
@@ -107,6 +125,132 @@ public sealed class HealthModule : IWatchpointModule
                 .Select(c => new QuotaUsageSample(Camel(c.Quota.ToString()), (long)Math.Ceiling(c.Used), (long)c.Limit!.Value))
                 .ToList();
             return new LicenceSample(state, graceUntil == default ? null : graceUntil, quotas);
+        }
+    }
+
+    /// <summary>The objects whose calendar does not exist (spec SCH §8) as the configuration collector reads them.</summary>
+    internal sealed class CalendarSource(ICalendarFaults? faults) : ICalendarHealthSource
+    {
+        public async ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct)
+        {
+            var found = faults is null ? [] : await faults.FindAsync(ct).ConfigureAwait(false);
+            int Count(string module) => found.Where(f => f.Kind.StartsWith(module, StringComparison.Ordinal)).DistinctBy(f => (f.Kind, f.Id)).Count();
+            return new CalendarFaultsSample([.. found.Select(f => f.Calendar).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                Count("alarms."), Count("rights."));
+        }
+    }
+
+    /// <summary>The event log (spec PIP §5.1) as the event log collector reads it.</summary>
+    internal sealed class EventLogSource(IEventLogStatistics statistics, TimeSpan snapshotInterval, Func<long?> bundledStoreLimit) : IEventLogHealthSource
+    {
+        public async ValueTask<EventLogSample?> SampleAsync(CancellationToken ct)
+        {
+            if (await statistics.ReadAsync(ct).ConfigureAwait(false) is not { } s)
+            {
+                return null;
+            }
+
+            // An account without a limit of its own is bounded by the bundled server's store; with copies on several
+            // servers the usage cannot be held against one server's limit, so it stays unknown.
+            var max = s.StorageMaxBytes ?? (s.MembersTotal == 1 ? bundledStoreLimit() : null);
+            return new EventLogSample(s.MembersUp, s.MembersTotal, s.StorageUsedBytes, max,
+                [.. s.Consumers.Select(c => new ConsumerLagSample(c.Consumer, c.Lag))],
+                s.ReservedBytes, s.IngestBytesPerSecond, s.Retention, snapshotInterval, s.AtFloor);
+        }
+    }
+
+    /// <summary>The pipeline counters of this node as rates since the last snapshot.</summary>
+    internal sealed class PipelineSource(IPipelineStatistics statistics, TimeProvider time) : IPipelineHealthSource
+    {
+        private (long At, long Observations, long Coalesced)? _last;
+
+        public PipelineSample Sample()
+        {
+            var s = statistics.Read();
+            var now = time.GetTimestamp();
+            var (rate, coalesced) = _last is { } last && time.GetElapsedTime(last.At, now) is { TotalSeconds: > 0 } span
+                ? ((s.Observations - last.Observations) / span.TotalSeconds, s.Coalesced - last.Coalesced)
+                : (0, 0);
+            _last = (now, s.Observations, s.Coalesced);
+            // The quota of a connection coalesces and holds back; it drops nothing.
+            return new PipelineSample(rate, s.LatencyP95Ms, s.Backlog, coalesced, null, s.SideEffectQueues);
+        }
+    }
+
+    /// <summary>
+    /// The certificates, the audit chain and the refused sign-ins. The CA certificates of the directories are read every five
+    /// minutes. A pinned key has no expiry date to watch.
+    /// </summary>
+    internal sealed class SecuritySource(
+        Func<X509Certificate2> server,
+        Func<X509Certificate2> ca,
+        Func<CancellationToken, Task<IReadOnlyList<IdentityProvider>>> providers,
+        IAuditStatistics audit,
+        IIdentityStatistics identity,
+        TimeProvider time) : ISecurityHealthSource
+    {
+        private static readonly TimeSpan _refresh = TimeSpan.FromMinutes(5);
+        private IReadOnlyList<CertificateSample>? _directories;
+        private long _readAt;
+
+        public async ValueTask<SecuritySample> SampleAsync(CancellationToken ct)
+        {
+            if (_directories is null || time.GetElapsedTime(_readAt) >= _refresh)
+            {
+                try
+                {
+                    _directories = [.. (await providers(ct).ConfigureAwait(false)).SelectMany(Directory)];
+                    _readAt = time.GetTimestamp();
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    // The database is its own health item; what was read last still counts.
+                }
+            }
+
+            return new SecuritySample(
+                [Read("node", server, ofNode: true), Read("ca", ca, ofNode: false), .. _directories ?? [new CertificateSample("ldap", "?", null)]],
+                audit.ChainValid, identity.FailedSignInsLastHour());
+        }
+
+        private static CertificateSample Read(string name, Func<X509Certificate2> certificate, bool ofNode)
+        {
+            try
+            {
+                var found = certificate();
+                return new CertificateSample(name, found.Subject, found.NotAfter.ToUniversalTime(), ofNode);
+            }
+            catch (Exception e) when (e is CryptographicException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return new CertificateSample(name, "?", null, ofNode);
+            }
+        }
+
+        /// <summary>The CA certificate of a directory that expires first: the chain must end in one of them.</summary>
+        private static IEnumerable<CertificateSample> Directory(IdentityProvider provider)
+        {
+            if (!provider.Enabled || provider.Ldap?.CaCertificatePem is not { Length: > 0 } pem)
+            {
+                yield break;
+            }
+
+            var roots = new X509Certificate2Collection();
+            try
+            {
+                roots.ImportFromPem(pem);
+            }
+            catch (CryptographicException)
+            {
+                roots.Clear();
+            }
+
+            var first = roots.OrderBy(c => c.NotAfter).FirstOrDefault();
+            yield return new CertificateSample($"ldap.{provider.Id:N}", first?.Subject ?? "?", first?.NotAfter.ToUniversalTime(),
+                Title: $"LDAP CA {provider.Name}");
+            foreach (var certificate in roots)
+            {
+                certificate.Dispose();
+            }
         }
     }
 

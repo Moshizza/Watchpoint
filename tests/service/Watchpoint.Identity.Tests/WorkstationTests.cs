@@ -287,8 +287,8 @@ public sealed partial class WorkstationTests : IAsyncLifetime
         (await _service.ListAsync(Ct)).Single(w => w.Id == other.WorkstationId).RevokedAt.ShouldBeNull();
         await RefusedAsync(certificate);
         (await _service.AuthenticateAsync(otherCertificate, null, Ct)).IsSuccess.ShouldBeTrue();
-        _harness.SessionRegistry.Get(onIt.Tokens.Session).Value.RevokedAt.ShouldNotBeNull();
-        _harness.SessionRegistry.Get(elsewhere.Tokens.Session).Value.RevokedAt.ShouldBeNull();
+        (await _harness.SessionRegistry.GetAsync(onIt.Tokens.Session, Ct)).Value.RevokedAt.ShouldNotBeNull();
+        (await _harness.SessionRegistry.GetAsync(elsewhere.Tokens.Session, Ct)).Value.RevokedAt.ShouldBeNull();
 
         var audited = _harness.Audit.Of("identity.workstationRevoked").ShouldHaveSingleItem();
         audited.Severity.ShouldBe(IdentityAuditSeverity.Sensitive);

@@ -2,6 +2,7 @@ import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useErrorText, usePermissions } from '@watchpoint/operation';
 import type { ReactNode } from 'react';
+import { ObjectUsers, usersInTheWay } from './ObjectUsers.tsx';
 import { sectionOf } from './routes.ts';
 
 /** A failure shown inside the page, translated through `errors.<code>`: a 403 never crashes the editor (UIF §4). */
@@ -12,6 +13,9 @@ export function PageError(props: { error: unknown }) {
   return (
     <div role="alert" data-testid={forbidden ? 'config-forbidden' : 'config-error'} className="text-wp-state-alarm-fg">
       <p>{text.title}</p>
+      {usersInTheWay(props.error).map((args, index) => (
+        <ObjectUsers key={index} args={args} />
+      ))}
       {text.traceId === undefined ? null : <p className="text-xs opacity-70">{text.traceId}</p>}
     </div>
   );
@@ -25,6 +29,8 @@ export function ConfigPage(props: {
   path: string;
   title: string;
   error?: unknown;
+  /** The right to see the page's live data was lost while it was open (API §8.6): the page shows that instead. */
+  accessEnded?: boolean;
   toolbar?: ReactNode;
   children?: ReactNode;
 }) {
@@ -41,6 +47,10 @@ export function ConfigPage(props: {
       {denied ? (
         <p role="alert" data-testid="config-forbidden">
           {t('config.forbidden')}
+        </p>
+      ) : props.accessEnded === true ? (
+        <p role="alert" data-testid="config-access-ended" className="text-wp-state-alarm-fg">
+          {t('config.accessEnded')}
         </p>
       ) : props.error !== undefined && props.error !== null ? (
         <PageError error={props.error} />

@@ -89,12 +89,24 @@ internal sealed class RequestLoggingMiddleware(RequestDelegate next, ILogger<Req
     }
 }
 
-/// <summary>Request body limit (API §4.1): a declared <c>Content-Length</c> above the limit answers 413 before the endpoint runs.</summary>
-internal sealed class BodyLimitMiddleware(RequestDelegate next, IOptions<ApiOptions> options)
+/// <summary>
+/// Request body limit (API §4.1): a declared <c>Content-Length</c> above the limit answers 413 before the endpoint runs.
+/// A caller who is not signed in, or an endpoint open to all, gets the small limit: bodies are read before permissions are checked.
+/// </summary>
+internal sealed class BodyLimitMiddleware(RequestDelegate next, IOptions<ApiOptions> options, ILogger<BodyLimitMiddleware> logger, TimeProvider time)
 {
+    private long _lastLogged = long.MinValue;
+
     public async Task InvokeAsync(HttpContext context)
     {
-        var max = context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize ?? options.Value.MaxBodyBytes;
+        var endpoint = context.GetEndpoint();
+        var max = endpoint?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize ?? options.Value.MaxBodyBytes;
+        var open = endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null || context.Features.Get<ICurrentUser>() is not { IsAuthenticated: true };
+        if (open)
+        {
+            max = Math.Min(max, ApiConventions.UnauthenticatedBodyLimit(endpoint));
+        }
+
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
         {
             feature.MaxRequestBodySize = max;
@@ -102,11 +114,36 @@ internal sealed class BodyLimitMiddleware(RequestDelegate next, IOptions<ApiOpti
 
         if (context.Request.ContentLength is { } length && length > max)
         {
+            if (open)
+            {
+                LogRefused(max, context);
+            }
+
             await ProblemDetailsWriter.WriteAsync(context, ApiErrors.RequestTooLarge(max)).ConfigureAwait(false);
             return;
         }
 
-        await next(context).ConfigureAwait(false);
+        try
+        {
+            await next(context).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException ex) when (open && ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            // A body without a declared length ran over the limit while it was read.
+            LogRefused(max, context);
+            throw;
+        }
+    }
+
+    // Once a minute: anyone who reaches the port can cause it.
+    private void LogRefused(long max, HttpContext context)
+    {
+        var now = time.GetUtcNow().Ticks;
+        var last = Interlocked.Read(ref _lastLogged);
+        if ((last == long.MinValue || now - last >= TimeSpan.TicksPerMinute) && Interlocked.CompareExchange(ref _lastLogged, now, last) == last)
+        {
+            ApiLog.UnauthenticatedBodyTooLarge(logger, max, ExceptionHandlerMiddleware.RouteOf(context));
+        }
     }
 }
 

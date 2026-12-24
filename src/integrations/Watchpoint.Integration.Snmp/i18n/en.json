@@ -139,6 +139,7 @@
             "pollsSkipped": "Polls skipped",
             "trapPort": "Trap port",
             "trapsReceived": "Traps received",
+            "informsForgotten": "Informs forgotten (too many at once)",
             "trapsUnknownSource": "Traps from unknown sources",
             "actions": {
               "get": "Get objects",

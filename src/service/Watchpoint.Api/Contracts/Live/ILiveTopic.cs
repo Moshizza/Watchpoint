@@ -13,6 +13,13 @@ public interface ILiveTopic
     /// <summary>Gets the permission a subscriber needs, <see langword="null"/> when authentication is enough.</summary>
     PermissionCode? Permission { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the topic itself narrows what it sends to the subscriber's rights, and empties it when
+    /// they are gone. Otherwise the hub ends a subscription whose user no longer holds <see cref="Permission"/>, with
+    /// <c>Resync("common.forbidden")</c> and nothing after it (spec API §8.6).
+    /// </summary>
+    bool FiltersByRights => false;
+
     /// <summary>Gets a value indicating whether deltas keyed by item id can replace pending ones (<see cref="ILiveDeltaItem"/>).</summary>
     bool Coalescable { get; }
 
@@ -24,6 +31,12 @@ public interface ILiveTopic
     /// node cannot confirm the sessions (API §4, IDN §6.2), so <see langword="true"/> is never for configuration or administration.
     /// </summary>
     bool OperationRead => false;
+
+    /// <summary>
+    /// Gets the type of every item the topic sends, in snapshots and deltas (for a <see cref="ILiveDeltaBatch"/>, the
+    /// types of its items). Each one has a MessagePack form (spec API §8.3); the hub refuses a type that is not listed.
+    /// </summary>
+    IReadOnlyList<Type> ItemTypes { get; }
 
     /// <summary>Creates a subscription; nothing is sent before <see cref="ILiveSubscription.StartAsync"/>.</summary>
     /// <param name="user">The subscriber.</param>

@@ -4,8 +4,10 @@
   code   everything except the scanners; false only when every changed file is documentation
   specs  documentation-only, but it touches a specification that the architecture tests read (TST §6, ARCH-9…ARCH-11)
   e2e    the product, the harness or the build changed
+  quick  the pull request is a draft: the jobs of ci_ok.FULL_ONLY wait until it is ready for review. The other lines still say
+         what the pull request needs, so ci-ok is red as long as a needed job has not run
 
-Usage: changes.py EVENT_NAME. A pull request's checkout is the merge commit, so its changes are HEAD^1..HEAD. Any
+Usage: changes.py EVENT_NAME [DRAFT], DRAFT is "true" for a draft pull request. A pull request's checkout is the merge commit, so its changes are HEAD^1..HEAD. Any
 other event runs everything: a push to main may replace a queued run whose changes were never tested.
 """
 
@@ -21,26 +23,29 @@ E2E = re.compile(
     r"|(Directory\.(Build|Packages)\.props|global\.json|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc)$)")
 
 
-def decide(event, files):
+def decide(event, files, draft=False):
+    quick = draft and event == "pull_request"
     if event != "pull_request" or not files:
-        return {"code": True, "specs": False, "e2e": True}
+        return {"code": True, "specs": False, "e2e": True, "quick": quick}
     code = not all(DOCUMENTATION.match(f) for f in files)
     return {
         "code": code,
         "specs": not code and any(SPECS.match(f) for f in files),
         "e2e": any(E2E.match(f) for f in files),
+        "quick": quick,
     }
 
 
 def main():
     event = sys.argv[1]
+    draft = sys.argv[2:] == ["true"]
     files = []
     if event == "pull_request":
         # --no-renames: a file moved out of src/ counts as a change under src/.
         output = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], check=True, capture_output=True, text=True).stdout
         files = [f for f in output.split("\0") if f]
-    for name, value in decide(event, files).items():
+    for name, value in decide(event, files, draft).items():
         print(f"{name}={str(value).lower()}")
 
 

@@ -377,6 +377,37 @@ describe('audit', () => {
   const auditRequests = (h: Awaited<ReturnType<typeof render>>) =>
     h.server.requests.filter((r) => r.method === 'GET' && r.url.pathname === '/api/v1/audit');
 
+  it('UIF-U-126 the audit log sorts by time on the server; the other columns have no sorting', async () => {
+    const h = await render();
+    const grid = await screen.findByTestId('audit-grid');
+    await within(grid).findByText('Rights changed');
+    const user = userEvent.setup();
+    expect(auditRequests(h)[0]?.url.searchParams.has('sort')).toBe(false);
+    // The time is the one sortable column.
+    const headers = within(grid).getAllByRole('columnheader');
+    expect(headers.map((header) => within(header).queryByRole('button') !== null)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    const time = within(headers[0] as HTMLElement).getByRole('button');
+    for (const sort of ['asc', 'desc']) {
+      await user.click(time);
+      await waitFor(() => {
+        expect(auditRequests(h).at(-1)?.url.searchParams.get('sort')).toBe(sort);
+      });
+    }
+    // The export is in the order shown.
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => {
+      const exported = h.server.requests.find((r) => r.url.pathname === '/api/v1/audit/export');
+      expect(exported?.url.searchParams.get('sort')).toBe('desc');
+    });
+  });
+
   it('UIF-U-118 audit viewer filters → query params; detail drawer; diff rendering', async () => {
     const h = await render();
     const grid = await screen.findByTestId('audit-grid');

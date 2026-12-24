@@ -1,7 +1,6 @@
-import type { ColumnDef } from '@tanstack/react-table';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid } from '@watchpoint/ui';
+import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useLocationPaths, useNameText } from '../registry/queries.ts';
@@ -23,14 +22,15 @@ export function ConnectionsPage() {
   const nameText = useNameText();
   const paths = useLocationPaths();
   const connections = useConnections();
-  const live = useLiveConnections();
+  const { statuses: live, accessEnded } = useLiveConnections();
   const edit = usePermission('config.integrations.edit');
   const rows = useMemo(
     () => [...(connections.data ?? [])].sort((a, b) => nameText(a.name).localeCompare(nameText(b.name), culture)),
+    // New rows when a column's value can change, so that a sorted grid orders them again.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `nameText` follows the culture
-    [connections.data, culture],
+    [connections.data, culture, live, paths, texts],
   );
-  const columns = useMemo<ColumnDef<ConnectionRecord, unknown>[]>(
+  const columns = useMemo<DataGridColumn<ConnectionRecord>[]>(
     () => [
       {
         id: 'name',
@@ -51,7 +51,8 @@ export function ConnectionsPage() {
       },
       {
         id: 'state',
-        accessorFn: (connection) => statusOf(connection, live.get(connection.id)).state,
+        accessorFn: (connection) =>
+          t(`config.integrations.states.${statusOf(connection, live.get(connection.id)).state}`),
         header: t('config.integrations.status.state'),
         cell: ({ row }) => (
           <ConnectionStateMark
@@ -74,7 +75,7 @@ export function ConnectionsPage() {
       },
       {
         id: 'package',
-        accessorFn: (connection) => connection.packageId,
+        accessorFn: (connection) => `${texts.packageName(connection.packageId)} ${connection.packageVersion}`,
         header: t('config.integrations.connections.package'),
         cell: ({ row }) =>
           t('config.integrations.packages.nameAndVersion', {
@@ -91,6 +92,7 @@ export function ConnectionsPage() {
       path="/config/integrations"
       title={t('config.integrations.connections.title')}
       error={connections.error}
+      accessEnded={accessEnded}
       toolbar={
         edit.allowed ? (
           <TabLink to="/config/integrations/new" className={primaryButtonClass}>
@@ -103,6 +105,7 @@ export function ConnectionsPage() {
       <DataGrid
         data={rows}
         columns={columns}
+        sortRows
         isLoading={connections.isLoading}
         getRowId={(connection) => connection.id}
       />

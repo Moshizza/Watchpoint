@@ -118,6 +118,8 @@ public static class AlarmsModule
         services.TryAddSingleton<TemplateStates>();
         services.TryAddSingleton<TemplateInstaller>();
         services.AddSingleton<IHostedService, TemplateInstallTrigger>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider, Internal.Rules.RuleCalendars>());
+        services.AddSingleton<IHostedService, RuleCalendarTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
 
         // Configuration (CFG §4, §7.1): the alarms.* object types (registered at load, when the configuration module is installed) and their applier.
@@ -138,7 +140,7 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
-            sp.GetService<IAlarmViewerDirectory>()));
+            sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
         // Built with the runtime, i.e. by the pipeline (the runtime is its subscriber): the handlers (CMD) and the partitions (the

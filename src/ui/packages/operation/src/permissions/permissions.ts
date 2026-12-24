@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 /** Permission codes the operation screens gate on (the server's own constants, EVT §10 and CMD §9). */
 export const operationPermissions = {
   commandsViewAll: 'commands.viewAll',
+  eventsView: 'operate.events.view',
   eventsExport: 'operate.events.export',
   notesCreate: 'operate.notes.create',
   personalDataView: 'operate.personalData.view',

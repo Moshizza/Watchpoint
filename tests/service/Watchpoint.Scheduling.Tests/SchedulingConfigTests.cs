@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NodaTime;
 using Shouldly;
@@ -8,9 +9,12 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Scheduling.Contracts;
+using Watchpoint.Scheduling.Internal;
 using Watchpoint.Scheduling.Internal.Configuration;
 using Watchpoint.Scheduling.Internal.Storage;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Logging;
 using Xunit;
 
 namespace Watchpoint.Scheduling.Tests;
@@ -25,12 +29,13 @@ public sealed class SchedulingConfigTests : IDisposable
     private static readonly CalendarId _night = CalendarId.From(Guid.Parse("0c000000-0000-7000-8000-000000000002"));
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly References _references = new("Alarms");
+    private readonly FakeReferences _references = new();
     private readonly CalendarService _calendars = new(NullLogger<CalendarService>.Instance);
     private readonly List<string> _changed = [];
     private readonly Contexts _contexts;
     private readonly EfCalendarStore _store;
     private readonly SchedulingConfigDocuments _documents;
+    private readonly CalendarUses _uses;
     private readonly SchedulingConfigApplier _applier;
 
     public SchedulingConfigTests()
@@ -38,8 +43,9 @@ public sealed class SchedulingConfigTests : IDisposable
         _connection.Open();
         _contexts = new Contexts(_connection, TestTime.CreateProvider());
         _store = new EfCalendarStore(_contexts);
-        _documents = new SchedulingConfigDocuments(_calendars, [_references, new References("Rights"), new References("Notifications")]);
-        _applier = new SchedulingConfigApplier(_calendars, _documents, _store);
+        _uses = new CalendarUses(_calendars, () => [_references], NullLogger<CalendarUses>.Instance);
+        _documents = new SchedulingConfigDocuments(_calendars, _uses);
+        _applier = new SchedulingConfigApplier(_calendars, _documents, _store, _uses);
         _calendars.Changed += (_, e) => _changed.Add(e.CalendarKey);
     }
 
@@ -107,7 +113,7 @@ public sealed class SchedulingConfigTests : IDisposable
     }
 
     [Fact]
-    public async Task CFG_U_081_A_key_is_unique_and_a_calendar_in_use_is_neither_deleted_nor_renamed()
+    public async Task CFG_U_081_SCH_U_029_A_key_is_unique_and_a_calendar_in_use_is_neither_deleted_nor_renamed()
     {
         await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
         var sameKey = Entry(_night, EntryOperation.Create, OfficeJson());
@@ -124,26 +130,188 @@ public sealed class SchedulingConfigTests : IDisposable
 
         (await _documents.ValidateAsync(rename, live, Ct)).ShouldBeEmpty();
         (await _documents.ValidateAsync(delete, live, Ct)).ShouldBeEmpty();
-        _references.Users[_office] = ["alarm rule door.forced"];
-        (await _documents.ValidateAsync(rename, live, Ct)).Single().Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
-        (await _documents.ValidateAsync(delete, live, Ct)).Single().Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
+        var rule = Guid.CreateVersion7();
+        _references.Live.Add(FakeReferences.Rule("office", rule, "Forced door"));
+        var used = (await _documents.ValidateAsync(rename, live, Ct)).Single();
+        used.Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
+        used.Path.ShouldBe("/key");
+        (await _documents.ValidateAsync(delete, live, Ct)).Single().Args["count"].ShouldBe(1);
         (await _documents.ValidateAsync(Entry(_office, EntryOperation.Update, OfficeJson(), 1), live, Ct)).ShouldBeEmpty("editing it without renaming it is allowed");
 
-        // A module that uses calendars but cannot say which: a warning names it.
-        var unsure = new SchedulingConfigDocuments(_calendars, [new References("Alarms")]);
-        foreach (var entry in new[] { delete, rename })
-        {
-            var warning = (await unsure.ValidateAsync(entry, live, Ct)).Single();
-            warning.Severity.ShouldBe(ProblemSeverity.Warning);
-            warning.Code.ShouldBe(SchedulingErrors.CalendarReferencesUnknownCode);
-            warning.Args["modules"].ShouldBe("Rights, Notifications");
-        }
+        // The draft itself takes the last user away, lets it use another calendar, or adds one.
+        View With(params DraftEntry[] entries) => new() { [office] = live[office], Entries = entries };
+        (await _documents.ValidateAsync(delete, With(delete, RuleEntry(rule, EntryOperation.Delete)), Ct)).ShouldBeEmpty();
+        (await _documents.ValidateAsync(delete, With(delete, RuleEntry(rule, EntryOperation.Update, "night")), Ct)).ShouldBeEmpty();
+        (await _documents.ValidateAsync(delete, With(delete, RuleEntry(rule, EntryOperation.Update, "office")), Ct)).Single().Args["count"].ShouldBe(1);
+        (await _documents.ValidateAsync(delete, With(delete, RuleEntry(rule, EntryOperation.Delete), RuleEntry(Guid.CreateVersion7(), EntryOperation.Create, "office")), Ct))
+            .Single().Args["count"].ShouldBe(1);
 
         // The applier refuses what a draft could not see.
         (await RefusedAsync(delete)).ShouldBe(SchedulingErrors.CalendarInUseCode);
         (await RefusedAsync(rename)).ShouldBe(SchedulingErrors.CalendarInUseCode);
         (await RefusedAsync(Entry(_night, EntryOperation.Create, OfficeJson("twice")), Entry(CalendarId.New(), EntryOperation.Create, OfficeJson("twice"))))
             .ShouldBe(SchedulingErrors.CalendarKeyTakenCode);
+
+        // It sees what the other modules publish with it.
+        await PublishAsync(delete, RuleEntry(rule, EntryOperation.Delete));
+        _calendars.Get("office").IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task SCH_U_032_A_deletion_and_a_new_use_of_a_calendar_never_both_succeed()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+        var delete = Entry(_office, EntryOperation.Delete, null, 1);
+        var usage = _uses;
+
+        // The use comes first: it is refused while the rule is being saved, and after it by the rule.
+        var saving = usage.Begin(["office"], []).Value;
+        (await RefusedAsync(delete)).ShouldBe(SchedulingErrors.CalendarInUseCode);
+        _references.Live.Add(FakeReferences.Rule("office", Guid.CreateVersion7(), "Forced door"));
+        saving.Dispose();
+        saving.Dispose();
+        (await RefusedAsync(delete)).ShouldBe(SchedulingErrors.CalendarInUseCode);
+        _references.Live.Clear();
+
+        // The deletion comes first: nobody starts to use the calendar from the prepare on, whether it succeeds...
+        var context = Context();
+        await using (var transaction = await _connection.BeginTransactionAsync(Ct))
+        {
+            (await _applier.PrepareApplyAsync([delete], _connection, transaction, context, Ct)).IsSuccess.ShouldBeTrue();
+            usage.Begin(["office"], []).Error.Code.Value.ShouldBe(SchedulingErrors.CalendarNotFoundCode);
+            await transaction.RollbackAsync(Ct);
+        }
+
+        // ...or is given up, which gives the calendar back.
+        await _applier.AbortApplyAsync(context, Ct);
+        usage.Begin(["office"], []).Value.Dispose();
+        await PublishAsync(delete);
+        usage.Begin(["office"], []).Error.Args["calendar"].ShouldBe("office");
+
+        // A calendar and its first user may come in one publish; a refused deletion holds nothing back.
+        usage.Begin(["office"], [Entry(_night, EntryOperation.Create, OfficeJson())]).Value.Dispose();
+        await PublishAsync(Entry(_night, EntryOperation.Create, OfficeJson()));
+        usage.Exists("office", []).ShouldBeTrue();
+        usage.Exists("office", [Entry(_night, EntryOperation.Delete, null, 1)]).ShouldBeFalse();
+        usage.Exists("office", [Entry(_night, EntryOperation.Update, OfficeJson("late"), 1)]).ShouldBeFalse();
+        usage.Exists("late", [Entry(_night, EntryOperation.Update, OfficeJson("late"), 1)]).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SCH_U_032_Many_deletions_and_uses_at_once()
+    {
+        for (var round = 0; round < 200; round++)
+        {
+            _references.Live.Clear();
+            _calendars.Upsert(Office()).IsSuccess.ShouldBeTrue();
+            using var start = new Barrier(2);
+            var use = Task.Run(() =>
+            {
+                start.SignalAndWait(Ct);
+                if (!((ICalendarUsage)_uses).Begin(["office"], []).TryGetValue(out var lease, out _))
+                {
+                    return false;
+                }
+
+                using (lease)
+                {
+                    _references.Live.Add(FakeReferences.Rule("office", Guid.CreateVersion7(), "Forced door"));
+                }
+
+                return true;
+            }, Ct);
+            var delete = Task.Run(async () =>
+            {
+                start.SignalAndWait(Ct);
+                if (!(await _uses.CloseAsync(["office"], [], Ct)).TryGetValue(out var lease, out _))
+                {
+                    return false;
+                }
+
+                _calendars.ApplyCommitted(new SchedulingWrite([], [], [], [_office]));
+                lease.Dispose();
+                return true;
+            }, Ct);
+
+            // Both are awaited, so that no deletion runs on into the next round.
+            var succeeded = await Task.WhenAll(use, delete);
+            succeeded.Count(s => s).ShouldBe(1, "round " + round);
+        }
+    }
+
+    [Fact]
+    public async Task SCH_U_032_A_calendar_stays_closed_until_the_last_of_two_deletions_lets_go()
+    {
+        // A publish gives up after the next one has prepared: its abort must not open the calendar that the next one deletes.
+        _calendars.Upsert(Office()).IsSuccess.ShouldBeTrue();
+        var first = (await _uses.CloseAsync(["office"], [], Ct)).Value;
+        var second = (await _uses.CloseAsync(["office"], [], Ct)).Value;
+
+        first.Dispose();
+        first.Dispose();
+        ((ICalendarUsage)_uses).Begin(["office"], []).IsSuccess.ShouldBeFalse();
+
+        second.Dispose();
+        ((ICalendarUsage)_uses).Begin(["office"], []).Value.Dispose();
+    }
+
+    [Fact]
+    public async Task SCH_U_035_Writers_at_once_never_leave_half_a_calendar()
+    {
+        for (var round = 0; round < 5_000; round++)
+        {
+            _calendars.Upsert(Office()).IsSuccess.ShouldBeTrue();
+            using var start = new Barrier(2);
+            void Together(Action write)
+            {
+                start.SignalAndWait(Ct);
+                write();
+            }
+
+            await Task.WhenAll(
+                Task.Run(() => Together(() => _calendars.ApplyCommitted(new SchedulingWrite([], [], [], [_office]))), Ct),
+                Task.Run(() => Together(() => _calendars.Upsert(Office())), Ct));
+
+            _calendars.Get("office").IsSuccess.ShouldBe(_calendars.Find(_office) is not null, "round " + round);
+        }
+    }
+
+    [Fact]
+    public async Task SCH_U_034_Users_own_settings_warn_and_do_not_keep_a_calendar()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+        var (ann, bob) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        CalendarReference Own(Guid user, string kind) => new("office", kind, Guid.CreateVersion7(), "Somebody", "config.notifications.view") { PersonalTo = user };
+        _references.Live.AddRange([Own(ann, "notifications.userSettings"), Own(ann, "notifications.subscription"), Own(bob, "notifications.subscription")]);
+        var delete = Entry(_office, EntryOperation.Delete, null, 1);
+
+        var warning = (await _documents.ValidateAsync(delete, new View(), Ct)).ShouldHaveSingleItem();
+
+        (warning.Severity, warning.Code).ShouldBe((ProblemSeverity.Warning, SchedulingErrors.CalendarQuietHoursCode));
+        warning.Args.ShouldBe(new Dictionary<string, object?> { ["calendar"] = "office", ["count"] = 2 }, ignoreOrder: true);
+        _references.Live.Add(FakeReferences.Rule("office", Guid.CreateVersion7(), "Forced door"));
+        (await _documents.ValidateAsync(delete, new View(), Ct)).Select(p => p.Code).ShouldBe([SchedulingErrors.CalendarInUseCode, SchedulingErrors.CalendarQuietHoursCode]);
+        _references.Live.RemoveAt(3);
+        await PublishAsync(delete);
+        (await _uses.FindAsync(Ct)).ShouldBeEmpty("quiet hours without a calendar count as none");
+    }
+
+    [Fact]
+    public async Task SCH_U_033_Objects_whose_calendar_does_not_exist_are_found_and_logged_once()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+        var logs = new LogCollector();
+        using var factory = LoggerFactory.Create(b => b.AddProvider(logs));
+        var uses = new CalendarUses(_calendars, () => [_references], factory.CreateLogger<CalendarUses>());
+        var rule = FakeReferences.Rule("gone", Guid.CreateVersion7(), "Forced door");
+        _references.Live.AddRange([rule, FakeReferences.Rule("office", Guid.CreateVersion7(), "Other")]);
+
+        (await uses.FindAsync(Ct)).ShouldBe([rule]);
+        await uses.FindAsync(Ct);
+        logs.WithEventId(2356).Count().ShouldBe(1);
+
+        await PublishAsync(Entry(_night, EntryOperation.Create, OfficeJson("gone")));
+        (await uses.FindAsync(Ct)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -239,7 +407,8 @@ public sealed class SchedulingConfigTests : IDisposable
         var other = new CalendarService(NullLogger<CalendarService>.Instance);
         var changed = new List<string>();
         other.Changed += (_, e) => changed.Add(e.CalendarKey);
-        var applier = new SchedulingConfigApplier(other, new SchedulingConfigDocuments(other, []), _store);
+        var uses = new CalendarUses(other, () => [], NullLogger<CalendarUses>.Instance);
+        var applier = new SchedulingConfigApplier(other, new SchedulingConfigDocuments(other, uses), _store, uses);
         ConfigObjectRef[] objects = [new(SchedulingDocuments.CalendarType, _office.Value)];
 
         await applier.ReloadAsync(objects, Ct);
@@ -258,7 +427,12 @@ public sealed class SchedulingConfigTests : IDisposable
 
     public void Dispose() => _connection.Dispose();
 
-    private static ConfigApplyContext Context() => new(UserId.New(), ChangeSetId.New(), 1, null);
+    private static ConfigApplyContext Context(params DraftEntry[] entries) => new(UserId.New(), ChangeSetId.New(), 1, null) { Entries = entries };
+
+    private static DraftEntry RuleEntry(Guid id, EntryOperation operation, string? calendar = null) =>
+        Entry(new ConfigObjectRef(FakeReferences.RuleType, id), operation, calendar is null ? null : $$"""{"calendar":"{{calendar}}"}""", operation == EntryOperation.Create ? null : 1);
+
+    private static DraftEntry[] Own(DraftEntry[] entries) => [.. entries.Where(e => e.Ref.Type != FakeReferences.RuleType)];
 
     private static JsonElement Json(string json)
     {
@@ -295,11 +469,11 @@ public sealed class SchedulingConfigTests : IDisposable
 
     private async Task<IReadOnlyList<AppliedEntry>> PublishAsync(params DraftEntry[] entries)
     {
-        var context = Context();
+        var context = Context(entries);
         IReadOnlyList<AppliedEntry> applied;
         await using (var transaction = await _connection.BeginTransactionAsync(Ct))
         {
-            var result = await _applier.PrepareApplyAsync(entries, _connection, transaction, context, Ct);
+            var result = await _applier.PrepareApplyAsync(Own(entries), _connection, transaction, context, Ct);
             result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
             applied = result.Value;
             await transaction.CommitAsync(Ct);
@@ -312,25 +486,32 @@ public sealed class SchedulingConfigTests : IDisposable
     private async Task<string> RefusedAsync(params DraftEntry[] entries)
     {
         await using var transaction = await _connection.BeginTransactionAsync(Ct);
-        var result = await _applier.PrepareApplyAsync(entries, _connection, transaction, Context(), Ct);
+        var result = await _applier.PrepareApplyAsync(Own(entries), _connection, transaction, Context(entries), Ct);
         result.IsSuccess.ShouldBeFalse();
         return result.Error.Code.Value;
     }
 
     private sealed class View : Dictionary<ConfigObjectRef, DraftObjectState>, IDraftView
     {
+        public IReadOnlyCollection<DraftEntry> Entries { get; init; } = [];
+
         public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) =>
             ValueTask.FromResult(TryGetValue(reference, out var state) ? state : new DraftObjectState(DraftObjectSource.Missing, null, null));
     }
 
-    private sealed class References(string module) : ICalendarReferenceProvider
+    /// <summary>A module whose rules, <c>{ "calendar": key }</c>, use calendars.</summary>
+    private sealed class FakeReferences : ICalendarReferenceProvider
     {
-        public string ModuleName => module;
+        public const string RuleType = "alarms.rule";
 
-        public Dictionary<CalendarId, IReadOnlyList<string>> Users { get; } = [];
+        public List<CalendarReference> Live { get; } = [];
 
-        public ValueTask<IReadOnlyList<string>> GetReferencesAsync(CalendarId calendarId, CancellationToken ct) =>
-            ValueTask.FromResult(Users.GetValueOrDefault(calendarId) ?? []);
+        public static CalendarReference Rule(string calendar, Guid id, string name) => new(calendar, RuleType, id, name, "config.alarms.view");
+
+        public ValueTask<IReadOnlyList<CalendarReference>> GetReferencesAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<CalendarReference>>([.. Live]);
+
+        public IReadOnlyList<CalendarReference> ReferencesIn(DraftEntry entry) =>
+            entry.Ref.Type == RuleType && entry.Content is { } content ? [Rule(content.GetProperty("calendar").GetString()!, entry.Ref.Id, "Edited")] : [];
     }
 
     private sealed class Contexts : IDbContextFactory<SchedulingDbContext>

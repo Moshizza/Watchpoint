@@ -32,9 +32,13 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
 
     public bool OperationRead => true;
 
+    public bool FiltersByRights => true;
+
     public bool Coalescable => false;
 
     public int? MaxPerConnection => null;
+
+    public IReadOnlyList<Type> ItemTypes => [typeof(EventLiveItem)];
 
     public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
@@ -47,7 +51,7 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
         }
 
         var rights = await RightsOf(user, ct).ConfigureAwait(false);
-        return new Subscription(this, eventFilter, rights, sink);
+        return new Subscription(this, user, eventFilter, rights, sink);
     }
 
     internal static Result<EventFilter> Parse(JsonElement filter)
@@ -132,7 +136,7 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
         return new Rights(scope, system, personal);
     }
 
-    /// <summary>What the subscriber may see, read once per subscription (a rights change resyncs the hub).</summary>
+    /// <summary>What the subscriber may see at one moment.</summary>
     private sealed record Rights(IVisibleScope Scope, bool SystemEvents, bool PersonalData)
     {
         public bool Visible(JournalEvent e) =>
@@ -147,16 +151,21 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
         return new EventLiveItem(dto.Id, dto.ReceivedTime, JsonSerializer.Serialize(dto, ApiJson.Options));
     }
 
-    private sealed class Subscription(EventsLiveTopic owner, EventFilter filter, Rights rights, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(EventsLiveTopic owner, ICurrentUser user, EventFilter filter, Rights initial, ILiveSink sink) : ILiveSubscription
     {
+        /// <summary>Read again for every snapshot and event: a right taken away also stops the events already queued.</summary>
+        private volatile Rights _rights = initial;
         private readonly CancellationTokenSource _stop = new();
         private readonly Lock _gate = new();
+
+        /// <summary>One opening at a time: a slower one must not send its older snapshot after the events of a newer one.</summary>
+        private readonly SemaphoreSlim _opening = new(1, 1);
         private EventFilter _filter = filter;
         private EventsSubscription? _inner;
         private Task _pump = Task.CompletedTask;
         private long _sequence;
 
-        public async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct) => new(false, await OpenAsync(ct).ConfigureAwait(false));
+        public async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct) => new(false, await OpenAsync(null, ct).ConfigureAwait(false));
 
         public async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
@@ -167,15 +176,13 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
             }
 
             _filter = next;
-            sink.Resync("filterInvalidated");
-            await OpenAsync(ct).ConfigureAwait(false);
+            await OpenAsync("filterInvalidated", ct).ConfigureAwait(false);
             return Result.Success();
         }
 
         public async ValueTask ResyncAsync(string reason, CancellationToken ct)
         {
-            sink.Resync(reason);
-            await OpenAsync(ct).ConfigureAwait(false);
+            await OpenAsync(reason, ct).ConfigureAwait(false);
         }
 
         public async ValueTask DisposeAsync()
@@ -194,11 +201,30 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
         }
 
         /// <summary>Subscribes before the snapshot so nothing falls between; the overlap is de-duplicated by id client side.</summary>
-        private async Task<long> OpenAsync(CancellationToken ct)
+        private async Task<long> OpenAsync(string? resync, CancellationToken ct)
+        {
+            await _opening.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (resync is not null)
+                {
+                    sink.Resync(resync);
+                }
+
+                return await ReopenAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _opening.Release();
+            }
+        }
+
+        private async Task<long> ReopenAsync(CancellationToken ct)
         {
             Close();
             await _pump.ConfigureAwait(false);
-            var inner = owner._topic.Subscribe(_filter, rights.Visible);
+            var rights = _rights = await RightsOf(user, ct).ConfigureAwait(false);
+            var inner = owner._topic.Subscribe(_filter, e => _rights.Visible(e));
             lock (_gate)
             {
                 _inner = inner;
@@ -235,6 +261,24 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
             {
                 await foreach (var e in inner.Channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
                 {
+                    Rights rights;
+                    try
+                    {
+                        rights = _rights = await RightsOf(user, ct).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Without its rights the event is not sent; the next one asks again.
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+#pragma warning restore CA1031
+                    {
+                        LogRightsFailed(owner._logger, ex);
+                        continue;
+                    }
+
+                    if (!rights.Visible(e))
+                    {
+                        continue;
+                    }
+
                     var item = ItemOf(e, rights.PersonalData);
                     lock (_gate)
                     {
@@ -259,6 +303,9 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
             inner?.Dispose();
         }
     }
+
+    [LoggerMessage(EventId = 2533, Level = LogLevel.Warning, Message = "Live events: the subscriber's rights could not be read; event not sent")]
+    private static partial void LogRightsFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(EventId = 2532, Level = LogLevel.Warning, Message = "Live events snapshot failed ({Code}); sending an empty snapshot")]
     private static partial void LogSnapshotFailed(ILogger logger, string code);

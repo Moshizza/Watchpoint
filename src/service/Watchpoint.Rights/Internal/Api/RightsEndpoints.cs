@@ -43,7 +43,7 @@ public static class RightsEndpoints
             .RequireAuthentication().WithName("Rights_GetGrants").WithSummary("Grants of a user (config.rights.view or self)");
 
         api.MapPut("/users/{id:guid}/grants", async (Guid id, GrantsDocument body, [FromServices] IGrantStore store, [FromServices] IPermissionCatalogue c,
-            [FromServices] IUserGroupService groups, [FromServices] TimeProvider time, [FromServices] EscalationGuard guard, HttpContext http) =>
+            [FromServices] IUserGroupService groups, [FromServices] TimeProvider time, [FromServices] EscalationGuard guard, [FromServices] GrantCalendars calendars, HttpContext http) =>
         {
             if (groups.Get(UserGroupId.From(id)).IsSuccess)
             {
@@ -66,7 +66,16 @@ public static class RightsEndpoints
                 return HttpResults.Problem(allowed.Error);
             }
 
-            await store.ReplaceAsync(user, grants, http.RequestAborted).ConfigureAwait(false);
+            if (!calendars.Use(grants, [], ErrorKind.Validation).TryGetValue(out var use, out var gone))
+            {
+                return HttpResults.Problem(gone);
+            }
+
+            using (use)
+            {
+                await store.ReplaceAsync(user, grants, http.RequestAborted).ConfigureAwait(false);
+            }
+
             return ApiResults.Ok(new GrantsDocument([.. grants.Select(GrantDto.Of)]));
         }).RequirePermission("config.rights.edit").ConfigurationEndpoint().WithName("Rights_PutGrants").WithSummary("Full replacement of a user's grants");
 

@@ -49,6 +49,28 @@ internal sealed class ServerAvailabilityCascade(IRegistryReader registry, IParti
         }
     }
 
+    /// <summary>
+    /// A running node gained partitions (spec STA §8.2): a replayed record starts no cascade, and the servers of these
+    /// partitions may have devices in the partitions that were already running here. Those are recomputed too, on their own
+    /// workers; the gained ones were when their recovery completed. A partition lost meanwhile refuses the work.
+    /// </summary>
+    /// <param name="gained">The partitions recovered together.</param>
+    /// <param name="running">The partitions that ran here before.</param>
+    /// <param name="ct">The cancellation token.</param>
+    public void OnPartitionsGained(IReadOnlyCollection<int> gained, IEnumerable<int> running, CancellationToken ct = default)
+    {
+        if (!gained.Any(store.HasServers))
+        {
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        foreach (var partition in running)
+        {
+            _ = work.RunAsync(partition, () => store.RecomputeServerUnavailable(partition, now), ct);
+        }
+    }
+
     private List<ServerId> DescendantServers(Server root)
     {
         var all = registry.GetServersOfConnection(root.ConnectionId);

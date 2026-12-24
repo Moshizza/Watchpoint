@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
@@ -15,10 +15,19 @@ namespace Watchpoint.Commands.Internal.Live;
 /// time the coordinator publishes progress (at most every 500 ms per group) and on completion, coalesced by group.
 /// Per-node sequence: no resume.
 /// </summary>
-internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILiveTopic
+internal sealed class CommandGroupsTopic : ILiveTopic
 {
-    private readonly LiveSequence _sequence = new();
-    private readonly GroupCommandCoordinator _groups = groups;
+    private readonly GroupCommandCoordinator _groups;
+    private readonly LiveFeed<CommandId> _feed;
+
+    public CommandGroupsTopic(GroupCommandCoordinator groups, ILogger<CommandGroupsTopic>? logger = null)
+    {
+        _groups = groups;
+        _feed = new LiveFeed<CommandId>(Name, logger);
+
+        // For the life of the node.
+        groups.Progressed += _feed.Publish;
+    }
 
     public string Name => "commandGroups";
 
@@ -30,17 +39,15 @@ internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILive
 
     public int? MaxPerConnection => null;
 
-    public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
+    public IReadOnlyList<Type> ItemTypes => [typeof(CommandGroupLiveItem)];
+
+    public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);
         var ids = Parse(filter, out var error);
-        if (error is not null)
-        {
-            return error;
-        }
-
-        var viewAll = await user.HasPermissionAsync(PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission), ct).ConfigureAwait(false);
-        return new Subscription(this, user.UserId, viewAll, ids!, sink);
+        return ValueTask.FromResult(error is null
+            ? Result.Success<ILiveSubscription>(new Subscription(this, user, ids!, sink))
+            : (Result<ILiveSubscription>)error);
     }
 
     private static HashSet<Guid>? Parse(JsonElement filter, out Error? error)
@@ -54,70 +61,40 @@ internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILive
         return ids;
     }
 
-    private sealed class Subscription(CommandGroupsTopic topic, UserId user, bool viewAll, HashSet<Guid> initial, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(CommandGroupsTopic topic, ICurrentUser user, HashSet<Guid> initial, ILiveSink sink) : LiveSubscription<CommandId>(topic._feed, sink)
     {
-        private readonly ConcurrentDictionary<CommandId, byte> _ids = new(initial.Select(i => new KeyValuePair<CommandId, byte>(CommandId.From(i), 0)));
-        private bool _observing;
+        private HashSet<Guid> _ids = initial;
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
-        {
-            topic._groups.Progressed += OnProgress;
-            _observing = true;
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
+        public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
             var ids = Parse(filter, out var error);
             if (error is not null)
             {
-                return ValueTask.FromResult<Result>(error);
+                return error;
             }
 
-            _ids.Clear();
-            foreach (var id in ids!)
+            await RestartAsync("filterInvalidated", () => _ids = ids!, ct).ConfigureAwait(false);
+            return Result.Success();
+        }
+
+        protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
+        {
+            var viewAll = await ViewsAllAsync(ct).ConfigureAwait(false);
+            return [.. _ids.Select(id => topic._groups.View(CommandId.From(id))).OfType<CommandGroup>().Where(g => viewAll || IsOwn(g))
+                .Select(g => (object)CommandGroupLiveItem.Of(g))];
+        }
+
+        protected override async ValueTask DeliverAsync(long sequence, CommandId change, CancellationToken ct)
+        {
+            if (_ids.Contains(change.Value) && topic._groups.View(change) is { } group && (IsOwn(group) || await ViewsAllAsync(ct).ConfigureAwait(false)))
             {
-                _ids[CommandId.From(id)] = 0;
-            }
-
-            sink.Resync("filterInvalidated");
-            SendSnapshot();
-            return ValueTask.FromResult(Result.Success());
-        }
-
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            if (_observing)
-            {
-                topic._groups.Progressed -= OnProgress;
-            }
-
-            return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var sequence = topic._sequence.Current;
-            var items = _ids.Keys.Select(topic._groups.View).OfType<CommandGroup>().Where(Visible).Select(g => (object)CommandGroupLiveItem.Of(g)).ToList();
-            sink.SendSnapshot(sequence, items);
-            return sequence;
-        }
-
-        private bool Visible(CommandGroup group) => viewAll || group.Issuer.Identity == user;
-
-        private void OnProgress(CommandId id)
-        {
-            if (_ids.ContainsKey(id) && topic._groups.View(id) is { } group && Visible(group))
-            {
-                topic._sequence.Next(sequence => sink.Delta(sequence, CommandGroupLiveItem.Of(group), id.Value.ToString("N")));
+                Sink.Delta(sequence, CommandGroupLiveItem.Of(group), change.Value.ToString("N"));
             }
         }
+
+        private bool IsOwn(CommandGroup group) => group.Issuer.Identity == user.UserId;
+
+        /// <summary>Read for every message: a right taken away also stops the changes already queued.</summary>
+        private ValueTask<bool> ViewsAllAsync(CancellationToken ct) => user.HasPermissionAsync(PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission), ct);
     }
 }

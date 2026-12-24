@@ -8,13 +8,16 @@ public interface IStateStore
     /// <summary>Maximum items (upserts + deletes) of one batch.</summary>
     const int MaxBatchItems = 5000;
 
-    /// <summary>Writes a batch of item upserts/deletes and the consumer checkpoint for one partition, atomically.</summary>
+    /// <summary>
+    /// Writes a batch of item upserts/deletes and the consumer checkpoint for one partition, atomically. A checkpoint never goes back: when the
+    /// stored one is newer than <see cref="StateSnapshotBatch.CollectedAt"/>, another node owns the partition by now and nothing is written.
+    /// </summary>
     /// <param name="batch">The batch (≤ <see cref="MaxBatchItems"/> items).</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>A task.</returns>
+    /// <returns>Whether the batch was written; <see langword="false"/> when the stored checkpoint is newer than the batch.</returns>
     /// <exception cref="StorageException"><c>storage.state.batch_too_large</c>.</exception>
     /// <exception cref="ArgumentException">A kind is invalid (lowercase, ≤ 32 characters).</exception>
-    Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct);
+    Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct);
 
     /// <summary>Reads all items of a kind for the given partitions (recovery), streamed.</summary>
     /// <param name="kind">The kind.</param>
@@ -37,7 +40,14 @@ public interface IStateStore
 /// <param name="Upserts">Items to insert or replace.</param>
 /// <param name="Deletes">Items to delete.</param>
 public sealed record StateSnapshotBatch(string Consumer, int Partition, long Sequence,
-    IReadOnlyList<StateItem> Upserts, IReadOnlyList<StateItemKey> Deletes);
+    IReadOnlyList<StateItem> Upserts, IReadOnlyList<StateItemKey> Deletes)
+{
+    /// <summary>
+    /// Gets the event-log sequence the items were collected at. It differs from <see cref="Sequence"/> in the batches before the last one of a
+    /// large snapshot, which carry the checkpoint that was already written.
+    /// </summary>
+    public long CollectedAt { get; init; } = Sequence;
+}
 
 /// <summary>A state item.</summary>
 /// <param name="Kind">Kind, e.g. <c>device</c>, <c>alarm</c> (lowercase, ≤ 32 characters).</param>

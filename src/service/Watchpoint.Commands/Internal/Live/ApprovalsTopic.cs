@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
@@ -14,12 +14,23 @@ namespace Watchpoint.Commands.Internal.Live;
 /// starts waiting, and once more when it leaves <see cref="CommandState.AwaitingApproval"/> (approved, refused, expired,
 /// cancelled), so that the client drops it. Per-node sequence: no resume.
 /// </summary>
-internal sealed class ApprovalsTopic(CommandDirectory directory, ICommandAuthorizer authorizer, TimeProvider time) : ILiveTopic
+internal sealed class ApprovalsTopic : ILiveTopic
 {
-    private readonly LiveSequence _sequence = new();
-    private readonly CommandDirectory _directory = directory;
-    private readonly ICommandAuthorizer _authorizer = authorizer;
-    private readonly TimeProvider _time = time;
+    private readonly CommandDirectory _directory;
+    private readonly ICommandAuthorizer _authorizer;
+    private readonly TimeProvider _time;
+    private readonly LiveFeed<Command> _feed;
+
+    public ApprovalsTopic(CommandDirectory directory, ICommandAuthorizer authorizer, TimeProvider time, ILogger<ApprovalsTopic>? logger = null)
+    {
+        _directory = directory;
+        _authorizer = authorizer;
+        _time = time;
+        _feed = new LiveFeed<Command>(Name, logger);
+
+        // For the life of the node: the changes of one command come in order, from its partition.
+        directory.Changed += _feed.Publish;
+    }
 
     public string Name => "approvals";
 
@@ -31,6 +42,8 @@ internal sealed class ApprovalsTopic(CommandDirectory directory, ICommandAuthori
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(CommandLiveItem)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -40,66 +53,36 @@ internal sealed class ApprovalsTopic(CommandDirectory directory, ICommandAuthori
     private bool MayApprove(UserId user, Command command) =>
         command is { State: CommandState.AwaitingApproval } && command.Issuer.Identity != user && _authorizer.CanApprove(user, command, _time.GetUtcNow());
 
-    private sealed class Subscription(ApprovalsTopic topic, UserId user, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(ApprovalsTopic topic, UserId user, ILiveSink sink) : LiveSubscription<Command>(topic._feed, sink)
     {
         // The commands sent as pending: their next change is sent once more, whatever it is.
-        private readonly ConcurrentDictionary<CommandId, byte> _sent = new();
-        private bool _observing;
+        private readonly HashSet<CommandId> _sent = [];
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+        public override ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
-            topic._directory.Changed += OnChange;
-            _observing = true;
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
-
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            if (_observing)
-            {
-                topic._directory.Changed -= OnChange;
-            }
-
-            return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var sequence = topic._sequence.Current;
-            _sent.Clear();
             var pending = topic._directory.All(topic._time.GetUtcNow()).Where(c => topic.MayApprove(user, c))
                 .OrderBy(c => c.RequestedAt).Take(LiveFilters.MaxSnapshot).ToList();
-            foreach (var command in pending)
-            {
-                _sent[command.Id] = 0;
-            }
-
-            sink.SendSnapshot(sequence, [.. pending.Select(c => (object)CommandLiveItem.Of(c))]);
-            return sequence;
+            _sent.Clear();
+            _sent.UnionWith(pending.Select(c => c.Id));
+            return ValueTask.FromResult<IReadOnlyList<object>>([.. pending.Select(c => (object)CommandLiveItem.Of(c))]);
         }
 
-        private void OnChange(Command command)
+        protected override ValueTask DeliverAsync(long sequence, Command change, CancellationToken ct)
         {
-            var pending = topic.MayApprove(user, command);
+            var pending = topic.MayApprove(user, change);
             if (pending)
             {
-                _sent[command.Id] = 0;
-            }
-            else if (!_sent.TryRemove(command.Id, out _))
-            {
-                return;
+                _sent.Add(change.Id);
             }
 
-            topic._sequence.Next(sequence => sink.Delta(sequence, CommandLiveItem.Of(command), null));
+            if (pending || _sent.Remove(change.Id))
+            {
+                Sink.Delta(sequence, CommandLiveItem.Of(change), null);
+            }
+
+            return ValueTask.CompletedTask;
         }
     }
 }

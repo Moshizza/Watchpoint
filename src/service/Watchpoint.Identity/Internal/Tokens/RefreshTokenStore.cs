@@ -132,7 +132,7 @@ internal sealed class RefreshTokenStore : IDisposable
         }
 
         // Check session exists and is not revoked
-        var sessionResult = _sessionRegistry.Get(tokenEntity.SessionId);
+        var sessionResult = await _sessionRegistry.GetAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
         if (!sessionResult.TryGetValue(out var session, out var sessionError))
         {
             return sessionError;

@@ -274,7 +274,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
         return result;
     }
 
-    public Result<Session> Get(SessionId id)
+    public async Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct)
     {
         EnsureLoaded();
         if (_activeSessions.TryGetValue(id, out var session))
@@ -282,11 +282,8 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             return session;
         }
 
-        // Try load from DB synchronously or fallback
-        using var db = _dbFactory.CreateDbContext();
-#pragma warning disable WP0006 // Synchronous contract; a session this node does not know, e.g. created by another node (IDN §6.3).
-        var entity = db.Sessions.Find(id);
-#pragma warning restore WP0006
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var entity = await db.Sessions.FindAsync([id], ct).ConfigureAwait(false);
         if (entity is null)
         {
             return Error.NotFound("identity.session.not_found", ("sessionId", id.ToString()));

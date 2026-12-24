@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Kernel.Ids;
@@ -7,36 +8,24 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Api.Internal.Live.Topics;
 
 /// <summary>The maintenance and licence state shown by the <c>system</c> topic, and the notices sent to every connection.</summary>
-internal sealed class LiveSystemState(SystemInfo info, LiveConnections connections) : ILiveSystemPublisher
+internal sealed class LiveSystemState(SystemInfo info, LiveConnections connections, ILogger<LiveSystemState>? logger = null) : ILiveSystemPublisher
 {
     private readonly Lock _lock = new();
-    private readonly List<Action<long, SystemStateDto>> _observers = [];
     private bool _maintenance;
     private string? _banner;
-    private long _sequence;
 
-    public (long Sequence, SystemStateDto State) Current()
+    /// <summary>Gets the changes of the state, each with the state after it.</summary>
+    public LiveFeed<SystemStateDto> Feed { get; } = new("system", logger);
+
+    public SystemStateDto Current
     {
-        lock (_lock)
-        {
-            return (_sequence, Build());
-        }
-    }
-
-    public IDisposable Observe(Action<long, SystemStateDto> observer)
-    {
-        lock (_lock)
-        {
-            _observers.Add(observer);
-        }
-
-        return new Observation(() =>
+        get
         {
             lock (_lock)
             {
-                _observers.Remove(observer);
+                return Build();
             }
-        });
+        }
     }
 
     public void PublishNotice(NoticeMessage notice) => connections.Broadcast(notice);
@@ -49,26 +38,12 @@ internal sealed class LiveSystemState(SystemInfo info, LiveConnections connectio
 
     private void Change(Action apply)
     {
-        long sequence;
-        SystemStateDto state;
-        Action<long, SystemStateDto>[] observers;
         lock (_lock)
         {
+            // Under the lock: the states are published in the order they were set. Publishing only queues.
             apply();
-            sequence = ++_sequence;
-            state = Build();
-            observers = [.. _observers];
+            Feed.Publish(Build());
         }
-
-        foreach (var observer in observers)
-        {
-            observer(sequence, state);
-        }
-    }
-
-    private sealed class Observation(Action dispose) : IDisposable
-    {
-        public void Dispose() => dispose();
     }
 }
 
@@ -85,34 +60,20 @@ internal sealed class SystemTopic(LiveSystemState state) : ILiveTopic
 
     public int? MaxPerConnection => 1;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(SystemStateDto)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
         ValueTask.FromResult<Result<ILiveSubscription>>(Result.Success<ILiveSubscription>(new Subscription(state, sink)));
 
-    private sealed class Subscription(LiveSystemState state, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(LiveSystemState state, ILiveSink sink) : LiveSubscription<SystemStateDto>(state.Feed, sink)
     {
-        private IDisposable? _observation;
+        public override ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<object>>([state.Current]);
+
+        protected override ValueTask DeliverAsync(long sequence, SystemStateDto change, CancellationToken ct)
         {
-            _observation = state.Observe((sequence, dto) => sink.Delta(sequence, dto, "system"));
-            var (sequence, current) = state.Current();
-            sink.SendSnapshot(sequence, [current]);
-            return ValueTask.FromResult(new SubscribeOutcome(false, sequence));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
-
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            var (sequence, current) = state.Current();
-            sink.SendSnapshot(sequence, [current]);
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            _observation?.Dispose();
+            Sink.Delta(sequence, change, "system");
             return ValueTask.CompletedTask;
         }
     }

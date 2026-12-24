@@ -31,6 +31,24 @@
             "setFailures": "Définir les règles de panne",
             "regenerate": "Régénérer le site",
             "actionExecuted": "Action exécutée avec succès"
+          },
+          "settings": {
+            "failures": {
+              "label": "Pannes",
+              "description": "Commandes que le simulateur fait échouer.",
+              "command": {
+                "label": "Commande",
+                "description": "Commande qui échoue, par exemple openable.open."
+              },
+              "mode": {
+                "label": "Type de panne",
+                "description": "Manière dont la commande échoue."
+              },
+              "probability": {
+                "label": "Probabilité",
+                "description": "Part des exécutions qui échouent, de 0 à 1."
+              }
+            }
           }
         }
       }

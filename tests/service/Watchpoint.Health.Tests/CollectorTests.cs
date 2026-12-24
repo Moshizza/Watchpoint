@@ -171,16 +171,49 @@ public sealed class CollectorTests
             [new CertificateSample("node", "CN=node-a", At(0).AddDays(20)), new CertificateSample("ca", "CN=Site CA", At(0).AddDays(3)),
              new CertificateSample("smtp", "CN=mail", At(0).AddDays(400))],
             AuditChainValid: false, FailedSignInsPerHour: 12));
-        var items = await RunAsync(new SecurityCollector(source));
+        var items = await RunAsync(new SecurityCollector(_node, source));
 
         items["certificate.node"].Status.ShouldBe(HealthStatus.Warning, "expires in 20 days (< 30)");
         items["certificate.ca"].Status.ShouldBe(HealthStatus.Error, "expires in 3 days (< 7)");
         items["certificate.smtp"].Status.ShouldBe(HealthStatus.Ok);
         items["security.audit"].Status.ShouldBe(HealthStatus.Error, "chain verification failed");
-        Metric(items["security.signIns"], HealthMetrics.FailedSignIns).ShouldBe(12);
+        Metric(items[$"security.signIns.{_node.Id:N}"], HealthMetrics.FailedSignIns).ShouldBe(12);
 
         source.Sample = source.Sample with { AuditChainValid = null };
-        (await RunAsync(new SecurityCollector(source)))["security.audit"].Status.ShouldBe(HealthStatus.Unknown, "no verification ran yet");
+        (await RunAsync(new SecurityCollector(_node, source)))["security.audit"].Status.ShouldBe(HealthStatus.Unknown, "no verification ran yet");
+    }
+
+    [Fact]
+    public async Task HLT_U_070_An_event_log_that_does_not_answer_or_is_not_measured_yet_is_unknown()
+    {
+        var silent = await RunAsync(new EventLogCollector(new SilentEventLog()));
+        silent.Keys.Order().ShouldBe(["log.cluster", "log.retention", "log.storage"]);
+        silent.Values.ShouldAllBe(i => i.Status == HealthStatus.Unknown);
+
+        var items = await RunAsync(new EventLogCollector(new FakeEventLog(new EventLogSample(1, 1, 95, null, [],
+            100L << 20, null, TimeSpan.FromHours(1), TimeSpan.FromMinutes(5), AtFloor: false))));
+        items["log.storage"].Status.ShouldBe(HealthStatus.Unknown, "no limit is known");
+        items["log.retention"].Status.ShouldBe(HealthStatus.Unknown, "the ingest rate is not measured yet");
+        items["log.cluster"].Status.ShouldBe(HealthStatus.Ok);
+    }
+
+    [Fact]
+    public async Task HLT_U_071_Own_certificates_and_refused_sign_ins_are_node_items_and_an_unread_certificate_is_unknown()
+    {
+        var source = new FakeSecurity(new SecuritySample(
+            [new CertificateSample("node", "CN=node-a", At(0).AddDays(60), OfNode: true), new CertificateSample("ca", "?", null)],
+            AuditChainValid: true, FailedSignInsPerHour: 3));
+        var readings = await new SecurityCollector(_node, source).CollectAsync(At(0), Ct);
+        var scopes = readings.ToDictionary(r => r.ItemId, r => r.Scope);
+
+        scopes[$"certificate.node.{_node.Id:N}"].ShouldBe(HealthScope.Node);
+        scopes[$"security.signIns.{_node.Id:N}"].ShouldBe(HealthScope.Node);
+        scopes["certificate.ca"].ShouldBeNull("the scope of the collector, Site");
+        scopes["security.audit"].ShouldBeNull();
+        (await RunAsync(new SecurityCollector(_node, source)))["certificate.ca"].Status.ShouldBe(HealthStatus.Unknown);
+
+        source.Sample = source.Sample with { FailedSignInsPerHour = null };
+        (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).ShouldNotContain(r => r.ItemId.StartsWith("security.signIns"));
     }
 
     [Fact]
@@ -204,6 +237,18 @@ public sealed class CollectorTests
         (await RunAsync(new BackupsCollector(source)))["backups.last"].Status.ShouldBe(HealthStatus.Error, "80 h > 72 h");
         source.Sample = new BackupSample(null, null);
         (await RunAsync(new BackupsCollector(source)))["backups.last"].Status.ShouldBe(HealthStatus.Error, "never backed up");
+    }
+
+    [Fact]
+    public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
+    {
+        var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));
+        (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new CalendarFaultsSample(["night", "office"], 2, 1);
+        var item = (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.calendarMissing");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["calendars"] = "night, office", ["rules"] = 2, ["grants"] = 1 }, ignoreOrder: true);
     }
 
     [Fact]
@@ -244,7 +289,12 @@ public sealed class CollectorTests
 
     private sealed class FakeEventLog(EventLogSample sample) : IEventLogHealthSource
     {
-        public ValueTask<EventLogSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(sample);
+    }
+
+    private sealed class SilentEventLog : IEventLogHealthSource
+    {
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(null);
     }
 
     private sealed class FakePipeline(PipelineSample sample) : IPipelineHealthSource
@@ -284,6 +334,13 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeCalendarFaults(CalendarFaultsSample sample) : ICalendarHealthSource
+    {
+        public CalendarFaultsSample Sample { get; set; } = sample;
+
+        public ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(Sample);
     }
 
     private sealed class FakeBackups(BackupSample sample) : IBackupHealthSource

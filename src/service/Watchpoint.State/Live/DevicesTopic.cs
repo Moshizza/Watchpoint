@@ -44,6 +44,9 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
     private const int ListenerCapacity = 10_000;
 
     /// <inheritdoc />
+    public bool FiltersByRights => true;
+
+    /// <inheritdoc />
     public string Name => "devices";
 
     /// <inheritdoc />
@@ -57,6 +60,8 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
 
     /// <inheritdoc />
     public int? MaxPerConnection => MaxSubscriptions;
+
+    public IReadOnlyList<Type> ItemTypes => [typeof(DeviceStateItem), typeof(DeviceStateDeltaItem)];
 
     /// <inheritdoc />
     public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)

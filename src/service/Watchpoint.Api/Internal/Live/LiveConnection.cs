@@ -140,7 +140,7 @@ internal sealed class LiveConnection : IAsyncDisposable
             return Failed(id, error);
         }
 
-        var entry = new Subscription(id, topic, subscription);
+        var entry = new Subscription(id, topic, subscription, sink);
         lock (_lock)
         {
             _subscriptions[id] = entry;
@@ -208,7 +208,64 @@ internal sealed class LiveConnection : IAsyncDisposable
     {
         foreach (var entry in Snapshot())
         {
-            Background(() => entry.Instance.ResyncAsync("rightsChanged", _stop.Token).AsTask(), "rights");
+            Background(
+                async () =>
+                {
+                    if (!await EndIfForbiddenAsync(entry).ConfigureAwait(false))
+                    {
+                        await entry.Instance.ResyncAsync("rightsChanged", _stop.Token).ConfigureAwait(false);
+                    }
+                }, "rights");
+        }
+    }
+
+    /// <summary>
+    /// Ends the subscription when the user no longer holds the permission of a topic that does not filter by rights
+    /// (API §8.6): the client is told to drop its state, and nothing follows.
+    /// </summary>
+    private async Task<bool> EndIfForbiddenAsync(Subscription entry)
+    {
+        if (entry.TopicInfo.FiltersByRights || entry.TopicInfo.Permission is not { } permission
+            || await User.HasPermissionAsync(permission, _stop.Token).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        lock (_lock)
+        {
+            // Under the lock: a subscription that reuses the id queues its snapshot after this message.
+            if (!_subscriptions.TryGetValue(entry.Id, out var current) || !ReferenceEquals(current, entry))
+            {
+                return true;
+            }
+
+            _subscriptions.Remove(entry.Id);
+            entry.Sink.End(CommonErrorCodes.Forbidden.Value);
+        }
+
+        Background(() => DisposeSubscriptionAsync(entry), "unsubscribe");
+        return true;
+    }
+
+    /// <summary>
+    /// The rights watch announces a schedule that ends (RGT §6); asked every second all the same, so that a list that no
+    /// filter narrows does not outlive its right if that is missed. Only for the subscriptions of such topics.
+    /// </summary>
+    private async Task CheckPermissionsAsync()
+    {
+        foreach (var entry in Snapshot())
+        {
+            try
+            {
+                await EndIfForbiddenAsync(entry).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A check that fails is made again with the next tick.
+            // A cancellation of anything else (a read that timed out) must not stop the watch.
+            catch (Exception ex) when (ex is not OperationCanceledException || !_stop.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                ApiLog.LiveFailed(_deps.Logger, Id, "rights", ex);
+            }
         }
     }
 
@@ -296,9 +353,14 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
     }
 
-    private async Task RemoveAsync(Subscription entry)
+    private Task RemoveAsync(Subscription entry)
     {
         _queue.Remove(entry.Id);
+        return DisposeSubscriptionAsync(entry);
+    }
+
+    private async Task DisposeSubscriptionAsync(Subscription entry)
+    {
         _deps.Metrics.Subscription(entry.Topic, -1);
         try
         {
@@ -445,6 +507,10 @@ internal sealed class LiveConnection : IAsyncDisposable
                 {
                     Close("tokenExpired");
                 }
+                else
+                {
+                    await CheckPermissionsAsync().ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -453,7 +519,7 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
     }
 
-    private sealed record Subscription(string Id, ILiveTopic TopicInfo, ILiveSubscription Instance)
+    private sealed record Subscription(string Id, ILiveTopic TopicInfo, ILiveSubscription Instance, Sink Sink)
     {
         public string Topic => TopicInfo.Name;
     }
@@ -462,38 +528,103 @@ internal sealed class LiveConnection : IAsyncDisposable
     {
         private readonly List<ReadOnlyMemory<byte>> _chunks = [];
         private readonly Lock _lock = new();
+        private bool _ended;
 
         public string SubscriptionId => subscriptionId;
 
         public void Snapshot(long sequence, IReadOnlyList<object> items, bool last)
         {
+            foreach (var item in items)
+            {
+                Declared(item);
+            }
+
             List<ReadOnlyMemory<byte>>? ready = null;
+            var result = EnqueueResult.None;
             lock (_lock)
             {
+                if (_ended)
+                {
+                    return;
+                }
+
                 _chunks.Add(LiveSerializer.SerializeItems(items));
                 if (last)
                 {
                     ready = [.. _chunks];
                     _chunks.Clear();
                 }
+
+                if (ready is not null)
+                {
+                    result = connection._queue.EnqueueSnapshot(subscriptionId, topic.Coalescable, sequence, ready);
+                }
             }
 
-            if (ready is not null)
-            {
-                connection.Handle(connection._queue.EnqueueSnapshot(subscriptionId, topic.Coalescable, sequence, ready));
-            }
+            connection.Handle(result);
         }
 
-        public void Delta(long sequence, object item, string? coalesceKey) =>
-            connection.Handle(connection._queue.EnqueueDelta(subscriptionId, topic.Coalescable, sequence, item, coalesceKey));
+        public void Delta(long sequence, object item, string? coalesceKey)
+        {
+            if (item is ILiveDeltaBatch batch)
+            {
+                foreach (var one in batch.Items)
+                {
+                    Declared(one);
+                }
+            }
+            else
+            {
+                Declared(item);
+            }
+
+            EnqueueResult result;
+            lock (_lock)
+            {
+                if (_ended)
+                {
+                    return;
+                }
+
+                result = connection._queue.EnqueueDelta(subscriptionId, topic.Coalescable, sequence, item, coalesceKey);
+            }
+
+            connection.Handle(result);
+        }
+
+        // What ILiveTopic.ItemTypes lists is what a test can check for a MessagePack form.
+        private void Declared(object item)
+        {
+            if (!topic.ItemTypes.Contains(item.GetType()))
+            {
+                throw new InvalidOperationException($"Topic '{topic.Name}' does not declare the item type {item.GetType().Name}.");
+            }
+        }
 
         public void Resync(string reason)
         {
             lock (_lock)
             {
-                _chunks.Clear();
+                if (!_ended)
+                {
+                    Send(reason);
+                }
             }
+        }
 
+        /// <summary>Sends <paramref name="reason"/> as the last message: what the subscription still produces is dropped.</summary>
+        public void End(string reason)
+        {
+            lock (_lock)
+            {
+                _ended = true;
+                Send(reason);
+            }
+        }
+
+        private void Send(string reason)
+        {
+            _chunks.Clear();
             connection._deps.Metrics.Resyncs.Add(1, new KeyValuePair<string, object?>("reason", reason));
             connection._queue.EnqueueResync(subscriptionId, reason);
         }

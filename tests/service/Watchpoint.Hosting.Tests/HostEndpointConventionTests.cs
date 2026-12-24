@@ -40,4 +40,16 @@ public sealed class HostEndpointConventionTests
         ((IEndpointRouteBuilder)app).ServiceProvider.GetServices<ILiveTopic>().Where(t => t.OperationRead).Select(t => t.Name)
             .ShouldBe(["aggregates", "alarms", "approvals", "commandGroups", "commands", "devices", "events", "system"], ignoreOrder: true);
     }
+
+    [Fact]
+    public void API_U_076_No_endpoint_takes_a_large_body_without_sign_in()
+    {
+        using var app = Program.ComposeForInspection();
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+
+        // Connectors' callbacks carry their own authentication and their own limit (IRT §8); nothing else may.
+        var larger = endpoints.Where(e => ApiConventions.UnauthenticatedBodyLimit(e) > 64 * 1024).Select(e => e.RoutePattern.RawText).ToList();
+        larger.ShouldBe(["/integrations/{connectionId:guid}/{**path}"]);
+        endpoints.ShouldAllBe(e => ApiConventions.UnauthenticatedBodyLimit(e) <= 1024 * 1024);
+    }
 }

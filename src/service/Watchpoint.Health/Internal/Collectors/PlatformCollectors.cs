@@ -67,13 +67,19 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
         }
 
         var s = await source.SampleAsync(ct).ConfigureAwait(false);
-        var storage = s.StorageMaxBytes > 0 ? Math.Round(100m * s.StorageUsedBytes / s.StorageMaxBytes, 1) : 0m;
+        if (s is null)
+        {
+            return [NoAnswer("log.cluster", "eventLogCluster"), NoAnswer("log.storage", "eventLogStorage"), NoAnswer("log.retention", "eventLogRetention")];
+        }
+
         var readings = new List<HealthReading>
         {
             new("log.cluster", Category, Texts.Item("eventLogCluster"), [new MetricReading(LogMembersUp, s.MembersUp, null)],
                 s.MembersUp == 0 ? HealthStatus.Error : s.MembersUp < s.MembersTotal ? HealthStatus.Warning : HealthStatus.Ok,
                 s.MembersUp < s.MembersTotal ? Texts.Says("eventLogMembersDown", ("up", s.MembersUp), ("total", s.MembersTotal)) : null),
-            new("log.storage", Category, Texts.Item("eventLogStorage"), [new MetricReading(LogStorage, storage, "%")]),
+            s.StorageMaxBytes is > 0 and var max
+                ? new("log.storage", Category, Texts.Item("eventLogStorage"), [new MetricReading(LogStorage, Math.Round(100m * s.StorageUsedBytes / max, 1), "%")])
+                : NoAnswer("log.storage", "eventLogStorage"),
             EffectiveRetention(s),
         };
         readings.AddRange(s.Consumers.Select(c => new HealthReading($"log.consumer.{c.Consumer}", Category, Texts.Item("eventLogConsumer", ("consumer", c.Consumer)),
@@ -81,11 +87,19 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
         return readings;
     }
 
+    private static HealthReading NoAnswer(string id, string label) =>
+        new(id, HealthCategories.EventLog, Texts.Item(label), [], HealthStatus.Unknown);
+
     /// <summary>HLT-U-031: <c>log.effectiveRetention</c> in seconds, with the configuration-dependent thresholds.</summary>
     internal static HealthReading EffectiveRetention(EventLogSample s)
     {
+        if (s.IngestBytesPerSecond is not { } rate)
+        {
+            return NoAnswer("log.retention", "eventLogRetention");
+        }
+
         // No ingest: the stream never fills, the retention is the configured one.
-        var seconds = s.IngestBytesPerSecond > 0 ? Math.Round((decimal)(s.ReservedBytes / s.IngestBytesPerSecond), 0) : (decimal)s.Retention.TotalSeconds;
+        var seconds = rate > 0 ? Math.Round((decimal)(s.ReservedBytes / rate), 0) : (decimal)s.Retention.TotalSeconds;
         var metric = new MetricReading(LogEffectiveRetention, seconds, "s", Warning: (decimal)s.Retention.TotalSeconds, Error: (decimal)(2 * s.SnapshotInterval.TotalSeconds));
         return new HealthReading("log.retention", HealthCategories.EventLog, Texts.Item("eventLogRetention"), [metric],
             s.AtFloor ? HealthStatus.Warning : null,
@@ -116,7 +130,7 @@ internal sealed class PipelineCollector(HealthNode node, IPipelineHealthSource? 
             [
                 new MetricReading(PipelineIngestRate, Math.Round((decimal)s.IngestPerSecond, 1), "/s"),
                 new MetricReading(PipelineCoalesced, s.Coalesced, null),
-                new MetricReading(PipelineQuotaDropped, s.QuotaDropped, null),
+                .. s.QuotaDropped is { } dropped ? [new MetricReading(PipelineQuotaDropped, dropped, null)] : Array.Empty<MetricReading>(),
             ]),
             new($"{prefix}.latency", Category, Texts.Item("pipelineLatency", ("node", node.Name)), [new MetricReading(PipelineLatencyP95, Math.Round((decimal)s.LatencyP95Ms, 1), "ms")]),
             new($"{prefix}.backlog", Category, Texts.Item("pipelineBacklog", ("node", node.Name)), [new MetricReading(PipelineBacklog, s.Backlog, "records")]),

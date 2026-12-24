@@ -12,6 +12,11 @@ export function decodeItems(bytes: Uint8Array): Raw[] {
   return Array.isArray(decoded) ? (decoded as Raw[]) : [];
 }
 
+/** A topic whose item is one field of JSON, the shape REST returns (`events`, `health`, `drafts`). */
+export function decodeJsonItem<T>(raw: Raw): T {
+  return JSON.parse(raw[0] as string) as T;
+}
+
 /** `DateTimeOffset` arrives as `[instant, offsetMinutes]`; a plain timestamp as a `Date`. */
 function isoOf(value: unknown): string | null {
   const instant = Array.isArray(value) ? (value[0] as unknown) : value;

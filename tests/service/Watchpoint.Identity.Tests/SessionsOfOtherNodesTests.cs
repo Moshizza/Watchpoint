@@ -65,7 +65,7 @@ public sealed class SessionsOfOtherNodesTests : IDisposable
 
         (await tokensOfB.ValidateAccessTokenAsync(jwt)).Error.Code.Value.ShouldBe("identity.token.revoked");
         _b.ListActive(new SessionQuery()).ShouldBeEmpty();
-        _b.Get(session.Id).Value.RevokedReason.ShouldBe("Signed out");
+        (await _b.GetAsync(session.Id, Ct)).Value.RevokedReason.ShouldBe("Signed out");
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class SessionsOfOtherNodesTests : IDisposable
 
         _b.IsRevoked(operation.Id).ShouldBeTrue();
         _b.IsRevoked(configuration.Id).ShouldBeFalse();
-        _b.Get(configuration.Id).Value.Side.ShouldBe(SessionSide.Configuration);
+        (await _b.GetAsync(configuration.Id, Ct)).Value.Side.ShouldBe(SessionSide.Configuration);
     }
 
     [Fact]

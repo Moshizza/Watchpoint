@@ -31,6 +31,24 @@
             "setFailures": "تعيين قواعد الأعطال",
             "regenerate": "إعادة توليد الموقع",
             "actionExecuted": "تم تنفيذ الإجراء بنجاح"
+          },
+          "settings": {
+            "failures": {
+              "label": "الأعطال",
+              "description": "الأوامر التي يجعلها المحاكي تفشل.",
+              "command": {
+                "label": "الأمر",
+                "description": "الأمر الذي يفشل، مثل openable.open."
+              },
+              "mode": {
+                "label": "نوع العطل",
+                "description": "طريقة فشل الأمر."
+              },
+              "probability": {
+                "label": "الاحتمال",
+                "description": "نسبة مرات التنفيذ التي تفشل، من 0 إلى 1."
+              }
+            }
           }
         }
       }

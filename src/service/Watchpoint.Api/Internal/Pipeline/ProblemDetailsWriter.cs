@@ -13,7 +13,7 @@ internal static class ProblemDetailsWriter
 
     public static string TraceIdOf(HttpContext context) => Activity.Current?.Id ?? context.TraceIdentifier;
 
-    public static async Task WriteAsync(HttpContext context, Error error, int? status = null)
+    public static async Task WriteAsync(HttpContext context, Error error, int? status = null, (string Member, object Value)? extension = null)
     {
         var code = status ?? HttpResults.StatusOf(error);
         context.Response.StatusCode = code;
@@ -21,14 +21,14 @@ internal static class ProblemDetailsWriter
         var buffer = new System.Buffers.ArrayBufferWriter<byte>(512);
         using (var writer = new Utf8JsonWriter(buffer))
         {
-            Write(writer, error, code, TraceIdOf(context));
+            Write(writer, error, code, TraceIdOf(context), extension);
         }
 
         context.Response.ContentLength = buffer.WrittenCount;
         await context.Response.Body.WriteAsync(buffer.WrittenMemory, context.RequestAborted).ConfigureAwait(false);
     }
 
-    public static void Write(Utf8JsonWriter writer, Error error, int status, string traceId)
+    public static void Write(Utf8JsonWriter writer, Error error, int status, string traceId, (string Member, object Value)? extension = null)
     {
         writer.WriteStartObject();
         writer.WriteString("type", "https://watchpoint.dev/errors/" + error.Code.Value);
@@ -54,6 +54,12 @@ internal static class ProblemDetailsWriter
             writer.WriteEndArray();
         }
 
+        if (extension is { } extra)
+        {
+            writer.WritePropertyName(extra.Member);
+            JsonSerializer.Serialize(writer, extra.Value, extra.Value.GetType(), ApiJson.Options);
+        }
+
         writer.WriteString("traceId", traceId);
         writer.WriteEndObject();
     }
@@ -72,11 +78,11 @@ internal static class ProblemDetailsWriter
 }
 
 /// <summary>An <see cref="IResult"/> writing problem details.</summary>
-internal sealed class ProblemResult(Error error) : IResult, IStatusCodeHttpResult
+internal sealed class ProblemResult(Error error, (string Member, object Value)? extension = null) : IResult, IStatusCodeHttpResult
 {
     public Error Error { get; } = error;
 
     public int? StatusCode => HttpResults.StatusOf(Error);
 
-    public Task ExecuteAsync(HttpContext httpContext) => ProblemDetailsWriter.WriteAsync(httpContext, Error);
+    public Task ExecuteAsync(HttpContext httpContext) => ProblemDetailsWriter.WriteAsync(httpContext, Error, extension: extension);
 }

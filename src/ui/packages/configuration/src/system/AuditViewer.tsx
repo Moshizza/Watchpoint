@@ -1,8 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ColumnDef } from '@tanstack/react-table';
 import { formatDateTime, getI18n, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid, DateTimeInput } from '@watchpoint/ui';
+import { DataGrid, DateTimeInput, type DataGridColumn } from '@watchpoint/ui';
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
@@ -530,24 +529,28 @@ export function AuditViewer() {
   const [initial] = useState(() => defaultFilter(search));
   const [filter, setFilter] = useState(initial);
   const [selected, setSelected] = useState<AuditEntry | undefined>(undefined);
+  // Beside the filter, which *Apply* replaces; the export follows both.
+  const [sort, setSort] = useState<AuditFilter['sort']>(undefined);
+  const query = { ...filter, ...(sort === undefined ? {} : { sort }) };
   const pages = useInfiniteQuery({
-    queryKey: [...auditKey, filter],
+    queryKey: [...auditKey, query],
     enabled: view,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: Page<AuditEntry>) => last.nextCursor ?? undefined,
-    queryFn: ({ pageParam }) => system.audit(filter, pageParam),
+    queryFn: ({ pageParam }) => system.audit(query, pageParam),
   });
   const exporting = useMutation({
     mutationFn: async () => {
-      const file = await system.exportAudit(filter);
+      const file = await system.exportAudit(query);
       saveFile(file.blob, file.fileName ?? 'audit.csv');
     },
   });
   const entries = useMemo(() => pages.data?.pages.flatMap((page) => page.items) ?? [], [pages.data]);
-  const columns = useMemo<ColumnDef<AuditEntry, unknown>[]>(
+  const columns = useMemo<DataGridColumn<AuditEntry>[]>(
     () => [
       {
         id: 'occurredAt',
+        accessorFn: (entry) => entry.occurredAt,
         header: t('config.audit.columns.occurredAt'),
         cell: ({ row }) => formatDateTime(row.original.occurredAt, { culture, timeZone, style: 'short' }),
       },
@@ -619,6 +622,9 @@ export function AuditViewer() {
             data={entries}
             columns={columns}
             getRowId={(entry) => String(entry.id)}
+            onSortingChange={(sorting) => {
+              setSort(sorting[0] === undefined ? undefined : sorting[0].desc ? 'desc' : 'asc');
+            }}
             hasNextPage={pages.hasNextPage}
             isLoading={pages.isFetching}
             onFetchNextPage={() => void pages.fetchNextPage()}

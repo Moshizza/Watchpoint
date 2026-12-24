@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using NodaTime;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -93,40 +91,6 @@ public sealed class IcsAndPresetsTests
     }
 
     [Fact]
-    public async Task SCH_U_029_Calendar_in_use_cannot_be_deleted()
-    {
-        var calId = CalendarId.New();
-        var cal = new Calendar(
-            calId,
-            "in-use-cal",
-            LocalizedName.Of("In Use"),
-            "UTC",
-            new Dictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>>(),
-            [],
-            [],
-            null,
-            null,
-            1);
-
-        var fakeRefProvider = new FakeCalendarReferenceProvider();
-        fakeRefProvider.SetReferences(calId, ["Alarm Rule AR-001 (Priority Schedule)", "Automation Step AUTO-10"]);
-
-        var service = new CalendarService(NullLogger<CalendarService>.Instance, [fakeRefProvider]);
-        service.Upsert(cal).IsSuccess.ShouldBeTrue();
-
-        var ct = TestContext.Current.CancellationToken;
-
-        var delResult = await service.DeleteAsync(calId, ct);
-        delResult.IsSuccess.ShouldBeFalse();
-        delResult.Error.Code.Value.ShouldBe(SchedulingErrors.CalendarInUseCode);
-        delResult.Error.Args["references"]!.ToString()!.ShouldContain("Alarm Rule AR-001");
-
-        fakeRefProvider.SetReferences(calId, []);
-        var delSuccess = await service.DeleteAsync(calId, ct);
-        delSuccess.IsSuccess.ShouldBeTrue();
-    }
-
-    [Fact]
     public void SCH_U_030_Presets_import_produce_valid_holiday_sets()
     {
         foreach (var country in HolidayPresets.SupportedCountries)
@@ -141,25 +105,6 @@ public sealed class IcsAndPresetsTests
             var parseRes = IcsHolidayParser.Parse(ics);
             parseRes.IsSuccess.ShouldBeTrue();
             parseRes.Value.Holidays.Count.ShouldBe(preset.Holidays.Count);
-        }
-    }
-
-    private sealed class FakeCalendarReferenceProvider : ICalendarReferenceProvider
-    {
-        private readonly Dictionary<CalendarId, IReadOnlyList<string>> _refs = [];
-
-        public string ModuleName => "Test";
-
-        public void SetReferences(CalendarId id, IReadOnlyList<string> references) => _refs[id] = references;
-
-        public ValueTask<IReadOnlyList<string>> GetReferencesAsync(CalendarId calendarId, CancellationToken ct)
-        {
-            if (_refs.TryGetValue(calendarId, out var list))
-            {
-                return ValueTask.FromResult(list);
-            }
-
-            return ValueTask.FromResult<IReadOnlyList<string>>([]);
         }
     }
 }

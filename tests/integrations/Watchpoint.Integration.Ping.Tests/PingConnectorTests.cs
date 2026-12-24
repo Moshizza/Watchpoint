@@ -289,4 +289,22 @@ public sealed class PingConnectorTests
         return [.. manifest.RootElement.GetProperty("connectors")[0].GetProperty("diagnosticActions").EnumerateArray()
             .Select(a => (a.GetProperty("id").GetString()!, a.TryGetProperty("parameters", out var p) ? p.Clone() : (JsonElement?)null))];
     }
+
+    [Fact]
+    public async Task PING_U_031_The_protocol_trace_shows_each_check_and_no_credential_of_a_url()
+    {
+        await using var h = await PingHarness.CreateAsync(new
+        {
+            targets = new object[]
+            {
+                new { id = "web", name = "Web", kind = "http", address = "https://operator:s3cr3t-pass@service.test/health?key=s3cr3t-key" },
+            },
+        });
+        await h.Connector.CheckOnceAsync("web", TestContext.Current.CancellationToken);
+
+        var lines = h.Logs.Entries.Where(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Trace).Select(e => e.RenderedMessage).ToList();
+        lines.ShouldContain(l => l.Contains("SENT", StringComparison.Ordinal) && l.Contains("HTTP GET https://service.test/health", StringComparison.Ordinal));
+        lines.ShouldContain(l => l.Contains("RECEIVED", StringComparison.Ordinal) && l.Contains("http https://service.test/health: ok", StringComparison.Ordinal));
+        lines.ShouldAllBe(l => !l.Contains("s3cr3t", StringComparison.Ordinal));
+    }
 }

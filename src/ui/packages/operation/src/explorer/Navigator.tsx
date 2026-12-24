@@ -4,6 +4,9 @@ import { displayName, localize, worstState } from '@watchpoint/model';
 import { StateDot } from '@watchpoint/ui';
 import { useAggregates } from '@watchpoint/live';
 import { useMemo, useState } from 'react';
+import { useOperation } from '../app/context.tsx';
+import type { JournalLink } from '../app/extensions.ts';
+import { usePermissions } from '../permissions/permissions.ts';
 import { usePreferences } from '../shared/preferences.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
@@ -165,7 +168,35 @@ function FavouritesList(props: { onSelect(path: string): void }) {
   );
 }
 
-/** Navigator: Locations, Servers and Favourites (spec UIO §5.1). */
+/** The *Journals* section at the end of the navigator: one entry per journal the caller may see (spec UIO §5.1). */
+function Journals(props: { entries: readonly JournalLink[]; currentPath: string; onSelect(path: string): void }) {
+  const t = useT('app');
+  const { codes } = usePermissions();
+  const links = props.entries.filter((link) => link.permitted(codes));
+  if (links.length === 0) {
+    return null;
+  }
+  return (
+    <div role="group" aria-label={t('navigator.journals')} className="mt-2 border-t border-wp-border pt-2 text-sm">
+      <p className="px-2 text-xs text-wp-text-muted">{t('navigator.journals')}</p>
+      {links.map((link) => (
+        <button
+          key={link.id}
+          type="button"
+          aria-current={props.currentPath === link.path ? 'page' : undefined}
+          className="block w-full rounded px-2 py-1 text-start hover:bg-wp-surface-raised aria-[current=page]:bg-wp-surface-raised"
+          onClick={() => {
+            props.onSelect(link.path);
+          }}
+        >
+          {t(link.labelKey)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Navigator: Locations, Servers and Favourites, then the journals (spec UIO §5.1). */
 export function Navigator() {
   const t = useT('app');
   const prefs = usePreferences();
@@ -173,6 +204,8 @@ export function Navigator() {
   const [tab, setTab] = useState<NavigatorTab>(() => prefs.read<NavigatorTab>('navigatorTab', 'locations'));
   const match = /^\/explore\/(locations|servers)\/([^/?]+)/.exec(currentPath);
   const selectedId = match?.[2];
+  const { extensions } = useOperation();
+  const journals = extensions.flatMap((extension) => extension.journals ?? []);
 
   return (
     <nav aria-label={t('shell.navigator')} className="flex min-h-0 flex-1 flex-col p-2">
@@ -201,6 +234,7 @@ export function Navigator() {
         )}
         {tab === 'favourites' && <FavouritesList onSelect={navigate} />}
       </div>
+      {journals.length > 0 && <Journals entries={journals} currentPath={currentPath} onSelect={navigate} />}
     </nav>
   );
 }

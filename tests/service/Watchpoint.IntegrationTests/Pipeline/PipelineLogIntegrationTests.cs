@@ -59,6 +59,25 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
     }
 
     [Fact]
+    public async Task HLT_I_010_The_event_log_statistics_read_a_real_server()
+    {
+        await nats.StartAsync(Ct);
+        var scope = nats.CreateScope(nameof(HLT_I_010_The_event_log_statistics_read_a_real_server));
+        await using var node = await PipelineNode.StartAsync(nats.Url, PipelineNode.OptionsFor(scope), Ct);
+        await using var client = new NatsClient(nats.Url);
+        await client.CreateJetStreamContext().CreateOrUpdateConsumerAsync(
+            node.StreamName(LogStream.Log), new ConsumerConfig("health-test") { AckPolicy = ConsumerConfigAckPolicy.Explicit }, Ct);
+
+        var read = await node.Services.GetRequiredService<IEventLogStatistics>().ReadAsync(Ct);
+
+        read.ShouldNotBeNull();
+        (read.MembersUp, read.MembersTotal).ShouldBe((1, 1));
+        read.ReservedBytes.ShouldBe(64 * Mb);
+        read.AtFloor.ShouldBeFalse();
+        read.Consumers.ShouldContain(c => c.Consumer == "health-test" && c.Lag == 0);
+    }
+
+    [Fact]
     public async Task PIP_I_002_Provisioning_idempotent()
     {
         await nats.StartAsync(Ct);

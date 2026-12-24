@@ -153,6 +153,28 @@ public sealed class SystemEventTests
     }
 
     [Fact]
+    public async Task EVT_U_032_An_event_declares_the_payload_fields_that_name_its_subject()
+    {
+        var definition = SystemEventDefinition.Create("module.happened", Severity.Fault, [], ("disk", "string"), ("free", "integer"));
+        definition.SubjectFields.ShouldBeEmpty();
+        definition.About("disk").SubjectFields.ShouldBe(["disk"]);
+        Should.Throw<ArgumentException>(() => definition.About("disc")).Message.ShouldContain("disc");
+
+        // Every built-in event that needs one has a subject, and the identity sink, which completes the definitions, keeps it.
+        var catalogue = new SystemEventCatalogue();
+        InitialCatalogue.Register(catalogue);
+        catalogue.All.ShouldAllBe(d => d.SubjectFields.Count > 0);
+        var sink = new IdentitySystemEventSink(catalogue, new SystemEventPublisher(catalogue, new RecordingLog(), T.Registry(), new TestClock()));
+        await sink.PublishAsync(
+            new Watchpoint.Identity.Contracts.IdentitySystemEvent(
+                "identity.accountLocked", Watchpoint.Identity.Contracts.IdentitySystemEventSeverity.Warning,
+                new Dictionary<string, string?> { ["userId"] = "u1", ["until"] = "2026-12-24T10:00:00Z" }, T.Now),
+            CancellationToken.None);
+        catalogue.Find("identity.accountLocked")!.Payload.RawElement.GetProperty("properties").TryGetProperty("until", out _).ShouldBeTrue("the sink completed it");
+        catalogue.Find("identity.accountLocked")!.SubjectFields.ShouldContain("userId");
+    }
+
+    [Fact]
     public async Task EVT_U_006_Registration_and_publishing_goes_to_WP_SYS_or_the_device_partition()
     {
         _catalogue.Register(Def("identity.signInFailed"));

@@ -37,7 +37,7 @@ Watchpoint.State/
 │   ├── PartitionStateStore.cs         per-partition map, single writer
 │   ├── StateSubscriber.cs             IPartitionSubscriber (Order 100)
 │   ├── StaleTracker.cs                min-heap of stale deadlines per partition
-│   ├── AggregateCounters.cs
+│   ├── AggregateCounters.cs, PartitionAggregates.cs, AggregateConsistencyService.cs
 │   ├── MembershipTracker.cs           reacts to registry changes
 │   ├── RecentChangesRing.cs
 │   ├── ChangeFanout.cs
@@ -171,8 +171,20 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 - Counters: `ConcurrentDictionary<AggregateScope, int[]>` (index = `OverallState`). `Total`
   = sum.
 - Consistency check: a background job every 10 minutes recomputes all counters from scratch
-  on a copy and logs 1730 if a drift is found (then replaces). Must never happen; it is a
-  safety net.
+  and logs 1730 if a drift is found (then corrects it). Must never happen; it is a safety net.
+  It runs while the partition workers write, so it never compares a walk over the entities with
+  counters that changed meanwhile:
+  - Each partition records what it added to the counters (`PartitionAggregates`, written only
+    by its worker). The job posts one work item per partition, one at a time (PIP §7.3); on the
+    worker it recomputes the partition's counts from its entities, compares them with that
+    record and applies the difference. No lock, and no partition waits for another.
+  - The shared counters must equal the sum of the records. That is judged only if no partition
+    changed them since it was visited (each record has a version) and every partition was
+    visited; otherwise nothing is concluded. A partition that cannot run the work (pipeline
+    stopping) is skipped (1731).
+  - Corrections are added to the counters, never written over them, so no concurrent update is
+    lost.
+  - At recovery no worker runs: the same steps run directly.
 
 ### 6.5 Change fan-out and resync ring
 
@@ -195,7 +207,7 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   a sequence the replay has already passed again is treated as resumed; its missed changes are
   replays of records it had seen). `IStateChangeFeed.LastSequence` is the snapshot stamp, read
   before the states, so every later change arrives as a greater delta.
-- **Numbering and publishing are one step** (T1.25d): partitions change in parallel (a lost server updates its devices on
+- **Numbering and publishing are one step** (T1.25d; the mechanism is shared by every live topic, `LiveFanout<T>`, API §8.4): partitions change in parallel (a lost server updates its devices on
   up to 64 workers at once), and a client ignores a delta at or below the last sequence it applied (API §8.4). A change is
   therefore numbered, written to the ring and queued for delivery under one short lock (`ChangeFanout.Append`), whatever
   the number of listeners. One worker at a time then offers the queued changes to every listener, outside that lock; the
@@ -259,7 +271,11 @@ Live stream topics `devices` and `aggregates` are served by API using `IStateCha
   batches of ≤ 5,000, checkpoint in the last batch: the earlier batches carry the checkpoint
   already persisted, so a crash between batches only leaves newer items, which the replay
   overwrites).
-- If writing fails, the dirty set is merged back and retried next interval (log 1720).
+- If writing fails (log 1720) or is cancelled at shutdown, the next collection, the final one included, takes the dirty set again.
+- **In a cluster** (#447) a node writes the partitions it holds, also in the final snapshot, and goes past the others. What it collected is
+  written only under the lease it was collected under. When the partition is lost meanwhile, the changes are kept and written if it comes back
+  to this node: the next owner replays them from the log, but it may stop before it wrote them. A node that was paused right before a write cannot
+  replace the snapshot of the next owner: the store refuses one older than the stored checkpoint (STO §7.3, log 1721).
 - Other modules with per-partition in-memory state (CMD pending commands, ALM active alarms
   and rule windows) plug into the same cadence through:
 
@@ -278,7 +294,7 @@ public interface ISnapshotParticipant
 public sealed record SnapshotContribution(IReadOnlyList<StateItem> Upserts, IReadOnlyList<StateItemKey> Deletes);
 ```
 
-  Each participant writes its own checkpoint (consumer name) in the same transaction pattern;
+  Each participant writes its own checkpoint (consumer name) in the same transaction pattern, with the last batch;
   the checkpoint is the partition sequence at collection (all subscribers of the partition
   have applied the same records between two worker calls). A failed participant write is
   kept and merged into the next one.
@@ -299,10 +315,16 @@ other snapshot participants (`ISnapshotParticipant`: CMD, ALM) restore inside it
 3. Recompute summaries (at step 1 and on every replayed record), `ServerUnavailable` (in
    `OnRecoveryCompleted`, once every partition is replayed: a device is unavailable when a
    server of its chain is offline, or unknown after it was heard from — the classification the
-   runtime cascade of §6.1 reaches), aggregates (built at step 1, kept by the replay, checked
+   runtime cascade of §6.1 reaches; a value that changes also recomputes the summary, moves the
+   aggregates and publishes the change, as at run time), aggregates (built at step 1, kept by the replay, checked
    from scratch by the consistency check after the last partition).
 4. Provide current values to PIP's last value cache (`ILastValueSource.ProvideLastValues`, called by PIP after the replay, just before `OnRecoveryCompleted`).
 5. Mark readiness for the State module.
+
+A running node that gains partitions (failover, CLU §7) does steps 2 to 4 for these. A replayed record
+starts no cascade (§6.1), and a gained partition can hold servers whose devices are in partitions that
+already run here: once all gained partitions are complete (`OnPartitionsRecovered`, PIP §7.4), the
+`ServerUnavailable` of those devices is recomputed too, on the workers of their partitions.
 
 Target: 25,000 devices with 10 properties each recovered in < 60 s including replay of
 1 million records (STA-I-005).
@@ -330,7 +352,9 @@ Target: 25,000 devices with 10 properties each recovered in < 60 s including rep
 | 1701 | Information | State recovered: {Entities} entities from snapshot, {Replayed} records replayed in {DurationMs} ms |
 | 1710 | Debug | Snapshot partition {Partition}: {Count} entities at sequence {Sequence} |
 | 1720 | Warning | Snapshot write failed for partition {Partition}; will retry |
+| 1721 | Information | Snapshot of partition {Partition} at sequence {Sequence} not written: another node wrote a newer one |
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
+| 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
 
 Metrics: `watchpoint.state.entities` (gauge by `kind`), `watchpoint.state.apply.duration`
@@ -407,12 +431,25 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-055 | U | Change-feed epoch and record floor | `StartAbove(500)` → stamp 500, since 499 or 67 → null; appends with floors 0, 600, 550, 0 → 501, 600, 601, 602; base never lowers; 20,000 concurrent appends → distinct, last = max |
 | STA-U-056 | U | Pipeline stopping during a periodic snapshot | the interval's partition job fails with `pipeline.log.unavailable` after the loop was asked to stop → `StopAsync` completes without error (failure logged) and writes the final snapshot (checkpoint = last applied sequence) |
 | STA-U-057 | U | Changes of concurrent partitions reach a listener in sequence order | 32 workers append 2,000 changes each at the same time → the listener reads all 64,000, each sequence above the previous one |
+| STA-U-058 | U | Consistency check during writes | Doors change state between the partition visits → no drift, nothing changed, counts follow the writes |
+| STA-U-059 | U | Drift of a partition corrected during writes | A scope lost from an entity's membership without its counters, other partitions changing → corrected, the other changes kept |
+| STA-U-060 | U | Shared counters judged only when unchanged | A corrupted shared counter and a partition changing after its visit → left alone; next quiet check corrects it |
+| STA-U-061 | U | Partition that cannot run the check | One partition refuses the work → the others are verified, the shared counters are not judged |
+| STA-U-062 | U | Periodic job runs on the partition workers | After `ConsistencyCheckInterval` the job posts work to all 64 partitions |
+| STA-U-063 | U | A failover updates the devices of a server | Node gains the partition of a server (or of its devices and the server) with a replayed health record, offline then online → devices also in partitions already running here: `ServerUnavailable`, summary, aggregates right, one change each to an open view |
+| STA-U-064 | U | Restart while a server is lost | Snapshot with a server offline → restart → summaries and aggregates of its devices as before |
+| STA-U-065 | U | A partition lost before its snapshot is written (#447) | Lost, or lost and gained again, between collection and write → nothing written; when it is back, the changes of the state and of a participant are written |
+| STA-U-066 | U | A snapshot older than the one of the next owner (#447) | The next owner writes just before the paused node → its items and checkpoints stay |
+| STA-U-067 | U | A job cancelled because its partition was lost (#447) | The next partition is written, the periodic snapshots go on |
+| STA-U-068 | U | Large snapshot of a participant (#447) | 12,000 items → three batches, the checkpoint moves with the last one |
+| STA-U-069 | U | A write cancelled at shutdown (#447) | The final snapshot has the changes of the state and of the participant |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
 | STA-I-004 | I | API state endpoints | GET state, batch, query and aggregates through the API test host (with T1.19: needs the API) |
 | STA-I-005 | I | Recovery time target | 25,000 devices × 10 properties, 1 M records after snapshot → recovered < 60 s (nightly; CI scaled down ×10 with proportional target) |
 | STA-I-006 | I | Server offline end-to-end | Simulator connection stopped → devices served with quality stale via API (with T1.19: needs the API) |
+| STA-I-007 | I | Snapshots of two nodes (#447) | Two nodes on three `nats-server` processes: each writes all its partitions and no other, in a periodic and in the final snapshot |
 
 ## 14. Tasks
 
@@ -420,5 +457,8 @@ Integration: `Watchpoint.IntegrationTests/State`.
 |---|---|---|
 | T1.11 | §4–§7, §9–§12 | STA-U-001…STA-U-035 |
 | T1.11b | §6.3 (membership changes not named by the batch) | STA-U-048, STA-U-049 |
+| T1.11d | §6.4 (consistency check while the workers write) | STA-U-058…STA-U-062 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
+| T9.02g | §8.1 (snapshots in a cluster, #447), §11 (1721) | STA-U-065…STA-U-069, STA-I-007 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
+| T9.02h | §8.2 (availability of servers after a failover or restart) | STA-U-063, STA-U-064 |

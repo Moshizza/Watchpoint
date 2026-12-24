@@ -7,6 +7,7 @@ using Watchpoint.Integrations.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 using HostState = Watchpoint.Integrations.Hosting.Contracts.HostState;
 
@@ -25,7 +26,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_009_A_host_paired_with_a_code_establishes_its_session_over_mTLS()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i009", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
@@ -64,7 +65,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_010_A_remote_host_receives_the_package_and_runs_the_simulator()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i010", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
@@ -87,7 +88,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_012_A_full_buffer_drops_the_oldest_events_and_reports_the_count()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var proxy = await ToxiproxyFixture.StartAsync(null, Ct);
         var link = await proxy.CreateProxyAsync("link", port, Ct);
         await using var node = await StartAsync("iho-i012", $"https://127.0.0.1:{port}", $"https://127.0.0.1:{link.Port}",
@@ -133,7 +134,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_013_Connections_of_a_host_that_stays_down_start_on_its_backup_host()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i013", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
             new() { ["Hosts:FailoverDelay"] = "PT3S" });
         var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
@@ -174,7 +175,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     public async Task IHO_I_013_A_host_that_connects_after_its_backup_keeps_its_connections()
     {
         // As after a restart of the node: the backup is back first, the primary a moment later, well within the delay (2 min).
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i013b", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
@@ -198,7 +199,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     public async Task IHO_I_013_Connections_of_a_host_that_never_connects_start_on_its_backup_host()
     {
         // As after a restart of the node while the primary is dead: no link is lost, the delay still counts.
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i013c", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
             new() { ["Hosts:FailoverDelay"] = "PT3S" });
         var (primaryId, _) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
@@ -218,7 +219,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_013_A_backup_host_given_to_a_running_connection_takes_it_over()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i013d", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
             new() { ["Hosts:FailoverDelay"] = "PT3S" });
         var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
@@ -240,7 +241,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_014_A_deleted_host_is_revoked_and_cannot_reconnect()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var node = await StartAsync("iho-i014", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);

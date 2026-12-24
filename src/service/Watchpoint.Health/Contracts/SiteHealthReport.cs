@@ -16,7 +16,8 @@ public sealed record SiteHealthReport(Guid Chain, long Revision, DateTimeOffset 
 /// <param name="Metric">The metric key, or <c>state</c> for the state the item reports.</param>
 /// <param name="Status">The reported status.</param>
 /// <param name="Events">How many events were raised for it in this chain; part of their ids.</param>
-public sealed record SiteHealthLevel(string ItemId, string Metric, HealthStatus Status, int Events);
+/// <param name="Roaming">Whether it is an item of <see cref="HealthScope.Roaming"/>, whose fault also ends when no node has it any more.</param>
+public sealed record SiteHealthLevel(string ItemId, string Metric, HealthStatus Status, int Events, bool Roaming = false);
 
 /// <summary>A system event of a site-wide item.</summary>
 /// <param name="Id">The record id in the event log; the same on every node, so that an event sent twice is stored once.</param>
