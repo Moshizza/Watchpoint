@@ -174,6 +174,27 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
+    public async Task HST_I_013_An_address_in_use_ends_the_start_with_one_clear_line_and_an_exit_code()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
+        using var occupant = new TcpListener(IPAddress.Loopback, 0);
+        occupant.Start();
+        var url = $"http://{occupant.LocalEndpoint}";
+
+        await using var host = await HostProcess.StartWithNatsAsync("i013", new Dictionary<string, JsonNode>
+        {
+            ["Database"] = HostProcess.DatabaseSection(db.ConnectionString),
+            ["Http"] = new JsonObject { ["Urls"] = new JsonArray(url) },
+        }, Ct);
+        await host.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+
+        host.ExitCode.ShouldBe(75, host.StoppedDescription());
+        host.Output.ShouldContain("The node cannot listen, it stops: Failed to bind to address " + url);
+        host.Output.ShouldNotContain("Unhandled exception");
+        host.Output.ShouldNotContain("BackgroundService failed", customMessage: "what had started is stopped, not torn down");
+    }
+
+    [Fact]
     public async Task HST_I_003_Management_endpoints_only_on_management_port()
     {
         await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
