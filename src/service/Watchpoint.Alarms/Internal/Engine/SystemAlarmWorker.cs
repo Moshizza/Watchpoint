@@ -164,6 +164,27 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         _shown[partition] = record.Sequence;
     }
 
+    /// <summary>A record of a system alarm of this node is in the stream, or will not be: another node runs its partition.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    /// <param name="written">Whether it is in the stream.</param>
+    /// <returns>A task.</returns>
+    public Task SettledAsync(int partition, LogEnvelope record, bool written)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return partitions.RunLocalAsync(partition, () =>
+        {
+            if (written)
+            {
+                runtime.Written(partition, record);
+            }
+            else
+            {
+                runtime.TakeBack(partition, record.Id);
+            }
+        }, CancellationToken.None);
+    }
+
     private int SystemPartitionOf(LogRecord record) =>
         AlarmFunctions.SystemPartition(Kernel.Ids.AlarmRuleId.From(record.BodyAs<AlarmTransitionBody>(runtime.Registry).RuleId));
 
@@ -319,6 +340,7 @@ internal sealed class SystemAlarmWorker(
         }
 
         processor.Restored += OnRestored;
+        log.Settled = processor.SettledAsync;
 
         try
         {
@@ -449,9 +471,13 @@ internal sealed class SystemAlarmWorker(
         return end;
     }
 
-    private bool IsAlarmOfOthers(LogRecord record) =>
+    /// <summary>
+    /// Whether it is an alarm record this node has not applied. With <paramref name="inStream"/>, one it made is only left out when it knows that
+    /// it is in the stream: the next owner of the partition can write the same one (the ids are derived from what happened).
+    /// </summary>
+    private bool IsAlarmOfOthers(LogRecord record, bool inStream = false) =>
         record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) && record.Envelope.Kind != HistoryRecordKinds.AlarmNotificationStatus
-        && !log.WroteHere(record.Envelope.Id);
+        && !(inStream ? log.IsWritten(record.Envelope.Id) : log.WroteHere(record.Envelope.Id));
 
     private static long? Lowest(long? a, long? b) => a is { } x && b is { } y ? Math.Min(x, y) : a ?? b;
 
@@ -467,7 +493,7 @@ internal sealed class SystemAlarmWorker(
                 {
                     await processor.ProcessAsync(record, replay: false, ct).ConfigureAwait(false);
                 }
-                else if (IsAlarmOfOthers(record))
+                else if (IsAlarmOfOthers(record, inStream: true))
                 {
                     await processor.ShowAsync(record, old: false, ct).ConfigureAwait(false);
                 }

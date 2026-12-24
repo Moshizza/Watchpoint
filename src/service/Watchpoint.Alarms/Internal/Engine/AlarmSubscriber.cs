@@ -32,6 +32,19 @@ internal interface IAlarmRequestSink
     {
     }
 
+    /// <summary>An <c>alarm.*</c> record this node made is in the log.</summary>
+    /// <param name="context">The partition context.</param>
+    /// <param name="record">The record.</param>
+    void Written(PartitionContext context, LogRecord record)
+    {
+    }
+
+    /// <summary>A partition another node runs is shown up to the present end of the log.</summary>
+    /// <param name="partition">The partition.</param>
+    void Following(int partition)
+    {
+    }
+
     /// <summary>Time passed on a partition another node runs.</summary>
     /// <param name="context">The partition context.</param>
     void FollowedTick(PartitionContext context)
@@ -161,6 +174,12 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
                 continue;
             }
 
+            if (record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
+            {
+                sink.Written(context, record);
+                continue;
+            }
+
             if (Map(record, context.IsRecovering) is not { } input)
             {
                 continue;
@@ -215,6 +234,12 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     /// <inheritdoc />
     public void OnFollowing(IReadOnlyCollection<int> partitions)
     {
+        ArgumentNullException.ThrowIfNull(partitions);
+        foreach (var partition in partitions)
+        {
+            sink.Following(partition);
+        }
+
         if (_restored)
         {
             _restored = false;

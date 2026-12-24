@@ -39,6 +39,12 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// </summary>
     public event Action? Recovered;
 
+    /// <summary>
+    /// Raised when the <c>alarm.raised</c> record of an alarm is in the log, with the alarm after it: once on every node. Before that, the node
+    /// may lose the partition, and the next one raises the alarm itself.
+    /// </summary>
+    public event Action<Alarm>? Raised;
+
     /// <summary>Raised when a <c>Popup</c> action ran on another node: this node shows the popup to its own sessions.</summary>
     public event Action<Actions.AlarmPopup>? PopupFollowed;
 
@@ -86,6 +92,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         for (var i = 0; i < transitions.Count; i++)
         {
             var envelope = codec.Envelope(transitions[i], key + i);
+            var lifecycle = Partition(context.Partition);
+            lifecycle.Unlogged.Add(envelope, lifecycle.TakeBefore(transitions[i]), transitions[i].Alarm);
             if (transitions[i].Alarm.Source.Device is null)
             {
                 systemLog?.Append(context.Partition, envelope);
@@ -194,6 +202,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Replay(int partition, LogRecord record)
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        Partition(partition).Unlogged.TryTake(record.Envelope.Id, out _);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
     }
 
@@ -209,16 +218,62 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
         var rule = Rule(AlarmRuleId.From(body.RuleId));
         var lifecycle = Partition(partition);
-        lifecycle.Replay(body, rule, record.Envelope.Kind, record.Envelope.Ts);
-        if (lifecycle.Find(AlarmId.From(body.Id)) is not { } alarm)
+        var id = AlarmId.From(body.Id);
+        var ours = lifecycle.Unlogged.TryTake(record.Envelope.Id, out _);
+        if (!ours && lifecycle.Unlogged.TryDrop(id, out var logged))
         {
-            return;
+            lifecycle.Reset(id, logged);
         }
 
+        lifecycle.Replay(body, rule, record.Envelope.Kind, record.Envelope.Ts);
+        var alarm = lifecycle.Find(id)!;
         Transitioned?.Invoke(new AlarmTransition(record.Envelope.Kind, alarm, AlarmActor.System, record.Envelope.Ts));
-        if (record.Envelope.Kind == "alarm.actionExecuted" && rule is not null && Actions.AlarmActionRunner.PopupOf(body.Detail, rule) is { } audience)
+        if (record.Envelope.Kind == "alarm.raised")
+        {
+            Raised?.Invoke(alarm);
+        }
+
+        // Written here just before the partition went: the popup was shown.
+        if (!ours && record.Envelope.Kind == "alarm.actionExecuted" && rule is not null && Actions.AlarmActionRunner.PopupOf(body.Detail, rule) is { } audience)
         {
             PopupFollowed?.Invoke(new Actions.AlarmPopup(alarm, audience));
+        }
+    }
+
+    /// <summary>A record this node made is in the log.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Written(int partition, LogEnvelope record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (Partition(partition).Unlogged.TryTake(record.Id, out var alarm) && record.Kind == "alarm.raised")
+        {
+            Raised?.Invoke(alarm);
+        }
+    }
+
+    /// <summary>
+    /// The records of a partition that are not in the log never will be, because another node runs it: its alarms are set to what the log says.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">Only the alarm of this record.</param>
+    public void TakeBack(int partition, Guid? record = null)
+    {
+        var lifecycle = Partition(partition);
+        IEnumerable<AlarmId> alarms = record is { } r ? (lifecycle.Unlogged.AlarmOf(r) is { } one ? [one] : []) : lifecycle.Unlogged.Alarms();
+        var changed = false;
+        foreach (var id in alarms)
+        {
+            if (lifecycle.Unlogged.TryDrop(id, out var logged))
+            {
+                lifecycle.Reset(id, logged);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            OnRecovered();
         }
     }
 

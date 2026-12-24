@@ -168,6 +168,7 @@ public abstract class AlarmRig : IDisposable
     {
         var emitter = new FakeEmitter(Partitioning.Of(device), _t0, _partitions.Records);
         _runtime.Handle(emitter, [new AlarmRequest.Raise(rule.Id, device, _t0.AddSeconds(s), false, priority, "event")]);
+        _runtime.Written(emitter.Partition, _partitions.Records[^1]);
         return _runtime.Partitions.SelectMany(p => p.All).Single(a => a.RuleId == rule.Id && a.Source.Device == device && a.IsOpen);
     }
 }
@@ -677,6 +678,38 @@ public sealed class SystemAlarmTests : AlarmRig
         await b.StopAsync();
     }
 
+    [Fact]
+    public async Task ALM_U_198_A_system_alarm_that_did_not_reach_the_stream_is_raised_once_by_the_next_node()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        using var b = new SystemNode(this, stream, ownsB);
+        await a.StartAsync();
+        await b.StartAsync();
+
+        stream.Refuses = true;
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 1, ct: Ct);
+        a.Raised.ShouldBeEmpty("the next owner would raise it again");
+        ownsA.Lose(partition);
+        await Eventually.UntilAsync(() => a.Current is null, because: "it is not in the stream", ct: Ct);
+        stream.Refuses = false;
+        ownsB.Gain(partition, 2);
+
+        await Eventually.UntilAsync(() => a.Raised.Count == 1 && b.Raised.Count == 1, ct: Ct);
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 2 && b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+        (a.Raised.Single(), b.Raised.Single()).ShouldBe((a.Current!.Id, b.Current!.Id));
+        a.Current.Id.ShouldBe(b.Current.Id);
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
     private sealed class SystemNode : IDisposable
     {
         private readonly GlobalSystemAlarmLog _log;
@@ -688,12 +721,16 @@ public sealed class SystemAlarmTests : AlarmRig
             _log = new GlobalSystemAlarmLog(stream, ownership);
             _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log);
             _runtime.Transitioned += t => Announced.Add(t.Kind);
+            _runtime.Raised += alarm => Raised.Add(alarm.Id);
             var processor = new SystemAlarmProcessor(test._rules, new AlarmEvaluators(test._h.NewEvaluator), _runtime, test._partitions, ownership);
             _worker = new SystemAlarmWorker(stream, stream, test._runtime.Registry, processor, _log,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SystemAlarmWorker>.Instance, ownership);
         }
 
         public System.Collections.Concurrent.ConcurrentBag<string> Announced { get; } = [];
+
+        /// <summary>The alarms for which this node may show a popup.</summary>
+        public System.Collections.Concurrent.ConcurrentBag<AlarmId> Raised { get; } = [];
 
         public Alarm? Current => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault();
 
@@ -722,6 +759,7 @@ public sealed class SystemAlarmTests : AlarmRig
     private sealed class SystemStream : IEventLogWriter, IEventLogReader, ILogConsumerFactory
     {
         private readonly List<LogRecord> _records = [];
+        private volatile bool _refuses;
         private TaskCompletionSource _added = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Count
@@ -746,7 +784,11 @@ public sealed class SystemAlarmTests : AlarmRig
             }
         }
 
-        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct) => ValueTask.FromResult(Add(record));
+        /// <summary>The stream takes no record of a node.</summary>
+        public bool Refuses { get => _refuses; set => _refuses = value; }
+
+        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct) =>
+            _refuses ? throw new PipelineException(PipelineErrors.LogUnavailable("test")) : ValueTask.FromResult(Add(record));
 
         public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {

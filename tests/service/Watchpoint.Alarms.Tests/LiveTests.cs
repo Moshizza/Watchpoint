@@ -281,7 +281,9 @@ public sealed class LiveTests : AlarmRig
             var alarm = template with { Id = AlarmId.New() };
             raised.Add(alarm.Id.Value);
             _runtime.Partition(alarm.Partition).Load(alarm);
-            _runtime.Publish(new FakeEmitter(alarm.Partition, _t0, []), [new AlarmTransition("alarm.raised", alarm, AlarmActor.System, _t0)]);
+            var emitted = new List<LogEnvelope>();
+            _runtime.Publish(new FakeEmitter(alarm.Partition, _t0, emitted), [new AlarmTransition("alarm.raised", alarm, AlarmActor.System, _t0)]);
+            _runtime.Written(alarm.Partition, emitted.Single());
         }
 
         await second.ResyncAsync("test", ct);
@@ -407,6 +409,16 @@ public sealed class LiveTests : AlarmRig
         var (session, notice) = _notices.Sent.ShouldHaveSingleItem();
         session.ShouldBe(member);
         notice.Args["alarmId"].ShouldBe(alarm.Id.Value.ToString("N"));
+
+        // One this node showed itself, whose record it reads back because the partition went meanwhile: not a second time.
+        _notices.Clear();
+        var own = new List<LogEnvelope>();
+        _runtime.RecordAction(new FakeEmitter(emitter.Partition, _t0.AddSeconds(1), own), alarm, Outcome("succeeded"), 4);
+        _runtime.Follow(emitter.Partition, new LogRecord(++sequence, own.Single()));
+        _runtime.Follow(emitter.Partition, new LogRecord(++sequence, written[^1] with { Id = Guid.NewGuid() }));
+        await Eventually.UntilAsync(() => _notices.Sent.Count > 0, ct: ct);
+        await first.SettledAsync();
+        _notices.Sent.Count.ShouldBe(1, "only the one of the other node");
     }
 
     [Fact]

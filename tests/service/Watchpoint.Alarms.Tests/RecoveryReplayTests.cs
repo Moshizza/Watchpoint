@@ -46,6 +46,7 @@ public sealed class RecoveryReplayTests : AlarmRig
             _alarms = new AlarmSnapshot(Runtime, evaluators);
             Runtime.Transitioned += t => Announced.Add(t.Kind);
             Runtime.Recovered += () => Refreshed++;
+            Runtime.Raised += alarm => Popups.Add(alarm.Id);
             _evaluation = new AlarmEvaluationSnapshot(evaluators);
         }
 
@@ -53,6 +54,9 @@ public sealed class RecoveryReplayTests : AlarmRig
 
         /// <summary>The transitions the live lists got.</summary>
         public List<string> Announced { get; } = [];
+
+        /// <summary>The alarms for which this node may show a popup.</summary>
+        public List<AlarmId> Popups { get; } = [];
 
         /// <summary>How often the live lists had to be read again.</summary>
         public int Refreshed { get; private set; }
@@ -111,7 +115,7 @@ public sealed class RecoveryReplayTests : AlarmRig
             while (context.TakeFollowUps() is { } followUps)
             {
                 var records = _test.Append([.. followUps]);
-                if (!_test._loseFollowUps)
+                if (!_test._loseFollowUps && !_test._stopsAfterAppend)
                 {
                     _subscriber.OnRecords(context, records);
                 }
@@ -187,6 +191,76 @@ public sealed class RecoveryReplayTests : AlarmRig
         other.Announced.ShouldBe(["alarm.occurred"]);
         other.Refreshed.ShouldBe(1);
     }
+
+    [Fact]
+    public void ALM_U_196_A_popup_goes_out_once_on_every_node_when_the_partition_moves_before_the_alarm_is_in_the_log()
+    {
+        Rule(ForcedUntilClosed);
+        var a = new Node(this);
+        var b = new Node(this);
+        b.Follow();
+        a.Input(Forced(1));
+        b.Follow();
+        var first = a.Open.Single().Id;
+        (a.Popups.Single(), b.Popups.Single()).ShouldBe((first, first));
+        a.Input(Event("doorPosition.closedAgain", 2));
+        a.Operator(l => l.Acknowledge(first, _op, _t0.AddSeconds(3)).Value);
+        b.Follow();
+        var before = a.Refreshed;
+
+        // A applies this event, but it loses the partition before the alarm is in the log. B finds the event and raises the alarm.
+        _loseFollowUps = true;
+        a.Input(Forced(4));
+        _loseFollowUps = false;
+        a.Open.ShouldHaveSingleItem();
+        a.Popups.Count.ShouldBe(1, "the next node raises it");
+        b.Regain(500);
+        b.Tick(5);
+        a.Follow();
+        var second = b.Open.Single().Id;
+        a.Popups.ShouldBe([first, second]);
+        b.Popups.ShouldBe([first, second]);
+        a.Open.Select(Essentials).ShouldBe(b.Open.Select(Essentials));
+
+        // What A applied last and never wrote is taken back, and its open lists hear of it.
+        _loseFollowUps = true;
+        b.Operator(l => l.Acknowledge(second, _op, _t0.AddSeconds(6)).Value);
+        _loseFollowUps = false;
+        b.Open.Single().State.ShouldBe(AlarmState.Acknowledged);
+        b.Follow();
+        b.Open.Single().State.ShouldBe(AlarmState.Active);
+        b.Open.Select(Essentials).ShouldBe(a.Open.Select(Essentials));
+        b.Refreshed.ShouldBeGreaterThan(before);
+    }
+
+    [Fact]
+    public void ALM_U_197_An_alarm_written_just_before_the_partition_goes_gives_one_popup_and_one_that_never_was_leaves_the_list()
+    {
+        Rule(ForcedUntilClosed);
+        var a = new Node(this);
+        _stopsAfterAppend = true;
+        a.Input(Forced(1));
+        _stopsAfterAppend = false;
+        a.Popups.ShouldBeEmpty();
+        a.Follow();
+        a.Follow();
+        a.Popups.ShouldBe([a.Open.Single().Id]);
+
+        // The event itself is not in the log either: nobody else has this alarm.
+        var owner = new Node(this);
+        Rule(new RuleTrigger.OnEvent(["accessEvents.denied"], null, new EndMode.Immediate()), key: "other", created: -900);
+        _loseFollowUps = true;
+        owner.Input(Event("accessEvents.denied", 2));
+        _loseFollowUps = false;
+        owner.Open.Select(o => o.RuleKey).ShouldContain("other");
+        owner.Follow();
+        owner.Open.Select(o => o.RuleKey).ShouldNotContain("other");
+        owner.Refreshed.ShouldBe(1);
+        owner.Popups.ShouldBeEmpty();
+    }
+
+    /// <summary>The records of the alarms reach the log, but not the node that made them any more.</summary>
+    private bool _stopsAfterAppend;
 
     private bool _loseFollowUps;
 
