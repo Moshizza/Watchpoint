@@ -123,6 +123,11 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   (compared ignoring case). A server counts a peer it has not heard from under one of those two,
   never as short of storage, so a forming cluster never reduces the size. Any other text is waited
   for. PIP-I-021 pins the wording of the pinned `nats-server`;
+- **reservations in a cluster** (T9.02j, #461): the meta leader places a stream by what each server last reported, and a server reports
+  a changed reservation at most once a second. Streams created faster than that together reserved more than there is; nothing in
+  JetStream refuses it, and it does not go away: then `WP_LOG` fits at no size (10005 `insufficient storage`), the node does not start,
+  and an update to a smaller size is refused too (10047). So with `Log:Replicas` > 1 the node waits 2 s before it creates a stream after the first
+  one, also when another node created the one before. Only the first start of a cluster waits (4 s in all);
 
 Tests use small streams for the same reason (many scopes share one server).
 
@@ -935,6 +940,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
 | PIP-U-069 | U | Partition gained between recovery and start (T9.02i) | Another node wrote to it → its records are replayed, once, before the first new observation is processed |
 | PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |
+| PIP-U-073 | U | Streams of a cluster reserve no more than there is (T9.02j) | Reservation known 1 s late, 11 GB: streams of 32 GB → 8, 2 and 1 GB, also when another node has just created the first; the next start does not wait |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -955,6 +961,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-018 | I | Node restart with unsent records resumes from the oldest | Node without pipeline commits 3 batches; next node with the pipeline publishes them, then a 4th → consumer receives 1…4 in order; no unsent row |
 | PIP-I-019 | I | Duplicate publish after a crash between publish and mark deduplicated | Revision 1 published; `sent_at` reset (crash before the mark); new node publishes again → `WP_CFG` holds one message, row sent |
 | PIP-I-020 | I | Start-up waits while the cluster is forming | Three `nats-server` processes, two back after a stop: provisioning with 3 replicas waits (log 1616); third server starts → streams ready |
+| PIP-I-025 | I | Streams of a cluster reserve no more than there is (T9.02j) | Servers that have just reported, sizes far too big → after the start every server's reservation is within its limit |
 | PIP-I-021 | I | Lack of storage in a cluster | Two up, a size that fits not even at the floor → waits (log 1616); third up → `pipeline.stream.incompatible` (cannot reserve); with a floor that fits → size halved (log 1604), streams ready |
 | PIP-I-022 | I | A record lost between the server and a consumer comes again, in order | Relay holds the server's data until the client gives its request up, `AckWait` 10 min; with a newer record following and without → all received once, in order, and one 1617 per loss (both rewind modes) |
 | PIP-I-023 | I | A lost record that has left the stream does not hold the consumer up | As PIP-I-022, but retention removes the lost record before the connection is back → the records still in the stream arrive once, in order; one rewind |
@@ -974,3 +981,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
 | T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |
+| T9.02j | §5.1 (reservations in a cluster) | PIP-U-073, PIP-I-025 |
