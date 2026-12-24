@@ -30,6 +30,8 @@ export interface OperationExtension {
   banner?: ReactNode;
   /** A second side of the shell with its own tab set and navigator (the configuration side, UIF §4). */
   side?: ShellSideExtension;
+  /** Title of a tab showing one of `routes` (translated), or undefined when the path is not one of them. */
+  tabTitle?(path: string, t: (key: string, args?: Record<string, unknown>) => string): string | undefined;
 }
 
 /**

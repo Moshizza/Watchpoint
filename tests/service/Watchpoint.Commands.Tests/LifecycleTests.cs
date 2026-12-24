@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 using Xunit;
 using CommandPriority = Watchpoint.Commands.Contracts.CommandPriority;
 
@@ -263,6 +264,35 @@ public sealed class LifecycleTests : IDisposable
         _h.Time.Advance(TimeSpan.FromSeconds(60));
         await _h.TickAsync();
         snapshot.Collect(partition).Deletes.ShouldBe([new Storage.Contracts.StateItemKey(PendingCommandSnapshot.Kind, queued.Id.Value)]);
+    }
+
+    [Fact]
+    public async Task CMD_U_071_A_snapshot_replaces_the_commands_a_running_node_holds_for_a_gained_partition()
+    {
+        var partition = Partitioning.Of(_h.Door);
+        var snapshot = new PendingCommandSnapshot(_h.Processor, _h.Time);
+        var open = await _h.AcceptAsync(_h.Request());
+        var stored = snapshot.Collect(partition).Upserts;
+        var storedAt = _h.Processor.Store(partition).Sequence;
+        var finished = await _h.AcceptAsync(_h.Request());
+        _h.Processor.Store(partition).Sequence.ShouldBeGreaterThan(storedAt);
+
+        snapshot.Restore(partition, stored);
+
+        _h.Processor.Store(partition).Commands.Select(c => c.Id).ShouldBe([open.Id]);
+        _h.Processor.Store(partition).Sequence.ShouldBe(storedAt, "the replay starts there");
+        finished.Id.ShouldNotBe(open.Id);
+    }
+
+    [Fact]
+    public async Task CMD_U_072_The_position_of_the_commands_in_memory_is_the_last_record_applied()
+    {
+        var partition = Partitioning.Of(_h.Door);
+        var snapshot = new PendingCommandSnapshot(_h.Processor, _h.Time);
+        await _h.AcceptAsync(_h.Request());
+
+        snapshot.Position(partition).ShouldBe(new SnapshotPosition(_h.Processor.Store(partition).Sequence));
+        snapshot.Position(partition).Log.ShouldBeGreaterThan(0);
     }
 
     private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, CommandRecordCodec.Json);

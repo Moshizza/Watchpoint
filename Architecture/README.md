@@ -39,6 +39,13 @@ Every spec follows the same template:
 | 12. Tests | Test cases with ids, layer, setup, steps, expected result |
 | 13. Tasks | Task ids from [tasks.md](tasks.md) that implement the spec |
 
+The tables of sections 12 and 13 are **frozen**: edit a row there, never add one. A new row goes in
+`Architecture/specs/tests/<spec file name>/<task-id>.md` (for example `specs/tests/HLT-health/T1.02.md`), under
+`## Tests` or `## Tasks`, in a table with the columns of the spec's table. `tools/spec_tests.py table HLT` shows
+old and new rows together; `next HLT-U` and `next-event HLT` name a free test id and log event id, also
+counting what is pushed on other branches. A branch that added rows to a frozen table runs
+`tools/spec_tests.py move`, commits, then merges `main`. A new spec writes its own two tables.
+
 Code blocks in specs are **sketches**: they fix names, signatures, fields and semantics.
 Implementers may add private members, overloads and helper classes, but must not change
 public names or semantics without updating the spec in the same pull request.
@@ -326,7 +333,7 @@ Workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | Every pull request; pushes to `main` | See §10.1: one .NET build shared by unit, integration (shards), contract and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
+| `ci.yml` | Every pull request; pushes to `main`; nightly; by hand | See §10.1: one .NET build shared by unit, integration (shards), contract and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
 | `e2e.yml` | Nightly, manual, PRs labelled `e2e` | Build images, start compose stack, run Playwright scenarios |
 | `perf.yml` | Nightly (self-hosted reference runner when available) | k6 scenarios, publish results |
 | `release.yml` | Tags `v*` | Build installers and images, SBOM, sign, publish |
@@ -362,8 +369,13 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
   `gh api -X POST repos/Moshizza/Watchpoint/actions/workflows/ci.yml/dispatches -f ref=<branch>`. It tests the branch as it is, not merged
   with `main`.
 - **Documentation-only** means that every changed file is under `docs/`, a Markdown file under `Architecture/`, or a Markdown file at
-  the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs. A push to `main`
-  always runs everything, because it can replace a queued run whose changes were never tested.
+  the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs.
+- **Pushes to `main`** run everything, whatever changed, because a push can replace a queued run whose changes were never tested. The one
+  exception: a green full run of **exactly the same content** (the same git tree) exists, which is so when `main` did not move between the
+  last run of a pull request and its merge. Then only the scanners run. `ci-ok` of a full run leaves the artifact `tested-<tree>`;
+  `tools/ci/proof.py` looks for it and asks whether that run ended green. A red, cancelled, unfinished or draft run, a run that left out
+  a job, a run of a fork, or an error is no proof.
+- **Every night** `main` runs in full, whatever was tested before.
 - **Downloads** from GitHub releases are cached by version and checksum, and the checksum is verified on every use: nats-server
   (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
 - Tests are never retried.

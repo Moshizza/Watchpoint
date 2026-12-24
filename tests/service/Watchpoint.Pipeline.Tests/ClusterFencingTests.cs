@@ -265,6 +265,80 @@ public sealed class ClusterFencingTests
     }
 
     [Fact]
+    public async Task PIP_U_073_Subscribers_load_a_gained_partition_before_they_report_its_checkpoint()
+    {
+        var ownership = new TestWorkOwnership();
+        var faulty = new RecordingSubscriber("faulty", 50) { OnPartitionsGainedHook = _ => throw new InvalidOperationException("bug") };
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, faulty, subscriber);
+        var q = Partitioning.Of(harness.Door);
+        subscriber.Checkpoints[q] = 0;
+        var loads = new List<int>();
+        subscriber.OnPartitionsGainedHook = async partitions =>
+        {
+            await Task.Yield();
+            loads.AddRange(partitions);
+            subscriber.Checkpoints[q] = 1;
+        };
+        await harness.StartAsync();
+        loads.ShouldBeEmpty("the start restores the snapshots itself");
+        var otherNode = new TestWorkOwnership();
+        otherNode.Gain(q, 3);
+        using (var other = harness.Log.OtherWriter(otherNode))
+        {
+            await other.AppendAsync([harness.Log.Envelope(1, harness.Door), harness.Log.Envelope(2, harness.Door)], Ct);
+        }
+
+        ownership.Gain(q, 9);
+        await harness.Router.OwnershipChangesApplied();
+
+        loads.ShouldBe([q]);
+        subscriber.Records.Select(r => r.Sequence).ShouldBe([2L]);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PIP_U_074_A_partition_lost_and_gained_back_in_one_batch_of_changes_is_recovered_again()
+    {
+        var ownership = new TestWorkOwnership();
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        var p = Partitioning.Of(harness.Door);
+        var q = (p + 1) % Partitioning.PartitionCount;
+        ownership.Gain(p, 1);
+        subscriber.Checkpoints[p] = 0;
+        await harness.StartAsync();
+
+        // While another partition is loaded, this one goes to another node, which writes, and comes back.
+        var release = new TaskCompletionSource();
+        var loading = new TaskCompletionSource();
+        subscriber.OnPartitionsGainedHook = async partitions =>
+        {
+            if (partitions.Contains(q))
+            {
+                loading.SetResult();
+                await release.Task;
+            }
+        };
+        ownership.Gain(q, 2);
+        await loading.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        ownership.Lose(p);
+        var otherNode = new TestWorkOwnership();
+        otherNode.Gain(p, 3);
+        using (var other = harness.Log.OtherWriter(otherNode))
+        {
+            await other.AppendAsync([harness.Log.Envelope(1, harness.Door)], Ct);
+        }
+
+        ownership.Gain(p, 4);
+        release.SetResult();
+        await harness.Router.OwnershipChangesApplied();
+
+        subscriber.Records.Count(r => r.Envelope.P == p).ShouldBe(1);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task CLU_U_041_A_partition_gained_back_replays_only_the_other_owners_tail_after_its_checkpoint_then_runs_its_timers()
     {
         var ownership = new TestWorkOwnership();

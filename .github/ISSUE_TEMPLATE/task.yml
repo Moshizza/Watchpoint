@@ -21,7 +21,7 @@ body:
     id: spec
     attributes:
       label: Spec sections
-      placeholder: "REG §4–§7 — Architecture/specs/REG-registry.md"
+      placeholder: "REG §4–§7 — Architecture/specs/REG-registry.md (new test rows: specs/tests/REG-registry/<task-id>.md)"
     validations:
       required: true
   - type: input
