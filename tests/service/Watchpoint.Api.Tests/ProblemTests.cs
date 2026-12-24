@@ -122,6 +122,27 @@ public sealed class ProblemTests
     }
 
     [Fact]
+    public async Task API_U_070_Without_sign_in_the_body_limit_is_small()
+    {
+        await using var host = await ApiHost.StartAsync(app =>
+        {
+            app.MapPost("/api/v1/tests/open", (JsonElement body) => Results.Ok()).AllowAnonymous().WithName("Tests_PostOpen");
+            app.MapPost("/api/v1/tests/guarded", (JsonElement body) => Results.Ok()).RequireAuthentication().WithName("Tests_PostGuarded");
+        });
+
+        foreach (var path in new[] { "/api/v1/tests/open", "/api/v1/tests/guarded" })
+        {
+            using var large = new StringContent("\"" + new string('x', 64 * 1024) + "\"", System.Text.Encoding.UTF8, "application/json");
+            var problem = await ProblemOf(await host.Client.PostAsync(path, large, Ct), HttpStatusCode.RequestEntityTooLarge, "api.request.too_large");
+            problem.GetProperty("args").GetProperty("max").GetInt64().ShouldBe(64 * 1024);
+        }
+
+        using var small = new StringContent("\"x\"", System.Text.Encoding.UTF8, "application/json");
+        (await host.Client.PostAsync("/api/v1/tests/open", small, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        host.Logs.WithEventId(2003).ShouldHaveSingleItem().Level.ShouldBe(Microsoft.Extensions.Logging.LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task API_U_021_Json_depth_33_answers_400()
     {
         await using var host = await ApiHost.StartAsync(app =>

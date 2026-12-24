@@ -69,6 +69,8 @@ Watchpoint.Integration.Mqtt/
 | `mappings` | array (≤ 2,000) of mapping rules (§5) | required ≥ 1 | |
 | `maxMessagesPerSecond` | integer | 5,000 | above → messages coalesced per topic (latest) and warning |
 | `maxDevices` | integer ≤ 50,000 | 10,000 | dynamic device creation cap |
+| `maxPacketBytes` | integer 1024…268,435,455 | 1,048,576 | largest message taken. MQTT 5: told to the broker, which does not send larger ones. A larger message that still arrives (3.1, 3.1.1) is acknowledged, dropped and counted (`oversized`, warning 5314) |
+| `maxQueuedMessages` | integer 1…1,000,000 | 20,000 | QoS 0 messages waiting to be processed, together at most 64 MiB of payload; beyond either the oldest is dropped and counted (`queueDropped`, warning 5313) |
 | `staleAfter`, `deviceOfflineAfter` | duration | null | for every rule (§5) |
 
 The API checks the types of the top-level fields only; the connector checks what is inside `tls`, `auth` and
@@ -158,9 +160,11 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   counted per rule, `lastError` diagnostic, debug log rate-limited.
 - Rate limit: above `maxMessagesPerSecond`, messages coalesced per topic in a 1 s window
   (latest wins) for property rules; the limit never discards an event (beyond 3× the limit the connection is degraded
-  with reason `flooding`). QoS 1/2 messages are bounded by the broker's in-flight window. QoS 0 messages arriving faster
-  than they are processed pile up in the client library without a bound (#416): an event that must not be lost needs
-  QoS 1 or 2.
+  with reason `flooding`). QoS 1/2 messages are bounded by the broker's in-flight window and
+  never dropped here. The connector takes each message from the client library at once (the library's queue has no bound)
+  and processes them one at a time, in the order received, from its own queue; QoS 0 messages arriving faster than they are
+  processed fill it up to `maxQueuedMessages` / 64 MiB, then the oldest goes: an event that must not be lost needs QoS 1
+  or 2. Both warnings are logged at most once a minute.
 - QoS 1/2: the connector acknowledges a message (PUBACK, or PUBREC for QoS 2) **after** its reports are durable,
   rejected or dropped as unknown for good (MQTTnet manual acknowledgement, INT S4), so a node crash before the event log
   write leads to redelivery by the broker (persistent session). At-least-once: a crash between the write and the
@@ -220,6 +224,9 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | 5310 | Debug | Rule {RuleId} decode error on {Topic}: {Error} |
 | 5311 | Warning | Too many messages of devices not imported yet: acknowledged {Topic} before it is stored |
 | 5312 | Warning | The broker keeps the session {Seconds} s only, not {Asked} s |
+| 5313 | Warning | Messages arrive faster than they are processed: the oldest QoS 0 messages are dropped |
+| 5314 | Warning | Message on {Topic} over the limit of {Limit} bytes dropped |
+| 5315 | Warning | A message could not be processed |
 | 5320 | Information | {Count} new devices discovered |
 | 5330 | Warning | Device limit {Max} reached; new devices ignored |
 | 5340 | Warning | Message rate {Rate}/s above limit; coalescing |
@@ -247,6 +254,8 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | MQTT-U-017 | U | MQTT 5 request/response with correlation and timeout |
 | MQTT-U-018 | U | TLS modes and client certificate from secrets; plain TCP requires allowPlain |
 | MQTT-U-027…031 | U | Settings of §4 through the API checks and schema defaults; TLS on unless switched off; nested errors with paths; the rate limit loses no event (T4.06c) |
+| MQTT-U-032…033 | U | The incoming queue drops the oldest QoS 0 messages only, by number and by bytes (T1.16h) |
+| MQTT-U-034 | U | A message over `maxPacketBytes` is acknowledged, dropped and counted; the limit is told to an MQTT 5 broker |
 | MQTT-I-007…009 | I | Mosquitto with user name, password and TLS under a custom CA; pin and client certificate; refused connections say why (T4.06c) |
 | MQTT-U-019 | U | TestAsync steps and translated reason codes (3.1.1 and 5.0) |
 | MQTT-U-020 | U | Diagnostics sniff/testMapping/publish/stats; publish audited |

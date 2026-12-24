@@ -265,7 +265,7 @@ public sealed class MqttDiagnosticsTests
         ((string)message.Args["lastError"]!).ShouldStartWith("r1: ");
 
         var items = await ((IDiagnostics)connector).GetDiagnosticsAsync(Ct);
-        items.Select(i => i.Id).ShouldBe(["connected", "received", "decodeErrors", "coalesced", "dropped", "devicesCreated", "waitingAcknowledgements", "lastError"]);
+        items.Select(i => i.Id).ShouldBe(["connected", "received", "decodeErrors", "coalesced", "dropped", "queueDropped", "oversized", "devicesCreated", "waitingAcknowledgements", "lastError"]);
     }
 
     [Fact]

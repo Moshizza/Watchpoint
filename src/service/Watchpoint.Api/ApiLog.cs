@@ -11,6 +11,9 @@ internal static partial class ApiLog
     [LoggerMessage(EventId = 2002, Message = "{Method} {Route} → {Status} in {DurationMs} ms (user {UserId}, session {SessionId}, client {ClientKind})")]
     public static partial void Request(ILogger logger, LogLevel level, string method, string route, int status, double durationMs, string userId, string sessionId, string clientKind);
 
+    [LoggerMessage(EventId = 2003, Level = LogLevel.Warning, Message = "A request without sign-in to {Route} had a body over {MaxBytes} bytes and was refused (logged once a minute)")]
+    public static partial void UnauthenticatedBodyTooLarge(ILogger logger, long maxBytes, string route);
+
     [LoggerMessage(EventId = 2010, Level = LogLevel.Information, Message = "Live connection {ConnectionId} opened for session {SessionId} ({ClientKind})")]
     public static partial void LiveOpened(ILogger logger, string connectionId, string sessionId, string clientKind);
 

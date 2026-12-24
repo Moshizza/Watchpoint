@@ -612,12 +612,85 @@ public sealed class MqttUnitTests
         sink.Properties.Count.ShouldBe(6);
     }
 
-    private static async Task<(MqttConnector Connector, TestObservationSink Sink)> AckConnectorAsync()
+    [Fact]
+    public async Task MQTT_U_032_The_queue_of_incoming_messages_drops_the_oldest_QoS_0_only()
+    {
+        var release = new TaskCompletionSource();
+        var processed = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var dropped = 0;
+        var queue = new IncomingQueue(async e =>
+        {
+            await release.Task;
+            processed.Enqueue(e.ApplicationMessage.ConvertPayloadToString());
+        }, maxMessages: 2, maxBytes: 1000, () => dropped++, _ => { });
+        var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+
+        // The first is taken at once; the rest wait behind it.
+        queue.Add(Message("s", 1, acked, payload: "first", qos: 0));
+        await Eventually.UntilAsync(() => queue.Waiting == 0, because: "the first is being processed", ct: TestContext.Current.CancellationToken);
+        queue.Add(Message("s", 2, acked, payload: "kept1", qos: 1));
+        foreach (var payload in new[] { "a", "b", "c", "d" })
+        {
+            var message = Message("s", 3, acked, payload: payload, qos: 0);
+            queue.Add(message);
+            message.AutoAcknowledge.ShouldBeFalse();
+        }
+
+        queue.Add(Message("s", 4, acked, payload: "kept2", qos: 2));
+        release.SetResult();
+        await Eventually.UntilAsync(() => processed.Count == 5, because: "what was kept is processed", ct: TestContext.Current.CancellationToken);
+
+        processed.ShouldBe(["first", "kept1", "c", "d", "kept2"]);
+        dropped.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task MQTT_U_033_The_queue_is_bounded_by_bytes_and_keeps_the_newest()
+    {
+        var release = new TaskCompletionSource();
+        var processed = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var queue = new IncomingQueue(async e =>
+        {
+            await release.Task;
+            processed.Enqueue(e.ApplicationMessage.ConvertPayloadToString());
+        }, maxMessages: 100, maxBytes: 6, () => { }, _ => { });
+        var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+
+        queue.Add(Message("s", 0, acked, payload: "x", qos: 0));
+        await Eventually.UntilAsync(() => queue.Waiting == 0, because: "the first is being processed", ct: TestContext.Current.CancellationToken);
+        foreach (var payload in new[] { "aaaa", "bbbb", "cccccccccc" })
+        {
+            queue.Add(Message("s", 0, acked, payload: payload, qos: 0));
+        }
+
+        release.SetResult();
+        await Eventually.UntilAsync(() => processed.Count == 2, because: "what was kept is processed", ct: TestContext.Current.CancellationToken);
+        processed.ShouldBe(["x", "cccccccccc"]);
+    }
+
+    [Fact]
+    public async Task MQTT_U_034_A_message_over_the_packet_limit_is_dropped_acknowledged_and_counted()
+    {
+        var (connector, sink) = await AckConnectorAsync(maxPacketBytes: 1024);
+        var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+
+        await connector.ReceiveAsync(Message("s1", 7, acked, payload: new string('1', 1025)));
+        await connector.ReceiveAsync(Message("s1", 8, acked, payload: new string('1', 1025)));
+
+        acked.ShouldBe([(ushort)7, (ushort)8]);
+        sink.Properties.ShouldBeEmpty();
+        var items = await connector.GetDiagnosticsAsync(CancellationToken.None);
+        items.Single(i => i.Id == "oversized").Value.ShouldBe(WpValue.Int(2));
+        MqttSession.BuildClientOptions(connector.Settings, "c").MaximumPacketSize.ShouldBe(1024u);
+    }
+
+    private static async Task<(MqttConnector Connector, TestObservationSink Sink)> AckConnectorAsync(int? maxPacketBytes = null)
     {
         var settings = JsonSerializer.SerializeToElement(new
         {
             host = "localhost",
             allowPlain = true,
+            maxPacketBytes = maxPacketBytes ?? 1024 * 1024,
             tls = new { enabled = false },
             mappings = new object[]
             {

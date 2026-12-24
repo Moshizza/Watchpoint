@@ -406,6 +406,59 @@ public sealed class ConnectorContextTests
             new(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), permitted, enabled, h.Logger);
     }
 
+    [Fact]
+    public async Task IRT_U_084_Inbound_TCP_caps_the_open_connections_of_a_listener()
+    {
+        await using var h = new ConnectionHarness();
+        var secrets = new SecretAccessor(ConnectionId.New(), new Dictionary<string, SecretId>(), h.Vault, new SecretRedaction([]), h.Logger);
+        var refused = 0L;
+        await using var endpoints = new InboundEndpoints(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), true, true, h.Logger,
+            tcpRefused: count => refused = count);
+        var registration = await endpoints.RegisterTcpAsync(0, IPAddress.Loopback, async (stream, ct) =>
+        {
+            await stream.WriteAsync("+"u8.ToArray(), ct);
+            _ = await stream.ReadAsync(new byte[1], ct); // open until the peer closes
+        }, Ct);
+        var port = int.Parse(registration.Address[(registration.Address.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+
+        var clients = new List<TcpClient>();
+        try
+        {
+            for (var i = 0; i < InboundTcpLimit.MaxConnections; i++)
+            {
+                (await ServedAsync()).ShouldBeTrue();
+            }
+
+            (await ServedAsync()).ShouldBeFalse();
+            (await ServedAsync()).ShouldBeFalse();
+            refused.ShouldBe(2);
+            h.Logs.WithEventId(1854).ShouldHaveSingleItem();
+
+            // A place is free again once a connection ends; the listener went on.
+            clients[0].Dispose();
+            await Eventually.UntilAsync(async () => await ServedAsync(), TestTimeouts.Default, "a place is free", ct: Ct);
+        }
+        finally
+        {
+            clients.ForEach(c => c.Dispose());
+        }
+
+        async Task<bool> ServedAsync()
+        {
+            var client = new TcpClient();
+            clients.Add(client);
+            await client.ConnectAsync(IPAddress.Loopback, port, Ct);
+            try
+            {
+                return await client.GetStream().ReadAsync(new byte[1], Ct).AsTask().WaitAsync(TestTimeouts.Default, Ct) == 1;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+    }
+
     private static ObservationSink Sink(ConnectionHarness h, out ConnectionCounterSource counters)
     {
         var id = ConnectionId.New();

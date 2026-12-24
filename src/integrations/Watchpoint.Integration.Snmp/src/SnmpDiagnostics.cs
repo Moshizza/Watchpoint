@@ -75,6 +75,8 @@ public sealed partial class SnmpConnector
             new("trapsReceived", ConnectorMessage.Of(SnmpMessages.DiagnosticTraps), WpValue.Int(Interlocked.Read(ref traps.Received))),
             new("trapsUnknownSource", ConnectorMessage.Of(SnmpMessages.DiagnosticUnknownSources), WpValue.Int(Interlocked.Read(ref traps.UnknownSources)),
                 Interlocked.Read(ref traps.UnknownSources) > 0 ? DiagnosticLevel.Warning : DiagnosticLevel.Info),
+            new("informsForgotten", ConnectorMessage.Of(SnmpMessages.DiagnosticInformsForgotten), WpValue.Int(Informs.Forgotten),
+                Informs.Forgotten > 0 ? DiagnosticLevel.Warning : DiagnosticLevel.Info),
         ];
         return ValueTask.FromResult(items);
     }
