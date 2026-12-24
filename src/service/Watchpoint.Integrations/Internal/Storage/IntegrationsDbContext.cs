@@ -43,6 +43,8 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
 
     public DbSet<ConnectionEventRecord> ConnectionEvents => Set<ConnectionEventRecord>();
 
+    public DbSet<ConnectionUpgradeRecord> ConnectionUpgrades => Set<ConnectionUpgradeRecord>();
+
     public DbSet<HostRecord> Hosts => Set<HostRecord>();
 
     public DbSet<HostEventRecord> HostEvents => Set<HostEventRecord>();
@@ -71,6 +73,14 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
         events.HasKey(e => e.Id);
         events.Property(e => e.Id).ValueGeneratedOnAdd();
         events.HasIndex(e => new { e.ConnectionId, e.At });
+
+        var upgrade = modelBuilder.Entity<ConnectionUpgradeRecord>();
+        upgrade.ToTable("connection_upgrades");
+        upgrade.HasKey(u => u.Id);
+        upgrade.Property(u => u.Id).ValueGeneratedNever();
+        upgrade.HasIndex(u => new { u.ConnectionId, u.StartedAt });
+        // One upgrade of a connection at a time, whatever node asks.
+        upgrade.HasIndex(u => u.ConnectionId, "ux_connection_upgrades_open").IsUnique().HasFilter("finished_at IS NULL");
 
         var host = modelBuilder.Entity<HostRecord>();
         host.ToTable("hosts");

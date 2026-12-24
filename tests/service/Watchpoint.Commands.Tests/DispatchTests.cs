@@ -112,6 +112,20 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_086_Fail_fast_during_an_upgrade_says_so_even_while_starting()
+    {
+        _h.Connections.UpgradingNow.Add(_h.Connection);
+        _h.Connections.Set(_h.Connection, ConnectionState.Starting);
+
+        var id = await QueueAsync(_h.Door);
+
+        var failed = await UntilStateAsync(id, CommandState.Failed);
+        failed.Failure!.Category.ShouldBe(FailureCategory.ConnectionDown);
+        failed.Failure.MessageKey.ShouldBe("errors.commands.connection.upgrading");
+        _h.Channel.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task CMD_U_036_NotBefore_is_respected()
     {
         var notBefore = _h.Time.GetUtcNow().AddSeconds(30);

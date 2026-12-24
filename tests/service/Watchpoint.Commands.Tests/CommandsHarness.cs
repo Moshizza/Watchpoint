@@ -411,6 +411,10 @@ internal sealed class FakeSys : ICommandSysRecords
 
 internal sealed class FakeConnections : ICommandConnections
 {
+    public HashSet<ConnectionId> UpgradingNow { get; } = [];
+
+    public bool Upgrading(ConnectionId connection) => UpgradingNow.Contains(connection);
+
     private readonly Dictionary<ConnectionId, ConnectionState> _states = [];
 
     public event EventHandler<ConnectionId>? StateChanged;

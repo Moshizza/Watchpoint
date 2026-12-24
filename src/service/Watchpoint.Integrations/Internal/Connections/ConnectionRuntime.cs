@@ -100,6 +100,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private DateTimeOffset _lastDescribe;
     private bool _flooding;
     private bool _rootsUnavailable;
+    private bool _held;
+    private bool _upgrading;
+    private bool _canary;
+    private TaskCompletionSource _moved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // Read from any thread.
     private volatile bool _waitsForHost;
@@ -142,6 +146,81 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     /// <summary>Gets the current instance, whatever its state (tests, watchdog).</summary>
     internal Instance? Current { get; private set; }
+
+    // ---- Package upgrade (IRT §11); the manager drives it ----
+
+    /// <summary>Gets a task that completes at the next transition, or when the running instance's first inventory is in.</summary>
+    internal Task Moved => Volatile.Read(ref _moved).Task;
+
+    /// <summary>Gets a value indicating whether the running instance connected and its inventory was reconciled.</summary>
+    internal bool Described => Running is { Described: true };
+
+    /// <summary>Before activation: an upgrade is under way; <paramref name="held"/> keeps the connector down until it is taken up.</summary>
+    internal void InitializeUpgrade(bool held)
+    {
+        _upgrading = true;
+        _held = held;
+        _status = _status with { Upgrading = true };
+    }
+
+    /// <summary>Marks the start and the end of an upgrade, for clients and commands.</summary>
+    public Task SetUpgradingAsync(bool upgrading) => Invoke(() =>
+    {
+        if (_upgrading != upgrading)
+        {
+            _upgrading = upgrading;
+            _canary &= upgrading;
+            Publish(_state, _reason);
+        }
+    });
+
+    /// <summary>
+    /// Stops the connector and keeps it down. With <paramref name="drain"/>, it takes no new call but the commands in flight end
+    /// first (each by its deadline). <see langword="false"/> when an instance did not stop in time and was left behind.
+    /// </summary>
+    public async Task<bool> SuspendAsync(bool drain)
+    {
+        var (stopped, instance) = await InvokeAsync(() =>
+        {
+            _held = true;
+            _canary = false;
+            _stopReason = KernelMessage.Of("irt.connection.upgrading");
+            CancelRestartTimer();
+            var leaving = _instance ?? _tearingDown;
+            if (_instance is not null)
+            {
+                _instance.Drain = drain;
+            }
+
+            Converge();
+            return (WhenStopped(), leaving);
+        }).ConfigureAwait(false);
+        await stopped.ConfigureAwait(false);
+        return instance is not { LeftRunning: true };
+    }
+
+    /// <summary>Lets the connector run again with <paramref name="connection"/>; as a canary it neither imports nor orphans.</summary>
+    public Task ResumeAsync(Connection connection, bool canary) => Invoke(() =>
+    {
+        _connection = connection;
+        _held = false;
+        _canary = canary;
+        _blocked = false;
+        _describedOnce = false;
+        _backoffAttempt = 0;
+        CancelRestartTimer();
+        Converge();
+    });
+
+    /// <summary>The version on trial is kept: what it sees now imports and orphans as usual.</summary>
+    public Task EndTrialAsync() => Invoke(() =>
+    {
+        _canary = false;
+        if (Running is { } instance)
+        {
+            TriggerReconcile(instance, null);
+        }
+    });
 
     // ---- Operations (each completes once the mailbox processed it) ----
 
@@ -615,7 +694,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         if (_instance is not null)
         {
-            if (!_connection.Enabled || _restartRequested || _deleting || !_packageAvailable || !_activated || !_owned)
+            if (!_connection.Enabled || _restartRequested || _deleting || !_packageAvailable || !_activated || !_owned || _held)
             {
                 BeginTeardown(stopping: true);
             }
@@ -628,7 +707,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
-        if (_connection.Enabled && _activated && _owned && !_blocked && _packageAvailable && !_deleting && _restartTimer is null)
+        if (_connection.Enabled && _activated && _owned && !_blocked && _packageAvailable && !_deleting && !_held && _restartTimer is null)
         {
             BeginStart();
             return;
@@ -993,6 +1072,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
+        Publish(next, reason);
+    }
+
+    private void Publish(ConnectionState next, KernelMessage? reason)
+    {
         var previous = _state;
         _state = next;
         _reason = reason;
@@ -1001,11 +1085,17 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             _rootsUnavailable = true;
         }
         var status = new ConnectionStatus(_connection.Id, next, reason, _time.GetUtcNow(), Volatile.Read(ref _restartCount),
-            LastConnected, ConnectionCounters.Zero);
+            LastConnected, ConnectionCounters.Zero)
+        {
+            Upgrading = _upgrading,
+        };
         Volatile.Write(ref _status, status);
         var transition = new ConnectionTransition(_connection, previous, status with { Counters = Counters.Snapshot() }, Recorded: _owned || !_following);
         _records.Post(() => _services.Recorder.RecordAsync(transition, _sender));
+        Signal();
     }
+
+    private void Signal() => Interlocked.Exchange(ref _moved, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
     private Task WhenStopped()
     {
@@ -1123,6 +1213,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     {
         try
         {
+            if (instance.Drain)
+            {
+                await DrainAsync(instance).ConfigureAwait(false);
+            }
+
             await instance.Stopping.CancelAsync().ConfigureAwait(false);
             var abandoned = false;
             try
@@ -1155,6 +1250,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 abandoned = !await BoundedAsync(_ => hosted.Connector.DisposeAsync().AsTask(), "dispose").ConfigureAwait(false);
             }
 
+            instance.LeftRunning = abandoned;
             if (abandoned)
             {
                 IntegrationLog.ConnectorAbandoned(_logger, instance.Connection.Id.Value);
@@ -1175,6 +1271,27 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         finally
         {
             Post("torn down", () => OnTornDown(instance));
+        }
+    }
+
+    /// <summary>Waits for the commands in flight, each to its deadline at most.</summary>
+    private async Task DrainAsync(Instance instance)
+    {
+        while (!instance.Commands.IsEmpty)
+        {
+            var until = instance.Commands.Values.Max() - _time.GetUtcNow();
+            if (until <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            var ended = instance.CommandEnded;
+            if (instance.Commands.IsEmpty)
+            {
+                return;
+            }
+
+            await Task.WhenAny(ended, Task.Delay(until, _time)).ConfigureAwait(false);
         }
     }
 
@@ -1279,7 +1396,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             Result<ReconciliationResult> result;
             try
             {
-                result = await _services.Inventory.ReconcileAsync(Connection, snapshot, ct).ConfigureAwait(false);
+                // A version on trial creates and orphans nothing: what it sees differently must not outlive a rollback.
+                var (target, seen) = Volatile.Read(ref _canary) ? (Connection with { AutoImport = false }, snapshot with { IsComplete = false }) : (Connection, snapshot);
+                result = await _services.Inventory.ReconcileAsync(target, seen, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -1290,6 +1409,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             if (result.IsSuccess && instance.Services is not null)
             {
                 RebuildMap(instance);
+                instance.Described = true;
+                Signal();
             }
 
             return result;
@@ -1426,6 +1547,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             {
                 instance.Commands.TryRemove(id, out DateTimeOffset _);
             }
+
+            instance.SignalCommandEnded();
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try
         {
@@ -1458,6 +1581,21 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         public Connection Connection { get; } = connection;
 
         public CancellationTokenSource Stopping { get; } = new();
+
+        private TaskCompletionSource _commandEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Gets or sets a value indicating whether the teardown lets the commands in flight end first.</summary>
+        public volatile bool Drain;
+
+        /// <summary>Gets or sets a value indicating whether the teardown gave up on the instance.</summary>
+        public volatile bool LeftRunning;
+
+        /// <summary>Gets or sets a value indicating whether an inventory of this instance was reconciled.</summary>
+        public volatile bool Described;
+
+        public Task CommandEnded => Volatile.Read(ref _commandEnded).Task;
+
+        public void SignalCommandEnded() => Interlocked.Exchange(ref _commandEnded, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
         public Task Launch { get; set; } = Task.CompletedTask;
 
