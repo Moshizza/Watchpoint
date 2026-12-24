@@ -446,6 +446,16 @@
             "label": "Edit history settings",
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "View synoptic configuration",
+            "description": "See plans and smart symbols in the configuration."
+          },
+          "edit": {
+            "label": "Edit synoptic configuration",
+            "description": "Change plans and smart symbols."
+          }
         }
       }
     },

@@ -927,5 +927,34 @@
       "invalid_signature": "رابط التنزيل هذا غير صالح.",
       "expired": "انتهت صلاحية رابط التنزيل هذا."
     }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "المخطط غير صالح ({reason}).",
+      "too_large": "المخطط كبير جدا ({limit}: {actual}، الحد الأقصى {max}).",
+      "version_unsupported": "حُفظ المخطط بإصدار أحدث (الإصدار {version}، الحد الأقصى {max})."
+    },
+    "binding": {
+      "device_missing": "جهاز يستخدمه المخطط غير موجود.",
+      "location_missing": "موقع يستخدمه المخطط غير موجود.",
+      "file_missing": "ملف يستخدمه المخطط غير موجود أو لا يمكن استخدامه هنا.",
+      "synoptic_missing": "مخطط مرتبط غير موجود.",
+      "symbol_missing": "رمز ذكي يستخدمه المخطط غير موجود.",
+      "automation_missing": "أتمتة يستخدمها المخطط غير موجودة.",
+      "property_unknown": "ليس للجهاز خاصية {property}.",
+      "command_invalid": "لا يمكن استخدام الأمر {command} هنا ({reason})."
+    },
+    "expression": {
+      "invalid": "تعبير غير صالح ({diagnostic}، الموضع {start})."
+    },
+    "url": {
+      "not_allowed": "هذا العنوان غير مسموح به."
+    },
+    "warning": {
+      "outside_location": "جهاز خارج موقع المخطط.",
+      "symbols_overlap": "رمزان لجهازين يغطي أحدهما الآخر.",
+      "translation_missing": "نص بلا ترجمة ({language}).",
+      "symbol_too_small": "رمز أصغر من أن يُرى عند التكبير الافتراضي."
+    }
   }
 }

@@ -32,6 +32,7 @@ public static class ModuleCatalog
         new CommandsModule(),
         new RightsModule(),
         new ConfigurationModule(),
+        new SynopticsModule(),
         new MaintenanceModule(),
         new LicensingModule(),
         new NotificationsModule(),

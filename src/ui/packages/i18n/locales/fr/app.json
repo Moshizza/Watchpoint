@@ -446,6 +446,16 @@
             "label": "Modifier les réglages de l'historique",
             "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "Voir la configuration des synoptiques",
+            "description": "Voir les plans et les symboles intelligents dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier la configuration des synoptiques",
+            "description": "Modifier les plans et les symboles intelligents."
+          }
         }
       }
     },
