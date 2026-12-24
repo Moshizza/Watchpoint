@@ -104,7 +104,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_067_Commands_restored_by_a_recovery_reach_the_open_lists()
+    public async Task CMD_U_081_Commands_restored_by_a_recovery_reach_the_open_lists()
     {
         // This node: one command in the stored snapshot, one only in the log after it.
         var partition = Partitioning.Of(_h.Door);
@@ -133,7 +133,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_067_A_replayed_child_moves_the_group_in_the_open_list()
+    public async Task CMD_U_081_A_replayed_child_moves_the_group_in_the_open_list()
     {
         var doors = new[] { _h.AddDoor(TestIds.Device(501)), _h.AddDoor(TestIds.Device(502)) };
         var group = (await _h.AcceptAsync(_h.Request() with { Target = new CommandTargetSpec.Devices(doors) })).Id;

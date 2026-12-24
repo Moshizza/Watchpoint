@@ -68,6 +68,7 @@ public static class AlarmEndpoints
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
         rules.MapGet("/", (AlarmRuleService s) => Results.Json(s.List(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_List").WithSummary("List rules");
+        rules.MapGet("/problems", (AlarmRuleService s) => Results.Json(s.Faults(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Problems").WithSummary("Stored rules with a problem");
         rules.MapGet("/{id:guid}", (Guid id, AlarmRuleService s) => HttpResults.From(s.Get(AlarmRuleId.From(id)), r => HttpResults.Versioned(r, r.Version)))
             .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Get").WithSummary("One rule");
         rules.MapPost("/", async (AlarmRule? body, AlarmRuleService s, HttpContext h) =>

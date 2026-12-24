@@ -235,7 +235,7 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters);
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
-    long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms);
+    long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack);
 
 public interface IConnectionManager
 {
@@ -488,6 +488,13 @@ can be on any of them, now or after a failover. The table `connections` is the o
   trace ended (watchdog and every download), when the connection is deleted and when the node stops. Stopping a trace keeps
   it for the download.
 
+### 8.2 Source times that go back (T4.05j)
+
+The sink compares the source time of each property value with that of the value reported before it for the same property. An older
+one is counted (`ConnectionCounters.SourceTimesBack`, in the diagnostics of the connection) and logged with the
+property and both times (1899), at most once an hour per connection. The value is kept (INT §6.1). A count
+that grows means a connector that reports out of order, or a source whose clock jumps. Values without a source time are not compared.
+
 ## 9. Settings
 
 | Key | Default |
@@ -636,6 +643,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1896 (T4.02) | Information | Remote host {HostId} deleted by {Actor}; {Count} certificate(s) revoked |
 | 1897 (T4.02) | Information | Remote host {HostId} certificate renewed, valid until {NotAfter} |
 | 1898 (T4.02) | Information | Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince} |
+| 1899 (T4.05j) | Warning | Connection {ConnectionId}: the source time of {Count} property values went back, last {Property} from {Previous} to {SourceTime}; the value that arrives last is kept |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`

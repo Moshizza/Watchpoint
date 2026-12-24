@@ -123,6 +123,16 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   (compared ignoring case). A server counts a peer it has not heard from under one of those two,
   never as short of storage, so a forming cluster never reduces the size. Any other text is waited
   for. PIP-I-021 pins the wording of the pinned `nats-server`;
+- **reservations in a cluster** (T9.02j, #461): the meta leader places a stream by what each server last reported, and a server reports
+  a changed reservation at most once a second. Streams created faster than that together reserved more than there is; nothing in
+  JetStream refuses it, and it does not go away: then `WP_LOG` fits at no size (10005 `insufficient storage`), the node does not start,
+  and an update to a smaller size is refused too (10047). So with `Log:Replicas` > 1 the node waits 2 s before it creates a stream after the first
+  one, also when another node created the one before. Only the first start of a cluster waits (4 s in all). The wait is fixed because the
+  state cannot be asked for: a client without the system account sees neither the limit of a server nor what the meta leader knows of it.
+  **A cluster that already has too much reserved** does not recover by waiting. The operator raises `max_file_store` on every NATS server
+  above the sum of the reservations (`reserved_storage` in `/jsz`) and restarts the servers; the streams and their records stay. The
+  bundled server takes its limit from the free disk at every start (20 %, HST §7.4): there the operator frees or adds disk space. The
+  error of the start says both;
 
 Tests use small streams for the same reason (many scopes share one server).
 
@@ -312,7 +322,7 @@ that open it under one name, so each record reaches one of them; a durable per n
   the last record; without an answer for `Log:AppendTimeout` the follower ends with `pipeline.log.unavailable`.
 - **Behind the retention**: when records it did not read yet were removed by the retention (a node was away, or too slow, for longer than the
   stream keeps them), it goes on with the oldest record there is and says so (log 1618). The records between are lost for this caller; waiting would
-  not bring them back.
+  not bring them back. A start below 1 means the oldest record there is: nothing is missing then and nothing is logged.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
 skips records at or below the last applied sequence (`LogProcessingOptions.LastAppliedSequence`:

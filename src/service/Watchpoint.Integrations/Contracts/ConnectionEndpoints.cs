@@ -586,6 +586,7 @@ public static class ConnectionEndpoints
         writer.WriteNumber("commandsSucceeded", status.Counters.CommandsSucceeded);
         writer.WriteNumber("commandsFailed", status.Counters.CommandsFailed);
         writer.WriteNumber("commandLatencyP95Ms", status.Counters.CommandLatencyP95Ms);
+        writer.WriteNumber("sourceTimesBack", status.Counters.SourceTimesBack);
         writer.WriteEndObject();
         writer.WriteEndObject();
         writer.WriteEndObject();

@@ -2681,6 +2681,7 @@
         "commandsSucceeded": "الأوامر الناجحة",
         "commandsFailed": "الأوامر الفاشلة",
         "commandLatencyP95Ms": "زمن الأوامر (95٪)",
+        "sourceTimesBack": "تحديثات عاد وقتها إلى الوراء",
         "milliseconds": "{value} م.ث"
       },
       "details": {

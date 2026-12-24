@@ -1,3 +1,4 @@
+using Watchpoint.Registry.Contracts;
 using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -72,6 +73,54 @@ internal sealed class RuleCalendarTrigger(AlarmRuleService rules, ICalendarProbe
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             AlarmsLog.CalendarRecompileFailed(logger, ex);
+        }
+    }
+}
+
+/// <summary>Compiles the rules limited to places again when a device change gives them other types (spec ALM §4.2).</summary>
+/// <param name="rules">The rules.</param>
+/// <param name="registry">The registry.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class RulePlacesTrigger(AlarmRuleService rules, IRegistryReader registry, ILogger<RulePlacesTrigger> logger) : IHostedService
+{
+    private int _waiting;
+
+    /// <inheritdoc />
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        registry.Changed += OnChanged;
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        registry.Changed -= OnChanged;
+        return Task.CompletedTask;
+    }
+
+    // One waiting pass covers every change made before it starts.
+    private void OnChanged(object? sender, RegistryChangedEventArgs e)
+    {
+        if (Interlocked.Exchange(ref _waiting, 1) == 0)
+        {
+            _ = Task.Run(RecompileAsync);
+        }
+    }
+
+    private async Task RecompileAsync()
+    {
+        Interlocked.Exchange(ref _waiting, 0);
+        try
+        {
+            foreach (var fault in await rules.PlacesChangedAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                AlarmsLog.RuleHasProblem(logger, fault.Rule.Value, string.Join(',', fault.Problems.Select(p => p.Code)));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AlarmsLog.PlacesRecompileFailed(logger, ex);
         }
     }
 }
