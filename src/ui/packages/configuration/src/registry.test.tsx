@@ -396,7 +396,7 @@ describe('device editor', () => {
       longitude: { key: 'config.validation.required', args: {} },
     });
 
-    const placed = device('d8', 'Camera 8', { geometry: { type: 'Point', coordinates: [200, 45] } });
+    const placed = device('d8', 'Camera 8', { geometry: { latitude: 45, longitude: 200 } });
     await renderRegistry({ initialEntries: ['/config/devices/d8'], devices: [placed] });
     const section = await screen.findByTestId('geometry');
     expect((within(section).getByLabelText('Latitude') as HTMLInputElement).value).toBe('45');

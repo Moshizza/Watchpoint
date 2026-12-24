@@ -3,7 +3,7 @@ import { useId } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldClass } from './fields.tsx';
-import type { RegistryValue } from './registryApi.ts';
+import type { DeviceGeometry, RegistryValue } from './registryApi.ts';
 import {
   geometryProblems,
   inputOf,
@@ -231,7 +231,7 @@ export function CustomFieldsView(props: { values: Record<string, RegistryValue> 
  * The device's position (UIF-U-055): latitude and longitude of its point, checked (numbers, ranges, both or neither).
  * Read-only: the `registry.device` document does not carry the geometry yet (CFG §4).
  */
-export function GeometryView(props: { geometry: { type: string; coordinates: number[] } | null }) {
+export function GeometryView(props: { geometry: DeviceGeometry | null }) {
   const t = useT('app');
   const point = pointOf(props.geometry);
   const problems = geometryProblems(point);

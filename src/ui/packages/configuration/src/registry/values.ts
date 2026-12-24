@@ -1,4 +1,4 @@
-import type { RegistryValue } from './registryApi.ts';
+import type { DeviceGeometry, RegistryValue } from './registryApi.ts';
 
 /** A value in its full JSON form (`WpValue`, MDL §3): `{ "k": kind, "v": value }`. */
 export interface WpValueJson {
@@ -147,15 +147,15 @@ export function parseValue(
   return { ok: true, value: { k: field.kind, v: text } };
 }
 
-/** The point of a device's geometry (GeoJSON `[longitude, latitude]`), as the editor shows it. */
+/** The point of a device's geometry, as the editor shows it. */
 export interface GeoPoint {
   latitude: string;
   longitude: string;
 }
 
-export const pointOf = (geometry: { type: string; coordinates: number[] } | null): GeoPoint => ({
-  longitude: geometry?.coordinates[0] === undefined ? '' : String(geometry.coordinates[0]),
-  latitude: geometry?.coordinates[1] === undefined ? '' : String(geometry.coordinates[1]),
+export const pointOf = (geometry: DeviceGeometry | null): GeoPoint => ({
+  longitude: String(geometry?.longitude ?? ''),
+  latitude: String(geometry?.latitude ?? ''),
 });
 
 const latitude: AttributeField = {

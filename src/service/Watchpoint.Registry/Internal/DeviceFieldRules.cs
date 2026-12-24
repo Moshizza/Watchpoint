@@ -66,16 +66,17 @@ internal static class DeviceFieldRules
                 case RegistryChange.UpsertCustomField { Definition: var definition }:
                     CheckOptions(definition, $"/changes/{index}/definition/options", errors);
                     break;
-                case RegistryChange.UpsertDevice { Device.Id: var id } when devices.TryGetValue(id, out var device):
+                case RegistryChange.UpsertDevice { Device: { Id: var id } given } when devices.TryGetValue(id, out var device):
                     var was = before.Devices.GetValueOrDefault(id);
-                    CheckValues(device, was, device.CustomFields.Keys, definitions, $"/changes/{index}/device", errors);
+                    CheckValues(device, was, given.CustomFields, definitions, $"/changes/{index}/device", errors);
                     CheckGeometry(device, was, $"/changes/{index}/device", errors);
                     break;
                 case RegistryChange.PatchDevice patch when devices.TryGetValue(patch.Id, out var device):
                     var old = before.Devices.GetValueOrDefault(patch.Id);
                     if (patch.Patch.CustomFieldsMerge.IsSpecified)
                     {
-                        var written = patch.Patch.CustomFieldsMerge.Value!.Keys.Select(k => ByKey(definitions, k)?.Id).OfType<CustomFieldId>();
+                        var written = patch.Patch.CustomFieldsMerge.Value!.Select(v => (Field: ByKey(definitions, v.Key), v.Value))
+                            .Where(v => v.Field is not null).Select(v => KeyValuePair.Create(v.Field!.Id, v.Value));
                         CheckValues(device, old, written, definitions, $"/changes/{index}/device", errors);
                     }
 
@@ -158,12 +159,13 @@ internal static class DeviceFieldRules
         }
     }
 
-    private static void CheckValues(Device device, Device? was, IEnumerable<CustomFieldId> written,
+    private static void CheckValues(Device device, Device? was, IEnumerable<KeyValuePair<CustomFieldId, WpValue>> written,
         IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> definitions, string prefix, List<FieldError> errors)
     {
-        foreach (var id in written)
+        foreach (var (id, value) in written)
         {
-            if (!device.CustomFields.TryGetValue(id, out var value) || (was?.CustomFields.TryGetValue(id, out var stored) == true && stored == value))
+            // Not what a later change of the batch wrote instead, nor what the device had before.
+            if (!device.CustomFields.TryGetValue(id, out var final) || final != value || (was?.CustomFields.TryGetValue(id, out var stored) == true && stored == value))
             {
                 continue;
             }

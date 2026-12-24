@@ -18,12 +18,21 @@ export interface DeviceRecord {
   tags: string[];
   attributes: Record<string, RegistryValue>;
   customFields: Record<string, RegistryValue>;
-  geometry: { type: string; coordinates: number[] } | null;
+  geometry: DeviceGeometry | null;
   enabled: boolean;
   maintenance: boolean;
   orphaned: boolean;
   createdAt: string;
   version: number;
+}
+
+/** Where a device is and what it looks at (REG §4): every member is optional, latitude and longitude only together. */
+export interface DeviceGeometry {
+  latitude?: number | null;
+  longitude?: number | null;
+  azimuth?: number | null;
+  fieldOfView?: number | null;
+  range?: number | null;
 }
 
 /** `GET /locations` (REG `Location`). */
