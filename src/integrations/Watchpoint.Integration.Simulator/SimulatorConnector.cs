@@ -187,16 +187,7 @@ public sealed class SimulatorConnector : ConnectorBase,
 
             foreach (var (devId, props) in snapshot)
             {
-                var key = new DeviceKey("sim-root", devId);
-                foreach (var d in Context.Devices.All)
-                {
-                    if (d.Key.NativeId == devId)
-                    {
-                        key = d.Key;
-                        break;
-                    }
-                }
-
+                var key = _embeddedTransport.FindDeviceKey(devId);
                 foreach (var (propName, propVal) in props)
                 {
                     Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
@@ -233,16 +224,7 @@ public sealed class SimulatorConnector : ConnectorBase,
                     continue;
                 }
 
-                var key = new DeviceKey("sim-root", ev.Device);
-                foreach (var d in Context.Devices.All)
-                {
-                    if (d.Key.NativeId == ev.Device)
-                    {
-                        key = d.Key;
-                        break;
-                    }
-                }
-
+                var key = _embeddedTransport.FindDeviceKey(ev.Device);
                 Context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
                 reported.Add((ev.Seq, key));
             }
