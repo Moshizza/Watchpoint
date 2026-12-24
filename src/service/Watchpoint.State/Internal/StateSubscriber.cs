@@ -35,6 +35,8 @@ internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascad
 
     public void OnTick(PartitionContext context) => store.Tick(context.Partition, context.Now);
 
+    public ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct) => new(recovery.LoadGainedAsync(partitions, ct));
+
     public long? GetRecoveryCheckpoint(int partition) => recovery.Restored ? recovery.GetCheckpoint(partition) : null;
 
     public void OnRecoveryCompleted(int partition, long lastSequence) => recovery.OnPartitionRecovered(partition);

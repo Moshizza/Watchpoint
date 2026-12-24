@@ -294,7 +294,7 @@ public interface ISnapshotParticipant
     string Kind { get; }                          // state item kind
     // Called on the partition worker: return dirty items since the last call (serialised) and deletions.
     SnapshotContribution Collect(int partition);
-    void Restore(int partition, IReadOnlyList<StateItem> items);   // during recovery, before replay
+    void Restore(int partition, IReadOnlyList<StateItem> items);   // during recovery, before replay: replaces what it holds (§8.3)
     // During recovery, after Restore: the persisted checkpoint of Consumer (0 if none), for the
     // participant's own subscriber to report through GetRecoveryCheckpoint (default: no-op).
     void RestoreCheckpoint(int partition, long checkpoint) { }
@@ -337,6 +337,30 @@ already run here: once all gained partitions are complete (`OnPartitionsRecovere
 Target: 25,000 devices with 10 properties each recovered in < 60 s including replay of
 1 million records (STA-I-005).
 
+### 8.3 A running node gains partitions (T9.02g, #447)
+
+What a node holds of a partition it does not own is old: another node had it. When it gains partitions, `StateSubscriber`
+(`OnPartitionsGainedAsync`, PIP §7.4) loads their stored snapshots before the replay, as at the start:
+
+1. Everything is read before anything changes: the checkpoints first, then the items, for the state and for every participant.
+2. The stored state **replaces** the one in memory, also when it is the older of the two; the replay from its checkpoint brings the rest.
+   Entities follow the registry: registered and not stored → new, no longer registered → removed. An alarm or a command that is not stored
+   was closed elsewhere and goes. Changes collected here before and not written yet are dropped.
+3. The change feed gets a change for each entity that is different, when the stored state is the newer one: open views follow it.
+4. The partitions of the node that run go on meanwhile, their snapshots too.
+
+**A stored snapshot behind the log.** A stored snapshot can end before the first record a stream still has: the partition was never written,
+or the database was away for long. Loaded and replayed, it would miss the removed records, while the memory of this node, when it is
+further, does not. Then the memory is kept, and the next snapshot writes the partition again. Stored checkpoint, position in memory and
+first available sequence are compared for each partition and each consumer on its own (state, `alarms`, `commands`; `alarms` in both
+`WP_LOG` and, for the system alarms, `WP_SYS`), so one can be kept and another loaded; each is replayed from its own position. When both
+positions are behind the log, the newer one is taken. One line for all of it (log 1724). A consumer of which one stream says memory and
+the other says stored is loaded. The stored alarms and commands of a kept partition get only what this node has not written yet and what
+changes afterwards; this matters only if the database itself lost data.
+
+If the database does not answer within 10 s, or fails, the partitions go on from the state in memory (log 1723): it is older, so the replay is
+longer, but a failover does not need PostgreSQL. Only the registry is followed then.
+
 ## 9. Settings
 
 | Key | Default | Range |
@@ -361,6 +385,9 @@ Target: 25,000 devices with 10 properties each recovered in < 60 s including rep
 | 1710 | Debug | Snapshot partition {Partition}: {Count} entities at sequence {Sequence} |
 | 1720 | Warning | Snapshot write failed for partition {Partition}; will retry |
 | 1721 | Information | Snapshot of partition {Partition} at sequence {Sequence} not written: another node wrote a newer one |
+| 1722 | Information | Loaded the stored snapshots of {Partitions} gained partitions in {DurationMs} ms |
+| 1723 | Warning | The stored snapshots of {Partitions} gained partitions cannot be read: they go on from the state this node has, with a longer replay |
+| 1724 | Warning | Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost} |
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
@@ -452,6 +479,11 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-067 | U | A job cancelled because its partition was lost (#447) | The next partition is written, the periodic snapshots go on |
 | STA-U-068 | U | Large snapshot of a participant (#447) | 12,000 items → three batches, the checkpoint moves with the last one |
 | STA-U-069 | U | A write cancelled at shutdown (#447) | The final snapshot has the changes of the state and of the participant |
+| STA-U-070 | U | A gained partition continues from the other node's snapshot (#447) | Value changed, device added and device deleted elsewhere → states, counts, participant items and checkpoints equal the other node's; the change feed tells it |
+| STA-U-071 | U | Changes collected before a load (#447) | A failed write waits, then the partition is loaded → it is never written |
+| STA-U-072 | U | A gained partition without the database (#447) | Reads fail → values and checkpoint from memory; devices added and deleted meanwhile are followed |
+| STA-U-073 | U | A stored snapshot behind the log, memory further (#447) | Never written and old → value and checkpoint stay, participant not replaced; the next snapshot writes them |
+| STA-U-074 | U | Each consumer and stream on its own (#447) | Participant further in `WP_LOG` or `WP_SYS` with records removed → kept, the state loaded; behind the stored one → replaced |
 | STA-U-075 | U | Aggregates count devices, not servers | |
 | STA-U-076 | U | A partly visible scope counts only the visible devices | |
 | STA-U-077 | U | A scope without a visible device counts like an unknown one | |
@@ -471,6 +503,6 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.11b | §6.3 (membership changes not named by the batch) | STA-U-048, STA-U-049 |
 | T1.11d | §6.4 (consistency check while the workers write) | STA-U-058…STA-U-062 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
-| T9.02g | §8.1 (snapshots in a cluster, #447), §11 (1721) | STA-U-065…STA-U-069, STA-I-007 |
+| T9.02g | §8.1 (snapshots in a cluster, #447), §8.3, §11 (1721…1724) | STA-U-065…STA-U-074, STA-I-007 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
 | T9.02h | §8.2 (availability of servers after a failover or restart) | STA-U-063, STA-U-064 |

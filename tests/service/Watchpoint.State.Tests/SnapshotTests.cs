@@ -356,6 +356,15 @@ internal sealed class TestParticipant : ISnapshotParticipant
 
     public void Restore(int partition, IReadOnlyList<StateItem> items) => Restored[partition] = items;
 
+    /// <summary>Where the state in memory stands, and where the <c>WP_SYS</c> position of a stored one.</summary>
+    public Dictionary<int, SnapshotPosition> Positions { get; } = [];
+
+    public long StoredSystem { get; set; }
+
+    public SnapshotPosition Position(int partition) => Positions.GetValueOrDefault(partition);
+
+    public SnapshotPosition StoredPosition(long checkpoint, IReadOnlyList<StateItem> items) => new(checkpoint, StoredSystem);
+
     public void RestoreCheckpoint(int partition, long checkpoint) => RestoredCheckpoints[partition] = checkpoint;
 }
 
