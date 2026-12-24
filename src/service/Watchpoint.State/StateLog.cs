@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.State;
 
@@ -19,6 +20,12 @@ internal static partial class StateLog
 
     [LoggerMessage(EventId = 1722, Level = LogLevel.Information, Message = "Loaded the stored snapshots of {Partitions} gained partitions in {DurationMs} ms")]
     public static partial void GainedLoaded(ILogger logger, int partitions, long durationMs);
+
+    [LoggerMessage(EventId = 1725, Level = LogLevel.Error, Message = "The event log was lost or restored from a backup: stored positions are not in it, records may be missing. Gone on from: {Positions}")]
+    public static partial void LogLostOrRestored(ILogger logger, string positions);
+
+    [LoggerMessage(EventId = 1726, Level = LogLevel.Warning, Message = "The end of {Stream} cannot be read: the stored positions are not checked against it")]
+    public static partial void StreamEndUnknown(ILogger logger, LogStream stream, Exception exception);
 
     [LoggerMessage(EventId = 1724, Level = LogLevel.Warning, Message = "Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost}")]
     public static partial void GainedBehindTheLog(ILogger logger, string kept, string lost);

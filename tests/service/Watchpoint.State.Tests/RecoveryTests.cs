@@ -375,6 +375,52 @@ public sealed class RecoveryTests
         node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(record.Sequence);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task STA_U_078_A_stored_position_that_is_not_in_the_log_is_not_waited_for(bool anotherStream)
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 1);
+        node.Retention.End = new LogStreamEnd(1, 0);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed"));
+        node.Apply(record);
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        // The log is put back from a backup that ends before the snapshot, or it is a new one.
+        node.Retention.End = anotherStream ? new LogStreamEnd(2, record.Sequence + 50) : new LogStreamEnd(1, record.Sequence - 1);
+        var restarted = node.Restart([participant]);
+        await restarted.Recovery.RestoreAsync(CancellationToken.None);
+
+        var expected = anotherStream ? 0 : record.Sequence - 1;
+        restarted.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(expected);
+        participant.Continued[partition].ShouldBe((new SnapshotPosition(expected), true));
+        restarted.Store.Get(devices[0].Id.Value).Value.Properties[TestTypes.Position].Value.ShouldBe(WpValue.Enum("closed"));
+        restarted.Snapshotter.ResetsPending.ShouldBeTrue();
+
+        (await restarted.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        restarted.Persistence.CheckpointOf("state", partition).ShouldBe(expected);
+        restarted.Snapshotter.ResetsPending.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task STA_U_079_A_system_position_past_the_end_is_reset_only_when_the_end_is_known(bool known)
+    {
+        var participant = new TestParticipant { StoredSystem = 40 };
+        var node = new StateFixture(participants: [participant]);
+        Seed(node, 1);
+        node.Retention.SystemEnd = known ? new LogStreamEnd(7, 12) : null;
+
+        await node.Recovery.RestoreAsync(CancellationToken.None);
+
+        participant.Continued[0].ShouldBe(known ? (new SnapshotPosition(0, 12, 7), true) : (new SnapshotPosition(0, 40), false));
+    }
+
     private static readonly int[] _all = [.. Enumerable.Range(0, Partitioning.PartitionCount)];
 
     private static (Server Server, List<Device> Devices) Seed(StateFixture fixture, int count)

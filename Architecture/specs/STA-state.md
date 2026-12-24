@@ -361,6 +361,22 @@ changes afterwards; this matters only if the database itself lost data.
 If the database does not answer within 10 s, or fails, the partitions go on from the state in memory (log 1723): it is older, so the replay is
 longer, but a failover does not need PostgreSQL. Only the registry is followed then.
 
+### 8.4 The event log was lost or restored (T9.02k, #469)
+
+The stream can be emptied, lost or put back from an older backup while the database is not. A stored position is then not in it, and the node
+would skip every record up to the old number. Every snapshot therefore stores which stream it belongs to (its creation time; `NULL` in a
+database of an older version), and at every recovery, the start and a gained partition, each stored position is compared with the end of its
+stream as the leader gives it, `WP_LOG` and, for system alarms, `WP_SYS`:
+
+| Found | Goes on from |
+|---|---|
+| Another stream than the stored one | Its beginning |
+| The same stream (or an unknown one), position past its end | Its present end |
+| The end cannot be read | The stored position: nothing is decided on doubt |
+
+The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
+checkpoint is written only from the one that was read (STO §7.3), so a former owner of the partition cannot do it.
+
 ## 9. Settings
 
 | Key | Default | Range |
@@ -388,6 +404,8 @@ longer, but a failover does not need PostgreSQL. Only the registry is followed t
 | 1722 | Information | Loaded the stored snapshots of {Partitions} gained partitions in {DurationMs} ms |
 | 1723 | Warning | The stored snapshots of {Partitions} gained partitions cannot be read: they go on from the state this node has, with a longer replay |
 | 1724 | Warning | Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost} |
+| 1725 | Error | The event log was lost or restored from a backup: stored positions are not in it, records may be missing. Gone on from: {Positions} |
+| 1726 | Warning | The end of {Stream} cannot be read: the stored positions are not checked against it |
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
@@ -487,6 +505,8 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-075 | U | Aggregates count devices, not servers | |
 | STA-U-076 | U | A partly visible scope counts only the visible devices | |
 | STA-U-077 | U | A scope without a visible device counts like an unknown one | |
+| STA-U-078 | U | A stored position that is not in the log (#469) | Log rolled back / another stream → goes on from the end / the beginning, the state kept, the lower checkpoint written |
+| STA-U-079 | U | A system position past the end (#469) | Reset when the end of `WP_SYS` is known, else unchanged |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
@@ -504,5 +524,6 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.11d | §6.4 (consistency check while the workers write) | STA-U-058…STA-U-062 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
 | T9.02g | §8.1 (snapshots in a cluster, #447), §8.3, §11 (1721…1724) | STA-U-065…STA-U-074, STA-I-007 |
+| T9.02k | §8.4, §11 (1725, 1726) | STA-U-078, STA-U-079 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
 | T9.02h | §8.2 (availability of servers after a failover or restart) | STA-U-063, STA-U-064 |

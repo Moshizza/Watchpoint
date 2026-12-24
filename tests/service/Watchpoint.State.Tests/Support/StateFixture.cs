@@ -181,6 +181,13 @@ internal sealed class RetainedLog : IEventLogReader
 
     public long FirstSystem { get; set; } = 1;
 
+    /// <summary>The ends of the streams; unknown unless a test sets them.</summary>
+    public LogStreamEnd? End { get; set; }
+
+    public LogStreamEnd? SystemEnd { get; set; }
+
+    public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => ValueTask.FromResult(stream == LogStream.Sys ? SystemEnd : End);
+
     public ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct) => ValueTask.FromResult(First);
 
     public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

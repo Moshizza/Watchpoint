@@ -63,11 +63,12 @@ internal sealed class StateRecovery : IStateLifecycle
         _started = _time.GetTimestamp();
         var partitions = Enumerable.Range(0, Partitioning.PartitionCount).ToArray();
         var stored = await ReadAsync(partitions, ct).ConfigureAwait(false);
-        var (checkpoints, persisted) = (stored.Checkpoints, stored.Entities);
+        var persisted = stored.Entities;
 
         // The live change feed restarts above every sequence an earlier process can have used (STA §6.5): before the
         // restore and the replay emit their first change.
-        _store.StartChangeEpoch(checkpoints.Count == 0 ? 0 : checkpoints.Values.Max());
+        var plan = await PlanAsync(partitions, stored, ct).ConfigureAwait(false);
+        _store.StartChangeEpoch(partitions.Select(p => plan[(0, p)].Position.Log).Max());
 
         // Servers first, so their state exists when the devices are restored.
         var now = _time.GetUtcNow();
@@ -90,9 +91,10 @@ internal sealed class StateRecovery : IStateLifecycle
         {
             var store = _store.PartitionStore(partition);
             store.ClearDirty();
-            var checkpoint = checkpoints.GetValueOrDefault(partition);
+            var checkpoint = plan[(0, partition)].Position.Log;
             store.Sequence = checkpoint;
             _snapshotter.SetCheckpoint(partition, checkpoint);
+            Stamp(0, partition, plan);
         }
 
         // Entities no longer in the registry: discarded from the state and deleted from the snapshot.
@@ -103,7 +105,7 @@ internal sealed class StateRecovery : IStateLifecycle
 
         for (var i = 0; i < _snapshotter.Participants.Count; i++)
         {
-            Restore(i, partitions, stored.Participants[i]);
+            Restore(i, partitions, stored.Participants[i], plan);
         }
 
         _restored = true;
@@ -141,13 +143,16 @@ internal sealed class StateRecovery : IStateLifecycle
         var started = _time.GetTimestamp();
         Stored? stored = null;
         HashSet<(int Slot, int Partition)> kept = [];
+        Dictionary<(int Slot, int Partition), Planned> plan = [];
         using (var timeout = new CancellationTokenSource(_loadTimeout, _time))
         using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token))
         {
             try
             {
                 var read = await ReadAsync([.. partitions], either.Token).ConfigureAwait(false);
+                plan = await PlanAsync(partitions, read, either.Token).ConfigureAwait(false);
                 kept = await KeptInMemoryAsync(partitions, read, either.Token).ConfigureAwait(false);
+                kept.RemoveWhere(k => plan[k].Reset);
                 stored = read;
             }
 #pragma warning disable CA1031 // Whatever the database answers, the partitions must run.
@@ -189,7 +194,8 @@ internal sealed class StateRecovery : IStateLifecycle
         foreach (var partition in partitions)
         {
             var store = _store.PartitionStore(partition);
-            var checkpoint = stored.Checkpoints.GetValueOrDefault(partition);
+            var checkpoint = plan[(0, partition)].Position.Log;
+            Stamp(0, partition, plan);
             if (kept.Contains((0, partition)))
             {
                 // The stored snapshot is behind: the next one writes all of the partition, under the sequence of the memory.
@@ -215,12 +221,13 @@ internal sealed class StateRecovery : IStateLifecycle
             {
                 if (kept.Contains((i + 1, partition)))
                 {
-                    _snapshotter.SetParticipantCheckpoint(i, partition, stored.Participants[i].Checkpoints.GetValueOrDefault(partition));
+                    _snapshotter.SetParticipantCheckpoint(i, partition, plan[(i + 1, partition)].Position.Log);
+                    Stamp(i + 1, partition, plan);
                 }
                 else
                 {
                     _snapshotter.ParticipantLoaded(i, partition);
-                    Restore(i, [partition], stored.Participants[i]);
+                    Restore(i, [partition], stored.Participants[i], plan);
                 }
             }
         }
@@ -317,10 +324,11 @@ internal sealed class StateRecovery : IStateLifecycle
                 (items.TryGetValue(item.Partition, out var list) ? list : items[item.Partition] = []).Add(item);
             }
 
-            participants.Add(new StoredParticipant(own, items));
+            participants.Add(new StoredParticipant(own, await _persistence.ReadStreamsAsync(participant.Consumer, ct).ConfigureAwait(false), items));
         }
 
-        return new Stored(checkpoints, entities, participants);
+        var streams = await _persistence.ReadStreamsAsync(StateSerializer.Consumer, ct).ConfigureAwait(false);
+        return new Stored(checkpoints, streams, entities, participants);
     }
 
     /// <summary>
@@ -408,17 +416,130 @@ internal sealed class StateRecovery : IStateLifecycle
         return long.MaxValue;
     }
 
-    private void Restore(int index, IEnumerable<int> partitions, StoredParticipant stored)
+    private void Restore(int index, IEnumerable<int> partitions, StoredParticipant stored, Dictionary<(int Slot, int Partition), Planned> plan)
     {
         var participant = _snapshotter.Participants[index];
         foreach (var partition in partitions)
         {
+            var planned = plan[(index + 1, partition)];
             participant.Restore(partition, stored.Items.TryGetValue(partition, out var items) ? items : []);
-            var checkpoint = stored.Checkpoints.GetValueOrDefault(partition);
-            participant.RestoreCheckpoint(partition, checkpoint);
-            _snapshotter.SetParticipantCheckpoint(index, partition, checkpoint);
+            participant.RestoreCheckpoint(partition, planned.Position.Log);
+            participant.GoOn(partition, planned.Position, planned.Reset);
+            _snapshotter.SetParticipantCheckpoint(index, partition, planned.Position.Log);
+            Stamp(index + 1, partition, plan);
         }
     }
+
+    private void Stamp(int slot, int partition, Dictionary<(int Slot, int Partition), Planned> plan)
+    {
+        var planned = plan[(slot, partition)];
+        _snapshotter.SetStream(slot, partition, planned.Stream, planned.ResetFrom);
+    }
+
+    /// <summary>
+    /// Where each consumer of each partition goes on (spec PIP §5.4): after its stored position, unless that one is of another
+    /// stream than the log has now, or past its end: the log was lost or put back from a backup. Another stream is read from its
+    /// beginning, the same one from its present end. When a stream's end cannot be read, nothing is decided.
+    /// </summary>
+    private async Task<Dictionary<(int Slot, int Partition), Planned>> PlanAsync(IReadOnlyCollection<int> partitions, Stored stored, CancellationToken ct)
+    {
+        var end = await EndAsync(LogStream.Log, ct).ConfigureAwait(false);
+        LogStreamEnd? systemEnd = null;
+        var systemRead = false;
+        var plan = new Dictionary<(int, int), Planned>();
+        var lost = new List<string>();
+        var participants = _snapshotter.Participants;
+        for (var slot = 0; slot <= participants.Count; slot++)
+        {
+            var consumer = slot == 0 ? StateSerializer.Consumer : participants[slot - 1].Consumer;
+            foreach (var partition in partitions)
+            {
+                var saved = slot == 0
+                    ? new SnapshotPosition(stored.Checkpoints.GetValueOrDefault(partition))
+                    : participants[slot - 1].StoredPosition(
+                        stored.Participants[slot - 1].Checkpoints.GetValueOrDefault(partition),
+                        stored.Participants[slot - 1].Items.GetValueOrDefault(partition) ?? []);
+                var streams = slot == 0 ? stored.Streams : stored.Participants[slot - 1].Streams;
+                long? savedStream = streams.TryGetValue(partition, out var value) ? value : null;
+                var log = Go(saved.Log, savedStream, end);
+                var system = (Position: saved.System, Reset: false);
+                if (saved.System > 0)
+                {
+                    if (!systemRead)
+                    {
+                        systemEnd = await EndAsync(LogStream.Sys, ct).ConfigureAwait(false);
+                        systemRead = true;
+                    }
+
+                    system = Go(saved.System, saved.SystemStream, systemEnd);
+                }
+
+                if (log.Reset)
+                {
+                    lost.Add($"{consumer}/{partition} {LogStream.Log} {saved.Log}->{log.Position}");
+                }
+
+                if (system.Reset)
+                {
+                    lost.Add($"{consumer}/{partition} {LogStream.Sys} {saved.System}->{system.Position}");
+                }
+
+                var systemStream = saved.System > 0 ? systemEnd?.Stream ?? saved.SystemStream : null;
+                plan[(slot, partition)] = new Planned(
+                    new SnapshotPosition(log.Position, system.Position, systemStream),
+                    end?.Stream,
+                    log.Reset ? saved.Log : null,
+                    log.Reset || system.Reset);
+            }
+        }
+
+        if (lost.Count > 0)
+        {
+            StateLog.LogLostOrRestored(_logger, string.Join(", ", lost));
+        }
+
+        return plan;
+    }
+
+    private static (long Position, bool Reset) Go(long saved, long? savedStream, LogStreamEnd? end)
+    {
+        if (end is null)
+        {
+            return (saved, false);
+        }
+
+        if (savedStream is { } stream && stream != end.Stream)
+        {
+            return (0, true);
+        }
+
+        return saved > end.LastSequence ? (end.LastSequence, true) : (saved, false);
+    }
+
+    private async Task<LogStreamEnd?> EndAsync(LogStream stream, CancellationToken ct)
+    {
+        if (_log is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _log.GetEndAsync(stream, ct).ConfigureAwait(false);
+        }
+        catch (PipelineException ex)
+        {
+            StateLog.StreamEndUnknown(_logger, stream, ex);
+            return null;
+        }
+    }
+
+    /// <summary>Where one consumer of a partition goes on.</summary>
+    /// <param name="Position">The positions.</param>
+    /// <param name="Stream">The event-log stream now; <see langword="null"/> when unknown.</param>
+    /// <param name="ResetFrom">The stored checkpoint that must be lowered, or <see langword="null"/>.</param>
+    /// <param name="Reset">A stored position is replaced.</param>
+    private readonly record struct Planned(SnapshotPosition Position, long? Stream, long? ResetFrom, bool Reset);
 
     /// <summary>What two positions in a stream of which the records before <c>first</c> are removed are worth.</summary>
     /// <param name="MemoryBetter">The stored one has lost records and the memory is further.</param>
@@ -434,7 +555,7 @@ internal sealed class StateRecovery : IStateLifecycle
         }
     }
 
-    private sealed record Stored(IReadOnlyDictionary<int, long> Checkpoints, Dictionary<Guid, PersistedEntity> Entities, IReadOnlyList<StoredParticipant> Participants);
+    private sealed record Stored(IReadOnlyDictionary<int, long> Checkpoints, IReadOnlyDictionary<int, long> Streams, Dictionary<Guid, PersistedEntity> Entities, IReadOnlyList<StoredParticipant> Participants);
 
-    private sealed record StoredParticipant(IReadOnlyDictionary<int, long> Checkpoints, Dictionary<int, List<StateItem>> Items);
+    private sealed record StoredParticipant(IReadOnlyDictionary<int, long> Checkpoints, IReadOnlyDictionary<int, long> Streams, Dictionary<int, List<StateItem>> Items);
 }
