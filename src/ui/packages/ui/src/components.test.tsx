@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { initI18n } from '@watchpoint/i18n';
 import axe from 'axe-core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +7,7 @@ import {
   AppShell,
   ConnectionBanner,
   DataGrid,
+  type DataGridColumn,
   DateTimeInput,
   DeviceIcon,
   EntityPicker,
@@ -13,6 +15,7 @@ import {
   LocalizedNameInput,
   PropertyValue,
   SchemaForm,
+  type SortingState,
   StateBadge,
   StateDot,
   VirtualTree,
@@ -103,6 +106,83 @@ describe('UI M1 components unit tests', () => {
     const loadMoreBtn = screen.getByText('Load more');
     fireEvent.click(loadMoreBtn);
     expect(fetchCalled).toBe(true);
+  });
+
+  it('UIC-U-065 DataGrid header sort cycle, column widths and reported selection', () => {
+    const items = [
+      { id: 'dev-1', name: 'Device 1', count: 2 },
+      { id: 'dev-2', name: 'Device 2', count: 1 },
+    ];
+    const columns: DataGridColumn<(typeof items)[number]>[] = [
+      { accessorKey: 'name', header: 'Name' },
+      { accessorKey: 'count', header: 'Count', size: 80 },
+      { id: 'fixed', header: 'Fixed', cell: () => null },
+    ];
+    const sortings: SortingState[] = [];
+    const selections: string[][] = [];
+    render(
+      <DataGrid
+        data={items}
+        columns={columns}
+        getRowId={(item) => item.id}
+        onSortingChange={(sorting) => sortings.push(sorting)}
+        onRowSelectionChange={(selected) => selections.push(selected.map((item) => item.id))}
+      />,
+    );
+
+    const [name, count, fixed] = screen.getAllByRole('columnheader');
+    expect(count?.style.width).toBe('80px');
+    expect(name?.style.width).toBe('');
+    // Text sorts ascending first, numbers descending first; the third click removes the sorting.
+    for (const header of [name, name, name, count, fixed]) {
+      fireEvent.click(header as HTMLElement);
+    }
+    expect(sortings).toEqual([
+      [{ id: 'name', desc: false }],
+      [{ id: 'name', desc: true }],
+      [],
+      [{ id: 'count', desc: true }],
+    ]);
+    expect(count?.getAttribute('aria-sort')).toBe('descending');
+    // The server sorts: the grid keeps the order of its rows.
+    const rowTexts = screen.getAllByRole('row').map((row) => row.textContent);
+    expect(rowTexts.filter((text) => text?.startsWith('Device'))).toEqual(['Device 12', 'Device 21']);
+
+    fireEvent.keyDown(screen.getByTestId('data-grid'), { key: ' ' });
+    expect(selections.at(-1)).toEqual(['dev-1']);
+    fireEvent.keyDown(screen.getByTestId('data-grid'), { key: ' ' });
+    expect(selections.at(-1)).toEqual([]);
+  });
+
+  it('UIC-U-066 DataGrid headers sort only where the sorting is handled, also by keyboard', async () => {
+    const user = userEvent.setup();
+    const items = [{ name: 'Porte 10' }, { name: 'porte 2' }, { name: 'Écran' }, { name: 'Zone' }];
+    const columns: DataGridColumn<(typeof items)[number]>[] = [{ accessorKey: 'name', header: 'Name' }];
+    const names = () => screen.getAllByRole('cell').map((cell) => cell.textContent);
+
+    // Nobody sorts: no button, no `aria-sort`, a click changes nothing.
+    const { unmount } = render(<DataGrid data={items} columns={columns} />);
+    const plain = screen.getByRole('columnheader');
+    expect(within(plain).queryByRole('button')).toBeNull();
+    expect(plain.hasAttribute('aria-sort')).toBe(false);
+    fireEvent.click(plain);
+    expect(plain.querySelector('svg')).toBeNull();
+    unmount();
+
+    const selections: unknown[][] = [];
+    render(<DataGrid data={items} columns={columns} sortRows onRowSelectionChange={(rows) => selections.push(rows)} />);
+    const header = screen.getByRole('columnheader');
+    const button = within(header).getByRole('button', { name: 'Name' });
+    expect(header.getAttribute('aria-sort')).toBe('none');
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(header.getAttribute('aria-sort')).toBe('ascending');
+    expect(names()).toEqual(['Écran', 'porte 2', 'Porte 10', 'Zone']);
+    // Space sorts too: it does not reach the grid's row selection.
+    await user.keyboard(' ');
+    expect(header.getAttribute('aria-sort')).toBe('descending');
+    expect(names()).toEqual(['Zone', 'Porte 10', 'porte 2', 'Écran']);
+    expect(selections.flat()).toEqual([]);
   });
 
   it('UIC-U-046 DataGrid keyboard navigation and selection', () => {

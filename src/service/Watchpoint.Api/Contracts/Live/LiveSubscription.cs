@@ -114,13 +114,22 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
 
     /// <summary>
     /// Sends what a change means for this subscriber: at most one delta with <paramref name="sequence"/>
-    /// (<see cref="LiveDeltaBatch"/> when several items change together).
+    /// (<see cref="LiveDeltaBatch"/> when several items change together), or <see cref="SendFreshSnapshotAsync"/>.
     /// </summary>
     /// <param name="sequence">The sequence of the change.</param>
     /// <param name="change">What changed.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A task.</returns>
     protected abstract ValueTask DeliverAsync(long sequence, T change, CancellationToken ct);
+
+    /// <summary>
+    /// For <see cref="DeliverAsync"/> only, instead of a delta: everything the filter selects, when the change does not say which
+    /// items it touched (a recovery). It replaces what the client shows, which stays on screen until then. The changes it already
+    /// holds are not sent again, so several such changes waiting together give one snapshot.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    protected Task SendFreshSnapshotAsync(CancellationToken ct) => SnapshotAsync(null, ct);
 
     /// <summary>Applies <paramref name="change"/> (a new filter) and sends a complete snapshot, with no delta in between.</summary>
     /// <param name="reason">Tells the client to drop its state first (<see cref="ILiveSink.Resync"/>); <see langword="null"/> to replace it without.</param>

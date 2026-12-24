@@ -74,6 +74,8 @@ internal sealed class ConnectionsTopic : ILiveTopic
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(ConnectionStatusItem)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         var ids = ParseIds(filter, out var error);

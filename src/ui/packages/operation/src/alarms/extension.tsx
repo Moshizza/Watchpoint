@@ -4,6 +4,7 @@ import type { OperationExtension } from '../app/extensions.ts';
 import { AlarmConsole } from './AlarmConsole.tsx';
 import { AlarmDetails } from './AlarmDetails.tsx';
 import { AlarmsProvider, useAlarms } from './AlarmsContext.tsx';
+import { AlarmSoundStrip, AlarmSoundTopBar } from './AlarmSoundControls.tsx';
 import { DeviceAlarms } from './DeviceAlarms.tsx';
 import { useAlarmText } from './text.ts';
 
@@ -72,6 +73,8 @@ export const alarmsExtension: OperationExtension = {
     { path: 'alarms/:id', element: <AlarmPage /> },
   ],
   bottomPanel: <AlarmWorkspace />,
+  topBar: <AlarmSoundTopBar />,
+  banner: <AlarmSoundStrip />,
   deviceTabs: [
     { id: 'alarms', labelKey: 'alarms.tab', render: ({ deviceId }) => <DeviceAlarms deviceId={deviceId} /> },
   ],

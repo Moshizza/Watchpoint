@@ -89,6 +89,21 @@ collector reads a narrow source interface declared in `Watchpoint.Health` (`INod
 or not installed has no source and no items. Disk free counts as breached when either measure (%
 or GB) is.
 
+The owning modules give small read-only statistics that the host turns into these sources; collecting reads memory,
+server metadata or a cached value, never a table or a stream (T9.05c):
+
+- **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
+  answer: `log.cluster`, `log.storage` and `log.retention` are Unknown. Storage is held against the account limit, else
+  against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
+  last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
+- **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest
+  observations of the last minute, 0 without any. A connection's quota coalesces and drops nothing, so no dropped count.
+- **Security**: the node's server certificate (node item), the site CA and, for enabled directories with their own CA,
+  the one that expires first (read every 5 min). A pinned key has no expiry. The audit chain is Unknown before the first
+  verification and when the last good one is older than three intervals. Refused password sign-ins are counted by each
+  node over the last hour (node item `security.signIns.<node>`, a number only, no threshold).
+- **Scripts**: no source while the script module is not part of the product.
+
 Thresholds editable per site: the `system.healthThresholds` document (overrides of the defaults
 above, per metric) is kept in `wp_health.settings`, versioned (`ETag`/`If-Match`), validated
 (`health.thresholds.invalid` with field errors `health.thresholds.unknown_metric`,
@@ -99,12 +114,13 @@ system events `health.warning` / `health.error` / `health.recovered { item, metr
 (severity warning/fault) with hysteresis (recover below 90 % of the threshold for 2 min),
 so default alarm rule templates (`std.system.health.error`) can alarm on them and NOT can notify
 the IT group. The kinds are declared at composition (`AddSystemEvents`, EVT §6). A transition happens
-once, so while the event log is unavailable its event waits (in order, at most 1,000, in memory) and is
-published with a later snapshot, at the time of that snapshot; an event the publisher refuses is logged (3704) and dropped.
+once, so its event waits (in order, at most 1,000, in memory) until the log has it; beyond the limit the oldest is dropped
+and logged (3704), as is one the publisher refuses. The events are published beside the health loop (§6).
 
-Each collector declares its `Scope`: `Site` for items that every node measures alike (Database, Event log, Files, Security,
-Licence, Backups), `Node` (the default) for items that one node alone reports (its resources, the connections it runs). The
-events of node items are raised by their node, those of site items by one node of the cluster (§6). `Site` is only right when
+Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
+Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
+`Roaming` for work that runs on one node at a time and moves between them (the connections). The
+events of node items are raised by their node, those of site and roaming items by one node of the cluster (§6). `Site` is only right when
 every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
 reach raises none; the dashboard shows it on that node.
 
@@ -135,8 +151,29 @@ reach raises none; the dashboard shows it on that node.
     had. Two nodes give the same event the same id, and the log stores an id once within its duplicate window (2 min).
   - A node that knows no report while the cluster has other members listens for 15 s before it starts a new chain. When all
     nodes restarted, the faults present raise their events again, like those of node items.
-- A snapshot is not sent while the NATS connection is not open: the client would wait for the reconnection and stop the
-  node's health loop for the whole outage.
+- **Roaming items raise their events once per site too** (T9.02g), wherever the work runs. Otherwise a connection fault never
+  recovers after a failover (the node that raised it is gone, the next one never saw it), and is raised again when the
+  connection fails on the next node as well.
+  - Each node sends the statuses of the roaming items it has with its snapshot (`Roaming`). The `site-health` node compares
+    them with the same `SiteHealthReport`, so ids, waiting events and the takeover work as above. While an item moves, two
+    nodes can list it: the best status counts. Snapshots older than 30 s do not count.
+  - A state can be **undecided**: it is shown on the dashboard, but neither raises nor ends a fault. A connection is undecided
+    while it starts, reconnects (for at most 5 min, then it is a warning) or stops, so a connector that fails at every
+    restart is one fault, not one per attempt.
+  - An item that no node lists keeps its reported status, because a connection that moves is on no node for a while. Once every
+    member has sent a snapshot in the last 30 s and none has listed the item for 2 min, its fault is over: the connection was
+    disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
+    another node only at its next start. While a member is silent, the fault stays.
+  - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
+- Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
+  no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is
+  kept for the next, and the node's own subscribers get every one at once. While the connection is not open nothing is sent.
+- **The health loop never waits for the event log** (T9.05i): an append can last `Log:AppendTimeout` while NATS is away,
+  and a snapshot is stale after 30 s. One pass per queue (node events, site events) publishes beside the loop, in order,
+  and the next snapshot starts it again when the log was unavailable. An event keeps its id at every attempt. A pass
+  publishes only the site events of a snapshot that has left, and gives up a send when the lease is lost. A stopping node
+  makes one last pass of at most 5 s and logs how many events it could not publish (3711): its node events are then lost
+  (they are only in memory); its site events are in the report, which the other nodes have.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -196,7 +233,9 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
 `{ at, overall, nodes, changed: [items], removed: [ids], recommendations }`, sent only when
-something changed; coalescable (a slow client gets the merged delta).
+something changed; coalescable (a slow client gets the merged delta). Each item is one
+MessagePack field with the JSON of the REST shape (`HealthLiveItem`, as `events` does), so the
+client reads one shape for both.
 
 Dashboard: overall status banner; nodes cards (roles, CPU/memory/disk sparklines, owned
 partitions/connections); categories grid with items (status icon + colour + text), click → detail
@@ -224,6 +263,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | 3708 | Information | This node now reports the site-wide health items |
 | 3709 | Information | This node no longer reports the site-wide health items |
 | 3710 | Information | Capacity recommendation: {Rule} |
+| 3711 | Warning | {Count} health events were not published before this node stopped |
 | 3720 | Information | Diagnostic bundle {BundleId} created ({Bytes} bytes) by {User} |
 
 ## 11. Tests
@@ -257,11 +297,32 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-041 | The report survives the JSON of the snapshot channel; the site-wide collectors |
 | HLT-I-001 | On a real cluster (lease, core NATS, `WP_SYS` R3) the events are in the log once, across the isolation and the return of the reporting node |
 | HLT-I-002 | A snapshot does not wait for a lost NATS connection |
+| HLT-U-052 | A send that waits holds no snapshot back; the latest one is sent after it, also when it failed |
 | HLT-U-045 | Objects whose calendar does not exist (T3.02f) |
 | HLT-U-042 | History jobs: thresholds on consecutive failures and missed runs |
 | HLT-U-043 | History jobs: the item shows its worst job, against that job's own schedule |
 | HLT-U-044 | History jobs: node passes are node items; unreadable or missing statistics are Unknown |
 | HLT-U-046 | History jobs: a job not due yet, and one catching up after an outage, are fine |
+| HLT-U-047 | A connection fault recovers on the node that takes the connection over |
+| HLT-U-048 | A connection that is faulted on the next node too raises no second event |
+| HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
+| HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
+| HLT-I-003 | Real hub and node: subscribe to `health`, the snapshot, then a delta |
+| HLT-I-010 | The event log statistics on a real NATS server |
+| HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
+| HLT-U-061 | Deltas that wait for a slow client are merged into one |
+| HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |
+| HLT-U-070 | An event log that does not answer or is not measured yet is Unknown |
+| HLT-U-071 | Own certificates and refused sign-ins are node items; an unread certificate is Unknown |
+| HLT-U-072, 073 | Pipeline and event log statistics |
+| HLT-U-074, 075 | Refused sign-ins of the last hour; audit chain Unknown until verified |
+| HLT-U-076, 077 | Host sources: pipeline rates; security never throws |
+| HLT-U-063 | A log that does not answer holds no snapshot back; the waiting events leave once, in order, when it does |
+| HLT-U-064 | A stopping node publishes what waits, or logs how many it could not |
+| HLT-U-065 | An event waiting when the `site-health` lease is lost is published once, by the next node |
+| HLT-U-066 | A running pass publishes no site event before the snapshot that lists it has left |
+| HLT-U-067 | A node event keeps its id when the answer of its append is lost |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
@@ -272,4 +333,6 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
 | T9.05e | §5, §6 site-wide events once per site | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 |
 | T3.02f | §5 (Configuration) | HLT-U-045 |
+| T9.02g | §5, §6 roaming items | HLT-U-047, HLT-U-048, HLT-U-050, HLT-U-051 |
 | T9.05d | §5 | HLT-U-042…HLT-U-044, HLT-U-046, HIS-U-057, HIS-I-025, HIS-I-026 |
+| T9.05c | §5 sources, §9 | HLT-U-070…HLT-U-077, HLT-I-010 |

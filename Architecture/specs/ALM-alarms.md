@@ -450,6 +450,11 @@ is no error. The queued record of a system alarm is written only while the parti
 dropped (log 2645): the next owner evaluated the event itself, and a late record would undo what it did since. An operator's action that was
 not written when the partition was lost is dropped with it. The durable `alarms-sys` of earlier versions is no longer used and can be deleted.
 
+**Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
+partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system
+alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
+replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
+
 ## 10. Delays and composite details (T2.11)
 
 - StartDelay: condition must stay true continuously for the delay; a false evaluation during
@@ -783,6 +788,10 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-157 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
 | ALM-U-158 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
 | ALM-U-159 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
+| ALM-U-164 | Alarms restored by a replay or a stored snapshot reach a list already open: one fresh snapshot per recovery, one for recoveries that wait together (T1.25g) |
+| ALM-U-165 | An alarm closed on another node leaves the open list when its partition comes back (T1.25g) |
+| ALM-U-166 | System alarms restored from `WP_SYS` reach a list already open, with one fresh snapshot (T1.25g), also those of a partition gained while the node runs (T9.02g) |
+| ALM-U-180 | A `Popup` action reads rights again: the right ended since the last message → no `alarm.popup` |
 | ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
@@ -829,3 +838,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168, ALM-U-169, ALM-I-023, ALM-I-024 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
 | T0.20f | §11 (one change per escalation) | ALM-U-163 |
+| T1.25g | §9 (open lists after a recovery) | ALM-U-164…ALM-U-166 |

@@ -29,6 +29,9 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     private readonly Dictionary<int, ulong?> _live = [];
     private readonly Dictionary<int, ulong?> _gained = [];
 
+    /// <summary>A replay set alarms without a transition: the open live lists do not know them yet.</summary>
+    private volatile bool _restored;
+
     /// <summary>Gets the partitions of the system-scope rules, disabled ones included: their sequence follows the stream too.</summary>
     private IReadOnlyList<int> Targets => [.. rules.Index.Rules.Where(r => r.Rule.Scope.System).Select(r => AlarmFunctions.SystemPartition(r.Rule.Id)).Distinct()];
 
@@ -114,6 +117,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
             {
                 evaluator.SystemSequence = record.Sequence;
                 runtime.Replay(partition, record);
+                _restored = true;
                 evaluator.Recorded(record.Envelope.Kind, rule, null, record.Envelope.Ts);
                 Replayed(partition).Recorded(record.Envelope.Kind, rule, null, record.Envelope.Ts);
             }
@@ -150,6 +154,11 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         }
 
         _gained.Clear();
+        if (_restored)
+        {
+            _restored = false;
+            runtime.OnRecovered();
+        }
     }
 
     private bool Holds(int partition, ulong? lease) => _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == lease;

@@ -13,6 +13,11 @@ internal interface IHealthTransitionSink
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes once they are handled.</returns>
     ValueTask OnTransitionsAsync(IReadOnlyList<HealthTransition> transitions, CancellationToken ct);
+
+    /// <summary>Finishes what waits, when the node stops.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes once it is finished or given up.</returns>
+    Task StopAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>Receives every node snapshot this node takes (the 5-minute history).</summary>
@@ -28,7 +33,7 @@ internal interface IHealthSnapshotObserver
 /// <summary>
 /// Takes this node's snapshot (spec HLT §6): runs every collector, applies the thresholds, publishes the snapshot on the
 /// channel and hands the transitions to the sinks. A failing collector does not stop the others: the items it reported
-/// last are kept as <see cref="HealthStatus.Unknown"/>. The transitions of the site-wide items go to the
+/// last are kept as <see cref="HealthStatus.Unknown"/>. The transitions of the site-wide and the roaming items go to the
 /// <see cref="SiteHealthReporter"/> instead of the sinks: one node of the cluster raises their events. A failing sink or observer stops neither the others nor the snapshot.
 /// </summary>
 internal sealed class NodeHealthMonitor(
@@ -49,6 +54,7 @@ internal sealed class NodeHealthMonitor(
     private readonly IHealthSnapshotObserver[] _observers = [.. observers];
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<HealthItem> _last = [];
+    private HashSet<string> _lastRoaming = [];
 
     /// <summary>Gets the latest snapshot this node took, or null before the first.</summary>
     public NodeHealthSnapshot? Latest { get; private set; }
@@ -65,15 +71,17 @@ internal sealed class NodeHealthMonitor(
             var readings = new List<HealthReading>();
             var failed = new List<string>();
             var siteItems = new HashSet<string>(StringComparer.Ordinal);
+            var roamingItems = new HashSet<string>(StringComparer.Ordinal);
             foreach (var collector in _collectors)
             {
                 try
                 {
                     var collected = await collector.CollectAsync(at, ct).ConfigureAwait(false);
                     readings.AddRange(collected);
-                    if (site is not null && collector.Scope == HealthScope.Site)
+                    if (site is not null)
                     {
-                        siteItems.UnionWith(collected.Select(r => r.ItemId));
+                        siteItems.UnionWith(collected.Where(r => (r.Scope ?? collector.Scope) == HealthScope.Site).Select(r => r.ItemId));
+                        roamingItems.UnionWith(collected.Where(r => (r.Scope ?? collector.Scope) == HealthScope.Roaming).Select(r => r.ItemId));
                     }
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -86,7 +94,9 @@ internal sealed class NodeHealthMonitor(
             var (items, transitions) = evaluator.Evaluate(readings, at);
             var failedCategories = _collectors.Where(c => failed.Contains(c.Name)).Select(c => c.Category).ToHashSet(StringComparer.Ordinal);
             var measured = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
-            var unknown = _last.Where(i => failedCategories.Contains(i.Category) && !measured.Contains(i.Id)).Select(i => i with { Status = HealthStatus.Unknown, At = at });
+            var unknown = _last.Where(i => failedCategories.Contains(i.Category) && !measured.Contains(i.Id)).Select(i => i with { Status = HealthStatus.Unknown, At = at }).ToList();
+            roamingItems.UnionWith(unknown.Select(i => i.Id).Where(_lastRoaming.Contains));
+            _lastRoaming = roamingItems;
             var snapshot = new NodeHealthSnapshot(node, at, [.. items, .. unknown]);
             _last = snapshot.Items;
             Latest = snapshot;
@@ -96,15 +106,16 @@ internal sealed class NodeHealthMonitor(
             // The snapshot leaves before the events: another node that takes over knows the events this one is about to publish.
             try
             {
-                var report = site?.Update(siteItems, [.. transitions.Where(t => siteItems.Contains(t.ItemId))], at);
-                await channel.PublishAsync(snapshot with { SiteReport = report }, ct).ConfigureAwait(false);
+                var roaming = Roaming(roamingItems, at);
+                var report = site?.Update(siteItems, [.. transitions.Where(t => siteItems.Contains(t.ItemId))], roaming, at);
+                await channel.PublishAsync(snapshot with { SiteReport = report, Roaming = roaming }, ct).ConfigureAwait(false);
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 HealthLog.PublishFailed(logger, e);
             }
 
-            IReadOnlyList<HealthTransition> own = siteItems.Count == 0 ? transitions : [.. transitions.Where(t => !siteItems.Contains(t.ItemId))];
+            IReadOnlyList<HealthTransition> own = [.. transitions.Where(t => !siteItems.Contains(t.ItemId) && !roamingItems.Contains(t.ItemId))];
             foreach (var sink in _sinks)
             {
                 try
@@ -129,10 +140,7 @@ internal sealed class NodeHealthMonitor(
                 }
             }
 
-            if (site is not null)
-            {
-                await site.PublishAsync(ct).ConfigureAwait(false);
-            }
+            site?.Publish();
 
             return snapshot;
         }
@@ -142,7 +150,24 @@ internal sealed class NodeHealthMonitor(
         }
     }
 
+    /// <summary>Lets the sinks and the site reporter finish what waits, when the node stops.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes once they are done.</returns>
+    public Task StopAsync(CancellationToken ct) => Task.WhenAll([.. _sinks.Select(s => s.StopAsync(ct)), site?.StopAsync(ct) ?? Task.CompletedTask]);
+
     public void Dispose() => _gate.Dispose();
+
+    /// <summary>The statuses of the roaming items on this node; one without a decided status is listed as unknown.</summary>
+    private List<RoamingHealthLevel> Roaming(HashSet<string> items, DateTimeOffset at)
+    {
+        var levels = evaluator.Levels(items, at);
+        var undecided = items.Except(levels.Select(l => l.ItemId), StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        return
+        [
+            .. levels.Select(l => new RoamingHealthLevel(l.ItemId, l.Metric, l.Status, l.Value, l.Threshold, l.Unit)),
+            .. undecided.Select(i => new RoamingHealthLevel(i, ThresholdEvaluator.StateMetric, HealthStatus.Unknown, 0, null, null)),
+        ];
+    }
 
     private void Log(IReadOnlyList<HealthTransition> transitions)
     {

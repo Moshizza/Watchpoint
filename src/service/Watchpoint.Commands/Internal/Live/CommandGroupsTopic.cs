@@ -37,6 +37,8 @@ internal sealed class CommandGroupsTopic : ILiveTopic
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(CommandGroupLiveItem)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);

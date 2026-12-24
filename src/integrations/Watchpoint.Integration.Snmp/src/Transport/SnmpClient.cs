@@ -113,6 +113,9 @@ internal sealed class AgentSession
 
     public SnmpAgent Agent { get; }
 
+    /// <summary>Gets or sets where the connection's protocol trace goes.</summary>
+    public SnmpTrace? Trace { get; set; }
+
     public OctetString? Community { get; }
 
     public OctetString? User { get; }

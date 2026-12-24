@@ -18,6 +18,7 @@ internal static class SnmpMessages
     public const string DiagnosticTrapPort = "diagnostics.trapPort";
     public const string DiagnosticTraps = "diagnostics.trapsReceived";
     public const string DiagnosticUnknownSources = "diagnostics.trapsUnknownSource";
+    public const string DiagnosticInformsForgotten = "diagnostics.informsForgotten";
     public const string GetResult = "messages.diagnostics.get";
     public const string WalkResult = "messages.diagnostics.walk";
     public const string SetResult = "messages.diagnostics.set";
@@ -31,6 +32,6 @@ internal static class SnmpMessages
     [
         TestSummary, AgentUnreachable, AuthenticationFailed, SecretMissing, NotWritable, WrongValue, SetFailed, CommandTimeout,
         DiagnosticOnline, DiagnosticUnreachable, DiagnosticConfigError, DiagnosticSkipped, DiagnosticTrapPort, DiagnosticTraps,
-        DiagnosticUnknownSources, GetResult, WalkResult, SetResult, ImportMibResult, LookupResult, TrapsResult, StatsResult,
+        DiagnosticUnknownSources, DiagnosticInformsForgotten, GetResult, WalkResult, SetResult, ImportMibResult, LookupResult, TrapsResult, StatsResult,
     ];
 }

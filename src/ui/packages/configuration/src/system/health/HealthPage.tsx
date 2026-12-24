@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
-import { useLiveSubscription } from '@watchpoint/live';
+import { accessEndedReason, decodeJsonItem, useLiveSubscription } from '@watchpoint/live';
 import { useOperation } from '@watchpoint/operation';
 import { cn, STATE_ICONS, type OverallState } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
@@ -108,11 +108,15 @@ export function useHealthSnapshot() {
   const queryClient = useQueryClient();
   const health = useMemo(() => healthApi(api), [api]);
   const query = useQuery({ queryKey: snapshotKey, queryFn: health.snapshot });
+  const [accessEnded, setAccessEnded] = useState(false);
   useLiveSubscription<HealthSnapshot, HealthDelta>(
     'health',
     {},
     {
+      decodeSnapshotItem: (raw) => decodeJsonItem<HealthSnapshot>(raw),
+      decodeDeltaItem: (raw) => decodeJsonItem<HealthDelta>(raw),
       onSnapshot: (items) => {
+        setAccessEnded(false);
         const latest = items.at(-1);
         if (latest !== undefined) {
           queryClient.setQueryData(snapshotKey, latest);
@@ -124,9 +128,14 @@ export function useHealthSnapshot() {
       onResync: () => {
         void queryClient.invalidateQueries({ queryKey: snapshotKey });
       },
+      onError: (error) => {
+        if (error.code === accessEndedReason) {
+          setAccessEnded(true);
+        }
+      },
     },
   );
-  return query;
+  return { ...query, accessEnded };
 }
 
 /** `/config/health`: the system health dashboard (HLT §9). */
@@ -146,6 +155,7 @@ export function HealthPage() {
       path={healthPath}
       title={t('config.sections.health')}
       error={snapshot.error ?? undefined}
+      accessEnded={snapshot.accessEnded}
       toolbar={
         <button type="button" className={buttonClass} onClick={() => setBundle(true)}>
           {t('health.ui.bundle.open')}

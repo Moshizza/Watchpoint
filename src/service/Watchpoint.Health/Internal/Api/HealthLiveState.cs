@@ -21,18 +21,13 @@ internal sealed record HealthDelta(
     IReadOnlyList<NodeHealth> Nodes,
     IReadOnlyList<HealthItem> Changed,
     IReadOnlyList<string> Removed,
-    IReadOnlyList<Recommendation> Recommendations) : ILiveDeltaItem
+    IReadOnlyList<Recommendation> Recommendations)
 {
     /// <summary>Folds a later delta into this one, for a client that has not read this one yet.</summary>
-    /// <param name="later">The later delta.</param>
+    /// <param name="next">The later delta.</param>
     /// <returns>The combined delta.</returns>
-    public object Merge(object later)
+    public HealthDelta Merge(HealthDelta next)
     {
-        if (later is not HealthDelta next)
-        {
-            return later;
-        }
-
         var changed = Changed.Where(i => !next.Removed.Contains(i.Id) && !next.Changed.Any(n => n.Id == i.Id)).Concat(next.Changed).ToList();
         var removed = Removed.Where(id => !next.Changed.Any(n => n.Id == id)).Union(next.Removed).ToList();
         return next with { Changed = changed, Removed = removed };

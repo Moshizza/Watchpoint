@@ -3,10 +3,12 @@ using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Live;
 using Xunit;
@@ -99,6 +101,55 @@ public sealed class LiveOrderTests : IDisposable
         client.DeltaSizes.Count.ShouldBe(1);
         await subscription.ResyncAsync("rightsChanged", Ct);
         client.View.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CMD_U_071_Commands_restored_by_a_recovery_reach_the_open_lists()
+    {
+        // This node: one command in the stored snapshot, one only in the log after it.
+        var partition = Partitioning.Of(_h.Door);
+        var stored = (await _h.AcceptAsync(_h.Request())).Id;
+        var (items, _) = new PendingCommandSnapshot(_h.Processor, _h.Time).Collect(partition);
+        var checkpoint = _h.Processor.Store(partition).Sequence;
+        var logged = (await _h.AcceptAsync(_h.Request())).Id;
+
+        // The node that takes over, with both lists open.
+        using var other = new CommandsHarness();
+        var commands = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
+        var approvals = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
+        await using var ofCommands = await StartingAsync(new CommandsTopic(other.Directory, other.Time), _h.Operator, commands, """{"mine":true}""");
+        await using var ofApprovals = await StartingAsync(new ApprovalsTopic(other.Directory, other.Authorizer, other.Time), _h.Supervisor, approvals, "{}");
+        var waiting = _h.Command(stored) with { Id = CommandId.New(), State = CommandState.AwaitingApproval };
+
+        new PendingCommandSnapshot(other.Processor, other.Time).Restore(partition, items);
+        other.Processor.Restore(partition, [waiting], other.Time.GetUtcNow());
+        other.Processor.OnRecords(partition, [.. _h.Log.Where(r => r.Sequence > checkpoint && r.Envelope.P == partition)], recovering: true);
+
+        await ofCommands.SettledAsync();
+        await ofApprovals.SettledAsync();
+        commands.View.Keys.ShouldBe([stored.Value.ToString(), logged.Value.ToString(), waiting.Id.Value.ToString()], ignoreOrder: true);
+        commands.Shown<CommandLiveItem>(logged.Value.ToString())!.State.ShouldBe(_h.Command(logged).State.ToString(), StringCompareShould.IgnoreCase);
+        approvals.View.Keys.ShouldBe([waiting.Id.Value.ToString()]);
+    }
+
+    [Fact]
+    public async Task CMD_U_071_A_replayed_child_moves_the_group_in_the_open_list()
+    {
+        var doors = new[] { _h.AddDoor(TestIds.Device(501)), _h.AddDoor(TestIds.Device(502)) };
+        var group = (await _h.AcceptAsync(_h.Request() with { Target = new CommandTargetSpec.Devices(doors) })).Id;
+        _h.Time.Advance(TimeSpan.FromSeconds(1));
+        var child = _h.Directory.All(_h.Time.GetUtcNow()).First(c => c.GroupId == group);
+        var partition = Partitioning.Of(child.Target);
+        var client = new LiveClientModel(i => ((CommandGroupLiveItem)i).Id.ToString());
+        await using var subscription = await StartingAsync(new CommandGroupsTopic(_h.Groups), _h.Operator, client, $$"""{"ids":["{{group.Value}}"]}""");
+
+        // Another node cancelled the child while it owned the partition; this node replays the record.
+        var last = _h.RecordsOf(child.Id)[^1];
+        var cancelled = _h.Codec.Envelope(CommandRecordKinds.Cancelled, child, new CommandByBody(child.Id, _h.Operator), _h.Time.GetUtcNow());
+        _h.Processor.OnRecords(partition, [last with { Sequence = _h.Log[^1].Sequence + 1, Envelope = cancelled }], recovering: true);
+
+        await subscription.SettledAsync();
+        client.View.Values.Cast<CommandGroupLiveItem>().Single().Failed.ShouldBe(1);
     }
 
     private static Task<ILiveSubscription> StartingAsync(ILiveTopic topic, UserId user, LiveClientModel client, string filter) => Task.Run(

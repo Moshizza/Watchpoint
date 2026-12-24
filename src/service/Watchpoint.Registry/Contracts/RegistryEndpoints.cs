@@ -74,7 +74,7 @@ public static class RegistryEndpoints
     /// <summary>
     /// Binds the device filters of <c>GET /api/v1/devices</c> (REG §11): <c>server</c>, <c>location</c> (subtree),
     /// <c>type</c>, <c>category</c>, <c>capability</c>, <c>tag</c> (all), <c>anyTag</c>, <c>text</c>, <c>enabled</c>,
-    /// <c>maintenance</c>, <c>orphaned</c>, <c>parent</c>, <c>roots</c>, <c>sort</c>; list filters repeat or are comma-separated.
+    /// <c>maintenance</c>, <c>orphaned</c>, <c>parent</c>, <c>roots</c>, <c>id</c> (at most 100), <c>sort</c>; list filters repeat or are comma-separated.
     /// The visible scope of the caller becomes <see cref="DeviceQuery.Within"/>.
     /// </summary>
     /// <param name="http">The HTTP context.</param>
@@ -95,6 +95,12 @@ public static class RegistryEndpoints
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(scope);
         var errors = new List<FieldError>();
+        var ids = Guids(q, "id", errors, DeviceId.From);
+        if (ids?.Count > DeviceQuery.MaxIds)
+        {
+            errors.Add(FieldError.Create("/query/id", CommonErrorCodes.ValueOutOfRange, ("min", 0L), ("max", (long)DeviceQuery.MaxIds)));
+        }
+
         var query = new DeviceQuery(
             Servers: Guids(q, "server", errors, ServerId.From),
             LocationsSubtree: Guids(q, "location", errors, LocationId.From),
@@ -110,7 +116,8 @@ public static class RegistryEndpoints
             Orphaned: Bool(q, "orphaned", errors),
             Parent: Guids(q, "parent", errors, DeviceId.From) is [var parent] ? parent : null,
             RootsOnly: Bool(q, "roots", errors) ?? false,
-            Within: scope.IsEverything ? null : scope.Devices);
+            Within: scope.IsEverything ? null : scope.Devices,
+            Ids: ids);
         return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : query;
     }
 

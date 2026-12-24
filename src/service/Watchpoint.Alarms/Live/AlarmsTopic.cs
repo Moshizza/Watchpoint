@@ -46,6 +46,7 @@ public sealed class AlarmsTopic : ILiveTopic
         _logger = logger;
         _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += OnTransition;
+        runtime.Recovered += () => _changes.Publish(new Change(null, null));
         if (popups is not null)
         {
             popups.Requested += OnPopup;
@@ -56,8 +57,9 @@ public sealed class AlarmsTopic : ILiveTopic
     /// A <c>Popup</c> action (ALM §14): the <c>alarm.popup</c> notice to the sessions that see the alarm, limited to members of the user groups when the
     /// action names some. Sessions carry no workstation yet, so the workstations of the action are not applied (WKS, later).
     /// </summary>
-    private int OnPopup(Internal.Actions.AlarmPopup popup)
+    private async Task<int> OnPopup(Internal.Actions.AlarmPopup popup)
     {
+        await ReadScopesAsync().ConfigureAwait(false);
         var groups = popup.Audience.UserGroups;
         return Notify(popup.Alarm, s => groups.Count == 0 || (_viewers is not null && _viewers.Viewer(s.User).Groups.Overlaps(groups)));
     }
@@ -112,29 +114,34 @@ public sealed class AlarmsTopic : ILiveTopic
             while (_popups.TryDequeue(out var popup))
             {
                 var (number, alarm) = popup;
-                foreach (var subscription in Subscriptions())
-                {
-                    try
-                    {
-                        await subscription.ReadScopeAsync(CancellationToken.None).ConfigureAwait(false);
-                    }
-#pragma warning disable CA1031 // The rights of one session must not keep the popup from the others.
-                    catch (Exception ex)
-#pragma warning restore CA1031
-                    {
-                        if (_logger is not null)
-                        {
-                            AlarmsLog.PopupRightsFailed(_logger, subscription.Session.Value, ex);
-                        }
-                    }
-                }
-
+                await ReadScopesAsync().ConfigureAwait(false);
                 Notify(alarm, s => s.PopupsBefore < number); // Not to one that came after the alarm: its snapshot holds it.
             }
 
             Volatile.Write(ref _sendingPopups, 0);
         }
         while (!_popups.IsEmpty && Interlocked.Exchange(ref _sendingPopups, 1) == 0);
+    }
+
+    /// <summary>The scopes as they are now: a right that ended without a change since must not let a popup through.</summary>
+    private async Task ReadScopesAsync()
+    {
+        foreach (var subscription in Subscriptions())
+        {
+            try
+            {
+                await subscription.ReadScopeAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The rights of one session must not keep the popup from the others.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (_logger is not null)
+                {
+                    AlarmsLog.PopupRightsFailed(_logger, subscription.Session.Value, ex);
+                }
+            }
+        }
     }
 
     private static NoticeMessage Notice(Alarm alarm) => new("alarm.popup",
@@ -147,10 +154,15 @@ public sealed class AlarmsTopic : ILiveTopic
     public PermissionCode? Permission => PermissionCode.FromTrusted(ViewPermission);
 
     /// <inheritdoc />
+    public bool FiltersByRights => true;
+
+    /// <inheritdoc />
     public bool Coalescable => false;
 
     /// <inheritdoc />
     public int? MaxPerConnection => 4;
+
+    public IReadOnlyList<Type> ItemTypes => [typeof(AlarmDto)];
 
     /// <inheritdoc />
     public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
@@ -205,7 +217,7 @@ public sealed class AlarmsTopic : ILiveTopic
 
     /// <summary>
     /// An alarm after a transition, or a new filter of one subscription: the alarms that leave it are announced under a sequence of their own,
-    /// after the changes before it.
+    /// after the changes before it. Neither: a recovery restored alarms without a transition, every subscription gets a fresh snapshot.
     /// </summary>
     private sealed record Change(Alarm? Alarm, Subscription? Filtered);
 
@@ -283,6 +295,10 @@ public sealed class AlarmsTopic : ILiveTopic
             else if (change.Filtered == this)
             {
                 ApplyFilter(sequence);
+            }
+            else if (change.Filtered is null)
+            {
+                await SendFreshSnapshotAsync(ct).ConfigureAwait(false);
             }
         }
 

@@ -585,6 +585,7 @@ public interface IPartitionSubscriber
     void OnRecoveryStarting(int partition) { }
     long? GetRecoveryCheckpoint(int partition) => null;         // last sequence applied; null = no replay needed (§7.4)
     void OnRecoveryCompleted(int partition, long lastSequence) { }
+    void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) { }   // once for all partitions recovered together (§7.4)
     void OnTick(PartitionContext context) { }                     // every Ingest:TickInterval (1 s), on the worker thread
 }
 
@@ -669,7 +670,14 @@ not done.
 4. `LastValueCache` follows every replayed `property` and `health` record, then takes the current
    values of the registered `ILastValueSource`s (STA: `ProvideLastValues(partition, sink)`), which
    also cover what was not replayed.
-5. `OnRecoveryCompleted` for all subscribers; workers start consuming new input.
+5. `OnRecoveryCompleted` for all subscribers, partition by partition; then `OnPartitionsRecovered` once per subscriber
+   with all the partitions recovered together (T1.25g), for what concerns the node and not one partition (one fresh
+   snapshot of the open live lists, not 64); workers start consuming new input. In a cluster the same steps run for the
+   partitions a node gains, while its other partitions work. At the start of a node the call also comes when it owns no
+   partition: the modules restored their stored snapshots. It does not come for a recovery that failed.
+6. In a cluster the partitions of the node can change between `RecoverAsync` and `StartAsync`. `StartAsync` starts only
+   the partitions that were recovered and stayed here since. One gained in between, or lost and gained back, is recovered
+   first (another node may have written to it), as in step 5; for one that is lost, the observations that wait are rejected.
 
 During the replay `PartitionContext.IsRecovering` is true:
 
@@ -941,6 +949,9 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
+| PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
+| PIP-U-069 | U | Partition gained between recovery and start (T9.02i) | Another node wrote to it → its records are replayed, once, before the first new observation is processed |
+| PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |
 | PIP-U-071 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
 | PIP-U-072 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
@@ -978,6 +989,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.09c | §5.5 (refused record as defence in depth; `RegistryRecordLimit`; `ILeaseGate` in the publisher, always held in M1), §12 (1615) | PIP-U-055 (adjusted), PIP-U-059, PIP-U-060 |
 | T1.10b | §7.2 (purge of deleted targets), §7.3 (subscriber budget), §10 (`Log:Retention` ≤ P30D, `Ingest:SubscriberBudget`), §12 (1646, 1647) | PIP-U-057, PIP-U-058, PIP-U-061 |
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
+| T1.25g | §7.3, §7.4 (`OnPartitionsRecovered`) | PIP-U-068 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
 | T9.02g | §5.4 (follower), §12 (1618) | PIP-U-071, PIP-U-072 |
+| T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |
