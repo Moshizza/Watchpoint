@@ -129,6 +129,46 @@ describe('object editor', () => {
     expect(link.getAttribute('href')).toBe('/config/drafts/h1');
   });
 
+  it('UIF-U-130 a quick edit that needs a proof keeps the change and offers a draft for it', async () => {
+    const user = userEvent.setup();
+    const entries: unknown[] = [];
+    const h = await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: {
+        'PATCH /api/v1/locations/{id}': () => problem(403, 'identity.stepup.required'),
+        'POST /api/v1/drafts': ({ body }) => {
+          expect(body).toEqual({ name: 'Locations' });
+          h.setDraft(draftOf({ id: 'd7', version: 1 }));
+          return draftOf({ id: 'd7', version: 1 });
+        },
+        'PUT /api/v1/drafts/{id}/entries': ({ body }) => {
+          entries.push(body);
+          const next = draftOf({ id: 'd7', version: 2, entries: [entry('l1')] });
+          h.setDraft(next);
+          return { draft: next, entry: null, problems: [] };
+        },
+      },
+    });
+    const name = await nameInput();
+    await user.type(name, ' A');
+    await user.click(save());
+    const prompt = await screen.findByTestId('confirm-prompt');
+    expect(prompt.textContent).toContain('can only be published after you confirm your identity');
+    expect(screen.getByDisplayValue('Lobby A')).toBeTruthy();
+
+    await user.click(within(prompt).getByRole('button', { name: 'Save in a new draft' }));
+    expect(await screen.findByText('Saved in the draft.')).toBeTruthy();
+    expect(entries).toEqual([
+      expect.objectContaining({
+        ref: { type: 'registry.location', id: 'l1' },
+        operation: 'update',
+        content: expect.objectContaining({ name: 'Lobby A' }) as unknown,
+      }),
+    ]);
+    expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d7');
+    expect(screen.queryByTestId('confirm-prompt')).toBeNull();
+  });
+
   it('UIF-U-020 soft lock is acquired, renewed every 60 s and released on leaving', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });

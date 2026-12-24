@@ -460,6 +460,16 @@
             "label": "Modifier les modèles de rapport",
             "description": "Modifier les modèles de rapport."
           }
+        },
+        "automations": {
+          "view": {
+            "label": "Voir la configuration des automatisations",
+            "description": "Voir les automatisations dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les automatisations",
+            "description": "Créer et modifier des automatisations."
+          }
         }
       },
       "reports": {
@@ -471,6 +481,28 @@
           "label": "Voir le travail des opérateurs",
           "description": "Voir combien d'alarmes chaque personne a traitées et en combien de temps. Chaque rapport qui le montre est audité."
         }
+      },
+      "automations": {
+        "view": {
+          "label": "Voir les automatisations",
+          "description": "Voir les automatisations, leurs exécutions et ce qu'elles ont fait."
+        },
+        "run": {
+          "label": "Démarrer des automatisations",
+          "description": "Démarrer des automatisations à la main."
+        },
+        "control": {
+          "label": "Contrôler les automatisations",
+          "description": "Suspendre, reprendre et annuler les automatisations en cours."
+        },
+        "answer": {
+          "label": "Répondre aux automatisations",
+          "description": "Répondre aux questions qu'une automatisation pose aux opérateurs."
+        },
+        "testReal": {
+          "label": "Tester les automatisations sur de vrais équipements",
+          "description": "Laisser le test d'une automatisation envoyer des commandes à des équipements de test choisis."
+        }
       }
     },
     "family": {
@@ -478,7 +510,8 @@
         "alarms": "Alarmes",
         "commands": "Commandes",
         "devices": "Équipements",
-        "workspace": "Espace de travail"
+        "workspace": "Espace de travail",
+        "automations": "Automatisations"
       },
       "configuration": "Configuration",
       "administration": "Administration",
@@ -1292,7 +1325,8 @@
       "published": "Publié en version {version}",
       "awaitingApproval": "Envoyé pour approbation.",
       "scheduled": "Publication planifiée.",
-      "failed": "La publication a échoué."
+      "failed": "La publication a échoué.",
+      "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau."
     },
     "approval": {
       "title": "En attente d’approbation",
@@ -1363,7 +1397,9 @@
       "awaitingApproval": "Votre modification attend une approbation.",
       "leaveTitle": "Quitter sans enregistrer ?",
       "leaveText": "Vos modifications non enregistrées seront perdues.",
-      "leave": "Quitter"
+      "leave": "Quitter",
+      "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon"
     },
     "problems": {
       "title": "Problèmes",

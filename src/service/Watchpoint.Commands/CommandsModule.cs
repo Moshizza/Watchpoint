@@ -46,6 +46,7 @@ public static class CommandsModule
         services.AddSingleton<GroupCommandCoordinator>();
         services.AddSingleton<GroupClientKeys>();
         services.AddSingleton<PendingCommandSnapshot>();
+        services.AddSingleton<CommandRights>();
         services.AddSingleton<DispatchServices>();
         services.AddSingleton<CommandDispatch>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<PendingCommandSnapshot>());

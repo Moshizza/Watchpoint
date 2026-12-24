@@ -736,4 +736,40 @@ public class ExpressionsTests
         trueCount.ShouldBe(iterations);
         allocated.ShouldBeLessThan(iterations, $"{iterations} evaluations allocated {allocated} bytes");
     }
+
+    [Fact]
+    public void EXP_U_061_TheMembersOfADeclaredObjectAreChecked()
+    {
+        var env = new ExpressionEnvironment
+        {
+            Variables = new Dictionary<string, ExprType>(StringComparer.Ordinal)
+            {
+                ["vars"] = ExprType.ObjectOf(new Dictionary<string, ExprType> { ["failures"] = ExprType.Int }),
+                ["steps"] = ExprType.ObjectOf(new Dictionary<string, ExprType> { ["n1"] = ExprType.ObjectOf(new Dictionary<string, ExprType> { ["failed"] = ExprType.Int }) }),
+                ["at"] = ExprType.ObjectOf(new Dictionary<string, ExprType> { ["time"] = ExprType.Timestamp }),
+                ["open"] = ExprType.Object,
+            },
+        };
+
+        _compiler.Compile("vars.failures > 0 && steps.n1.failed == vars.failures && at.time.hour() > 7", env, ExpectedType.Bool).Success.ShouldBeTrue();
+        _compiler.Compile("open.anything == \"x\"", env, ExpectedType.Bool).Success.ShouldBeTrue("an object without a list of members accepts any");
+        foreach (var (source, name, on) in new[]
+        {
+            ("vars.failure > 0", "failure", "vars"), ("steps.n2.failed > 0", "n2", "steps"), ("steps.n1.done > 0", "done", "steps.n1"), ("at.time.hour > 7", "hour", "at.time"),
+        })
+        {
+            var problem = _compiler.Compile(source, env, ExpectedType.Bool).Diagnostics.ShouldHaveSingleItem(source);
+            problem.Code.ShouldBe(ExpressionErrors.UnknownMember, source);
+            problem.Args["name"].ShouldBe(name, source);
+            problem.Args["on"].ShouldBe(on, source);
+        }
+
+        _compiler.Compile("vars.failures == \"two\"", env, ExpectedType.Bool).Diagnostics.ShouldContain(d => d.Code == ExpressionErrors.TypeMismatch);
+
+        var ctx = new TestEvaluationContext(TestTime.CreateProvider().GetUtcNow(), SiteTimeZone.FromIana("UTC").Value);
+        var steps = new TestExprObject();
+        steps.SetMember("n1.failed", WpValue.Int(2));
+        ctx.SetVariable("steps", steps);
+        _compiler.Compile("steps.n1.failed == 2", env, ExpectedType.Bool).Expression!.Evaluate(ctx).AsCondition().ShouldBeTrue();
+    }
 }
