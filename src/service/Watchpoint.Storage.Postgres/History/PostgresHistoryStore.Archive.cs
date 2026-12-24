@@ -1,7 +1,6 @@
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Npgsql;
-using NpgsqlTypes;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Storage.Postgres.History;
@@ -18,9 +17,9 @@ internal sealed partial class PostgresHistoryStore
     private const string SealLock = "hashtext('wp_history_archive_seal')";
 
     private const HistoryArchiveType AtTime = HistoryArchiveType.Time;
-    private const HistoryArchiveType Uuid = HistoryArchiveType.Uuid;
+    private const HistoryArchiveType Id = HistoryArchiveType.Uuid;
     private const HistoryArchiveType Whole = HistoryArchiveType.Whole;
-    private const HistoryArchiveType Text = HistoryArchiveType.Text;
+    private const HistoryArchiveType Words = HistoryArchiveType.Text;
 
     /// <summary>The archived tables: every column but <c>personal</c> and <c>person_refs</c> of the events.</summary>
     private static readonly FrozenDictionary<string, ArchiveSource> _archive = new ArchiveSource[]
@@ -32,12 +31,12 @@ internal sealed partial class PostgresHistoryStore
             "id",
             null,
             [
-                ("time", AtTime, null), ("id", Uuid, null), ("seq", Whole, null), ("kind", Text, null), ("category", Whole, null),
-                ("severity", Whole, null), ("source_time", AtTime, null), ("entity_id", Uuid, null), ("entity_kind", Whole, null),
-                ("server_id", Uuid, null), ("location_id", Uuid, null), ("location_ids", Text, "array_to_json(location_ids)"), ("type_id", Text, null),
-                ("tag_keys", Text, "array_to_json(tag_keys)"), ("origin_type", Whole, null), ("origin_id", Uuid, null), ("payload", Text, null),
-                ("title_key", Text, null), ("title_args", Text, null), ("source_name", Text, null),
-                ("location_names", Text, "array_to_json(location_names)"), ("correlation", Text, null),
+                ("time", AtTime, null), ("id", Id, null), ("seq", Whole, null), ("kind", Words, null), ("category", Whole, null),
+                ("severity", Whole, null), ("source_time", AtTime, null), ("entity_id", Id, null), ("entity_kind", Whole, null),
+                ("server_id", Id, null), ("location_id", Id, null), ("location_ids", Words, "array_to_json(location_ids)"), ("type_id", Words, null),
+                ("tag_keys", Words, "array_to_json(tag_keys)"), ("origin_type", Whole, null), ("origin_id", Id, null), ("payload", Words, null),
+                ("title_key", Words, null), ("title_args", Words, null), ("source_name", Words, null),
+                ("location_names", Words, "array_to_json(location_names)"), ("correlation", Words, null),
             ]),
         new(
             "alarms",
@@ -46,13 +45,13 @@ internal sealed partial class PostgresHistoryStore
             "id",
             "seq",
             [
-                ("time", AtTime, null), ("id", Uuid, null), ("seq", Whole, null), ("rule_id", Uuid, null), ("rule_key", Text, null),
-                ("rule_version", Whole, null), ("source_id", Uuid, null), ("source_kind", Whole, null), ("source_name", Text, null),
-                ("location_id", Uuid, null), ("location_ids", Text, "array_to_json(location_ids)"), ("type_id", Text, null),
-                ("tag_keys", Text, "array_to_json(tag_keys)"), ("state", Whole, null), ("priority_initial", Whole, null),
+                ("time", AtTime, null), ("id", Id, null), ("seq", Whole, null), ("rule_id", Id, null), ("rule_key", Words, null),
+                ("rule_version", Whole, null), ("source_id", Id, null), ("source_kind", Whole, null), ("source_name", Words, null),
+                ("location_id", Id, null), ("location_ids", Words, "array_to_json(location_ids)"), ("type_id", Words, null),
+                ("tag_keys", Words, "array_to_json(tag_keys)"), ("state", Whole, null), ("priority_initial", Whole, null),
                 ("priority_final", Whole, null), ("count", Whole, null), ("last_occurrence_at", AtTime, null), ("acknowledged_at", AtTime, null),
-                ("acknowledged_by", Uuid, null), ("resolved_at", AtTime, null), ("closed_at", AtTime, null), ("closed_by", Uuid, null),
-                ("report", Text, null), ("owner", Text, "\"owner\""), ("escalation_level", Whole, null), ("procedure_id", Uuid, null),
+                ("acknowledged_by", Id, null), ("resolved_at", AtTime, null), ("closed_at", AtTime, null), ("closed_by", Id, null),
+                ("report", Words, null), ("owner", Words, "\"owner\""), ("escalation_level", Whole, null), ("procedure_id", Id, null),
                 ("procedure_version", Whole, null), ("false_alarm", HistoryArchiveType.Boolean, null),
             ]),
         new(
@@ -62,8 +61,8 @@ internal sealed partial class PostgresHistoryStore
             "record_id",
             null,
             [
-                ("time", AtTime, null), ("alarm_id", Uuid, null), ("record_id", Uuid, null), ("kind", Text, null), ("actor_user", Uuid, null),
-                ("actor_session", Uuid, null), ("client_kind", Whole, null), ("body", Text, null),
+                ("time", AtTime, null), ("alarm_id", Id, null), ("record_id", Id, null), ("kind", Words, null), ("actor_user", Id, null),
+                ("actor_session", Id, null), ("client_kind", Whole, null), ("body", Words, null),
             ]),
         new(
             "commands",
@@ -72,12 +71,12 @@ internal sealed partial class PostgresHistoryStore
             "id",
             "seq",
             [
-                ("time", AtTime, null), ("id", Uuid, null), ("seq", Whole, null), ("group_id", Uuid, null), ("device_id", Uuid, null),
-                ("device_name", Text, null), ("location_ids", Text, "array_to_json(location_ids)"), ("path", Text, null), ("arguments", Text, null),
-                ("issuer", Text, null), ("issuer_user", Uuid, null), ("reason", Text, null), ("risk", Whole, null), ("priority", Whole, null),
-                ("state", Whole, null), ("failure", Text, null), ("queued_at", AtTime, null), ("dispatched_at", AtTime, null),
-                ("completed_at", AtTime, null), ("verified_at", AtTime, null), ("attempt", Whole, null), ("approval", Text, null),
-                ("correlation", Text, null),
+                ("time", AtTime, null), ("id", Id, null), ("seq", Whole, null), ("group_id", Id, null), ("device_id", Id, null),
+                ("device_name", Words, null), ("location_ids", Words, "array_to_json(location_ids)"), ("path", Words, null), ("arguments", Words, null),
+                ("issuer", Words, null), ("issuer_user", Id, null), ("reason", Words, null), ("risk", Whole, null), ("priority", Whole, null),
+                ("state", Whole, null), ("failure", Words, null), ("queued_at", AtTime, null), ("dispatched_at", AtTime, null),
+                ("completed_at", AtTime, null), ("verified_at", AtTime, null), ("attempt", Whole, null), ("approval", Words, null),
+                ("correlation", Words, null),
             ]),
         new(
             "property_changes",
@@ -87,10 +86,10 @@ internal sealed partial class PostgresHistoryStore
             null,
             [
                 // Parquet has no number of any precision: the text is filled when the floating point number is not exactly the value.
-                ("time", AtTime, null), ("device_id", Uuid, null), ("path", Text, null), ("v_num", HistoryArchiveType.Number, "v_num::float8"),
-                ("v_num_exact", Text, "CASE WHEN v_num::float8::numeric <> v_num THEN v_num END"), ("v_text", Text, null),
-                ("v_bool", HistoryArchiveType.Boolean, null), ("v_json", Text, null), ("quality", Whole, null), ("source_time", AtTime, null),
-                ("record_id", Uuid, null),
+                ("time", AtTime, null), ("device_id", Id, null), ("path", Words, null), ("v_num", HistoryArchiveType.Number, "v_num::float8"),
+                ("v_num_exact", Words, "CASE WHEN v_num::float8::numeric <> v_num THEN v_num END"), ("v_text", Words, null),
+                ("v_bool", HistoryArchiveType.Boolean, null), ("v_json", Words, null), ("quality", Whole, null), ("source_time", AtTime, null),
+                ("record_id", Id, null),
             ]),
     }.ToFrozenDictionary(t => t.Name, StringComparer.Ordinal);
 

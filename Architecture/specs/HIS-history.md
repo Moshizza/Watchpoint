@@ -38,7 +38,7 @@ Watchpoint.History/
 │   ├── Policies/PropertyHistoryPolicy.cs, PolicyResolver.cs, LastStoredCache.cs, PeriodicSampler.cs
 │   ├── Queries/HistoryQueries.cs, ScopeSelector.cs, HistoryCursor.cs
 │   ├── Retention/RetentionManager.cs, CompressionManager.cs, AggregatesManager.cs (part 2)
-│   ├── Archive/ArchiveExporter.cs (part 2)
+│   ├── Archive/HistoryArchiver.cs (the pass), ArchiveFolder.cs (files), ParquetArchiveFormat.cs, ArchiveDigest.cs (part 2)
 │   ├── Privacy/PrivacyPurger.cs, SubjectRequests.cs (part 2)
 │   └── Lag/LagMonitor.cs
 ├── HistoryService.cs                 hosted service: schema, the consumers, the periodic sampler
@@ -390,12 +390,41 @@ reads the raw table).
 
 ## 11. Archive (T5.02)
 
-- Optional (`History:Archive:Enabled`), target: a folder path (local or mounted share) or an
-  S3-compatible bucket (Minio .NET client, Apache-2) with credentials in SEC.
-- Before retention drops data older than the limit, `ArchiveExporter` writes one Parquet file per
-  table per day (`events/2026/11/03.parquet`, Parquet.Net, MIT) with the same columns (personal
-  fields excluded unless `IncludePersonal` is set), verifies row counts, then allows the drop.
-- Archive failures **block** the drop for that day (data kept) and raise a system event.
+Optional: `History:Archive:Enabled` (false) and `History:Archive:Path`, the full path of a folder, local or a mounted share; the same on every node. The folder
+must exist. S3-compatible storage is T5.02b. With it, `HistoryArchiver` takes over the drop of the five tables of §4 from the retention policy
+(TimescaleDB) or from `RetentionManager`; the limits stay those of §8, the aggregates are dropped as before. It looks every hour, one node at a time (advisory
+lock), the oldest first, and rests after each part as long as it took (at most 30 s).
+
+**Files.** One per table and UTC day: `events/2026/11/03.parquet`, further rows of the day in `03.2.parquet`. Parquet, zstd at the fastest level
+(Parquet.Net, MIT), 20,000 rows at a time. Columns as in §4, except: no `personal` and no `person_refs`; lists and objects are JSON text; `v_num` is a floating
+point number, and `v_num_exact` holds the value as text when that number is not exact. Times are UTC, in the column type and in the file metadata
+(`watchpoint.timezone`, with `watchpoint.table`, `watchpoint.day`, `watchpoint.schema`).
+
+**Steps** for a part (whole days that are dropped at once: a chunk, or a monthly partition), once all of it is past the limit:
+
+1. **Seal**: its days go to `archived_days`. From then on the writers put rows for them into `waiting_<table>`. A lock that every write shares until it ends
+   tells the archiver that no older write is on its way; a write can wait for it 2 s at most.
+2. **Write** each day to `….tmp`, flush it, read it back, compare the number of rows and a hash of every column, rename it (never over a file), flush the
+   folders, note it in `archived_files`.
+3. **Drop** the part when each day still has the noted number of rows, in one transaction that waits for a lock 2 s at most.
+
+- A pass cut at any step is repeated by the next one, on any node. Rows that a file of the day holds already are not written again, so nothing is lost
+  or doubled; that also covers a database restored from a backup.
+- **Recording never waits** for a file. **Late rows of a sealed day are not shown by queries**, neither before nor after the drop.
+- **Waiting rows** are archived by the next pass: those that a file holds already are thrown away, others get a further file. So an event log that is read
+  again from its start brings no archived day back. An alarm or a command that changed after its day was archived is there twice, with another `seq`: the
+  highest `seq` counts, or after a replaced event log the later file. If files were moved away, repeated rows cannot be recognised: a reader compares ids.
+- **The folder has an identity** (`watchpoint-archive-id`) that the database knows. Without it, or with another one, nothing is written or dropped: a share that
+  is not mounted looks like an empty folder. Move an archive with this file.
+- **A failure keeps the data.** It is retried with back-off (1 s to 60 s), logged (3221) and shown by a health item of the node (HLT §5), whose change raises
+  the system event: how many days wait, and since when nothing went on; two days are a warning. The database grows meanwhile: the disk item warns at
+  15 % free, but only for disks of a node. A database server of its own needs a watch of its own.
+- **Switched off again**: rows that wait for a day still in the database go back there, those of dropped days are deleted (they are past the limit), and
+  retention drops as before. The files stay; Watchpoint never deletes or reads back an archive.
+
+**Personal data.** A day is archived only after its purge (§12); a table whose limit is shorter than the personal one is purged when its archive is due, and
+waiting rows are cleaned at the start of each pass, also when the folder is away. So an archive holds pseudonyms, and an erase has nothing to do there. What the
+purge does not reach (names that people typed, names of operators) is in the archive too. Until that pass, at most an hour, a subject search does not find a waiting row.
 
 ## 12. Privacy (T5.02)
 
@@ -475,14 +504,14 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
 ## 13. Settings, errors, observability
 
 Settings: `History:BatchSize` (5,000; 1–10,000), `History:LagWarning` (`PT5M`; PT1S–P1D), `History:QueryTimeout`
-(`PT30S`; PT1S–PT10M), `History:Archive:*`, retention settings (§8, in `wp_historyconfig.settings`, not `appsettings`). Fixed by the
+(`PT30S`; PT1S–PT10M), `History:Archive:Enabled` and `:Path` (§11), retention settings (§8, in `wp_historyconfig.settings`, not `appsettings`). Fixed by the
 module (tests shorten them): consumer `MaxWait` 1 s, retry back-off 1 s → 60 s, policy override reload 1 min, last-stored cache
 500,000 keys, schema upkeep every 6 h, retention re-applied every 24 h (a fixed interval, not pinned to 03:30 site time), privacy purge every 1 h (rest between two days at most 30 s),
 fallback aggregate jobs tick every 15 min.
 
 Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query.range_too_large`
 (> 366 days for counts, > 31 days for raw events), `history.query.invalid` (args `field`, `reason`: `not_whitelisted`,
-`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.archive.failed`, `history.retention.invalid`,
+`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.retention.invalid`,
 `history.retention.shortened` (warning of a draft, args `category`, `currentDays`, `newDays`: the publish deletes older history for good).
 
 | EventId | Level | Message |
@@ -499,6 +528,7 @@ Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query
 | 3212 | Debug | Fallback aggregates refreshed: {Rows} rows across {Count} aggregates |
 | 3213 | Warning | History retention setting {Category} '{Value}' is invalid ({Reason}); using the default |
 | 3220 | Information | Archived {Rows} rows of {Table} for {Day} |
+| 3221 | Warning | History archive failed ({Error}); the rows stay in the database; retrying |
 | 3230 | Information | Privacy purge removed the personal data of {Rows} rows in {Days} days of history |
 | 3231 | Warning | Privacy purge failed ({Error}); retrying |
 | 3232 | Warning | Erasing a person from the history failed ({Error}), attempt {Attempt}; going on with what is left |
@@ -561,7 +591,6 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-025 | I | A retention job that really fails is reported by the health item; unreadable job statistics are unknown, not an error |
 | HIS-I-026 | I | A job is not late before it is due, nor for the time the database server was off |
 | HIS-U-057 | U | Failing passes are counted; unreadable job statistics are part of the status |
-| HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
 | HIS-U-049…055 | U | Privacy purge: limit, pseudonyms per month, destroyed keys, failure, audit, lateness, dry run |
 | HIS-U-056 | U | A failed retention pass is retried with back-off |
 

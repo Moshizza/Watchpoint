@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <RootNamespace>Watchpoint.History</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- LibraryImport: fsync of an archive folder -->
     <Description>History of Watchpoint: writers of events, alarms, commands and property changes, and history queries (spec HIS).</Description>
   </PropertyGroup>
 
