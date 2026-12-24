@@ -233,6 +233,8 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | 5330 | Warning | Device limit {Max} reached; new devices ignored |
 | 5340 | Warning | Message rate {Rate}/s above limit; coalescing |
 
+**Protocol trace** (INT §10): CONNECT/CONNACK, SUBSCRIBE/SUBACK, PUBLISH both ways, publish results and DISCONNECT, with topic, size and up to 256 characters of payload. No user name, password or key; what a peer echoes of them is masked. The connector's own acknowledgements are not traced.
+
 ## 10. Tests
 
 | Id | Layer | Test |
@@ -275,6 +277,7 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | MQTT-I-004 | I | Commands to a simulated relay (test publisher replying state) with CMD verification (deferred to T1.17b as CMD verification is not yet implemented) |
 | MQTT-I-005 | I | MQTT 3.1.1 broker mode compatibility |
 | MQTT-I-006 | I | Load: 10,000 messages/s across 2,000 topics — latency to state p99 < 200 ms (benchmark) |
+| MQTT-U-037 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
 | MQTT-C | C | Conformance suite with MQTTnet in-process server as `IVendorSimulator` |
 
 ## 11. Tasks

@@ -72,6 +72,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private Dictionary<string, DeviceProfile> _profiles = new(StringComparer.Ordinal);
     private Dictionary<string, AgentRuntime> _agents = new(StringComparer.Ordinal);
     private ISnmpClient _client = null!;
+    private SnmpTrace _trace = null!;
     private CancellationTokenSource? _runCts;
 
     /// <summary>Cancelled when the connector stops; set before anything can poll, and still cancelled afterwards.</summary>
@@ -169,6 +170,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         _runCts = CancellationTokenSource.CreateLinkedTokenSource(context.Stopping);
         _run = _runCts.Token;
         _client = _clientFactory(context);
+        _trace = new SnmpTrace(Logger);
         _agents = new Dictionary<string, AgentRuntime>(StringComparer.Ordinal);
         var position = 0;
         foreach (var agent in _settings.Agents)
@@ -235,13 +237,16 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
                 set.ContextName is null ? null : new OctetString(set.ContextName), privacy);
         }
 
+        runtime.Session.Trace = _trace;
         runtime.Poller = new AgentPoller(_client, runtime.Session, runtime.Profiles, Context.Time);
     }
 
     private async ValueTask<string?> SecretAsync(string fieldId, CancellationToken ct)
     {
         using var secret = await Context.Secrets.GetAsync(fieldId, ct).ConfigureAwait(false);
-        return secret?.UseAsString(value => value);
+        var text = secret?.UseAsString(value => value);
+        _trace.AddSecret(text ?? string.Empty);
+        return text;
     }
 
     // ------------------------------------------------------------------ inventory
@@ -790,6 +795,11 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         if (runtime is null && !_settings.Traps.AcceptUnknownSources)
         {
             // Another connection on the shared port may own this source: count it, log it now and then.
+            if (_trace.Enabled)
+            {
+                _trace.Write("RECEIVED", datagram.Remote + " datagram from an unknown source, ignored", datagram.Data.Length);
+            }
+
             TrapStats.Count(ref TrapCounters.UnknownSources);
             var now = Context.Time.GetUtcNow();
             var key = source.ToString();
@@ -810,8 +820,21 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
 
         var decoded = _receiver.Decode(datagram.Data);
+        if (_trace.Enabled)
+        {
+            var what = decoded.Notification is { } n
+                ? $"{datagram.Remote} {(n.IsInform ? "inform" : "trap")} {n.Oid}"
+                : $"{datagram.Remote} {(decoded.Reply is null ? "datagram not decoded" : "engine request")}";
+            _trace.Write("RECEIVED", what, datagram.Data.Length, decoded.Notification?.Varbinds);
+        }
+
         if (decoded.Reply is { } immediate && datagram.Reply is { } send)
         {
+            if (_trace.Enabled)
+            {
+                _trace.Write("SENT", datagram.Remote + " report", immediate.Length);
+            }
+
             await send(immediate, ct).ConfigureAwait(false);
         }
 
@@ -934,7 +957,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     {
         if (datagram.Reply is { } send)
         {
-            await send(_receiver.Acknowledge(inform), ct).ConfigureAwait(false);
+            var response = _receiver.Acknowledge(inform);
+            if (_trace.Enabled)
+            {
+                _trace.Write("SENT", datagram.Remote + " inform response", response.Length);
+            }
+
+            await send(response, ct).ConfigureAwait(false);
             TrapStats.Count(ref TrapCounters.Acknowledged);
         }
     }

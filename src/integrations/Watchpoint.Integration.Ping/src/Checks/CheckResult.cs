@@ -12,6 +12,9 @@ namespace Watchpoint.Integration.Ping.Checks;
 internal sealed record CheckResult(bool Success, double? TimeMs, double? LossPercent, int? StatusCode, bool? ContentMatched,
     int? CertificateDays, string? Error, double ElapsedMs)
 {
+    /// <summary>The size and beginning of what was received, only while the protocol trace is on (never reported).</summary>
+    public string? Excerpt { get; init; }
+
     /// <summary>The error of a check that failed unexpectedly (an exception, e.g. an invalid TLS pin).</summary>
     public const string InternalError = "error";
 

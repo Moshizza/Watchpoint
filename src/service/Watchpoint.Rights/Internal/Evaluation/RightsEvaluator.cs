@@ -14,7 +14,7 @@ namespace Watchpoint.Rights.Internal.Evaluation;
 /// cache entries that stay valid until the next schedule transition and are rebuilt when grants, registry, calendars,
 /// users or post-filters change. <c>rights.changed</c> is published only for users whose effective rights differ.
 /// </summary>
-internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
+internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
 {
     private readonly IGrantStore _grants;
     private readonly IRightsUserLookup _users;
@@ -62,6 +62,7 @@ internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
 
     public void Dispose()
     {
+        StopScheduleWatch();
         _grants.Changed -= OnGrantsChanged;
         _registry.Changed -= OnRegistryChanged;
         _calendars.Changed -= OnCalendarChanged;
@@ -435,6 +436,7 @@ internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
     {
         var users = e.Users.ToHashSet();
         Refresh(k => users.Contains(k.User));
+        RereadSchedules(users);
         // a user with no cached entry may still have gained rights: publish when it has grants or lost them
     }
 
@@ -448,9 +450,17 @@ internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
         Refresh(_ => true);
     }
 
-    private void OnCalendarChanged(object? sender, EventArgs e) => Refresh(_ => true);
+    private void OnCalendarChanged(object? sender, EventArgs e)
+    {
+        Refresh(_ => true);
+        RereadSchedules(null);
+    }
 
-    private void OnUserChanged(object? sender, UserId user) => Refresh(k => k.User == user);
+    private void OnUserChanged(object? sender, UserId user)
+    {
+        Refresh(k => k.User == user);
+        RereadSchedules([user]);
+    }
 
     private void OnFilterChanged(object? sender, EventArgs e) => Refresh(_ => true);
 

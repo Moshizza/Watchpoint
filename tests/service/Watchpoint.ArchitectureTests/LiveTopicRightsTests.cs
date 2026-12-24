@@ -14,10 +14,10 @@ namespace Watchpoint.ArchitectureTests;
 public sealed class LiveTopicRightsTests
 {
     /// <summary>A permission, and the hub ends the subscription when it is lost.</summary>
-    private static readonly string[] _endedByTheHub = ["connections", "health", "hosts"];
+    private static readonly string[] _endedByTheHub = ["aggregates", "connections", "health", "hosts"];
 
     /// <summary>The topic narrows what it sends to the user's rights.</summary>
-    private static readonly string[] _filteredByRights = ["aggregates", "alarms", "devices", "events"];
+    private static readonly string[] _filteredByRights = ["alarms", "devices", "events"];
 
     /// <summary>
     /// No permission of the topic: <c>approvals</c>, <c>commandGroups</c>, <c>commands</c> and <c>drafts</c> ask with every item

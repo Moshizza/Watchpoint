@@ -12,6 +12,8 @@ public sealed class EmbeddedTransport : IAsyncDisposable
     private readonly SimulatedSite _site;
     private IDisposable? _tickSubscription;
     private volatile ServerIndex _serverOf = new(null, []);
+    /// <summary>Gets or sets where the protocol trace goes.</summary>
+    internal SimTrace? Trace { get; set; }
 
     public SimulatedSite Site => _site;
 
@@ -43,6 +45,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
 
     private void OnEventEmitted(SimEventRecord record)
     {
+        Trace?.Received(record.Device, record);
         var deviceKey = FindDeviceKey(record.Device);
         var payloadDict = SimMapping.ToWpValueDict(record.Payload);
         _context.Sink.ReportEvent(deviceKey, record.Event, payloadDict, record.At);
@@ -50,6 +53,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
 
     private void OnChangeEmitted(SimChangeRecord record)
     {
+        Trace?.Received(record.Device, record);
         var deviceKey = FindDeviceKey(record.Device);
         foreach (var (k, v) in record.Props)
         {
@@ -60,6 +64,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
 
     private void OnHealthEmitted(SimHealthRecord record)
     {
+        Trace?.Received(record.NativeId, record);
         var connectivity = record.Connectivity switch
         {
             "connected" => Connectivity.Online,
@@ -80,6 +85,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
 
     private void OnInventoryChanged(SimInventory newInventory)
     {
+        Trace?.Received("site", new { inventory = newInventory.Devices.Count });
         var snapshot = SimMapping.ToInventorySnapshot(newInventory);
         _context.Sink.ReportInventoryChanged(snapshot);
     }

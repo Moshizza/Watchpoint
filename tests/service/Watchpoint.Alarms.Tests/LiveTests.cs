@@ -327,4 +327,24 @@ public sealed class LiveTests : AlarmRig
         (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         _notices.Sent.Select(n => n.Session).ShouldBe([member, other], ignoreOrder: true);
     }
+
+    [Fact]
+    public async Task ALM_U_180_Action_Popup_does_not_reach_a_session_whose_right_has_just_ended()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rule = Load("popup.action");
+        var scope = new ChangingScope { Current = EverythingScope.Instance };
+        var session = SessionId.New();
+        await using var subscription = (await _topic.CreateAsync(new User(session, changing: scope), JsonDocument.Parse("{}").RootElement, null, new Sink(), ct)).Value;
+        await subscription.StartAsync(ct);
+        var alarm = Raise(rule, Ids.D1);
+        await subscription.SettledAsync();
+
+        // The right ends by its schedule: nothing is told to the subscription before the popup.
+        scope.Current = new Scope(Ids.D3);
+        var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
+        await new Internal.Actions.PopupActionHandler(_popups).ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), ct);
+
+        _notices.Sent.ShouldBeEmpty();
+    }
 }
