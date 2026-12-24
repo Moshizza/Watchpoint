@@ -87,6 +87,8 @@ export function ObjectEditor(props: {
   actions?: ReactNode;
   /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
   invalid?: boolean;
+  /** The form goes back to the saved document: custom parts drop the input they hold. */
+  onRevert?(): void;
   children?: (parts: EditorParts) => ReactNode;
 }) {
   const t = useT('app');
@@ -229,6 +231,9 @@ export function ObjectEditor(props: {
     const merged = merge ? { ...fresh, ...Object.fromEntries(changed.map((key) => [key, value[key]])) } : fresh;
     setBaseline(fresh);
     setValue(merged);
+    if (!merge) {
+      props.onRevert?.();
+    }
     setStatus(undefined);
   };
 
@@ -279,9 +284,10 @@ export function ObjectEditor(props: {
           <button
             type="button"
             className={buttonClass}
-            disabled={!dirty}
+            disabled={!dirty && props.invalid !== true}
             onClick={() => {
               setValue(baseline);
+              props.onRevert?.();
             }}
           >
             {t('config.editor.revert')}

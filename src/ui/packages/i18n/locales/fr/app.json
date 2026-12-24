@@ -1180,6 +1180,7 @@
     "sections": {
       "integrations": "Intégrations",
       "devices": "Équipements",
+      "customFields": "Champs personnalisés",
       "locations": "Emplacements",
       "tags": "Étiquettes",
       "alarmRules": "Règles d'alarme",
@@ -1368,14 +1369,17 @@
       "maxLength": "Au plus {limit} caractères.",
       "enum": "Choisissez une des valeurs autorisées.",
       "pattern": "Le format de la valeur est incorrect.",
-      "invalid": "La valeur n’est pas valide."
+      "invalid": "La valeur n’est pas valide.",
+      "above": "Doit être supérieur à {limit}.",
+      "below": "Doit être inférieur à {limit}."
     },
     "registry": {
       "types": {
         "device": "Équipement",
         "location": "Emplacement",
         "tag": "Étiquette",
-        "link": "Lien"
+        "link": "Lien",
+        "customField": "Champ personnalisé"
       },
       "columns": {
         "name": "Nom",
@@ -1418,9 +1422,13 @@
         "orphanedDelete": "Supprimer l'équipement",
         "orphanedKeep": "Conserver",
         "orphanedDeleted": "Retiré de la source : suppression ajoutée au brouillon.",
-        "notInDocument": "Lecture seule : pas encore enregistré par la configuration.",
         "latitude": "Latitude",
-        "longitude": "Longitude"
+        "longitude": "Longitude",
+        "yes": "Oui",
+        "no": "Non",
+        "azimuth": "Direction (degrés depuis le nord)",
+        "fieldOfView": "Champ de vision (degrés)",
+        "range": "Portée (mètres)"
       },
       "links": {
         "title": "Liens",
@@ -1543,6 +1551,24 @@
         "key": "Clé",
         "familyId": "Famille",
         "color": "Couleur"
+      },
+      "customFields": {
+        "new": "Nouveau champ personnalisé",
+        "none": "Il n'y a pas encore de champ personnalisé.",
+        "intro": "Vos propres informations sur chaque équipement, par exemple un numéro d'inventaire ou une date d'installation.",
+        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement en voit les valeurs.",
+        "key": "Clé",
+        "kind": "Type",
+        "required": "Obligatoire",
+        "options": "Choix (un par ligne)",
+        "kinds": {
+          "string": "Texte",
+          "integer": "Nombre entier",
+          "decimal": "Nombre décimal",
+          "boolean": "Oui ou non",
+          "date": "Date",
+          "enum": "Choix dans une liste"
+        }
       }
     },
     "workstations": {

@@ -69,6 +69,21 @@ export interface TagFamilyRecord {
   version: number;
 }
 
+/** Kinds of a custom field (REG `CustomFieldKind`). */
+export type CustomFieldKind = 'string' | 'int' | 'decimal' | 'bool' | 'date' | 'enum';
+
+/** `GET /custom-fields` (REG `CustomFieldDefinition`). */
+export interface CustomFieldRecord {
+  id: string;
+  target: string;
+  key: string;
+  label: LocalizedName;
+  kind: CustomFieldKind;
+  required: boolean;
+  options: string[];
+  version: number;
+}
+
 /** `GET /devices/{id}/links` (REG `DeviceLink`). */
 export interface LinkRecord {
   id: string;
@@ -202,6 +217,7 @@ export function registryApi(api: ApiClient) {
     tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}&view=configuration`),
     tagFamilies: () =>
       get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}&view=configuration`),
+    customFields: () => get<RegistryPage<CustomFieldRecord>>('/api/v1/custom-fields?target=device&view=configuration'),
     servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}&view=configuration`),
     exportTable: (type: string, format: TableFormat, culture: string): Promise<DownloadedFile> =>
       api.download('GET', `/api/v1/config/tables/${enc(type)}?format=${format}&culture=${enc(culture)}`),

@@ -1,6 +1,15 @@
 import type { LocalizedName } from '../shared/configApi.ts';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
-import { registryApi, type DeviceRecord, type LinkRecord, type LocationRecord, type TagRecord } from './registryApi.ts';
+import {
+  registryApi,
+  type CustomFieldKind,
+  type CustomFieldRecord,
+  type DeviceGeometry,
+  type DeviceRecord,
+  type LinkRecord,
+  type LocationRecord,
+  type TagRecord,
+} from './registryApi.ts';
 
 /** CFG types of the registry editors (CFG §5, `ModuleObjectTypes.Registry`). */
 export const registryTypes = {
@@ -8,6 +17,7 @@ export const registryTypes = {
   location: 'registry.location',
   tag: 'registry.tag',
   link: 'registry.link',
+  customField: 'registry.customField',
 } as const;
 
 /** Location kinds and link kinds as the configuration documents spell them (camelCase, CFG §5). */
@@ -24,7 +34,7 @@ const uuid = { type: 'string', 'x-wp-ui': { custom: true } } as const;
 const tags = { type: 'array', items: { type: 'string' }, 'x-wp-ui': { custom: true } } as const;
 
 /** The schemas of the registry documents (same rules as the server's, CFG §5); typed fields have custom parts. */
-export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link', ObjectSchema> = {
+export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link' | 'customField', ObjectSchema> = {
   device: {
     type: 'object',
     required: ['type', 'serverId', 'locationId'],
@@ -38,6 +48,8 @@ export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link', Obj
       enabled: { type: 'boolean', default: true, 'x-wp-ui': { custom: true } },
       maintenance: { type: 'boolean', default: false, 'x-wp-ui': { custom: true } },
       attributes: { type: 'object', 'x-wp-ui': { custom: true } },
+      customFields: { type: 'object', 'x-wp-ui': { custom: true } },
+      geometry: { type: 'object', 'x-wp-ui': { custom: true } },
     },
   },
   location: {
@@ -70,7 +82,38 @@ export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link', Obj
       kind: { type: 'string', enum: [...linkKinds], 'x-wp-ui': { custom: true } },
     },
   },
+  customField: {
+    type: 'object',
+    required: ['key', 'name', 'target', 'valueType'],
+    properties: {
+      key: { type: 'string', pattern: '^[a-z][a-zA-Z0-9]*$', maxLength: 64, 'x-wp-ui': { custom: true } },
+      name,
+      target: { type: 'string', 'x-wp-ui': { custom: true } },
+      valueType: { type: 'string', 'x-wp-ui': { custom: true } },
+      options: { type: 'array', items: { type: 'string' }, 'x-wp-ui': { custom: true } },
+      required: { type: 'boolean', default: false, 'x-wp-ui': { custom: true } },
+    },
+  },
 };
+
+/** The kinds of a custom field as the configuration documents spell them (CFG §4), in the order they are offered. */
+export const valueTypes = ['string', 'integer', 'decimal', 'boolean', 'date', 'enum'] as const;
+export type ValueType = (typeof valueTypes)[number];
+const valueTypeOf: Record<CustomFieldKind, ValueType> = {
+  string: 'string',
+  int: 'integer',
+  decimal: 'decimal',
+  bool: 'boolean',
+  date: 'date',
+  enum: 'enum',
+};
+export const valueTypeOfKind = (kind: CustomFieldKind): ValueType => valueTypeOf[kind];
+
+/** The members of a geometry that are set. */
+export const geometryDocument = (geometry: DeviceGeometry | null): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(geometry ?? {}).filter((member): member is [string, number] => typeof member[1] === 'number'),
+  );
 
 const withName = (content: Record<string, unknown>, value: LocalizedName | null | undefined) =>
   value === null || value === undefined ? content : { ...content, name: value };
@@ -87,6 +130,8 @@ export function deviceDocument(device: DeviceRecord): Record<string, unknown> {
       enabled: device.enabled,
       maintenance: device.maintenance,
       attributes: device.attributes,
+      customFields: device.customFields,
+      geometry: geometryDocument(device.geometry),
     },
     device.name,
   );
@@ -118,23 +163,43 @@ export function linkDocument(link: LinkRecord): Record<string, unknown> {
   return { from: link.from, to: link.to, kind: link.kind.charAt(0).toLowerCase() + link.kind.slice(1) };
 }
 
+/** The `registry.customField` document of a definition. */
+export function customFieldDocument(field: CustomFieldRecord): Record<string, unknown> {
+  return {
+    key: field.key,
+    name: field.label,
+    target: field.target,
+    valueType: valueTypeOfKind(field.kind),
+    required: field.required,
+    ...(field.kind === 'enum' ? { options: field.options } : {}),
+  };
+}
+
+const merged = (edited: unknown, live: object): Record<string, unknown> => {
+  const values = (edited ?? {}) as Record<string, unknown>;
+  const removed = Object.keys(live).filter((key) => !(key in values));
+  return { ...values, ...Object.fromEntries(removed.map((key) => [key, null])) };
+};
+
 /**
- * The JSON merge patch of a device quick edit (REG §11) from its edited document; `live` attributes the document no
- * longer has are removed (`null`).
+ * The JSON merge patch of a device quick edit (REG §11) from its edited document; attributes, custom fields and geometry
+ * members of the `live` device the document no longer has are removed (`null`), a document without custom fields or
+ * geometry leaves them alone.
  */
-export function devicePatch(
-  content: Record<string, unknown>,
-  live: Record<string, unknown> = {},
-): Record<string, unknown> {
-  const attributes = (content['attributes'] ?? {}) as Record<string, unknown>;
-  const removed = Object.keys(live).filter((key) => !(key in attributes));
+export function devicePatch(content: Record<string, unknown>, live?: DeviceRecord): Record<string, unknown> {
   return {
     name: content['name'] ?? null,
     locationId: content['locationId'],
     tags: content['tags'] ?? [],
     enabled: content['enabled'] ?? true,
     maintenance: content['maintenance'] ?? false,
-    attributes: { ...attributes, ...Object.fromEntries(removed.map((key) => [key, null])) },
+    attributes: merged(content['attributes'], live?.attributes ?? {}),
+    ...(content['customFields'] === undefined
+      ? {}
+      : { customFields: merged(content['customFields'], live?.customFields ?? {}) }),
+    ...(content['geometry'] === undefined
+      ? {}
+      : { geometry: merged(content['geometry'], geometryDocument(live?.geometry ?? null)) }),
   };
 }
 
@@ -152,7 +217,7 @@ export const deviceObjectType: ConfigObjectType = {
   quickEdit: async (api, id, content, version) => {
     const registry = registryApi(api);
     const live = await registry.device(id);
-    return registry.patchDevice(id, devicePatch(content, live.attributes), version);
+    return registry.patchDevice(id, devicePatch(content, live), version);
   },
   schema: registrySchemas.device,
   lockable: true,
@@ -195,10 +260,26 @@ export const linkObjectType: ConfigObjectType = {
   schema: registrySchemas.link,
 };
 
+export const customFieldObjectType: ConfigObjectType = {
+  type: registryTypes.customField,
+  labelKey: 'config.registry.types.customField',
+  route: (id) => `/config/custom-fields/${id}`,
+  read: async (api, id) => {
+    const field = (await registryApi(api).customFields()).items.find((candidate) => candidate.id === id);
+    if (field === undefined) {
+      throw new Error(`custom field ${id} not found`);
+    }
+    return { content: customFieldDocument(field), version: field.version };
+  },
+  schema: registrySchemas.customField,
+  label: nameLabel,
+};
+
 /** The registry types the configuration extension handles (UIF §8). */
 export const registryObjectTypes: readonly ConfigObjectType[] = [
   deviceObjectType,
   locationObjectType,
   tagObjectType,
   linkObjectType,
+  customFieldObjectType,
 ];

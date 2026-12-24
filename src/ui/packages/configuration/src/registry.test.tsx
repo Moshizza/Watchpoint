@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -361,48 +361,157 @@ describe('device editor', () => {
   it('UIF-U-054 custom fields typed inputs', async () => {
     const custom = device('d9', 'Camera 9', {
       customFields: {
-        'cf-floor': { k: 'int', v: 3 },
-        'cf-public': { k: 'bool', v: true },
-        'cf-owner': { k: 'str', v: 'Security' },
+        floor: { k: 'int', v: 3 },
+        spare: { k: 'bool', v: true },
+        owner: { k: 'str', v: 'Security' },
+        state: { k: 'str', v: 'retired' },
       },
     });
-    await renderRegistry({ initialEntries: ['/config/devices/d9'], devices: [custom] });
+    const h = await renderRegistry({ initialEntries: ['/config/devices/d9'], devices: [custom], draft: draftOf() });
     const section = await screen.findByTestId('custom-fields');
-    const floor = within(section).getByLabelText('cf-floor') as HTMLInputElement;
-    expect(floor.value).toBe('3');
-    expect(floor.inputMode).toBe('decimal');
-    const isPublic = within(section).getByLabelText('cf-public') as HTMLInputElement;
-    expect(isPublic.type).toBe('checkbox');
-    expect(isPublic.checked).toBe(true);
-    expect((within(section).getByLabelText('cf-owner') as HTMLInputElement).value).toBe('Security');
-    // The device document does not carry custom fields yet (CFG §4): shown, not editable.
-    for (const input of within(section).getAllByRole('textbox').concat(within(section).getAllByRole('checkbox'))) {
-      expect((input as HTMLInputElement).disabled).toBe(true);
-    }
-    expect(plain(section.textContent)).toContain('Read-only: not saved through configuration yet.');
+    const input = (name: string) => within(section).getByLabelText(name) as HTMLInputElement;
+    await within(section).findByLabelText('Floor');
+    expect([input('Floor').value, input('Spare part').value, input('Owner').value]).toEqual(['3', 'true', 'Security']);
+    // A value that is no longer offered is still shown.
+    expect(input('State').value).toBe('retired');
+    expect(input('Installed on').type).toBe('date');
+    // A required field without a value says so.
+    expect(plain(within(section).getByTestId('custom-field-height').textContent)).toContain('This field is required.');
+
+    const user = userEvent.setup();
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    await user.clear(input('Floor'));
+    await user.type(input('Floor'), 'third');
+    expect(plain(within(section).getByTestId('custom-field-floor').textContent)).toContain('Expected a integer value.');
+    expect(save.disabled).toBe(true);
+    // Reverting drops what was typed.
+    await user.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(input('Floor').value).toBe('3');
+
+    await user.clear(input('Floor'));
+    await user.type(input('Height'), '2.5');
+    fireEvent.change(input('Installed on'), { target: { value: '2026-12-24' } });
+    await user.selectOptions(input('Spare part'), 'No');
+    await user.selectOptions(input('State'), 'good');
+    await user.click(save);
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    // The whole set, by key: the cleared one is not in it.
+    expect((h.stored[0]?.content as Record<string, unknown>)['customFields']).toEqual({
+      spare: { k: 'bool', v: false },
+      owner: { k: 'str', v: 'Security' },
+      state: { k: 'str', v: 'good' },
+      height: { k: 'dec', v: '2.5' },
+      installed: { k: 'str', v: '2026-12-24' },
+    });
+    expectNoUntranslatedText(section);
   });
 
   it('UIF-U-055 geometry fields validation', async () => {
     const { geometryProblems } = await import('./registry/values.ts');
-    expect(geometryProblems({ latitude: '', longitude: '' })).toEqual({});
-    expect(geometryProblems({ latitude: '48.85', longitude: '2.35' })).toEqual({});
-    expect(geometryProblems({ latitude: '91', longitude: '2' })).toEqual({
-      latitude: { key: 'config.validation.maximum', args: { limit: 90 } },
-    });
-    expect(geometryProblems({ latitude: '10', longitude: 'east' })).toEqual({
+    const limit = (key: string, value: number) => ({ key: `config.validation.${key}`, args: { limit: value } });
+    expect(geometryProblems({})).toEqual({});
+    expect(geometryProblems({ latitude: '48.85', longitude: '2.35', azimuth: '0', fieldOfView: '360' })).toEqual({});
+    expect(
+      geometryProblems({ latitude: '91', longitude: 'east', azimuth: '360', fieldOfView: '0', range: '10001' }),
+    ).toEqual({
+      latitude: limit('maximum', 90),
       longitude: { key: 'config.validation.type', args: { type: 'number' } },
+      azimuth: limit('below', 360),
+      fieldOfView: limit('above', 0),
+      range: limit('maximum', 10_000),
     });
     expect(geometryProblems({ latitude: '10', longitude: '' })).toEqual({
       longitude: { key: 'config.validation.required', args: {} },
     });
 
-    const placed = device('d8', 'Camera 8', { geometry: { latitude: 45, longitude: 200 } });
-    await renderRegistry({ initialEntries: ['/config/devices/d8'], devices: [placed] });
+    const placed = device('d8', 'Camera 8', { geometry: { latitude: 45, longitude: 5, azimuth: 90, range: null } });
+    const patched: unknown[] = [];
+    await renderRegistry({
+      initialEntries: ['/config/devices/d8'],
+      devices: [placed],
+      routes: {
+        'PATCH /api/v1/devices/{id}': ({ body }) => {
+          patched.push(body);
+          return placed;
+        },
+      },
+    });
     const section = await screen.findByTestId('geometry');
-    expect((within(section).getByLabelText('Latitude') as HTMLInputElement).value).toBe('45');
-    expect((within(section).getByLabelText('Longitude') as HTMLInputElement).value).toBe('200');
-    expect(plain(within(section).getByTestId('geometry-longitude').textContent)).toContain('Must be at most 180.');
-    expect(within(section).getByTestId('geometry-latitude').querySelector('[data-testid="field-problems"]')).toBeNull();
+    const input = (name: RegExp) => within(section).getByLabelText(name) as HTMLInputElement;
+    expect([input(/^Latitude/).value, input(/^Longitude/).value, input(/^Range/).value]).toEqual(['45', '5', '']);
+    const user = userEvent.setup();
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    await user.clear(input(/^Longitude/));
+    expect(plain(within(section).getByTestId('geometry-longitude').textContent)).toContain('This field is required.');
+    expect(save.disabled).toBe(true);
+    await user.type(input(/^Longitude/), '7.5');
+    await user.clear(input(/^Direction/));
+    await user.type(input(/^Range/), '30');
+    await user.click(save);
+    await waitFor(() => {
+      expect(patched).toHaveLength(1);
+    });
+    // A quick edit is a merge patch: the cleared member is removed.
+    expect(patched[0]).toMatchObject({ geometry: { latitude: 45, longitude: 7.5, azimuth: null, range: 30 } });
+  });
+
+  it('UIF-U-132 custom fields are listed, created and changed in the draft', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/custom-fields'], draft: draftOf() });
+    const table = await screen.findByTestId('custom-fields-table');
+    const row = within(table).getByTestId('custom-field-row-cf-state');
+    expect(plain(row.textContent)).toBe('StatestateChoice from a listNo');
+    expectNoUntranslatedText(table);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New custom field' }));
+    let editor = await screen.findByTestId('object-editor');
+    await user.type(within(editor).getByLabelText('Key'), 'level');
+    await user.type(within(editor).getByLabelText('Default name'), 'Level');
+    await user.selectOptions(within(editor).getByLabelText('Kind'), 'Choice from a list');
+    // Empty lines are no choices.
+    await user.type(within(editor).getByLabelText('Choices (one per line)'), 'low{Enter}{Enter}high');
+    await user.click(within(editor).getByLabelText('Required'));
+    expect(plain(editor.textContent)).toContain('Do not use a custom field for personal data');
+    expectNoUntranslatedText(editor);
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.customField' },
+      operation: 'create',
+      content: {
+        key: 'level',
+        name: { default: 'Level' },
+        target: 'device',
+        valueType: 'enum',
+        options: ['low', 'high'],
+        required: true,
+      },
+    });
+    cleanup();
+
+    // Another kind has no choices.
+    const again = await renderRegistry({ initialEntries: ['/config/custom-fields/cf-state'], draft: draftOf() });
+    editor = await screen.findByTestId('object-editor');
+    const options = (await within(editor).findByLabelText('Choices (one per line)')) as HTMLTextAreaElement;
+    expect(options.value).toBe('good\nworn');
+    await user.selectOptions(within(editor).getByLabelText('Kind'), 'Text');
+    expect(within(editor).queryByLabelText('Choices (one per line)')).toBeNull();
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(again.stored).toHaveLength(1);
+    });
+    expect(again.stored[0]).toMatchObject({ operation: 'update', baseVersion: 3 });
+    expect(again.stored[0]?.content).toEqual({
+      key: 'state',
+      name: { default: 'State', translations: {} },
+      target: 'device',
+      valueType: 'string',
+      required: false,
+    });
   });
 
   it('UIF-U-056 orphaned device actions', async () => {
