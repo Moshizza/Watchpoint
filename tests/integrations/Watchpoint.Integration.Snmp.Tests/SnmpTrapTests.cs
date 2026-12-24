@@ -318,6 +318,31 @@ public sealed class SnmpTrapTests
     }
 
     [Fact]
+    public async Task SNMP_U_026_The_informs_remembered_are_bounded_by_number_and_the_oldest_goes_first()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent();
+        await using var h = await SwitchAsync(agent);
+        var inbound = Inbound(h);
+        var replies = new Replies();
+        h.Connector.Informs.Max = 2;
+
+        byte[] Inform(int id) => V2Inform(LinkDown, id, (IfIndex + ".1", new Integer32(1)));
+        foreach (var id in new[] { 1, 2, 3, 4 })
+        {
+            await inbound.DeliverUdpAsync(Inform(id), _agent, replies.Into(h.Context.Sink), ct);
+        }
+
+        await inbound.DeliverUdpAsync(Inform(4), _agent, replies.Into(h.Context.Sink), ct);
+        h.Context.Sink.Events.Count.ShouldBe(4, "the newest is still known");
+        await inbound.DeliverUdpAsync(Inform(1), _agent, replies.Into(h.Context.Sink), ct);
+        h.Context.Sink.Events.Count.ShouldBe(5, "the oldest was forgotten, the connector goes on");
+
+        var items = await h.Connector.GetDiagnosticsAsync(ct);
+        items.Single(i => i.Id == "informsForgotten").Value.ShouldBe(WpValue.Int(3));
+    }
+
+    [Fact]
     public async Task SNMP_U_016_An_inform_of_a_device_not_imported_yet_is_acknowledged_once_settled_and_delays_no_other()
     {
         var ct = TestContext.Current.CancellationToken;

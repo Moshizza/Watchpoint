@@ -126,6 +126,8 @@ interface Entry {
 const renewalFraction = 0.8;
 /** A subscription without a lost delta for this long starts its back-off again. */
 const healQuietMs = 60_000;
+/** The `Resync` reason, and the code of a refused `Subscribe`, when the right to view a topic is lost (API §8.6). */
+export const accessEndedReason = 'common.forbidden';
 const fatalClosings: ReadonlySet<string> = new Set(['sessionRevoked', 'maintenance']);
 
 function toApiError(error: WireError): ApiError {
@@ -368,6 +370,14 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       entry.pending.clear();
       entry.nextChunk = 0;
       entry.handlers.onResync(wireMessage.Reason);
+      if (wireMessage.Reason === accessEndedReason) {
+        // The server ended the subscription (API §8.6): nothing follows, and it is not asked for again by itself.
+        entry.subscribed = false;
+        entry.needsSnapshot = false;
+        clearTimeout(entry.healTimer);
+        entry.healTimer = undefined;
+        entry.handlers.onError?.(toApiError({ Code: accessEndedReason }));
+      }
     });
     hub.on('Notice', () => undefined);
     hub.on('Closing', (message) => {

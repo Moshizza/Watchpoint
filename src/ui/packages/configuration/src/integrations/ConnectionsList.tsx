@@ -22,7 +22,7 @@ export function ConnectionsPage() {
   const nameText = useNameText();
   const paths = useLocationPaths();
   const connections = useConnections();
-  const live = useLiveConnections();
+  const { statuses: live, accessEnded } = useLiveConnections();
   const edit = usePermission('config.integrations.edit');
   const rows = useMemo(
     () => [...(connections.data ?? [])].sort((a, b) => nameText(a.name).localeCompare(nameText(b.name), culture)),
@@ -90,6 +90,7 @@ export function ConnectionsPage() {
       path="/config/integrations"
       title={t('config.integrations.connections.title')}
       error={connections.error}
+      accessEnded={accessEnded}
       toolbar={
         edit.allowed ? (
           <TabLink to="/config/integrations/new" className={primaryButtonClass}>

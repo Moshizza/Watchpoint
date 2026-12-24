@@ -61,6 +61,8 @@ internal static class MqttSettingsParser
         var availability = ParseAvailability(settings, errors);
         var maxMessages = Number(settings, "maxMessagesPerSecond", "/maxMessagesPerSecond", 1, int.MaxValue / 3, errors);
         var maxDevices = Number(settings, "maxDevices", "/maxDevices", 1, 50_000, errors);
+        var maxPacketBytes = Number(settings, "maxPacketBytes", "/maxPacketBytes", 1024, 268_435_455, errors);
+        var maxQueued = Number(settings, "maxQueuedMessages", "/maxQueuedMessages", 1, 1_000_000, errors);
         var staleAfter = Duration(settings, "staleAfter", "/staleAfter", TimeSpan.FromSeconds(1), TimeSpan.FromDays(365), errors);
         var offlineAfter = Duration(settings, "deviceOfflineAfter", "/deviceOfflineAfter", TimeSpan.FromSeconds(1), TimeSpan.FromDays(365), errors);
 
@@ -83,6 +85,8 @@ internal static class MqttSettingsParser
             Availability = availability,
             MaxMessagesPerSecond = maxMessages ?? 5000,
             MaxDevices = maxDevices ?? 10_000,
+            MaxPacketBytes = maxPacketBytes ?? (1024 * 1024),
+            MaxQueuedMessages = maxQueued ?? 20_000,
             StaleAfter = staleAfter,
             DeviceOfflineAfter = offlineAfter,
         });

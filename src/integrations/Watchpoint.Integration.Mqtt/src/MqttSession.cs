@@ -23,6 +23,8 @@ public sealed record MqttSettings
     public TimeSpan? StaleAfter { get; init; }
     public TimeSpan? DeviceOfflineAfter { get; init; }
     public int MaxDevices { get; init; } = 10000;
+    public int MaxPacketBytes { get; init; } = 1024 * 1024;
+    public int MaxQueuedMessages { get; init; } = 20_000;
 }
 
 public sealed record MqttTlsSettings
@@ -84,6 +86,8 @@ public sealed class MqttSession
         else
         {
             builder.WithProtocolVersion(MqttProtocolVersion.V500);
+            // Told to the broker (MQTT 5 only): it does not send what is larger.
+            builder.WithMaximumPacketSize((uint)settings.MaxPacketBytes);
         }
 
         builder.WithKeepAlivePeriod(settings.KeepAlive);
