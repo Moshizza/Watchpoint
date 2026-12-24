@@ -27,6 +27,9 @@ internal sealed class PoolHarness : IHostOutbox, IDisposable
     /// <summary>Gets or sets the answer to API calls (null: left pending).</summary>
     public Func<ApiCall, ApiResult?> Api { get; set; } = call => new ApiResult { CallId = call.CallId, Ok = true, Result = "null" };
 
+    /// <summary>Gets or sets what runs when the host sends a message, on the sending thread.</summary>
+    public Action<HostMessage>? Sending { get; set; }
+
     public ConcurrentQueue<HostMessage> Messages { get; } = new();
 
     public IEnumerable<LogEntry> Logs => Messages.Where(m => m.BodyCase == HostMessage.BodyOneofCase.Log).Select(m => m.Log);
@@ -39,6 +42,7 @@ internal sealed class PoolHarness : IHostOutbox, IDisposable
 
     public void Send(HostMessage message)
     {
+        Sending?.Invoke(message);
         Messages.Enqueue(message);
         switch (message.BodyCase)
         {

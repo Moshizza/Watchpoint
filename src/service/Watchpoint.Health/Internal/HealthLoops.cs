@@ -37,7 +37,8 @@ internal sealed class HealthLoops(
     HealthHistory history,
     DiagnosticBundleBuilder bundles,
     TimeProvider time,
-    ILogger<HealthLoops> logger) : BackgroundService
+    ILogger<HealthLoops> logger,
+    SiteHealthReporter? site = null) : BackgroundService
 {
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
@@ -56,6 +57,11 @@ internal sealed class HealthLoops(
             return;
         }
 
+        await Task.WhenAll(site?.RunAsync(stoppingToken) ?? Task.CompletedTask, RunAsync(stoppingToken)).ConfigureAwait(false);
+    }
+
+    private async Task RunAsync(CancellationToken stoppingToken)
+    {
         var nextHourly = DateTimeOffset.MinValue;
         using var timer = new PeriodicTimer(NodeHealthMonitor.Interval, time);
         do

@@ -33,6 +33,16 @@ public sealed record HealthReading(
     Message? Message = null,
     string? HelpKey = null);
 
+/// <summary>Whose items a collector measures (spec HLT §5): it decides which node raises their system events.</summary>
+public enum HealthScope
+{
+    /// <summary>Items that this node alone reports (its resources, the connections it runs): it raises their events.</summary>
+    Node,
+
+    /// <summary>Items that every node measures alike (database, licence): one node of the cluster raises their events.</summary>
+    Site,
+}
+
 /// <summary>Measures one area of the node or the site every snapshot (spec HLT §5).</summary>
 public interface IHealthCollector
 {
@@ -41,6 +51,12 @@ public interface IHealthCollector
 
     /// <summary>Gets the category of the items it produces; a failure turns them <see cref="HealthStatus.Unknown"/>.</summary>
     string Category { get; }
+
+    /// <summary>
+    /// Gets whose items it produces. <see cref="HealthScope.Site"/> only when every node reports the same items: the events of
+    /// a site item that the reporting node does not see are not raised.
+    /// </summary>
+    HealthScope Scope => HealthScope.Node;
 
     /// <summary>Measures now.</summary>
     /// <param name="at">The snapshot time.</param>

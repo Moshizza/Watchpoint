@@ -8,7 +8,8 @@ namespace Watchpoint.Health.Internal.Aggregation;
 
 /// <summary>
 /// Node snapshots on core NATS <c>wp.health.snapshot.&lt;nodeId&gt;</c> (spec HLT §6; not JetStream: a lost snapshot is
-/// replaced 10 s later). This node's own snapshots are delivered in process, so its dashboard works while NATS is down.
+/// replaced 10 s later). While the connection is not open nothing is sent: the client would wait for the reconnection and hold
+/// up the node's snapshots. This node's own snapshots are delivered in process, so its dashboard works while NATS is down.
 /// </summary>
 internal sealed class NatsHealthSnapshotChannel(Func<NatsOpts> options, Guid self, ILogger<NatsHealthSnapshotChannel> logger)
     : BackgroundService, IHealthSnapshotChannel
@@ -23,7 +24,7 @@ internal sealed class NatsHealthSnapshotChannel(Func<NatsOpts> options, Guid sel
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         await _local.PublishAsync(snapshot, ct).ConfigureAwait(false);
-        if (Volatile.Read(ref _connection) is { } connection)
+        if (Volatile.Read(ref _connection) is { ConnectionState: NatsConnectionState.Open } connection)
         {
             await connection.PublishAsync(SubjectPrefix + snapshot.Node.Id.ToString("N"), JsonSerializer.SerializeToUtf8Bytes(snapshot, HealthJson.Options), cancellationToken: ct)
                 .ConfigureAwait(false);

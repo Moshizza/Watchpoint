@@ -107,6 +107,8 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
 
     public string Category => HealthCategories.Files;
 
+    public HealthScope Scope => HealthScope.Site;
+
     public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {
         if (source is null)
@@ -133,6 +135,8 @@ internal sealed class SecurityCollector(ISecurityHealthSource? source) : IHealth
 
     public string Category => HealthCategories.Security;
 
+    public HealthScope Scope => HealthScope.Site;
+
     public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {
         if (source is null)
@@ -157,6 +161,8 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
     public string Name => "Licence";
 
     public string Category => HealthCategories.Licence;
+
+    public HealthScope Scope => HealthScope.Site;
 
     public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {
@@ -190,6 +196,8 @@ internal sealed class BackupsCollector(IBackupHealthSource? source) : IHealthCol
     public string Name => "Backups";
 
     public string Category => HealthCategories.Backups;
+
+    public HealthScope Scope => HealthScope.Site;
 
     public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {

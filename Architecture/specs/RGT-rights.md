@@ -262,7 +262,8 @@ the template of the first matching mapping through `ApplyTemplateAsync`, then th
 removed as a system change, no actor check; a group deleted since is skipped and reported as `rights.group.not_found`).
 
 Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
-`rights.self_change_forbidden` (the actor), `rights.copy.target_administrator`,
+`rights.self_change_forbidden` (the actor), `rights.copy.target_administrator` (with `skipAdministrators`, and always when the
+actor is not an administrator: only an administrator changes one, IDN §3 U8),
 `rights.copy.target_disabled`. Warnings (`Problem` codes, severity Warning):
 `rights.copy.warning.sensitive_gained` (args `permission`, `count` of users), `….configuration_gained`
 (`count`), `….constraints_relaxed` (`permission`, `constraint`, `count`), `….no_change` (`count`),
@@ -298,19 +299,18 @@ Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_s
    answers 202. Previews are held in memory for 15 minutes, for the actor who made them
    (`rights.copy.preview_expired` otherwise); if any target's grants, fields or groups changed
    since the preview → `rights.copy.stale_preview` (args `users`).
-   **Other `What` fields** (client access, workstations, session policy, language, MFA policy via
-   IDN `IUserDirectory.UpdateAsync`; group memberships via `IUserGroupService`) are written
-   directly after the version is published, **outside the configuration version, until T3.02e**
-   adds `identity.user` / `rights.userGroup` object types: undo and the published-version audit
-   trail do **not** cover these fields yet (the operation's `Fields` diff records them). Each write
-   is retried once on a version conflict, from a fresh read; a write that still fails logs 2812 and
-   is returned in `CopyOperation.FieldFailures` (`FieldWriteFailure(Kind user|group, Id, Code)`,
-   stored with the operation, `fieldFailures` in the API and the audit details): the copy is not
-   failed, since its grant version is already published, so the caller must check it.
-8. **Undo**: the grant part only. Reads the operation's configuration version; for each target, if
-   its current grants differ (by `GrantIdentity`) from what the version applied →
-   `rights.copy.undo_conflict` (args `users`); otherwise a reverse quick edit restores each target's
-   grants from the version's `Before` content (a new configuration version). Stores an operation
+   **Other `What` fields** are entries of the same version (T3.02e): client access, workstations, session policy, language
+   and MFA policy as an `identity.user` entry per target (`config.users.edit`), group memberships as a `rights.userGroup`
+   entry per group. Documents are changed field by field. The copy is published as a whole or not at all, and waits for approval
+   as a whole. Only what cannot be published is written directly after the version, retried once on a version conflict: the
+   fields of a break-glass account, and everything on a node without these object types; a write that still fails logs 2812 and
+   is returned in `CopyOperation.FieldFailures` (`FieldWriteFailure(Kind user|group, Id, Code)`, stored with the operation,
+   `fieldFailures` in the API and the audit details).
+8. **Undo**: reads the operation's configuration version; for each target, if its current grants differ (by `GrantIdentity`)
+   or a copied field differs from what the version applied → `rights.copy.undo_conflict` (args `users`); otherwise a reverse quick
+   edit restores the grants and the copied fields from the version's `Before` content and takes the targets out of the groups they
+   joined (and back into those they left): a new configuration version. What changed otherwise since stays. Copies made before T3.02e
+   have only grants in their version. Stores an operation
    with `UndoOf`, marks the original `UndoneBy` (audit `rights.copyUndone`). An operation still
    awaiting approval cannot be undone (`undo_conflict`); `rights.copy.not_found`,
    `rights.copy.already_undone`.
@@ -369,7 +369,7 @@ action.
 Denial reasons (`rights.escalation.denied` arg `reason`): `actor_unknown`, `rights_edit_required`,
 `permission_not_held`, `schedule_not_held`, `scope_wider`, `constraints_weaker`. The guard runs in
 the rights copy (per grant, skip), in `PUT /users/{id}/grants` and in `RightsConfigApplier` (every
-CFG publish of `rights.grants`, since draft validation has no actor) on the grants **added** by the
+CFG publish of `rights.grants`) on the grants **added** by the
 change.
 
 ## 11. Data (`wp_rights`)
@@ -506,6 +506,9 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-088 | Copy audit records (AUD sink) |
 | RGT-U-089 | Copy preview performance: 500 targets × 50 grants < 2 s |
 | RGT-U-090 | Translations for all permission labels in en/fr/ar |
+| RGT-U-091 | `PUT /users/{id}/grants` by a non-administrator: a permission the actor does not hold → `403 rights.escalation.denied`, nothing stored; one the actor holds is given |
+| RGT-U-092 | A CFG publish of `rights.grants` (`RightsConfigApplier`) by a non-administrator: a permission the actor does not hold → `rights.escalation.denied` (`permission_not_held`), nothing applied; one the actor holds is applied |
+| RGT-U-093 | Rights copy by a non-administrator skips administrators (`rights.copy.target_administrator`) even with `skipAdministrators: false`; an administrator's copy includes them |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -514,6 +517,7 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-I-006 | Copy with scope translation Building A → Building B |
 | RGT-I-007 | Drift statuses after template change end-to-end |
 | RGT-I-008 | Persistence of grants, groups, operations |
+| RGT-I-009 | A copy publishes user fields and groups in its version and undoes them; a changed field is a conflict |
 
 ## 16. Tasks
 
@@ -521,3 +525,5 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 |---|---|---|
 | T3.04 | §4–§7, §11–§14 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 |
 | T3.05 | §8–§10 | RGT-U-051…RGT-U-090, RGT-I-005…RGT-I-007 |
+| T3.02e | §8.1 (steps 7, 8) | RGT-I-009 |
+| T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |

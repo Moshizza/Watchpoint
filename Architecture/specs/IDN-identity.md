@@ -33,6 +33,7 @@ Watchpoint.Identity/
 ├── Contracts/
 │   ├── User.cs, UserKind.cs, UserStatus.cs, ClientKind.cs, AuthSource.cs
 │   ├── IUserDirectory.cs              (CRUD of accounts)
+│   ├── IIdentityConfiguration.cs      (accounts and providers as published configuration, §4.1)
 │   ├── IAuthenticationService.cs      (sign-in flows)
 │   ├── ITokenService.cs, TokenPair.cs, AccessTokenClaims.cs
 │   ├── ISessionRegistry.cs, Session.cs
@@ -51,6 +52,8 @@ Watchpoint.Identity/
 │   ├── Lockout/LockoutService.cs, SignInRateLimiter.cs
 │   ├── Directory/LdapConnection.cs (managed LDAPv3 client), LdapFilter.cs, LdapEscaping.cs,
 │   │             LdapAuthenticator.cs, DirectorySignIn.cs             (part 2)
+│   ├── UserDirectory.cs, UserCache.cs, PrivilegeRules.cs   (U4, U5, U8, U9: one place)
+│   ├── Configuration/IdentityConfiguration.cs, IdentityRules.cs, UserDocumentVersion.cs, UserWriteGate.cs   (§4.1)
 │   ├── Providers/IdentityProviderStore.cs, ExternalAccountProvisioner.cs   (part 2)
 │   ├── Oidc/OidcSignInService.cs, OidcStateStore.cs                 (part 2)
 │   ├── Mfa/MfaService.cs, Totp.cs, RecoveryCodeGenerator.cs, WebAuthnService.cs   (part 2)
@@ -95,6 +98,9 @@ Rules:
 | U5 | Only administrators can create administrators **or promote a user to administrator** (the acting user must be an enabled administrator; a change without acting user is the system: bootstrap, seed) |
 | U6 | Effective status: `Disabled` if !Enabled; `Expired` if now ∉ [ValidFrom, ValidUntil]; `Locked` if a lockout is active; else `Active` |
 | U7 | Deleting a user revokes all sessions; deletion is a soft delete (`deleted_at`) so history references stay resolvable; logins of deleted users can be reused after 30 days |
+| U8 | Changing, deleting or setting the password of an **administrator** or a **break-glass** account needs an enabled administrator as acting user (else `identity.user.admin_required`, audited `Denied`); a change without acting user is the system. In `UserDirectory`, so every caller (API, CFG, rights copy, group bulk actions) is held to it; the rights copy of a non-administrator always leaves administrators out (RGT §8) |
+| U9 | Setting **another** user's password, and changing another user's `AuthSource`, `ExternalId` or `ExternalProvider`, needs an enabled administrator too (same error and audit): these take over an account and its rights. Creating a user with a password stays `config.users.edit`; one's own password (`auth/change-password`, change token) is unaffected; giving the same values again is no change |
+| U10 | **Restoring** a deleted account (the same id, by a published configuration, §4.1) needs an enabled administrator, whoever it was: the rights stored for its id come back with it |
 
 ```csharp
 public interface IUserDirectory
@@ -123,12 +129,32 @@ refresh finds (created, updated — `Version` differs —, deleted) raises `Chan
 rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
 once and raise `Changed` once, from the write. Writes can reach the cache in another order than they were saved (an
 administrator disables a user while they sign in): the higher row version wins, in a write as in a refresh, and a
-deleted user never comes back.
+deleted user does not come back, unless a published configuration restores the account (§4.1): its row version is then higher than that of the
+deletion.
 
 `ChangeOwnPasswordAsync` revokes every session of the user except `currentSession` (all of them
 when it is null) and treats a wrong `current` like a failed sign-in: it counts for the lockout
 (§6.4) and is refused with `identity.signin.locked` while a lockout is active — otherwise a
 stolen access token would allow unlimited guesses of the password.
+
+### 4.1 Accounts and providers as published configuration (T3.02e)
+
+`IIdentityConfiguration` is what CFG uses for `identity.user` and `identity.provider` (CFG §4): `CheckAsync` for drafts and `PrepareAsync` in the publish
+transaction run the same `IdentityRules`, on the state **after all the changes** and for the acting user (an unknown one has no rights):
+
+- **U1, U2** and the values, as field errors; the login never changes on an update; a directory or OIDC account needs an existing provider of that kind.
+- **U3 on the whole:** at least one active administrator of kind Person stays, and at least one who **can sign in** when there is one now: valid today, with a
+  local password or an enabled provider. Two changes that each remove one of the last two are refused together, and so is disabling the provider
+  the last administrator signs in through.
+- **U4, U5, U8, U9, U10** for the acting user, from the same `PrivilegeRules` as `UserDirectory`.
+  Providers need an administrator (§8). A refusal in the publish transaction is audited `Denied`.
+- The break-glass account is never published (`identity.breakglass.invalid`, which CFG answers as `config.publish.not_supported`).
+
+A created or restored local account has no password, and one moved to another source loses its own. `VersionOf` is a hash of the configured fields: the row version
+also grows with each sign-in. From `PrepareAsync` to `CompleteAsync` or `AbortAsync`, `UserDirectory` writes of this node wait (`UserWriteGate`) and those of
+other nodes on the table lock. After the commit the user cache is current, the sessions of disabled, demoted, deleted and no longer signing-in accounts end,
+`Changed` is raised, and `identity.userCreated` / `userUpdated` / `userDeleted` (Sensitive for administrators and a changed source) and `identity.providerChanged` are audited
+without the fields. A new provider secret is a new vault secret, the old one is deleted after the commit, the new one after a rollback.
 
 ## 5. Passwords
 
@@ -429,19 +455,19 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/sign-out` | access token | Revokes the current session |
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
 | `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |
-| `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | |
-| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | |
-| `POST /api/v1/users/{id}/password` | `config.users.edit` | Admin reset `{ password, mustChange }` |
-| `POST /api/v1/users/{id}/unlock` | `config.users.edit` | |
-| `GET /api/v1/sessions?user=` | access token; other users' sessions `admin.sessions.view` | Active sessions (`ISessionManagement`) |
-| `DELETE /api/v1/sessions/{id}` | access token; other users' sessions `admin.sessions.manage` | Revoke (audited) |
+| `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | User JSON (below); the detail adds `mfaEnrolled` and an `ETag` (T3.14) |
+| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14). PATCH and DELETE of an administrator or break-glass account, and a PATCH of another user's `authSource`, `externalId` or `externalProvider`, need an administrator (U8, U9: `403 identity.user.admin_required`) |
+| `POST /api/v1/users/{id}/password` | `config.users.edit`, and an administrator for another user (U9) | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204`; a non-administrator → `403 identity.user.admin_required` |
+| `POST /api/v1/users/{id}/unlock` | `config.users.edit` | `204`; unknown user `404` |
+| `GET /api/v1/sessions?user=` or `?all=true` | access token; other users' sessions `admin.sessions.view` | Active sessions (`ISessionManagement`): neither → the caller's, `user` → that user's, `all=true` → every user's (both → field `/query/all`); each item has `side` (`operation` \| `configuration`, MNT §5) (T3.14) |
+| `DELETE /api/v1/sessions/{id}?reason=` | access token; other users' sessions `admin.sessions.manage` | Revoke (audited with `reason`, at most 500 characters → else field `/query/reason`; none → `api`) (T3.14) |
 | `POST /api/v1/auth/mfa/verify` | `mfaToken` | `{ mfaToken, method, clientKind, clientInstanceId, code? \| assertion? }` → tokens (§10) |
 | `POST /api/v1/auth/mfa/webauthn/options` | `mfaToken` | Assertion options for the pending sign-in |
 | `POST /api/v1/auth/mfa/enrol/totp`, `…/enrol/totp/confirm` | `enrolmentToken` | Enrolment when `next = "mfaEnrolment"` (§10); confirm → tokens + recovery codes |
 | `POST /api/v1/auth/mfa/totp/enroll`, `…/totp/confirm`, `…/recovery-codes`, `…/webauthn/register`, `…/webauthn/register/complete`, `DELETE …/webauthn/{id}` | access token | Self-service MFA (`IMfaService`) |
-| `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) |
+| `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) → `204`; unknown user `404` |
 | `POST /api/v1/auth/step-up`, `…/step-up/webauthn/options` | access token | Step-up proof for critical commands (§10) |
-| `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`) |
+| `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`): `{ lockedUntil, recentFailures, lockCount24h }`, zeros and `null` when never failed |
 | `GET /api/v1/auth/oidc/providers` | anonymous | Enabled OIDC providers `[{ id, name }]` (sign-in buttons) |
 | `GET /api/v1/auth/oidc/{providerId}/start?clientKind=&clientInstanceId=&redirect=&workstationId?&side?` | anonymous | `302` to the IdP (§9); bad `redirect` → field `/redirect`; API clients `identity.signin.client_not_allowed` |
 | `GET /api/v1/auth/oidc/callback?code=&state=` (or `error=`) | anonymous (state) | `302` to the client redirect with `exchangeCode`, or with `error=<code>`; no valid state → `401 identity.oidc.state_invalid` |
@@ -449,7 +475,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `GET /api/v1/identity-providers`, `GET …/{id}` | `config.users.view` | Providers (LDAP, OIDC); `hasSecret` only, never the secret |
 | `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it, `""` removes it; delete also removes the account links |
 
-User JSON never contains password hashes, TOTP secrets or recovery codes.
+User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes, maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
 
 ### 7.3 Data (`wp_identity` schema)
 
@@ -722,6 +748,8 @@ public interface IWorkstationService
 | `identity.user.login_taken` | Validation | |
 | `identity.user.login_invalid` | Validation | U1: login not 2–64 characters of `[A-Za-z0-9._@-]` (field `/login`) |
 | `identity.user.last_administrator` | Conflict | |
+| `identity.user.no_password` | Unprocessable | Warning of a publish (§4.1): args `login` |
+| `identity.provider.users_affected` | Unprocessable | Warning of a publish that disables or deletes a provider (§4.1): args `count` |
 | `identity.user.self_change_forbidden` | Forbidden | U4 |
 | `identity.user.admin_required` | Forbidden | U5 |
 | `identity.password.too_short` / `too_long` / `invalid_characters` / `too_simple` / `contains_login` / `breached` / `reused` / `incorrect` | Validation | field errors |
@@ -931,9 +959,18 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-140 | U | Certificate check: enrolled certificate accepted (last seen and shell version updated); another CA, expired, unknown workstation, other serial for the same id, revoked, no client usage → the same `workstation_certificate_invalid` |
 | IDN-U-141 | U | Revoke: listed with `revokedAt`, certificate refused from then on, sessions carrying the workstation revoked, audited (sensitive); unknown id → `workstation.not_found` |
 | IDN-U-142 | U | Kiosk exit check: valid local administrator → ok; wrong password, unknown login, non-administrator, disabled, directory account → the same `identity.kiosk.exit_refused`; a wrong password counts for the lockout and a locked account is refused; rate-limited; audited success and failure |
+| IDN-U-143 | U | User update clear flags: `UserClearFields` empties email, phone, time zone and validity bounds while `null` fields keep their value; clearing `validUntil` on the only administrator succeeds, a past `validUntil` gives `identity.user.last_administrator` |
+| IDN-U-144 | U | U8: a non-administrator with `config.users.edit` is refused (`identity.user.admin_required`, version unchanged, `Denied` audit) setting the password of, changing (one case per field group: identity, status, validity, authentication, MFA, access) and deleting an administrator and a break-glass account; a disabled administrator is no administrator; the same changes on a normal user work, an administrator and the system manage administrators |
+| IDN-U-145 | U | U9: a non-administrator setting a normal user's password, or changing another user's `authSource`, `externalId` or `externalProvider`, is refused (`identity.user.admin_required`, `Denied` audit); giving the same values again works; an administrator and the system set them; creating a user with a password stays allowed |
 | IDN-U-146 | U | A password sign-in updates the cached user | After the sign-in the cache has `LastSignInAt` and the new version; an update with that version succeeds (T1.10c) |
 | IDN-U-147 | U | A sign-in never puts an older user over a newer one | User disabled, or deleted, between the sign-in's save and its update of the cache → stays so, also after a refresh (T1.10c) |
 | IDN-U-148 | U | A refresh and a late write keep the higher version | Older write during a refresh that reads a newer row → the row wins; older write after a refresh saw the deletion → the user stays deleted (T1.10c) |
+| IDN-U-149 | U | Published accounts (§4.1): created without a password (warning), restored without password and sessions; the version ignores sign-ins and password changes |
+| IDN-U-150 | U | The last administrator is judged on all changes together, and one must be able to sign in |
+| IDN-U-151 | U | The publisher is held to U4, U5, U8 and U9; restoring an account needs an administrator; refusals audited `Denied`; the break-glass account is not published |
+| IDN-U-152 | U | Values, logins and versions of published accounts |
+| IDN-U-153 | U | Sessions end after the commit, direct changes wait for a publish, a rollback leaves nothing |
+| IDN-U-154 | U | Provider secrets: kept, exchanged at the commit, removed; never in an audit record; disabling the provider of the last administrator refused |
 
 ## 16. Tasks
 
@@ -947,4 +984,6 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
 | T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |
+| T3.14 | §3 U8–U9, §7.2 user administration and session endpoints used by the configuration UI | IDN-U-143…IDN-U-145 |
 | T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146…IDN-U-148 |
+| T3.02e | §4.1 | IDN-U-149…IDN-U-154, CFG-I-014, CFG-I-015 |

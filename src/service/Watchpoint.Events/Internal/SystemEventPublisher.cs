@@ -10,7 +10,11 @@ namespace Watchpoint.Events.Internal;
 internal sealed class SystemEventPublisher(
     ISystemEventCatalogue catalogue, IEventLogWriter writer, ILogRecordTypeRegistry registry, TimeProvider time) : ISystemEventPublisher
 {
-    public async ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+    public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
+        PublishAsync(Guid.CreateVersion7(), kind, payload, relatedEntity, origin, ct);
+
+    public async ValueTask PublishAsync(
+        Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(payload);
@@ -33,12 +37,12 @@ internal sealed class SystemEventPublisher(
         if (definition.DeviceBound)
         {
             var device = DeviceId.From(relatedEntity!.Value);
-            var envelope = new LogEnvelope(Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, now, null, Partitioning.Of(device), device, null, origin, RecordCorrelation.None, json);
+            var envelope = new LogEnvelope(eventId, HistoryRecordKinds.SysEvent, now, null, Partitioning.Of(device), device, null, origin, RecordCorrelation.None, json);
             await writer.AppendAsync([envelope], ct).ConfigureAwait(false);
         }
         else
         {
-            var envelope = new LogEnvelope(Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, now, null, 0, null, null, origin, RecordCorrelation.None, json);
+            var envelope = new LogEnvelope(eventId, HistoryRecordKinds.SysEvent, now, null, 0, null, null, origin, RecordCorrelation.None, json);
             await writer.AppendGlobalAsync(LogStream.Sys, envelope, ct).ConfigureAwait(false);
         }
     }
