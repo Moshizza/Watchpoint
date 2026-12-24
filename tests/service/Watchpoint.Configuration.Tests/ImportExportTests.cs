@@ -65,6 +65,35 @@ public sealed class ImportExportTests
     private static string Text(JsonElement content, string pointer) => JsonPointers.TryGet(content, pointer, out var value) ? value.ToString() : "<missing>";
 
     [Fact]
+    public async Task CFG_U_107_Exports_and_imports_leave_a_trace_and_no_export_leaves_without()
+    {
+        var h = Fixture();
+        var bundle = (await h.ImportExport.ExportAsync(new ExportRequest(Types: [Tag]), Alice, _ct)).ShouldBeSuccess();
+        var csv = (await h.ImportExport.ExportTableAsync(Device, TableFormat.Csv, "en", Alice, _ct)).ShouldBeSuccess();
+        h.Audit.Others.Select(o => (o.What, o.Actor, o.Detail)).ShouldBe([("exported", Alice, "bundle"), ("exported", Alice, "csv")]);
+        h.Audit.Others[0].Objects.ShouldBe(Refs(bundle));
+        h.Audit.Others[1].Objects.ShouldBe([Ref(Device, 50), Ref(Device, 51), Ref(Device, 52)], ignoreOrder: true);
+
+        // What nobody got is no export, and a check is no import.
+        h.Authorizer.Denied.Add((Bob, "config.registry.view"));
+        (await h.ImportExport.ExportTableAsync(Device, TableFormat.Csv, "en", Bob, _ct)).ShouldFailWith("common.forbidden");
+        var file = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(csv).Replace("Door 1", "Gate 1", StringComparison.Ordinal));
+        await h.ImportExport.ImportTableAsync(Device, TableFormat.Csv, file, dryRun: true, Alice, _ct);
+        h.Audit.Others.Count.ShouldBe(2);
+
+        (await h.ImportExport.ImportTableAsync(Device, TableFormat.Csv, file, dryRun: false, Alice, _ct)).ShouldBeSuccess().Draft.ShouldNotBeNull();
+        h.Source.Put(Tag, Id(31), 2, $$"""{"key":"critical","name":{"default":"Vital"},"familyId":"{{Id(30)}}"}""");
+        (await h.ImportExport.ImportAsync(bundle, new ImportRequest(ImportMode.SameSite, false, null, null), Alice, _ct)).ShouldBeSuccess();
+        h.Audit.Others.Skip(2).Select(o => (o.What, o.Actor, o.Detail, o.Objects.Single())).ShouldBe([("imported", Alice, "csv", Ref(Device, 50)), ("imported", Alice, "bundle", Ref(Tag, 31))]);
+
+        // No audit: the data stays here; an import, which is only a draft, goes on.
+        h.Audit.Fail = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => h.ImportExport.ExportAsync(new ExportRequest(Types: [Tag]), Alice, _ct));
+        await Should.ThrowAsync<InvalidOperationException>(() => h.ImportExport.ExportTableAsync(Device, TableFormat.Xlsx, "en", Alice, _ct));
+        (await h.ImportExport.ImportTableAsync(Device, TableFormat.Csv, file, dryRun: false, Alice, _ct)).ShouldBeSuccess();
+    }
+
+    [Fact]
     public async Task CFG_U_055_A_bundle_exports_everything_under_a_location_with_its_dependencies()
     {
         var h = Fixture();
