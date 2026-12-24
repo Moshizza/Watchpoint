@@ -278,4 +278,51 @@ public sealed class FileLifecycleTests : IDisposable
         reads.ShouldBe(2);
         (await _h.Store.GetInfoAsync(file.Id, Ct)).Value.State.ShouldBe(FileState.Available);
     }
+
+    [Fact]
+    public async Task FIL_U_014_A_pass_goes_on_until_nothing_is_due()
+    {
+        for (byte i = 1; i <= 5; i++)
+        {
+            await _h.PutAsync(Png(40, i));
+        }
+
+        _h.Clock.Advance(TimeSpan.FromDays(2));
+        var collector = _h.Collector;
+        collector.BatchSize = 2;
+
+        (await collector.RunAsync(Ct)).Deleted.ShouldBe(5);
+        _h.Clock.Advance(TimeSpan.FromDays(8));
+        (await collector.RunAsync(Ct)).Purged.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task FIL_U_018_A_blob_that_may_not_be_read_counts_and_changes_no_file()
+    {
+        var file = await _h.PutAsync(Png());
+        var check = _h.Integrity;
+        check.Open = _ => throw new UnauthorizedAccessException("rights");
+
+        (await check.RunAsync(Ct)).ShouldBe(0);
+
+        (await _h.Store.GetInfoAsync(file.Id, Ct)).Value.State.ShouldBe(FileState.Available);
+        (await _h.Store.SampleAsync(Ct)).IntegrityIssues.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task FIL_U_018_A_repair_that_did_not_take_is_not_reported_and_quarantines_nothing()
+    {
+        var bytes = Png();
+        var file = await _h.PutAsync(bytes);
+        _h.Replicator.Peers[file.Sha256] = bytes;
+        var check = _h.Integrity;
+
+        // As on Windows when the damaged blob is open and cannot be replaced: what is read stays wrong.
+        check.Open = _ => new MemoryStream([1, 2, 3]);
+
+        (await check.RunAsync(Ct)).ShouldBe(0);
+
+        (await _h.Store.GetInfoAsync(file.Id, Ct)).Value.State.ShouldBe(FileState.Available);
+        (await _h.Store.SampleAsync(Ct)).IntegrityIssues.ShouldBe(1);
+    }
 }
