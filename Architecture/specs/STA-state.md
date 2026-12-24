@@ -195,7 +195,7 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   a sequence the replay has already passed again is treated as resumed; its missed changes are
   replays of records it had seen). `IStateChangeFeed.LastSequence` is the snapshot stamp, read
   before the states, so every later change arrives as a greater delta.
-- **Numbering and publishing are one step** (T1.25d): partitions change in parallel (a lost server updates its devices on
+- **Numbering and publishing are one step** (T1.25d; the mechanism is shared by every live topic, `LiveFanout<T>`, API §8.4): partitions change in parallel (a lost server updates its devices on
   up to 64 workers at once), and a client ignores a delta at or below the last sequence it applied (API §8.4). A change is
   therefore numbered, written to the ring and queued for delivery under one short lock (`ChangeFanout.Append`), whatever
   the number of listeners. One worker at a time then offers the queued changes to every listener, outside that lock; the
