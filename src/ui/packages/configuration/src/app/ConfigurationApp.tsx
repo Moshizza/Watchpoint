@@ -20,6 +20,7 @@ import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
 import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { HealthPage } from '../system/health/HealthPage.tsx';
+import { HealthLink, operationHealthPath } from '../system/health/operationSide.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
 import { AuditViewer } from '../system/AuditViewer.tsx';
@@ -140,9 +141,15 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
   return {
     id: 'configuration',
     // Editors' own routes first: they win over the section placeholders.
-    routes: [...(options.routes ?? []), ...configRoutes],
+    routes: [
+      ...(options.routes ?? []),
+      ...configRoutes,
+      { path: operationHealthPath.slice(1), element: <HealthPage readOnly /> },
+    ],
+    tabTitle: (path, t) => (path === operationHealthPath ? t('health.ui.link') : undefined),
     topBar: (
       <>
+        <HealthLink />
         <SideSwitch />
         <MaintenanceButton />
       </>
