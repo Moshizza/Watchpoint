@@ -73,6 +73,13 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
         return WriteAsync(action, actor, draft.Id, draft.Entries.Select(e => e.Ref), reason, Details(draft.Id, draft.Approval, draft.Entries.Count), null, ct);
     }
 
+    public ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(objects);
+        var details = new Dictionary<string, object?>(StringComparer.Ordinal) { ["objectCount"] = objects.Count, ["types"] = ByType(objects) };
+        return WriteAsync("config.changedDirectly", actor, null, objects, comment, details, null, ct);
+    }
+
     private static Dictionary<string, int> ByType(IEnumerable<ConfigObjectRef> objects) =>
         objects.CountBy(o => o.Type).OrderBy(t => t.Key, StringComparer.Ordinal).ToDictionary(t => t.Key, t => t.Value, StringComparer.Ordinal);
 

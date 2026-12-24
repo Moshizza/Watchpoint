@@ -99,8 +99,9 @@ export interface TimelineEntry {
   actorUserName?: string | null;
   actorSession?: string | null;
   clientKind?: number | null;
-  /** The workstation the actor's session was signed in with, when it had one. */
+  /** The workstation of the actor's session: its enrolled name when verified, else what the client called it. */
   actorWorkstationName?: string | null;
+  actorWorkstationVerified?: boolean;
   body: Record<string, unknown> | null;
 }
 

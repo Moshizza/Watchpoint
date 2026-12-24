@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using Watchpoint.Pipeline.Contracts;
@@ -9,7 +10,7 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// replayed records, and one for readers, consumers and stream management. Connections are opened on first use and
 /// reconnect by themselves, without limit.
 /// </summary>
-internal sealed class NatsConnectionProvider(EventLogEndpoint endpoint, PipelineOptions options) : IAsyncDisposable
+internal sealed class NatsConnectionProvider(EventLogEndpoint endpoint, PipelineOptions options, ILogger<NatsConnectionProvider> logger) : IAsyncDisposable
 {
     private readonly Lazy<NatsConnection> _writer = new(() => new NatsConnection(BuildOptions(endpoint, "watchpoint-pipeline-writer", options)));
     private readonly Lazy<NatsConnection> _reader = new(() => new NatsConnection(BuildOptions(endpoint, "watchpoint-pipeline-reader", options)));
@@ -35,19 +36,27 @@ internal sealed class NatsConnectionProvider(EventLogEndpoint endpoint, Pipeline
 
     public async ValueTask DisposeAsync()
     {
-        if (_writer.IsValueCreated)
+        await CloseAsync(_writer, "writer").ConfigureAwait(false);
+        await CloseAsync(_reader, "reader").ConfigureAwait(false);
+        await CloseAsync(_ingest, "ingest").ConfigureAwait(false);
+    }
+
+    // The client gives up on an unsubscribe it cannot write (a server that does not keep up, or is gone, with writes
+    // waiting) by throwing, after it closed the socket: nothing is left to do, and the node's stop goes on.
+    private async ValueTask CloseAsync(Lazy<NatsConnection> connection, string name)
+    {
+        if (!connection.IsValueCreated)
         {
-            await _writer.Value.DisposeAsync().ConfigureAwait(false);
+            return;
         }
 
-        if (_reader.IsValueCreated)
+        try
         {
-            await _reader.Value.DisposeAsync().ConfigureAwait(false);
+            await connection.Value.DisposeAsync().ConfigureAwait(false);
         }
-
-        if (_ingest.IsValueCreated)
+        catch (NatsException ex)
         {
-            await _ingest.Value.DisposeAsync().ConfigureAwait(false);
+            PipelineLog.ConnectionCloseFailed(logger, name, ex.Message);
         }
     }
 

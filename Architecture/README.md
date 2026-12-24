@@ -333,7 +333,7 @@ Workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | Every pull request; pushes to `main`; nightly; by hand | See §10.1: one .NET build shared by unit, integration (shards), contract and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
+| `ci.yml` | Every pull request; pushes to `main`; nightly; by hand | See §10.1: one .NET build shared by unit, service (integration and contract tests, shards) and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
 | `e2e.yml` | Nightly, manual, PRs labelled `e2e` | Build images, start compose stack, run Playwright scenarios |
 | `perf.yml` | Nightly (self-hosted reference runner when available) | k6 scenarios, publish results |
 | `release.yml` | Tags `v*` | Build installers and images, SBOM, sign, publish |
@@ -350,8 +350,7 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 | `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`) |
 | `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
-| `integration` | Code changes, not on a draft | `Watchpoint.IntegrationTests` in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
-| `contract` | Code changes, not on a draft | `Watchpoint.ContractTests`, in shards the same way |
+| `service` | Code changes, not on a draft | `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` together in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | `e2e` | Changes to the product, the harness or the build, not on a draft | E2E scenarios and UI contract tests in shards, on the output of `build` |
 | `specs` | Documentation-only changes under `Architecture/specs/` | The architecture tests that read the specs (ARCH-9 to ARCH-11) |
 | `ui` | Code changes | Independent of `build` |

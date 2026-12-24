@@ -333,6 +333,7 @@ describe('alarm details', () => {
           recordId: 'r1',
           actorUserName: 'Sara',
           actorWorkstationName: 'Desk 7',
+          actorWorkstationVerified: true,
           body: { text: 'a', workstation: 'w-7' },
         },
         { ...entry, recordId: 'r2', actorUserName: null, body: { text: 'b', workstation: 'w-8' } },
@@ -346,6 +347,26 @@ describe('alarm details', () => {
     expect(second).not.toMatch(/u-2|w-8|workstation/);
     expect(screen.getByTestId('details-owner').textContent).toBe('Unknown user');
     expect(h.server.requests.filter((r) => r.url.pathname.startsWith('/api/v1/users'))).toEqual([]);
+  });
+
+  it('UIO-U-120 a workstation name that no certificate proved shows as not verified', async () => {
+    await openDetails({
+      timeline: [
+        {
+          time: '2026-12-09T10:02:00Z',
+          recordId: 'r1',
+          kind: 'alarm.commented',
+          actorUser: 'u-2',
+          actorUserName: 'Sara',
+          actorWorkstationName: 'OPS-PC-01',
+          actorWorkstationVerified: false,
+          body: { text: 'a', workstationName: 'OPS-PC-01' },
+        },
+      ],
+    });
+    expect(plain((await screen.findByTestId('timeline-entry')).textContent)).toContain(
+      'by Sara · workstation OPS-PC-01 (not verified)',
+    );
   });
 
   it('UIO-U-117 the owning group shows by name, an unknown one neutrally, never by id', async () => {

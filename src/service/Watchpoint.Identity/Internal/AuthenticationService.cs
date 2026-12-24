@@ -963,7 +963,8 @@ internal sealed class AuthenticationService : IAuthenticationService
             null,
             null,
             IsWorkstationVerified(client),
-            client.EffectiveSide);
+            client.EffectiveSide,
+            IsWorkstationVerified(client) ? null : client.WorkstationName);
 
         await _sessionRegistry.RegisterNewSessionAsync(session, ct).ConfigureAwait(false);
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(session, user);

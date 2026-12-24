@@ -5,6 +5,7 @@
  * zero is set by restarting the connection once the console is open (a restart builds a new simulated site), so the
  * waits do not depend on how long sign-in took.
  */
+import { hostname } from 'node:os';
 import { expect, test } from '@playwright/test';
 import {
   adminLogin,
@@ -119,8 +120,10 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   for (const [index, kind] of kinds.entries()) {
     await expect(entries.nth(index)).toHaveAttribute('data-kind', kind);
   }
-  // Who acted, by name, also a colleague (the workstation: ALM-I-025, it needs an enrolled one).
+  // Who acted, by name, also a colleague and the computer of this desktop, which is not enrolled (an enrolled one: ALM-I-025).
   await expect(entries.nth(1)).toContainText('Operator');
+  await expect(entries.nth(1)).toContainText(hostname());
+  await expect(entries.nth(1)).toContainText('(not verified)');
   await expect(entries.nth(1)).not.toContainText(operator.id);
   await expect(entries.nth(2)).toContainText((await admin.user(adminLogin)).displayName);
   // From the device page → Alarms: the closed alarm is in the device's history, and opens with its timeline.

@@ -90,8 +90,9 @@ public sealed class ConfigAuditTrailTests
         await trail.LockBrokenAsync(new SoftLock(Guid.NewGuid(), Location(1), bob, _at, _at.AddMinutes(5)), alice, "urgent", Ct);
         await trail.ImportedAsync(version.Draft, alice, "csv", [Location(1), Location(2)], Ct);
         await trail.ExportedAsync(alice, "bundle", [Location(1)], Ct);
+        await trail.ChangedDirectlyAsync(alice, [Location(1), Location(2)], "works", Ct);
         sink.Records.Select(r => (r.Action.Value, r.Reason, r.CorrelationId, r.Objects.Count)).ShouldBe(
-            [("config.lockBroken", "urgent", null, 1), ("config.imported", null, version.Draft.Value, 2), ("config.exported", null, null, 1)]);
+            [("config.lockBroken", "urgent", null, 1), ("config.imported", null, version.Draft.Value, 2), ("config.exported", null, null, 1), ("config.changedDirectly", "works", null, 2)]);
         sink.Records[0].Details!.Value.GetProperty("heldBy").GetGuid().ShouldBe(bob.Value);
         sink.Records[1].Details!.Value.GetProperty("types").GetProperty(Location(1).Type).GetInt32().ShouldBe(2);
         sink.Records[2].Details!.Value.GetProperty("format").GetString().ShouldBe("bundle");

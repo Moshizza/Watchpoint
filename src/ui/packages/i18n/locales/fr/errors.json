@@ -129,6 +129,10 @@
     },
     "store": {
       "limit": "La limite de stockage du connecteur est atteinte ({limit} : {max} au plus)."
+    },
+    "upgrade": {
+      "migration_failed": "Les paramètres ne peuvent pas être convertis vers la version {to} (opération {operation}, {op}).",
+      "same_version": "La connexion utilise déjà la version {version}."
     }
   },
   "commands": {
