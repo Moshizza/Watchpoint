@@ -125,6 +125,9 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
     /// <summary>Refuse the next prepare with this error code.</summary>
     public string? RefuseWith { get; set; }
 
+    /// <summary>The kind of that refusal.</summary>
+    public ErrorKind RefuseKind { get; set; } = ErrorKind.Unprocessable;
+
     /// <summary>Throw in the next complete.</summary>
     public bool FailComplete { get; set; }
 
@@ -134,6 +137,8 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
     public List<IReadOnlyList<DraftEntry>> Prepared { get; } = [];
 
     public List<DbTransaction> Transactions { get; } = [];
+
+    public List<ConfigApplyContext> Contexts { get; } = [];
 
     public List<IReadOnlyList<ConfigObjectRef>> Reloaded { get; } = [];
 
@@ -151,6 +156,7 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
 
         Prepared.Add(entries);
         Transactions.Add(transaction);
+        Contexts.Add(context);
         if (DuringPrepare is { } wait)
         {
             await wait();
@@ -159,7 +165,7 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
         if (RefuseWith is { } code)
         {
             RefuseWith = null;
-            return Error.Create(ErrorKind.Unprocessable, code);
+            return Error.Create(RefuseKind, code);
         }
 
         var applied = entries.Select(e =>

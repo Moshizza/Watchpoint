@@ -2,6 +2,7 @@ import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useErrorText, usePermissions } from '@watchpoint/operation';
 import type { ReactNode } from 'react';
+import { ObjectUsers, usersInTheWay } from './ObjectUsers.tsx';
 import { sectionOf } from './routes.ts';
 
 /** A failure shown inside the page, translated through `errors.<code>`: a 403 never crashes the editor (UIF §4). */
@@ -12,6 +13,9 @@ export function PageError(props: { error: unknown }) {
   return (
     <div role="alert" data-testid={forbidden ? 'config-forbidden' : 'config-error'} className="text-wp-state-alarm-fg">
       <p>{text.title}</p>
+      {usersInTheWay(props.error).map((args, index) => (
+        <ObjectUsers key={index} args={args} />
+      ))}
       {text.traceId === undefined ? null : <p className="text-xs opacity-70">{text.traceId}</p>}
     </div>
   );

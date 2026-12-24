@@ -5,6 +5,7 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Draft, Fix, Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
+import { ObjectUsers } from '../shared/ObjectUsers.tsx';
 import { applyPatch, useCodeText } from '../shared/problems.ts';
 
 type Filter = 'all' | 'error' | 'warning';
@@ -129,6 +130,7 @@ export function ValidationPanel(props: { draft: Draft }) {
                 {problem.fixes.map((fix, fixIndex) => (
                   <FixButton key={fixIndex} draft={props.draft} problem={problem} fix={fix} />
                 ))}
+                <ObjectUsers args={problem.args} />
               </li>
             ))}
           </ul>

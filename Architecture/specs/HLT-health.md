@@ -69,6 +69,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, failed sign-ins rate | cert 30/7 days; chain failure → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
+| Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
 
 Labels and messages are K `Message` values (key + arguments, translated by the clients). Each
 collector reads a narrow source interface declared in `Watchpoint.Health` (`INodeResourceSource`,
@@ -244,6 +245,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-041 | The report survives the JSON of the snapshot channel; the site-wide collectors |
 | HLT-I-001 | On a real cluster (lease, core NATS, `WP_SYS` R3) the events are in the log once, across the isolation and the return of the reporting node |
 | HLT-I-002 | A snapshot does not wait for a lost NATS connection |
+| HLT-U-045 | Objects whose calendar does not exist (T3.02f) |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
@@ -253,3 +255,4 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | T9.05 | all | HLT-U-001…HLT-U-031 |
 | T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
 | T9.05e | §5, §6 site-wide events once per site | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 |
+| T3.02f | §5 (Configuration) | HLT-U-045 |
