@@ -25,6 +25,12 @@ internal sealed record LiveDependencies(
 /// </summary>
 internal sealed class LiveConnection : IAsyncDisposable
 {
+    /// <summary>
+    /// How long a connection that is closed stays open for its <c>Closing</c> message to arrive. The cut comes then in any case: a client that
+    /// does not read holds up every send, and a revoked session must not stay connected for that.
+    /// </summary>
+    public static readonly TimeSpan ClosingGrace = TimeSpan.FromMilliseconds(250);
+
     private readonly LiveDependencies _deps;
     private readonly ILiveHubClient _client;
     private readonly Action _abort;
@@ -312,7 +318,10 @@ internal sealed class LiveConnection : IAsyncDisposable
 
     public void Notice(NoticeMessage notice) => _queue.EnqueueNotice(notice);
 
-    /// <summary>Sends <c>Closing(reason)</c> ahead of everything else, then closes the connection.</summary>
+    /// <summary>
+    /// Sends <c>Closing(reason)</c> ahead of everything else and cuts the connection after <see cref="ClosingGrace"/>, whether the message
+    /// left or not; a client that disconnects on the message ends it sooner.
+    /// </summary>
     /// <param name="reason">The closing reason.</param>
     public void Close(string reason)
     {
@@ -320,6 +329,12 @@ internal sealed class LiveConnection : IAsyncDisposable
         {
             ApiLog.LiveClosed(_deps.Logger, Id, reason);
             _queue.EnqueueClosing(reason);
+            Background(
+                async () =>
+                {
+                    await Task.Delay(ClosingGrace, _deps.Time, _stop.Token).ConfigureAwait(false);
+                    _abort();
+                }, "close");
         }
     }
 
@@ -502,7 +517,7 @@ internal sealed class LiveConnection : IAsyncDisposable
                 await SendAsync(message).ConfigureAwait(false);
                 if (message.Kind == OutKind.Closing)
                 {
-                    _abort();
+                    // Close cuts the connection: handed over is not yet received.
                     return;
                 }
             }
