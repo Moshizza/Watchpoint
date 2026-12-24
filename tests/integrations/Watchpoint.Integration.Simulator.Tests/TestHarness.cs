@@ -195,7 +195,7 @@ internal sealed class TestConnectorContext : IConnectorContext
     public ISecureHttp Http { get; } = null!;
     public IInboundEndpoints Inbound { get; } = null!;
     public IConnectorMetrics Metrics { get; } = new TestMetrics();
-    public ILoggerFactory Logging { get; } = NullLoggerFactory.Instance;
+    public ILoggerFactory Logging { get; set; } = NullLoggerFactory.Instance;
     public TimeProvider Time => FakeTime;
     public FakeTimeProvider FakeTime { get; }
     public CancellationToken Stopping => CancellationToken.None;

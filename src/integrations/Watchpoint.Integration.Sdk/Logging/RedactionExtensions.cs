@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
@@ -12,6 +14,44 @@ public static partial class RedactionExtensions
     private static readonly Regex _defaultSecretRegex = new(
         @"(?i)(""(?:password|secret|token|apikey|authorization|bearer|cookie)""\s*:\s*"")(?:[^""\\]|\\.)*("")|((?:password|secret|token|apikey|authorization)\s*=\s*)[^\s&;]+",
         RegexOptions.Compiled);
+
+    /// <summary>The characters of a payload a protocol trace line shows at most.</summary>
+    public const int MaxExcerpt = 256;
+
+    /// <summary>
+    /// The size of a payload and its beginning as text, on one line, for a protocol trace. Secrets are masked before the text
+    /// is cut, so that no part of one is left at the cut.
+    /// </summary>
+    /// <param name="payload">The payload.</param>
+    /// <param name="mask">Removes the connection's secrets from a text.</param>
+    /// <param name="maxSecretBytes">The size of the longest secret <paramref name="mask"/> knows.</param>
+    /// <returns>For example <c>12 bytes: {"value":1}</c>.</returns>
+    public static string Excerpt(ReadOnlySpan<byte> payload, Func<string, string>? mask = null, int maxSecretBytes = 0)
+    {
+        var take = (int)Math.Min(payload.Length, (MaxExcerpt * 4L) + maxSecretBytes);
+        var text = Encoding.UTF8.GetString(payload[..take]);
+        if (mask is not null)
+        {
+            text = mask(text);
+        }
+
+        // Only part of what was taken: a secret may be cut in two at its end.
+        var cut = take < payload.Length;
+        if (cut)
+        {
+            text = text[..Math.Max(0, text.Length - maxSecretBytes)];
+        }
+
+        cut |= text.Length > MaxExcerpt;
+        var shown = string.Create(Math.Min(text.Length, MaxExcerpt), text, static (span, source) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i] = char.IsControl(source[i]) ? ' ' : source[i];
+            }
+        });
+        return string.Create(CultureInfo.InvariantCulture, $"{payload.Length} bytes: {shown}{(cut ? "…" : string.Empty)}");
+    }
 
     /// <summary>
     /// Masks declared sensitive field values within a protocol message payload.

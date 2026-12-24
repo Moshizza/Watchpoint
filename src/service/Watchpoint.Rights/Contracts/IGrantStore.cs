@@ -10,6 +10,10 @@ public interface IGrantStore
     /// <returns>The grants.</returns>
     IReadOnlyList<RightGrant> GetGrants(UserId user);
 
+    /// <summary>The users who hold grants.</summary>
+    /// <returns>The users.</returns>
+    IReadOnlyCollection<UserId> GetUsers();
+
     /// <summary>Replaces all grants of a user and persists them.</summary>
     /// <param name="user">The user.</param>
     /// <param name="grants">The new grants (already validated).</param>

@@ -29,9 +29,6 @@ public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader s
     private const int ListenerCapacity = 10_000;
 
     /// <inheritdoc />
-    public bool FiltersByRights => true;
-
-    /// <inheritdoc />
     public string Name => "aggregates";
 
     /// <inheritdoc />

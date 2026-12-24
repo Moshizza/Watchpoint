@@ -1,3 +1,6 @@
+using Watchpoint.Integration.Sdk.Logging;
+using Watchpoint.Integration.Testing.Logging;
+using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
@@ -383,7 +386,7 @@ public sealed class MqttDiagnosticsTests
     }
 
     private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(int port, int maxMessagesPerSecond = 5000,
-        string? username = null, string? password = null)
+        string? username = null, string? password = null, TestLogCollector? logs = null)
     {
         var settings = JsonSerializer.SerializeToElement(new
         {
@@ -399,10 +402,45 @@ public sealed class MqttDiagnosticsTests
             },
         });
         var secrets = password is null ? null : new Dictionary<string, string> { ["password"] = password };
-        var context = new TestConnectorContext(settings, TestTime.CreateProvider(), secrets);
+        var context = new TestConnectorContext(settings, TestTime.CreateProvider(), secrets, logs is null ? null : new TestLoggerFactory(logs));
         var connector = new MqttConnector();
         (await connector.InitializeAsync(context, Ct)).IsSuccess.ShouldBeTrue();
         return (connector, context);
+    }
+
+    [Fact]
+    public async Task MQTT_U_037_The_protocol_trace_shows_packets_both_ways_and_never_the_password()
+    {
+        const string secret = "s3cr3t-trace-pa55word";
+        await using var broker = await Broker.StartAsync("user-1", secret);
+        var logs = new TestLogCollector();
+        var (connector, context) = await ConnectorAsync(broker.Port, username: "user-1", password: secret, logs: logs);
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await Eventually.UntilAsync(() => Trace().Any(l => l.Contains("SUBACK", StringComparison.Ordinal)), because: "subscribed", ct: Ct);
+
+            // Devices and brokers echo what they were given; one echo sits across the cut of the excerpt.
+            await broker.PublishAsync("sensors/s1/temp", "echo " + secret);
+            await broker.PublishAsync("sensors/s1/temp", new string('x', RedactionExtensions.MaxExcerpt - 5) + secret);
+            await Eventually.UntilAsync(() => Trace().Count(l => l.Contains("PUBLISH sensors/s1/temp", StringComparison.Ordinal)) == 2, because: "both traced", ct: Ct);
+            (await connector.RunActionAsync(MqttConnector.PublishAction,
+                JsonSerializer.SerializeToElement(new { topic = "out/1", payload = "say " + secret }), Ct)).IsSuccess.ShouldBeTrue();
+            await connector.StopAsync(Ct);
+        }
+
+        var lines = Trace();
+        foreach (var expected in new[] { "CONNECT 127.0.0.1", "CONNACK", "SUBSCRIBE sensors/+/temp", "echo ***", "PUBLISH out/1", "say ***", "PUBLISH result", "DISCONNECT" })
+        {
+            lines.ShouldContain(l => l.Contains(expected, StringComparison.Ordinal), expected);
+        }
+
+        lines.ShouldAllBe(l => !l.Contains("s3cr3t", StringComparison.Ordinal) && !l.Contains("user-1", StringComparison.Ordinal));
+        var leaks = new TestSecretLeakDetector();
+        leaks.Register(secret);
+        leaks.AssertNoLeak(logs);
+
+        List<string> Trace() => [.. logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage)];
     }
 
     [Fact]

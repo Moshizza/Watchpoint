@@ -259,6 +259,8 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
 
+**Protocol trace** (INT §10): requests, responses, engine discovery, traps, informs and their responses, with peer, request id, datagram size and up to 256 characters of variable bindings. Never the datagram bytes (they carry the community); communities and v3 passwords are masked in what a peer echoes.
+
 ## 10. Tests
 
 | Id | Layer | Test |
@@ -295,6 +297,8 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-I-004 | I | SET ifAdminStatus via command with verification (writable test agent) |
 | SNMP-I-005 | I | Import a vendor-style MIB file with dependencies; profile using it works |
 | SNMP-I-006 | I | Load: 1,000 agents × 50 OIDs at 60 s — no backlog (in-process test agents, benchmark) |
+| SNMP-U-027 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
+| SNMP-U-028 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
 | SNMP-C | C | Conformance suite with `TestAgent` as `IVendorSimulator` |
 
 ## 11. Tasks

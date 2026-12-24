@@ -21,6 +21,11 @@ export interface OperationExtension {
   provider?: (children: ReactNode) => ReactNode;
   /** Items of the top bar, before the user menu (the configuration side switch, UIF §4). */
   topBar?: ReactNode;
+  /**
+   * A strip under the top bar, in a panel window above the route, for a state the user must not miss (muted alarm
+   * sounds, UIO §9). It renders nothing that takes space while there is nothing to say.
+   */
+  banner?: ReactNode;
   /** A second side of the shell with its own tab set and navigator (the configuration side, UIF §4). */
   side?: ShellSideExtension;
 }

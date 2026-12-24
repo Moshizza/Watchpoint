@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { device, loc } from '../test-support/fixtures.ts';
 import { renderOperation, type Handler } from '../test-support/harness.tsx';
@@ -155,6 +156,59 @@ describe('alarm sounds', () => {
     await start({ storage: { 'wp.user-1.alarms.mutedUntil': String(Date.now() + 60_000) } });
     expect(await screen.findByTestId('alarm-muted')).toBeTruthy();
     expect(screen.queryByTestId('alarm-unmute')).toBeNull();
+  });
+});
+
+/** Serious and critical axe violations of the top bar and the sound strip (contrast is the tokens' own test). */
+async function violations() {
+  const targets = [screen.getByTestId('app-shell-header'), ...screen.queryAllByRole('status')];
+  const results = await axe.run(targets, { rules: { 'color-contrast': { enabled: false } } });
+  return results.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+}
+
+describe('alarm sound controls', () => {
+  it('UIO-U-107 mute in the top bar; muted or blocked is a strip outside the scrolling content', async () => {
+    await start({ platform: { kind: 'web' }, permissions: ['alarms.mute'] });
+    const header = screen.getByTestId('app-shell-header');
+    const content = screen.getByTestId('app-shell-content');
+    // Blocked: one strip, not in the header and not in the content, with both buttons.
+    const strip = await screen.findByTestId('alarm-sound-bar');
+    await within(strip).findByTestId('alarm-mute');
+    expect(header.contains(strip)).toBe(false);
+    expect(content.contains(strip)).toBe(false);
+    expect(within(strip).getByTestId('alarm-sound-enable')).toBeTruthy();
+
+    // Sounds enabled: the strip goes, the mute button is the top bar's.
+    fireEvent.click(screen.getByTestId('alarm-sound-enable'));
+    await waitFor(() => expect(header.contains(screen.getByTestId('alarm-mute'))).toBe(true));
+    expect(screen.getAllByTestId('alarm-sound-bar')).toHaveLength(1);
+
+    // Muted: the strip is back and the top bar has no sound control.
+    fireEvent.click(screen.getByTestId('alarm-mute'));
+    const muted = await screen.findByTestId('alarm-muted');
+    expect(header.contains(muted)).toBe(false);
+    expect(content.contains(muted)).toBe(false);
+    expect(muted.closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByTestId('alarm-mute')).toBeNull();
+  });
+
+  it('UIO-U-108 sound controls in a panel window; accessibility checks (axe)', async () => {
+    const panel = await start({ permissions: ['alarms.mute'], layout: 'panel', initialEntries: ['/alarms'] });
+    fireEvent.click(await screen.findByTestId('alarm-mute'));
+    expect(await screen.findByTestId('alarm-muted')).toBeTruthy();
+    panel.unmount();
+
+    await start({ platform: { kind: 'web' }, permissions: ['alarms.mute'] });
+    await screen.findByTestId('alarm-mute');
+    expect(await violations()).toEqual([]); // blocked
+    fireEvent.click(screen.getByTestId('alarm-sound-enable'));
+    await waitFor(() => expect(screen.queryByTestId('alarm-sound-enable')).toBeNull());
+    expect(await violations()).toEqual([]); // playing
+    fireEvent.click(screen.getByTestId('alarm-mute'));
+    await screen.findByTestId('alarm-muted');
+    expect(await violations()).toEqual([]); // muted
   });
 });
 
