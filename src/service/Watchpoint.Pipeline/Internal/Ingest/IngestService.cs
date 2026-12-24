@@ -19,7 +19,6 @@ internal sealed class IngestService : IObservationIngest, IDisposable
     private readonly ConcurrentDictionary<(ConnectionId Connection, string Code), RejectionCount> _rejections = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly ObservationValidator _validator;
-    private readonly PartitionRouter _router;
     private readonly IngestOptions _options;
     private readonly TimeProvider _time;
     private readonly PipelineMetrics _metrics;
@@ -35,16 +34,16 @@ internal sealed class IngestService : IObservationIngest, IDisposable
         TimeProvider timeProvider,
         PipelineMetrics metrics,
         IEnumerable<IIngestFloodingListener> listeners,
-        ILogger<IngestService> logger)
+        ILogger<IngestService> logger,
+        ObservationLanes? lanes = null)
     {
         _validator = validator;
-        _router = router;
         _options = options;
         _time = timeProvider;
         _metrics = metrics;
         _listeners = listeners.ToList();
         _logger = logger;
-        _route = router.RouteAsync;
+        _route = lanes is null ? router.RouteAsync : lanes.RouteAsync;
     }
 
     public async ValueTask<IngestResult> IngestAsync(IReadOnlyList<Observation> batch, CancellationToken ct)
@@ -99,7 +98,7 @@ internal sealed class IngestService : IObservationIngest, IDisposable
 
                 if (quota.TryPass(item, out var replaced))
                 {
-                    await _router.RouteAsync(item, ct).ConfigureAwait(false);
+                    await _route(item, ct).ConfigureAwait(false);
                 }
 
                 replaced?.Settle(IngestOutcome.Coalesced);

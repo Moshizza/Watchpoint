@@ -14,9 +14,14 @@ internal sealed class NatsConnectionProvider(EventLogEndpoint endpoint, Pipeline
     private readonly Lazy<NatsConnection> _writer = new(() => new NatsConnection(BuildOptions(endpoint, "watchpoint-pipeline-writer", options)));
     private readonly Lazy<NatsConnection> _reader = new(() => new NatsConnection(BuildOptions(endpoint, "watchpoint-pipeline-reader", options)));
 
+    private readonly Lazy<NatsConnection> _ingest = new(() => new NatsConnection(BuildOptions(endpoint, "watchpoint-pipeline-ingest", options)));
+
     public NatsConnection Writer => _writer.Value;
 
     public NatsConnection Reader => _reader.Value;
+
+    /// <summary>The connection of the observations sent between nodes (spec PIP §8.1); opened in a cluster only.</summary>
+    public NatsConnection Ingest => _ingest.Value;
 
     /// <summary>Gets a value indicating whether every connection in use is open.</summary>
     public bool IsConnected =>
@@ -38,6 +43,11 @@ internal sealed class NatsConnectionProvider(EventLogEndpoint endpoint, Pipeline
         if (_reader.IsValueCreated)
         {
             await _reader.Value.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (_ingest.IsValueCreated)
+        {
+            await _ingest.Value.DisposeAsync().ConfigureAwait(false);
         }
     }
 
