@@ -10,6 +10,9 @@ export function reasonRequired(available: AvailableCommand): boolean {
   return available.requiresReason || available.effectiveRisk === 'critical';
 }
 
+/** The risks, lowest first. */
+const riskOrder: readonly AvailableCommand['effectiveRisk'][] = ['normal', 'sensitive', 'critical'];
+
 /** What running the command with these arguments requires: the command's own needs and those its values add. */
 export function requirementsFor(available: AvailableCommand, args: Record<string, unknown>): AvailableCommand {
   return (available.byArgument ?? [])
@@ -17,7 +20,10 @@ export function requirementsFor(available: AvailableCommand, args: Record<string
     .reduce<AvailableCommand>(
       (needs, raised) => ({
         ...needs,
-        effectiveRisk: raised.effectiveRisk,
+        effectiveRisk:
+          riskOrder.indexOf(raised.effectiveRisk) > riskOrder.indexOf(needs.effectiveRisk)
+            ? raised.effectiveRisk
+            : needs.effectiveRisk,
         requiresReason: needs.requiresReason || raised.requiresReason,
         requiresStepUp: needs.requiresStepUp || raised.requiresStepUp,
         requiresApproval: needs.requiresApproval || raised.requiresApproval,

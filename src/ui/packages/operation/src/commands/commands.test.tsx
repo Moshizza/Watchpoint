@@ -5,6 +5,7 @@ import { statusLingerMs } from './CommandButton.tsx';
 import { decodeCommandItem, type AvailableCommand, type CommandItem } from './model.ts';
 import { numericArgs } from './text.ts';
 import { available, commandItem, fakeServer, json, problem, renderOperation, type FakeServer } from './test-utils.tsx';
+import { requirementsFor } from './CommandPrompt.tsx';
 
 afterEach(() => {
   cleanup();
@@ -201,6 +202,21 @@ describe('command buttons', () => {
       reason: 'Intrusion',
       stepUpToken: 'proof-1',
     });
+  });
+
+  it('UIO-U-076 the highest risk of the arguments counts, whatever their order', () => {
+    const raised = (argument: string, effectiveRisk: 'sensitive' | 'critical') => ({
+      argument,
+      value: 'x',
+      effectiveRisk,
+      requiresReason: false,
+      requiresStepUp: false,
+      requiresApproval: false,
+    });
+    const command = available('doorMode.setMode', { byArgument: [raised('a', 'critical'), raised('b', 'sensitive')] });
+
+    expect(requirementsFor(command, { a: 'x', b: 'x' }).effectiveRisk).toBe('critical');
+    expect(requirementsFor({ ...command, effectiveRisk: 'critical' }, { b: 'x' }).effectiveRisk).toBe('critical');
   });
 
   it('UIO-U-077 four-eyes waiting state and cancel', async () => {
