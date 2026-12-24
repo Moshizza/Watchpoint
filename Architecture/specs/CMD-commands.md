@@ -572,12 +572,6 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-064 | U | Group completed record |
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
 | CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
-| CMD-U-081 | U | A recovery with the lists open: commands of the stored snapshot and of the replay reach `commands` and `approvals`, a replayed child moves its group in `commandGroups` (T1.25g) |
-| CMD-U-082 | U | Group request with a key sent again on a node that knows only the log (restart, failover), also with a selector that now selects more → same group, no command; new after 24 h, for another user, without a key (T2.03b) |
-| CMD-U-073 | U | The key with another target, command, arguments, reason, priority, time, or held by a single command → `commands.group.key_reused`; order of the devices and the step-up proof do not count |
-| CMD-U-074 | U | The same request at the same moment, on one node and on two → one group, one command per device |
-| CMD-U-075 | U | Log without an answer → refused, no group; log gone right after the record → the repeat goes on with the same group |
-| CMD-U-076 | U | Repeat on another node: rights and step-up checked again; no proof in the record |
 | CMD-I-001 | I | End-to-end open door on simulator → Succeeded → Verified records in the log |
 | CMD-I-002 | I | Simulator refusal → Failed with package message key resolvable in en/fr/ar |
 | CMD-I-003 | I | Simulator timeout mode → TimedOut at deadline |
@@ -593,7 +587,6 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-I-013 | I | Group API and retry |
 | CMD-I-014 | I | Cancel via API |
 | CMD-I-015 | I | Command records consumed by HIS into history (with T2.13) |
-| CMD-I-016 | I | Group request with a key sent again after a restart → same group, no second command; other content → 409 |
 
 ## 16. Tasks
 
@@ -602,7 +595,6 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.01 | §4–§6 | CMD-U-001…CMD-U-030 |
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
-| T2.03b | §10 (client key) | CMD-U-082, CMD-U-073…CMD-U-076, CMD-I-016 |
 | T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
 | T9.02g | §6 (snapshot of a gained partition) | CMD-U-071, CMD-U-072 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
