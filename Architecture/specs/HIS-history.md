@@ -423,13 +423,16 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
 | `POST /api/v1/privacy/search { personRef }` | Rows by table, first and last time, the other references in the same events (the cards of a holder), the 20 newest events without personal data, `alarmTitlesByName`, `eventLogUntil` |
 | `POST /api/v1/privacy/export { personRef }` | Rows by table, `eventLogUntil`; the rows with their personal data in a JSON file (`events`, `alarmTitles`, `propertyChanges`) |
 | `GET /api/v1/privacy/export/{jobId}/file` | – (the file, for the user who asked, for one hour; then it is deleted) |
-| `POST /api/v1/privacy/erase { personRef, reason }` | Days and rows changed by table, `eventLogUntil` |
+| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `eventLogUntil`, `backupsUntil` |
 | `POST /api/v1/privacy/purge/preview` | The dry run of the purge |
 
 - **Results hold no name**: an administrator can read the result of any job. Names are in the export file only.
 - **Erase** does to the rows of the person, however young, what the purge does to old ones. The key of its pseudonyms is random, differs by month, and is
   never stored: nobody can undo it. A day of a table is one transaction. The erase does not wait for a purge, only for the day that one is at, and rests
   between two days like it. After a passing failure (a lock, a lost connection) it goes on, five attempts; one that was cut is finished by the same request again.
+- **Proof**: an erase needs a step-up proof (IDN), used once, as a critical command does (CMD §5): `identity.stepup.required`, `identity.stepup.invalid`.
+- **How long the data is still elsewhere**: `eventLogUntil` is the event log window (below). `backupsUntil` is 14 days, the default schedule (DEP §9); T11.05 takes
+  the setting of the site. Backups that somebody else makes are not known.
 - **One reference at a time.** The events of a holder lose the references of the cards too; an event that has only a card needs a request for the card. The
   search names them (`relatedReferences`), so search first. A card can have had two holders, so nothing is followed automatically.
 - **Names in alarm titles**: a title often has the name and no reference. It counts as the person's when it has a name found in the events of the

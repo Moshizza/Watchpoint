@@ -56,6 +56,8 @@ public static class EventsModule
             sp.GetRequiredService<EventExporter>(), sp.GetRequiredService<IJobRegistry>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), sp.GetRequiredService<ExportFiles>()));
         services.AddSingleton<Internal.Privacy.SubjectRequests>();
+        services.TryAddSingleton(sp => new Internal.Privacy.ErasureProof(
+            (token, session) => sp.GetRequiredService<Watchpoint.Identity.Contracts.IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 }

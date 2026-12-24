@@ -27,6 +27,9 @@ internal sealed class SubjectRequests(
     /// <summary>The longest <c>Log:Retention</c> (spec PIP §10), when the event log does not answer.</summary>
     private static readonly TimeSpan _longestLog = TimeSpan.FromDays(30);
 
+    /// <summary>How long the default schedule keeps a backup (spec DEP §9: daily, 14 of them).</summary>
+    private static readonly TimeSpan _backups = TimeSpan.FromDays(14);
+
     private static readonly (string Table, string Name)[] _sections =
         [("events", "events"), ("alarm_timeline", "alarmTitles"), ("property_changes", "propertyChanges")];
 
@@ -98,7 +101,8 @@ internal sealed class SubjectRequests(
                 },
                 stop).ConfigureAwait(false);
             trace.Rows = erased.Rows;
-            return Json(new { personRef = person, erased.Days, erased.Rows, eventLogUntil = time.GetUtcNow() + window });
+            var now = time.GetUtcNow();
+            return Json(new { personRef = person, erased.Days, erased.Rows, eventLogUntil = now + window, backupsUntil = now + _backups });
         }));
     }
 

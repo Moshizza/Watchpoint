@@ -5,12 +5,14 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Commands;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -43,6 +45,7 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
                     services.AddSingleton<IUserDirectory>(_users);
                     services.AddSingleton<IUserNames>(_users);
                     services.AddSingleton<IAuditSink>(_audit);
+                    services.AddSingleton(new ErasureProof((token, _) => token.StartsWith("proof", StringComparison.Ordinal) ? Result.Success() : IdentityErrors.StepUpRequired(), TimeProvider.System));
                 }),
             Ct);
         using var bob = Http(node, _users.Bob);
@@ -58,6 +61,10 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
         await PostAsync(bob, "search", new { }, HttpStatusCode.BadRequest);
         await PostAsync(bob, "search", new { personRef = "pseudonym:0123456789abcdef" }, HttpStatusCode.BadRequest);
         await PostAsync(bob, "erase", new { personRef = "holder-1" }, HttpStatusCode.BadRequest);
+
+        // An erase needs a proof of its own.
+        (await PostAsync(bob, "erase", body, HttpStatusCode.Forbidden))["code"]!.GetValue<string>().ShouldBe("identity.stepup.required");
+        (await PostAsync(bob, "erase", new { body.personRef, body.reason, stepUpToken = "other" }, HttpStatusCode.Forbidden))["code"]!.GetValue<string>().ShouldBe("identity.stepup.required");
         _audit.Records.ShouldBeEmpty();
 
         // A search that finds nothing is on record too.
@@ -93,7 +100,15 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
         (await carol.GetAsync($"api/v1/privacy/export/{export}/file", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         (await RunAsync(bob, "purge/preview", body))["rows"]!["events"]!.GetValue<long>().ShouldBe(0);
-        (await RunAsync(bob, "erase", body))["rows"]!["events"]!.GetValue<long>().ShouldBe(1);
+        var proven = new { body.personRef, body.reason, stepUpToken = "proof-1" };
+        var erased = await RunAsync(bob, "erase", proven);
+        erased["rows"]!["events"]!.GetValue<long>().ShouldBe(1);
+        foreach (var until in new[] { "eventLogUntil", "backupsUntil" })
+        {
+            DateTimeOffset.Parse(erased[until]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture).ShouldBeGreaterThan(TimeProvider.System.GetUtcNow());
+        }
+
+        (await PostAsync(bob, "erase", proven, HttpStatusCode.Forbidden))["code"]!.GetValue<string>().ShouldBe("identity.stepup.invalid");
         (await RunAsync(bob, "search", body))["rows"]!["events"]!.GetValue<long>().ShouldBe(0);
 
         _audit.Records.Select(r => r.Action.Value).ShouldBe(

@@ -3714,6 +3714,7 @@ export interface components {
         EraseBody: {
             personRef: null | string;
             reason: null | string;
+            stepUpToken: null | string;
         };
         EscalationStep: {
             after: unknown;

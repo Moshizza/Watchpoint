@@ -14866,7 +14866,8 @@
       "EraseBody": {
         "required": [
           "personRef",
-          "reason"
+          "reason",
+          "stepUpToken"
         ],
         "type": "object",
         "properties": {
@@ -14877,6 +14878,12 @@
             ]
           },
           "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stepUpToken": {
             "type": [
               "null",
               "string"

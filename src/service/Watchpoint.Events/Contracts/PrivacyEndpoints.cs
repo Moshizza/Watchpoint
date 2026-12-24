@@ -47,9 +47,10 @@ public static class PrivacyEndpoints
 
     internal sealed record SubjectBody(string? PersonRef);
 
-    internal sealed record EraseBody(string? PersonRef, string? Reason);
+    internal sealed record EraseBody(string? PersonRef, string? Reason, string? StepUpToken);
 
-    private static async Task<IResult> EraseAsync(EraseBody? body, HttpContext http, [FromServices] SubjectRequests requests)
+    private static async Task<IResult> EraseAsync(
+        EraseBody? body, HttpContext http, [FromServices] SubjectRequests requests, [FromServices] ErasureProof proofs)
     {
         if (Reference(body?.PersonRef) is { } error)
         {
@@ -66,7 +67,15 @@ public static class PrivacyEndpoints
             return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/reason", $"text of at most {MaxReasonLength} characters")]));
         }
 
-        return ApiResults.Accepted(await requests.StartEraseAsync(http.CurrentUser().UserId, body.PersonRef!, body.Reason, http.RequestAborted).ConfigureAwait(false));
+        // Last, so that a mistake in the form does not cost the proof.
+        var user = http.CurrentUser();
+        var proof = proofs.Consume(body.StepUpToken, user.SessionId);
+        if (!proof.IsSuccess)
+        {
+            return HttpResults.Problem(proof.Error);
+        }
+
+        return ApiResults.Accepted(await requests.StartEraseAsync(user.UserId, body.PersonRef!, body.Reason, http.RequestAborted).ConfigureAwait(false));
     }
 
     /// <summary>What is wrong with a reference; null when it can be looked for. A pseudonym stands for nobody any more.</summary>
