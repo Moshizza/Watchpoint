@@ -876,5 +876,31 @@
       "order": "The error threshold ({error}) must be beyond the warning threshold ({warning}).",
       "sustain_range": "The duration must be between 0 and {max}."
     }
+  },
+  "files": {
+    "file": {
+      "not_found": "The file was not found."
+    },
+    "category": {
+      "unknown": "Unknown file category ({category})."
+    },
+    "size": {
+      "too_large": "The file is too large (at most {limit} bytes)."
+    },
+    "content": {
+      "type_not_allowed": "This type of file is not accepted here.",
+      "type_mismatch": "The content of the file does not match its type ({type}).",
+      "range_invalid": "The requested part is outside the file."
+    },
+    "quota": {
+      "exceeded": "The storage space for this kind of file is full (limit: {limit} bytes)."
+    },
+    "disk": {
+      "full": "There is not enough free disk space on the server."
+    },
+    "blob": {
+      "missing": "The content of the file is missing on the server.",
+      "elsewhere": "The content of the file is on another node ({node})."
+    }
   }
 }
