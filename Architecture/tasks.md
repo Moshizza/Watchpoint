@@ -186,6 +186,7 @@ spec that must exist and pass.
 | T0.24 | (fix) The E2E job fails now and then because one of its fixed ports is already in use: the three ports of the E2E stack lie in the range Linux uses for outgoing connections | tests/e2e-scenarios §1 | T0.23 | (fix) port check in `tools/ci/test_ci.py` | [#376](https://github.com/Moshizza/Watchpoint/issues/376) | claude-ezza5/T0.24-e2e-fixed-ports | in review |
 | T0.25 | (fix) A file rename can end the node process on Windows: the framework file watcher under `watchpoint.json` throws on a thread-pool thread; watch the file ourselves, and re-arm the package folder watcher after an error | HST §4, IRT §4.1 | — | HST-U-052…054, IRT-U-083 | [#405](https://github.com/Moshizza/Watchpoint/issues/405) | claude-atria/T0.25-file-watcher-crash | done |
 | T0.26 | (fix) `DSK-U-029` never ran in CI: its scenario file matched no Playwright project; it runs, and CI fails for a scenario file that no project picks up | DSK §9, tests/e2e-scenarios §1 | T0.23 | DSK-U-029 | [#367](https://github.com/Moshizza/Watchpoint/issues/367) | claude-ezza1/T0.26-e2e-files-without-project | done |
+| T0.27 | CI: a draft pull request runs the quick jobs only; the full run starts when it is ready for review, and `ci-ok` is never green without it | README §10 | T0.23 | tools/ci/test_ci.py | [#431](https://github.com/Moshizza/Watchpoint/issues/431) | claude-ezza1/T0.27-quick-ci-for-drafts | done |
 
 
 ### M1 — First device on screen
