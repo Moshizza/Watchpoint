@@ -319,7 +319,7 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `PUT /api/v1/drafts/{id}/entries` · `GET`/`DELETE …/entries/{entryId}` | Set entry → `{ draft, entry, problems }` · entry with document · revert |
 | `POST …/entries/{entryId}/rebase {resolved?}` | §8 → `{ merged, conflicts, liveVersion, draft, base, live, mine }` (the three documents feed the UI's conflict resolver, UIF §5.6; T3.10) |
 | `GET …/objects/{type}/{objectId}` | `{ source: draft|live|deleted|missing, document, liveVersion }` |
-| `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }] }` against live (§7.4) |
+| `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }], hiddenEntries }` against live (§7.4); `hiddenEntries` also in the draft (§8) |
 | `POST …/validate` | Draft; above `ValidationChunkSize` entries `202` with an API job (progress; result = draft summary) |
 | `POST …/collaborators {user}` | Owner adds a collaborator |
 | `POST …/publish {comment, publishAt?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204`; a blank comment is `400` (`/comment`, `common.value.required`) when `Configuration:PublishCommentRequired` |
@@ -458,6 +458,10 @@ with translated field labels from the object type's schema.
   `ApproveAsync` (`config.approve`, which `config.publish` does not include; the requester, the owner and the collaborators cannot, `config.approval.self_forbidden`; then published or scheduled, author = who asked for
   the publish), `RejectAsync(reason)` (draft `Open` again with the warning `config.approval.rejected`, args `reason`, `by`).
   Without SCH, a scheduled publish is `common.unavailable`.
+- **Four eyes (T3.02g).** Whoever changed an entry cannot approve the draft, **also after being removed from it**. Today a collaborator cannot be removed, so checking the owner,
+  the collaborators and the requester is enough; whoever builds the removal must record who changed an entry and check that.
+- **What an approver sees (T3.02g).** Holders of `config.approve` list and read the drafts awaiting approval (`IDraftService.ReadAsync`): the draft, its entries and its diff, without the
+  entries of objects they may not view and with their number (`hiddenEntries`). Before and after that a draft is its makers' only, and changing it always is.
 - **Who publishes (T3.02e).** Rules on the publisher (IDN U4–U9, RGT §10) are checked for the user who asked, never for the draft's owner: an
   approved or scheduled draft is published in the name of the requester (`Approval.RequestedBy`, kept while it is `Scheduled`). Otherwise a
   collaborator could publish with the owner's rights. The requester's publish and edit permissions are checked again when the approval is given (refused, the draft keeps
@@ -703,6 +707,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-100 | U | Objects in use: each reader of a draft sees those they may see and how many more; 409 at publish with the same list; one nobody checked shows none (T3.02f) |
 | CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
 | CFG-U-102 | U | The publisher needs the edit permission of everything in the draft; the approver needs `config.approve` and is none of its makers |
+| CFG-U-106 | U | An approver reads a draft awaiting approval (list, draft, entry, diff) with the entries they may view and the number of the others; nobody else does, and it stays read-only |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -730,7 +735,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
 | T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
-| T3.02g | §4 (permissions, authorizer), §6, §8 (who publishes and approves) | CFG-U-102 |
+| T3.02g | §4 (permissions, authorizer), §6, §8 (who publishes and approves) | CFG-U-102, CFG-U-106 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

@@ -26,7 +26,39 @@ internal sealed class DraftService(
 
     public async Task<Result<Draft>> GetAsync(DraftId id, UserId actor, CancellationToken ct) => await VisibleAsync(id, actor, ct).ConfigureAwait(false);
 
-    public Task<IReadOnlyList<Draft>> ListAsync(UserId actor, bool mine, CancellationToken ct) => repository.ListAsync(actor, mine, ct);
+    public async Task<Result<DraftReading>> ReadAsync(DraftId id, UserId reader, CancellationToken ct)
+    {
+        if ((await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var own, out var notFound))
+        {
+            return new DraftReading(own, 0);
+        }
+
+        if (await repository.GetAsync(id, ct).ConfigureAwait(false) is not { Status: DraftStatus.AwaitingApproval } draft || !await MayApproveAsync(reader, ct).ConfigureAwait(false))
+        {
+            return notFound;
+        }
+
+        var view = new DraftView(types, draft.Entries, reader);
+        List<DraftEntry> shown = [];
+        foreach (var entry in draft.Entries)
+        {
+            if (types.Find(entry.Ref.Type) is { } type && await MayViewAsync(type, entry.Ref, view, reader, ct).ConfigureAwait(false))
+            {
+                shown.Add(entry);
+            }
+        }
+
+        var hidden = draft.Entries.Select(e => e.Ref).Except(shown.Select(e => e.Ref)).ToHashSet();
+        return new DraftReading(draft with { Entries = shown, Problems = [.. draft.Problems.Where(p => p.Object is not { } o || !hidden.Contains(o))] }, hidden.Count);
+    }
+
+    public async Task<IReadOnlyList<Draft>> ListAsync(UserId actor, bool mine, CancellationToken ct)
+    {
+        var drafts = await repository.ListAsync(actor, mine, ct).ConfigureAwait(false);
+        return mine || !await MayApproveAsync(actor, ct).ConfigureAwait(false)
+            ? drafts
+            : [.. drafts.Concat(await repository.ListByStatusAsync(DraftStatus.AwaitingApproval, ct).ConfigureAwait(false)).DistinctBy(d => d.Id)];
+    }
 
     public async Task<Result<EntryResult>> SetEntryAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, CancellationToken ct)
     {
@@ -173,12 +205,10 @@ internal sealed class DraftService(
             return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", reference.Type));
         }
 
-        var permission = type.PermissionFor(ConfigAccess.View);
         var view = new DraftView(types, draft.Entries, actor);
-        var allowed = view.TryGetEntry(reference, out var entry)
-            ? await authorizer.MayChangeAsync(actor, permission, entry!, view, ct).ConfigureAwait(false)
-            : await authorizer.IsAllowedAsync(actor, permission, reference, ct).ConfigureAwait(false);
-        return allowed ? await view.GetAsync(reference, ct).ConfigureAwait(false) : ConfigurationErrors.Forbidden(permission.Value);
+        return await MayViewAsync(type, reference, view, actor, ct).ConfigureAwait(false)
+            ? await view.GetAsync(reference, ct).ConfigureAwait(false)
+            : ConfigurationErrors.Forbidden(type.PermissionFor(ConfigAccess.View).Value);
     }
 
     public async Task<Result<Draft>> ValidateAsync(DraftId id, UserId actor, CancellationToken ct)
@@ -512,6 +542,14 @@ internal sealed class DraftService(
 
         return null;
     }
+
+    private ValueTask<bool> MayApproveAsync(UserId user, CancellationToken ct) => authorizer.IsAllowedAsync(user, Publish.DraftPublisher.ApprovePermission, null, ct);
+
+    /// <summary>An object in a draft: where it is now and where the draft puts it.</summary>
+    private ValueTask<bool> MayViewAsync(IConfigurableObjectType type, ConfigObjectRef reference, DraftView view, UserId reader, CancellationToken ct) =>
+        view.TryGetEntry(reference, out var entry)
+            ? authorizer.MayChangeAsync(reader, type.PermissionFor(ConfigAccess.View), entry!, view, ct)
+            : authorizer.IsAllowedAsync(reader, type.PermissionFor(ConfigAccess.View), reference, ct);
 
     private static DraftEntry AsEntry(EntryRequest request) =>
         new(Guid.Empty, request.Ref, request.Operation, request.BaseVersion, request.Operation == EntryOperation.Delete ? null : request.Content, default);

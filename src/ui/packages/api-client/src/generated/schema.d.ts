@@ -1844,7 +1844,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Drafts the caller owns (mine=true) or also collaborates on */
+        /** Drafts the caller owns (mine=true), or also collaborates on or may approve */
         get: operations["Drafts_List"];
         put?: never;
         /** Create an open draft */

@@ -194,6 +194,63 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task CFG_U_106_An_approver_reads_a_draft_awaiting_approval_and_only_what_they_may_see()
+    {
+        await using var h = await StartAsync(new ConfigurationSettings { ApprovalRequiredFor = [Location] });
+        var alice = h.Client();
+        var bob = h.Client(Bob);
+        var (id, v) = await CreateDraftAsync(alice);
+        v = await SetLocationAsync(alice, id, v, 1, "create", null, "Hall");
+        var connection = new
+        {
+            @ref = new { type = "integrations.connection", id = L(50) },
+            operation = "create",
+            content = new { name = new { @default = "BMS" }, package = "demo" },
+        };
+        v = ETag(await SendAsync(alice, HttpMethod.Put, $"/api/v1/drafts/{id}/entries", v, connection));
+        var entries = (await ReadAsync(await alice.GetAsync($"/api/v1/drafts/{id}", TestContext.Current.CancellationToken))).GetProperty("entries").EnumerateArray()
+            .ToDictionary(e => e.GetProperty("ref").GetProperty("type").GetString()!, e => e.GetProperty("entryId").GetGuid());
+        string[] pages = [$"/api/v1/drafts/{id}", $"/api/v1/drafts/{id}/diff", $"/api/v1/drafts/{id}/entries/{entries[Location]}"];
+        async Task NothingAsync(HttpClient client)
+        {
+            foreach (var page in pages)
+            {
+                (await CodeAsync(await client.GetAsync(page, TestContext.Current.CancellationToken))).ShouldBe("config.draft.not_found", page);
+            }
+
+            (await ReadAsync(await client.GetAsync("/api/v1/drafts", TestContext.Current.CancellationToken))).GetProperty("items").GetArrayLength().ShouldBe(0);
+        }
+
+        // Open drafts are nobody else's business.
+        await NothingAsync(bob);
+        (await SendAsync(alice, HttpMethod.Post, $"/api/v1/drafts/{id}/publish", v, new { comment = "please" })).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+
+        // Awaiting approval: read by who may approve, and by nobody else.
+        h.Config.Authorizer.Denied.UnionWith([(Bob, "config.integrations.view"), (TestIds.User(3), "config.approve")]);
+        await NothingAsync(h.Client(TestIds.User(3)));
+        (await ReadAsync(await bob.GetAsync("/api/v1/drafts", TestContext.Current.CancellationToken))).GetProperty("items")[0].GetProperty("id").GetGuid().ShouldBe(id);
+        (await ReadAsync(await bob.GetAsync("/api/v1/drafts?mine=true", TestContext.Current.CancellationToken))).GetProperty("items").GetArrayLength().ShouldBe(0);
+        var draft = await ReadAsync(await bob.GetAsync(pages[0], TestContext.Current.CancellationToken));
+        draft.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("ref").GetProperty("type").GetString()).ShouldBe([Location]);
+        draft.GetProperty("hiddenEntries").GetInt32().ShouldBe(1);
+        var diff = await ReadAsync(await bob.GetAsync(pages[1], TestContext.Current.CancellationToken));
+        diff.GetProperty("items").GetArrayLength().ShouldBe(1);
+        diff.GetProperty("hiddenEntries").GetInt32().ShouldBe(1);
+        foreach (var page in pages)
+        {
+            (await bob.GetStringAsync(page, TestContext.Current.CancellationToken)).ShouldNotContain(L(50).ToString());
+        }
+
+        (await CodeAsync(await bob.GetAsync($"/api/v1/drafts/{id}/entries/{entries["integrations.connection"]}", TestContext.Current.CancellationToken))).ShouldBe("config.entry.invalid");
+        (await ReadAsync(await alice.GetAsync(pages[0], TestContext.Current.CancellationToken))).GetProperty("hiddenEntries").GetInt32().ShouldBe(0);
+
+        // Reading is all: the draft is not theirs to change, and gone from their list when it is decided.
+        (await CodeAsync(await SendAsync(bob, HttpMethod.Put, $"/api/v1/drafts/{id}/entries", ETag(await bob.GetAsync(pages[0], TestContext.Current.CancellationToken)), LocationEntry(1, "create", null, "Mine")))).ShouldBe("config.draft.not_found");
+        (await SendAsync(bob, HttpMethod.Post, $"/api/v1/drafts/{id}/reject", null, new { reason = "no" })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await NothingAsync(bob);
+    }
+
+    [Fact]
     public async Task CFG_U_074_Publish_approval_and_rejection_over_HTTP()
     {
         await using (var direct = await StartAsync())

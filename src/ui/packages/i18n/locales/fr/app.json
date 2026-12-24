@@ -1257,6 +1257,7 @@
       "before": "En service",
       "after": "Brouillon",
       "empty": "Le brouillon ne contient aucune modification.",
+      "hidden": "{count, plural, one {# modification d’un objet que vous ne pouvez pas voir n’est pas affichée.} other {# modifications d’objets que vous ne pouvez pas voir ne sont pas affichées.}}",
       "versions": "base v{base} · en service v{live}",
       "changedMeanwhile": "Modifié entre-temps : résoudre",
       "revert": "Annuler la modification",

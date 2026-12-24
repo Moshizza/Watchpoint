@@ -120,7 +120,8 @@ version page, or "awaiting approval", or failure with problems.
 
 ### 5.5 Approval panel
 
-For `config.approve` holders: drafts awaiting approval, diff, approve / reject with reason. A
+For `config.approve` holders: drafts awaiting approval, diff (with the number of changes left out because the approver may not
+see the object, CFG §8), approve / reject with reason. A
 user cannot approve their own draft (button hidden; server enforces).
 
 ### 5.6 Conflicts

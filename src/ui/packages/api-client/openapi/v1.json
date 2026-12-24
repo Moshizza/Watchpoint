@@ -7239,7 +7239,7 @@
         "tags": [
           "Configuration"
         ],
-        "summary": "Drafts the caller owns (mine=true) or also collaborates on",
+        "summary": "Drafts the caller owns (mine=true), or also collaborates on or may approve",
         "operationId": "Drafts_List",
         "parameters": [
           {
