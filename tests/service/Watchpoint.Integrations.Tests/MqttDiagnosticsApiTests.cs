@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using MQTTnet;
@@ -11,6 +10,7 @@ using Watchpoint.Integration.Mqtt;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Net;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -20,10 +20,7 @@ public sealed partial class ConnectionApiTests
     public async Task MQTT_U_020_Publish_through_the_API_needs_the_right_and_a_confirmation_and_is_audited()
     {
         var published = new ConcurrentQueue<MqttApplicationMessage>();
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        var port = TestPorts.Free();
         using var broker = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder().WithDefaultEndpoint()
             .WithDefaultEndpointBoundIPAddress(IPAddress.Loopback).WithDefaultEndpointBoundIPV6Address(IPAddress.None)
             .WithDefaultEndpointPort(port).Build());

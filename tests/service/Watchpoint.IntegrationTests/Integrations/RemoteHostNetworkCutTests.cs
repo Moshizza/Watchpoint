@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 using HostState = Watchpoint.Integrations.Hosting.Contracts.HostState;
 
@@ -22,7 +23,7 @@ public sealed class RemoteHostNetworkCutTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task IHO_I_011_A_network_cut_is_buffered_by_the_host_and_replayed_on_reconnect_without_loss()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
         await using var proxy = await ToxiproxyFixture.StartAsync(null, Ct);
         var link = await proxy.CreateProxyAsync("link", port, Ct);
         await using var node = await StartAsync("iho-i011", $"https://127.0.0.1:{port}", $"https://127.0.0.1:{link.Port}");

@@ -354,7 +354,8 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 
 - **`ci-ok`** fails when a job failed or was cancelled, when a job was skipped although `changes` asked for it
   (`tools/ci/ci_ok.py`), or when the reports of the jobs together do not hold every test exactly once
-  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`).
+  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`). An E2E or UI contract file that is in no Playwright project is in no list
+  either, so the planning step of `e2e` compares the list with the files on disk and fails for it.
 - **Drafts** run the quick jobs only (about 9 of the 60 runner minutes of a full run). Marking the pull request ready for review starts the
   full run, and so does every push after that. `ci-ok` stays red on a draft with code changes and says why: a commit that had only the
   quick jobs is never green. For the full run on a draft, start the workflow by hand on its branch:

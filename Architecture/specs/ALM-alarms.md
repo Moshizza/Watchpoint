@@ -468,6 +468,8 @@ it is applied after the replay **with** its actions. A partition taken over from
   (NotAcknowledged: state Active/ActiveResolved; NotResolved: ConditionActive; NotClosed: not
   Closed; RepeatedCount: Count ≥ threshold) → apply: priority raised (`alarm.priorityChanged`),
   `alarm.escalated` record with step index, notify groups (NOT hook), louder sound flag in DTO.
+  The live alarm changes once: a reader never sees the new priority with the old level. The timeline comes from the
+  history (HIS), which is written a moment later and record by record.
 - Steps fire once each, when due and their `When` holds (a due step whose condition does not hold
   yet stays pending); cancelled when the alarm closes; shelved alarms do not escalate. Escalated
   steps and the louder-sound flag (`louderSound`, live key 21) are restored on replay. Notifications
@@ -766,6 +768,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
+| ALM-U-163 | A reader never sees half an escalation: priority and level change together (T0.20f) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -802,3 +805,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
+| T0.20f | §11 (one change per escalation) | ALM-U-163 |

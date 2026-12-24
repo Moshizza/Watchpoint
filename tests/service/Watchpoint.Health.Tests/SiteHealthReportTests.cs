@@ -242,7 +242,7 @@ public sealed class SiteHealthReportTests : IDisposable
         services.Remove(services.Single(s => s.ServiceType == typeof(IDatabaseHealthSource)));
         await using var provider = services.BuildServiceProvider();
         provider.GetServices<IHealthCollector>().Where(c => c.Scope == HealthScope.Site).Select(c => c.Name).Order(StringComparer.Ordinal)
-            .ShouldBe(["Backups", "Database", "EventLog", "Files", "Licence", "Security"]);
+            .ShouldBe(["Backups", "Database", "EventLog", "Files", "HistoryJobs", "Licence", "Security"]);
     }
 
     private sealed class Environment : IHealthEnvironment

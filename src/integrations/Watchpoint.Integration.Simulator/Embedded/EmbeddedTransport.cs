@@ -11,6 +11,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
     private readonly IConnectorContext _context;
     private readonly SimulatedSite _site;
     private IDisposable? _tickSubscription;
+    private volatile ServerIndex _serverOf = new(null, []);
 
     public SimulatedSite Site => _site;
 
@@ -86,28 +87,21 @@ public sealed class EmbeddedTransport : IAsyncDisposable
     /// <summary>The key of a device: its server comes from the site while the platform has not imported the device yet.</summary>
     internal DeviceKey FindDeviceKey(string nativeId)
     {
-        if (_context.Devices.TryGet(new DeviceKey("sim-root", nativeId), out var handle))
+        // A regenerated or renamed site has a new inventory.
+        var inventory = _site.Inventory;
+        if (!ReferenceEquals(_serverOf.Inventory, inventory))
         {
-            return handle.Key;
+            _serverOf = new ServerIndex(inventory, inventory.Devices.ToDictionary(d => d.NativeId, d => d.ServerNativeId, StringComparer.Ordinal));
         }
 
-        foreach (var d in _context.Devices.All)
+        var key = new DeviceKey(_serverOf.Servers.GetValueOrDefault(nativeId, "sim-root"), nativeId);
+        if (_context.Devices.TryGet(key, out _))
         {
-            if (d.Key.NativeId == nativeId)
-            {
-                return d.Key;
-            }
+            return key;
         }
 
-        foreach (var dev in _site.Inventory.Devices)
-        {
-            if (dev.NativeId == nativeId)
-            {
-                return new DeviceKey(dev.ServerNativeId, nativeId);
-            }
-        }
-
-        return new DeviceKey("sim-root", nativeId);
+        // Imported under another server: the platform's key counts.
+        return _context.Devices.All.FirstOrDefault(d => d.Key.NativeId == nativeId)?.Key ?? key;
     }
 
     public ValueTask DisposeAsync()
@@ -119,4 +113,6 @@ public sealed class EmbeddedTransport : IAsyncDisposable
         _site.InventoryChanged -= OnInventoryChanged;
         return ValueTask.CompletedTask;
     }
+
+    private sealed record ServerIndex(SimInventory? Inventory, Dictionary<string, string> Servers);
 }

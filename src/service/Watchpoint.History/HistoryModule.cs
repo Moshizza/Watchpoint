@@ -54,6 +54,8 @@ public static class HistoryModule
         services.AddSingleton<ConsumerRunner>();
         services.AddSingleton<HistoryWriters>();
         services.AddSingleton<IHistoryQueries, HistoryQueries>();
+        services.AddSingleton<Internal.Retention.HistoryPassLog>();
+        services.AddSingleton<IHistoryMaintenance, Internal.Retention.HistoryMaintenance>();
         services.AddHostedService<HistoryService>();
 
         // Configuration (CFG §4, §7.1): the history.* documents and their applier, in the configuration database.

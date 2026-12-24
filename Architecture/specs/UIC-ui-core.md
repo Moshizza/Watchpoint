@@ -232,7 +232,7 @@ CSS variables (light, dark — default for control rooms — and high-contrast t
 
 | Component | Behaviour highlights |
 |---|---|
-| `AppShell` | Top bar, navigator (start side), main area, context panel (end side), dockable bottom panel slot; mirrors in RTL |
+| `AppShell` | Top bar, navigator (start side), main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
 | `DataGrid<T>` | TanStack Table + Virtual; server-side paging via cursors (`useInfiniteQuery`), column visibility, sorting (server), resizing, keyboard navigation, selection, sticky header; 100,000 rows smooth |
 | `VirtualTree<T>` | Lazy children, virtualised, keyboard (arrows, Home/End, type-ahead), expand state, badges slot, RTL arrows |
 | `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility) |
