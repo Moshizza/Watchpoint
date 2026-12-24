@@ -362,7 +362,7 @@ public interface IAlarmService
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
     Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct);
 }
-public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId);
+public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */);
 ```
 
 Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
@@ -415,7 +415,8 @@ live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the
 `actorUserName` and `actorWorkstationName`. The server reads them when it answers: users (`IUserNames`, IDN §4) and groups
 (`IAlarmViewerDirectory`) from memory, workstations from their store with one query. So a rename shows with the next answer or
 change of the alarm; `null` for an unknown or deleted one. Records hold no names. The body of a timeline entry holds the id of the
-`workstation` when the session of the actor has one.
+`workstation` when the session of the actor has one, else the `workstationName` its client gave (IDN §12); `actorWorkstationVerified` tells
+them apart, and an unverified name is shown as such.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =

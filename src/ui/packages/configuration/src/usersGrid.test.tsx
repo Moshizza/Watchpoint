@@ -29,7 +29,9 @@ const session = (id: string, userId: string, extra: Partial<SessionRecord> = {})
   userId,
   clientKind: 'desktop',
   clientInstanceId: `ci-${id}`,
-  workstationId: 'Control room 1',
+  workstationId: 'w-1',
+  workstationName: 'Control room 1',
+  workstationVerified: true,
   remoteIp: '10.0.0.5',
   createdAt: '2026-12-19T08:00:00Z',
   lastActivityAt: '2026-12-19T09:00:00Z',
@@ -385,8 +387,29 @@ describe('user editor', () => {
 describe('sessions', () => {
   const sessions = [
     session('s1', 'u2'),
-    session('s2', 'u3', { clientKind: 'web', workstationId: null, side: 'configuration' }),
+    session('s2', 'u3', {
+      clientKind: 'web',
+      workstationId: null,
+      workstationName: null,
+      workstationVerified: false,
+      side: 'configuration',
+    }),
   ];
+
+  it('UIF-U-128 sessions show the enrolled name, or the name the computer gave as not verified', async () => {
+    await renderUsers({
+      permissions: ['admin.sessions.view', 'config.users.view'],
+      initialEntries: ['/config/sessions'],
+      sessions: [
+        session('s1', 'u2'),
+        session('s2', 'u3', { workstationId: null, workstationName: 'Control room 1', workstationVerified: false }),
+      ],
+    });
+    const cell = (id: string) => screen.getByTestId(`session-${id}`).querySelector('bdi')?.textContent;
+    await screen.findByTestId('session-s2');
+    expect(cell('s1')).toBe('Control room 1');
+    expect(cell('s2')?.replace(/[\u2068\u2069]/g, '')).toBe('Control room 1 (not verified)');
+  });
 
   it('UIF-U-114 sessions grid live and sign out with permission', async () => {
     vi.useFakeTimers({
@@ -444,6 +467,21 @@ describe('sessions', () => {
       expect(screen.queryByTestId('sessions-grid')).toBeNull();
     });
     expect(screen.getByText('There is no active session.')).toBeTruthy();
+  });
+
+  it('UIF-U-128 sessions show the enrolled name, or the name the computer gave as not verified', async () => {
+    await renderUsers({
+      permissions: ['admin.sessions.view', 'config.users.view'],
+      initialEntries: ['/config/sessions'],
+      sessions: [
+        session('s1', 'u2'),
+        session('s2', 'u3', { workstationId: null, workstationName: 'Control room 1', workstationVerified: false }),
+      ],
+    });
+    const cell = (id: string) => screen.getByTestId(`session-${id}`).querySelector('bdi')?.textContent;
+    await screen.findByTestId('session-s2');
+    expect(cell('s1')).toBe('Control room 1');
+    expect(cell('s2')?.replace(/[\u2068\u2069]/g, '')).toBe('Control room 1 (not verified)');
   });
 
   it('UIF-U-114 sessions grid without admin.sessions.manage has no sign out', async () => {
