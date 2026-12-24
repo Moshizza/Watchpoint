@@ -131,6 +131,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-sadr` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-sabik` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -178,6 +179,7 @@ spec that must exist and pass.
 | T0.22 | Priority — `TypeCatalog.Get` cannot resolve an unregistered type from its DB copy: `MOD-U-015`'s "after unregister, `Get` works" clause is written in the spec's test table but was never actually asserted in the test (found incidentally by claude-ezza5 while fixing T0.21) | MOD §5.1, §12 (MOD-U-015) | — | fix MOD-U-015 to actually assert `Get` resolves post-unregister; regression test for the resolution bug itself | [#306](https://github.com/Moshizza/Watchpoint/issues/306) | claude-ezza3/T0.22-typecatalog-get-unregistered | done |
 | T0.23 | Priority — CI in 8 minutes or less: build once, run `Watchpoint.IntegrationTests` and the E2E scenarios in shards balanced by measured time, contract tests in their own job, a check that the shards together run every test, cached downloads, heavy jobs skipped for documentation-only changes; `ci-ok` stays the one required check | README §10, TST | T0.02 | (fix) shard completeness check; every existing test still runs | [#355](https://github.com/Moshizza/Watchpoint/issues/355) | claude-ezza5/T0.23-ci-under-8-minutes | done |
 | T0.24 | (fix) The E2E job fails now and then because one of its fixed ports is already in use: the three ports of the E2E stack lie in the range Linux uses for outgoing connections | tests/e2e-scenarios §1 | T0.23 | (fix) port check in `tools/ci/test_ci.py` | [#376](https://github.com/Moshizza/Watchpoint/issues/376) | claude-ezza5/T0.24-e2e-fixed-ports | in review |
+| T0.25 | (fix) A file rename can end the node process on Windows: the framework file watcher under `watchpoint.json` throws on a thread-pool thread; watch the file ourselves, and re-arm the package folder watcher after an error | HST §4, IRT §4.1 | — | HST-U-052…054, IRT-U-083 | [#405](https://github.com/Moshizza/Watchpoint/issues/405) | claude-atria/T0.25-file-watcher-crash | done |
 
 
 ### M1 — First device on screen

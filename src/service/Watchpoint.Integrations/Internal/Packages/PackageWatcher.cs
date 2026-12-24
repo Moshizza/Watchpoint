@@ -46,7 +46,7 @@ internal sealed class PackageWatcher(PackageCatalog catalog, IntegrationsOptions
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _debounce = time.CreateTimer(_ => RequestScan(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            _periodic = time.CreateTimer(_ => RequestScan(), null, options.RescanInterval, options.RescanInterval);
+            _periodic = time.CreateTimer(_ => OnPeriodic(), null, options.RescanInterval, options.RescanInterval);
             _source = sources.Create(options.PackagesPath);
             _source.Changed += OnChanged;
             _source.Overflowed += OnOverflowed;
@@ -108,6 +108,26 @@ internal sealed class PackageWatcher(PackageCatalog catalog, IntegrationsOptions
                 _debounce?.Change(options.Debounce, Timeout.InfiniteTimeSpan);
             }
         }
+    }
+
+    private void OnPeriodic()
+    {
+        lock (_lock)
+        {
+            if (!_disposed)
+            {
+                try
+                {
+                    _source?.Start(); // watches again if a watcher error stopped it and restarting failed then
+                }
+                catch (Exception ex)
+                {
+                    IntegrationLog.WatcherOverflow(logger, ex, options.PackagesPath);
+                }
+            }
+        }
+
+        RequestScan();
     }
 
     private void RequestScan()
