@@ -7,7 +7,7 @@ import { toBadgeState } from '../shared/states.ts';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
-import { useAlarms, useAlarmSource, useUserName } from './AlarmsContext.tsx';
+import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { CloseDialog, CommentBox, ShelveDialog, TransferDialog, type TransferTarget } from './dialogs.tsx';
 import { entriesOfKind, historyHolds, useFollowHistory, type AwaitedEntry } from './history.ts';
 import { useAlarmAction, useAlarmDetail, useAnswerStep, useInvalidateAlarm } from './hooks.ts';
@@ -40,7 +40,6 @@ function Summary({ alarm, resolvedAt }: { alarm: AlarmItem; resolvedAt: string |
   const { t, title, band, state, time } = useAlarmText();
   const { siteZone } = useAlarms();
   const source = useAlarmSource(alarm.device);
-  const owner = useUserName(alarm.ownerUser);
   return (
     <section aria-label={t('alarms.details.summary')} className="flex flex-col gap-2" data-testid="alarm-summary">
       <div className="flex items-center gap-2">
@@ -85,9 +84,9 @@ function Summary({ alarm, resolvedAt }: { alarm: AlarmItem; resolvedAt: string |
         )}
         <Row label={t('alarms.details.owner')} testId="details-owner">
           {alarm.ownerUser !== null
-            ? (owner ?? t('alarms.unknownUser', { id: alarm.ownerUser }))
+            ? (alarm.ownerUserName ?? t('alarms.unknownUser'))
             : alarm.ownerGroup !== null
-              ? t('alarms.ownerGroup', { id: alarm.ownerGroup })
+              ? (alarm.ownerGroupName ?? t('alarms.unknownGroup'))
               : t('alarms.noOwner')}
         </Row>
         <Row label={t('alarms.details.occurrences')} testId="details-count">

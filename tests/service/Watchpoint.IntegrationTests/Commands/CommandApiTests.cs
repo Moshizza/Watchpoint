@@ -375,6 +375,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         return ConnectionNode.StartAsync(postgres, "cmdapi-" + name, new NodeOptions(modules, settings, services =>
         {
             services.AddSingleton<IUserDirectory>(_users);
+            services.AddSingleton<IUserNames>(_users);
             services.TryAddSingleton<IStepUpValidator, AnyStepUp>();
             if (authorizer is not null)
             {
@@ -449,7 +450,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Alice and Carol (operators), Bob (administrator); any other user is unknown.</summary>
-    private sealed class TestUsers : IUserDirectory
+    private sealed class TestUsers : IUserDirectory, IUserNames
     {
         private readonly Dictionary<UserId, User> _users = [];
 
@@ -471,6 +472,8 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         public bool IsAdministrator(UserId id) => _users.TryGetValue(id, out var user) && user.Administrator;
 
         public Result<User> Get(UserId id) => _users.TryGetValue(id, out var user) ? user : Error.NotFound("identity.user.not_found", ("id", id.Value));
+
+        public string? NameOf(UserId? id) => id is { } user && _users.TryGetValue(user, out var found) ? found.DisplayName : null;
 
         public Result<User> FindByLogin(string login) => throw new NotSupportedException();
 

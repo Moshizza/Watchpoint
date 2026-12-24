@@ -68,6 +68,18 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
+    /// <summary>The duplicate window is over: the stream no longer knows the message ids it stored.</summary>
+    public void ForgetIds()
+    {
+        lock (_gate)
+        {
+            foreach (var stream in _streams.Values)
+            {
+                stream.Dedup.Clear();
+            }
+        }
+    }
+
     public void AddStream(StreamSettings settings) => _settings[settings.Name] = settings;
 
     public async ValueTask<BrokerAck> PublishAsync(BrokerMessage message, CancellationToken ct)

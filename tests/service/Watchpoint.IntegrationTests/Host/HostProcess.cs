@@ -119,7 +119,8 @@ internal sealed class HostProcess : IAsyncDisposable
         IReadOnlyDictionary<string, string>? environment = null,
         string? dataDirectory = null)
     {
-        var mainPort = TestPorts.Free();
+        // The first address the test chose, if it chose any.
+        var mainPort = sections.GetValueOrDefault("Http")?["Urls"]?[0] is { } url ? new Uri(url.GetValue<string>()).Port : TestPorts.Free();
         var managementPort = TestPorts.Free();
         var tempDir = dataDirectory ?? NewDataDirectory(name);
         var config = new JsonObject

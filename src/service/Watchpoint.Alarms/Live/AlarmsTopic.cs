@@ -5,6 +5,7 @@ using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -34,15 +35,18 @@ public sealed class AlarmsTopic : ILiveTopic
     private int _sendingPopups;
 
     private readonly IAlarmViewerDirectory? _viewers;
+    private readonly IUserNames? _names;
 
     internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices,
-        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null)
+        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null,
+        IUserNames? names = null)
     {
         _runtime = runtime;
         _query = query;
         _bands = bands;
         _notices = notices;
         _viewers = viewers;
+        _names = names;
         _logger = logger;
         _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += OnTransition;
@@ -181,10 +185,12 @@ public sealed class AlarmsTopic : ILiveTopic
 
     private ValueTask<IVisibleScope> ScopeAsync(ICurrentUser user, CancellationToken ct) => user.GetVisibleScopeAsync(Permission!.Value, ct);
 
-    internal AlarmDto Dto(Alarm a, bool removed = false) => new(
+    internal AlarmDto Dto(Alarm a, string language, bool removed = false) => new(
         a.Id.Value, a.RuleId.Value, a.RuleKey, a.Source.Device?.Value, Camel(a.State), a.Priority, _bands.BandOf(a.Priority), a.Title.Key,
         a.Title.Args.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? string.Empty), a.RaisedAt, a.LastOccurrenceAt, a.Count, a.ConditionActive,
-        a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.Owner?.User?.Value, a.Owner?.Group?.Value, a.ShelvedUntil, a.Procedure?.Value, a.EscalationLevel, removed, a.LouderSound);
+        a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.Owner?.User?.Value, a.Owner?.Group?.Value, a.ShelvedUntil, a.Procedure?.Value, a.EscalationLevel, removed, a.LouderSound,
+        _names?.NameOf(a.AcknowledgedBy), _names?.NameOf(a.Owner?.User),
+        a.Owner?.Group is { } group ? _viewers?.GroupName(group, language) : null);
 
     private static string Camel(AlarmState state) => char.ToLowerInvariant(state.ToString()[0]) + state.ToString()[1..];
 
@@ -282,7 +288,7 @@ public sealed class AlarmsTopic : ILiveTopic
             var alarms = topic._query.GetActive(_filter, _scope);
             _sent.Clear();
             _sent.UnionWith(alarms.Select(a => a.Id));
-            return [.. alarms.Select(a => (object)topic.Dto(a))];
+            return [.. alarms.Select(a => (object)topic.Dto(a, user.Language))];
         }
 
         protected override async ValueTask DeliverAsync(long sequence, Change change, CancellationToken ct)
@@ -307,11 +313,11 @@ public sealed class AlarmsTopic : ILiveTopic
             if (alarm.IsOpen && Matches(alarm))
             {
                 _sent.Add(alarm.Id);
-                Sink.Delta(sequence, topic.Dto(alarm), null);
+                Sink.Delta(sequence, topic.Dto(alarm, user.Language), null);
             }
             else if (_sent.Remove(alarm.Id))
             {
-                Sink.Delta(sequence, topic.Dto(alarm, removed: true), null);
+                Sink.Delta(sequence, topic.Dto(alarm, user.Language, removed: true), null);
             }
         }
 
@@ -323,14 +329,14 @@ public sealed class AlarmsTopic : ILiveTopic
             if (removed.Count > 0)
             {
                 _sent.ExceptWith(removed.Select(a => a.Id));
-                Sink.Delta(sequence, new LiveDeltaBatch([.. removed.Select(a => (object)topic.Dto(a, removed: true))]), null);
+                Sink.Delta(sequence, new LiveDeltaBatch([.. removed.Select(a => (object)topic.Dto(a, user.Language, removed: true))]), null);
             }
 
             var selected = topic._query.GetActive(_filter, _scope);
             if (selected.Any(a => !_sent.Contains(a.Id)))
             {
                 _sent.UnionWith(selected.Select(a => a.Id));
-                Sink.SendSnapshot(sequence, [.. selected.Select(a => (object)topic.Dto(a))]);
+                Sink.SendSnapshot(sequence, [.. selected.Select(a => (object)topic.Dto(a, user.Language))]);
             }
         }
     }

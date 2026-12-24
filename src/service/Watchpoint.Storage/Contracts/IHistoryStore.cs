@@ -6,6 +6,9 @@ namespace Watchpoint.Storage.Contracts;
 /// </summary>
 public interface IHistoryStore
 {
+    /// <summary>The removal of personal data from old rows (spec HIS §12).</summary>
+    IHistoryPrivacyStore Privacy { get; }
+
     /// <summary>Creates the history tables, indexes and (hyper)tables or partitions if they are missing; safe to call repeatedly and from several nodes.</summary>
     /// <param name="now">The current time: partitions are created from the month before it, up to three months ahead.</param>
     /// <param name="ct">Cancellation.</param>

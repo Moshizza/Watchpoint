@@ -332,6 +332,9 @@ public enum HistoryJobGroup
 
     /// <summary>Aggregate refresh.</summary>
     Aggregates,
+
+    /// <summary>Removal of personal data; always a pass of the node.</summary>
+    Privacy,
 }
 
 /// <summary>One history job.</summary>

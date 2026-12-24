@@ -462,7 +462,8 @@
       "unavailable": "Le journal de données est indisponible ; réessayez plus tard."
     },
     "observation": {
-      "malformed": "L'observation est mal formée."
+      "malformed": "L'observation est mal formée.",
+      "superseded": "La connexion fonctionne désormais sur un autre nœud, qui transmet les valeurs actuelles."
     },
     "partition": {
       "not_owned": "La partition {partition} est traitée par un autre nœud ; réessayez sur ce nœud."

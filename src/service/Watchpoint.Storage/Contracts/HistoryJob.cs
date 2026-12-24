@@ -11,6 +11,9 @@ public enum HistoryJobKind
 
     /// <summary>Refreshes the aggregates.</summary>
     Aggregates,
+
+    /// <summary>Removes the personal data of old rows (spec HIS §12).</summary>
+    Privacy,
 }
 
 /// <summary>The run statistics of one history job (spec HLT §5): a TimescaleDB policy job, or a pass the node runs itself.</summary>

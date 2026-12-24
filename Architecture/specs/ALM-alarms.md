@@ -410,6 +410,13 @@ API:
 
 The workstation of a reader and of an actor is the one of the session (token claim `wks`, IDN §12), in REST and live — see §13.
 
+**Names** (T2.16c). Whoever may read an alarm may read the names of who acted on it and of who owns it: the alarm DTO (REST and
+live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the reader's language) next to the ids, a timeline entry
+`actorUserName` and `actorWorkstationName`. The server reads them when it answers: users (`IUserNames`, IDN §4) and groups
+(`IAlarmViewerDirectory`) from memory, workstations from their store with one query. So a rename shows with the next answer or
+change of the alarm; `null` for an unknown or deleted one. Records hold no names. The body of a timeline entry holds the id of the
+`workstation` when the session of the actor has one.
+
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
 false`), plus `removed` marker when an alarm no longer matches (closed or out of filter; a new filter removes all of them in one delta).

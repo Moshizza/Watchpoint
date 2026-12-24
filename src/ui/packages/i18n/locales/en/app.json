@@ -157,6 +157,7 @@
       },
       "privacy": {
         "personalDataViewed": "Personal data viewed",
+        "personalDataPurged": "Personal data of the history purged",
         "subjectExported": "Subject data exported",
         "subjectErased": "Subject data erased",
         "eventsExported": "Events exported"
@@ -508,6 +509,8 @@
       "result": "Result"
     },
     "journal": {
+      "unknownUser": "Unknown user",
+      "unknownDevice": "Unknown device",
       "title": "Command journal",
       "mine": "My commands",
       "all": "All commands",
@@ -993,8 +996,8 @@
     "count": "×{count}",
     "siteTime": "Site time ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Group {id}",
-    "unknownUser": "User {id}",
+    "unknownGroup": "Unknown group",
+    "unknownUser": "Unknown user",
     "select": "Select {title}",
     "selected": "{count} selected",
     "filters": {
@@ -1081,6 +1084,7 @@
       "personalHidden": "Personal data hidden"
     },
     "timeline": {
+      "workstation": "workstation {name}",
       "title": "Timeline",
       "behind": "The history may be incomplete.",
       "reload": "Reload",
@@ -2798,6 +2802,7 @@
       "historyAggregatesNode": "History aggregates on {node}",
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
+      "historyPrivacyNode": "Removal of personal data on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",

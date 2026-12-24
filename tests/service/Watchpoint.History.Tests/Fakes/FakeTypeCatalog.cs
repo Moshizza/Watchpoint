@@ -5,7 +5,7 @@ using Watchpoint.Model.Documents;
 
 namespace Watchpoint.History.Tests.Fakes;
 
-/// <summary>A catalogue of the types a test registers; only <see cref="Get"/> works.</summary>
+/// <summary>A catalogue of the types a test registers; only <see cref="Get"/> and <see cref="List"/> (without its filters) work.</summary>
 internal sealed class FakeTypeCatalog : ITypeCatalog
 {
     public Dictionary<TypeRef, DeviceTypeDefinition> Types { get; } = [];
@@ -23,7 +23,7 @@ internal sealed class FakeTypeCatalog : ITypeCatalog
 
     public Result<DeviceTypeDefinition> GetLatest(TypeId id, int major) => throw new NotSupportedException();
 
-    public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => throw new NotSupportedException();
+    public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => [.. Types.Values];
 
     public Result<CapabilityDefinition> GetCapability(CapabilityId id, SemVersion version) => throw new NotSupportedException();
 

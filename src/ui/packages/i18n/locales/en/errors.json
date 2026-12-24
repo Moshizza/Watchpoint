@@ -462,7 +462,8 @@
       "unavailable": "The data log is unavailable; try again later."
     },
     "observation": {
-      "malformed": "The observation is malformed."
+      "malformed": "The observation is malformed.",
+      "superseded": "The connection now runs on another node, which reports the current values."
     },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."

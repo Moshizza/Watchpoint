@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
 
@@ -148,9 +149,9 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
     /// <summary>
     /// The live item of the group, counted like <see cref="View"/>. It is computed once per change and set of visible devices,
-    /// however many subscribers share that set.
+    /// however many subscribers share that set; only the issuer's name is read again, as it is now.
     /// </summary>
-    public CommandGroupLiveItem? Item(CommandId id, IReadOnlySet<DeviceId>? visible)
+    public CommandGroupLiveItem? Item(CommandId id, IReadOnlySet<DeviceId>? visible, IUserNames names)
     {
         if (!_groups.TryGetValue(id, out var group))
         {
@@ -167,8 +168,10 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
             var request = group.Request;
             var c = share.Counters;
-            return share.Item ??= new(id.Value, request.Request.Path.Value, request.Request.Issuer.Identity.Value, request.RequestedAt,
+            var item = share.Item ??= new(id.Value, request.Request.Path.Value, request.Request.Issuer.Identity.Value, request.RequestedAt,
                 c.Total, c.Succeeded, c.Failed, c.TimedOut, c.Verified, c.Unverified, c.Rejected, c.Pending, request.RetryOf?.Value, share.CompletedAt);
+            var name = names.NameOf(request.Request.Issuer.Identity);
+            return item.IssuerUserName == name ? item : share.Item = item with { IssuerUserName = name };
         }
     }
 
