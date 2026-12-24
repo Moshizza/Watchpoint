@@ -120,7 +120,7 @@ and logged (3704), as is one the publisher refuses. The events are published bes
 
 Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
 Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
-`Roaming` for work that runs on one node at a time and moves between them (the connections). The
+`Roaming` for work that runs on one node at a time and moves between them (the connections, the sessions of the remote hosts). The
 events of node items are raised by their node, those of site and roaming items by one node of the cluster (§6). `Site` is only right when
 every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
 reach raises none; the dashboard shows it on that node.
@@ -135,7 +135,8 @@ reach raises none; the dashboard shows it on that node.
   `WP_SYS` stream (30 days / 2 GB) and reach its HIS/ALM consumers for nothing; a missed snapshot
   is replaced 10 s later. `ClusterHealthAggregator` on every front node merges the latest
   snapshots (stale node snapshot > 30 s → node and its items Unknown; a member that never
-  published → Unknown; site-wide items reported by several nodes are kept once, freshest first).
+  published → Unknown; site-wide items reported by several nodes are kept once, freshest first,
+  roaming items with their best status).
   A collector that throws keeps its previous items, marked Unknown. A receiver of the snapshot
   (system events, history) that throws is logged (3706) and stops neither the others nor the loop.
 - **Site-wide items raise their events once per site** (T9.05e). Every node measures them and keeps its own thresholds state;
@@ -158,13 +159,19 @@ reach raises none; the dashboard shows it on that node.
   - Each node sends the statuses of the roaming items it has with its snapshot (`Roaming`). The `site-health` node compares
     them with the same `SiteHealthReport`, so ids, waiting events and the takeover work as above. While an item moves, two
     nodes can list it: the best status counts. Snapshots older than 30 s do not count.
+  - A **remote host** is paired with the site and has its session with one node, but every node lists it, `Unavailable` where the
+    session is not (IHO §7). The best status counts here too: it is in error once no node has its session. The dashboard shows
+    the same: a node is not in error for a remote host that is connected to another one. Isolated hosts belong to their node.
+  - While a member is silent (its last snapshot is older than 30 s), a status gets worse only after 15 s: the silent node may
+    have the session, and after a NATS outage this node's snapshot can come just before the others.
   - A state can be **undecided**: it is shown on the dashboard, but neither raises nor ends a fault. A connection is undecided
     while it starts, reconnects (for at most 5 min, then it is a warning) or stops, so a connector that fails at every
     restart is one fault, not one per attempt.
   - An item that no node lists keeps its reported status, because a connection that moves is on no node for a while. Once every
     member has sent a snapshot in the last 30 s and none has listed the item for 2 min, its fault is over: the connection was
-    disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
-    another node only at its next start. While a member is silent, the fault stays.
+    disabled or deleted, or no node can run it. The nodes know a change of another node within seconds (IRT §7.6), but the
+    time stays: a connection between two owners, or gained while the database hangs, is on no node either. While a member is
+    silent, the fault stays.
   - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
 - Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
   no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is
@@ -225,7 +232,7 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/health` | `admin.health.view` | Current cluster snapshot |
-| `GET /api/v1/health/items/{id}/history?from=&to=` | `admin.health.view` | 5-min series |
+| `GET /api/v1/health/history?item=&from=&to=` | `admin.health.view` | 5-min series of an item. The id is a query parameter: ids hold volume paths and names with `/` (T9.05j) |
 | `GET /api/v1/health/recommendations` | `admin.health.view` | Capacity advisor |
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
 | `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
@@ -244,10 +251,14 @@ drawer (metrics, thresholds, history chart, help link, related system events); r
 panel; bundle wizard. RTL, accessibility as UIC.
 
 - **Sparklines** (CPU, memory, the fullest data volume) show the last six hours of the item history.
+- **History charts** draw a series of one point as a point. A history that cannot be read says so; it is not shown as
+  empty (T9.05j).
 - **Related events**: the `health.*` system events of the item over seven days (of the newest 200), for users who may
   read the event journal; without that right the section is not shown.
 - **Operation side**: `/system-health` (`/health` is the server's own path), a top bar link for `admin.health.view`;
   no thresholds editor and no bundle there.
+- **Threshold names and units** (T9.05j): the thresholds answer gives the `unit` of each metric that has one, shown
+  beside the warning and error fields; no two metrics share a name.
 - **Thresholds editor** (`config.system.health`): one row per default; a row that differs from the default is saved as
   an override, an empty field removes that threshold.
 

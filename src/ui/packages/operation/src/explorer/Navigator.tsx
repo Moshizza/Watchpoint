@@ -1,4 +1,3 @@
-import { useApiClient } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName, localize, worstState } from '@watchpoint/model';
 import { StateDot } from '@watchpoint/ui';
@@ -8,13 +7,16 @@ import { useOperation } from '../app/context.tsx';
 import type { JournalLink } from '../app/extensions.ts';
 import { usePermissions } from '../permissions/permissions.ts';
 import { usePreferences } from '../shared/preferences.ts';
+import { useErrorText } from '../shared/errors.ts';
+import { isTransient } from '../shared/keptQuery.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
-import { fetchDevices, useConnections, useLocations, useServers } from '../shared/queries.ts';
+import { useConnections, useDeviceChildren, useDeviceReads, useLocations, useServers } from '../shared/queries.ts';
 import { toBadgeState } from '../shared/states.ts';
 import { useTabs } from '../shell/tabs.tsx';
-import { useFavourites } from './favourites.tsx';
-import { NavTree, type NavNode } from './NavTree.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
+import { useFavourites, type Favourite } from './favourites.tsx';
+import { NavTree, type LazyChildren, type NavNode } from './NavTree.tsx';
 
 type NavigatorTab = 'locations' | 'servers' | 'favourites';
 const tabs: NavigatorTab[] = ['locations', 'servers', 'favourites'];
@@ -42,6 +44,7 @@ function LocationsTree(props: { selectedId: string | undefined; onSelect(path: s
   const t = useT('app');
   const { culture } = useCulture();
   const locations = useLocations();
+  const liveStale = useLiveStale();
   const [visible, setVisible] = useState<readonly NavNode[]>([]);
   const counts = useAggregates(useMemo(() => visible.map((node) => ({ kind: 'location', id: node.id })), [visible]));
 
@@ -64,7 +67,7 @@ function LocationsTree(props: { selectedId: string | undefined; onSelect(path: s
 
   return (
     <>
-      {locations.outdated ? <StaleNote /> : null}
+      {liveStale || locations.outdated ? <StaleNote /> : null}
       <NavTree
         label={t('navigator.locations')}
         nodes={nodes}
@@ -81,7 +84,7 @@ function LocationsTree(props: { selectedId: string | undefined; onSelect(path: s
 
 function ServersTree(props: { selectedId: string | undefined; onSelect(path: string): void }) {
   const t = useT('app');
-  const api = useApiClient();
+  const errorText = useErrorText();
   const { culture } = useCulture();
   const servers = useServers();
   const connections = useConnections();
@@ -109,18 +112,36 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
     }));
   }, [servers.data, connections.data, culture, t]);
 
-  const load = async (node: NavNode): Promise<NavNode[]> => {
-    const rawId = node.id.slice(node.id.indexOf(':') + 1);
-    const page = await fetchDevices(api, node.kind === 'server' ? { server: rawId, roots: true } : { parent: rawId }, {
-      limit: '200',
-    });
-    return page.items.map((device) => ({
-      id: `dev:${device.id}`,
-      label: deviceTitle(device, culture),
-      kind: 'device',
-      hasChildren: true,
-    }));
-  };
+  const [open, setOpen] = useState<readonly NavNode[]>([]);
+  const children = useDeviceChildren(
+    open.map((node) => {
+      const rawId = node.id.slice(node.id.indexOf(':') + 1);
+      return node.kind === 'server' ? { server: rawId, roots: true } : { parent: rawId };
+    }),
+  );
+  const lazyChildren = useMemo(
+    () =>
+      new Map<string, LazyChildren>(
+        open.map((node, index) => {
+          const read = children[index];
+          const nodes = read?.data?.items.map((device) => ({
+            id: `dev:${device.id}`,
+            label: deviceTitle(device, culture),
+            kind: 'device',
+            hasChildren: true,
+          }));
+          const note = read?.error ? (
+            <span role="alert" className="text-xs text-wp-state-alarm">
+              {errorText(read.error).title}
+            </span>
+          ) : read?.outdated ? (
+            <StaleNote />
+          ) : null;
+          return [node.id, { nodes, note }];
+        }),
+      ),
+    [open, children, culture, errorText],
+  );
 
   return (
     <>
@@ -129,7 +150,8 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
         label={t('navigator.servers')}
         nodes={nodes}
         selectedId={props.selectedId === undefined ? undefined : `srv:${props.selectedId}`}
-        loadChildren={load}
+        lazyChildren={lazyChildren}
+        onOpen={setOpen}
         onSelect={(node) => {
           const rawId = node.id.slice(node.id.indexOf(':') + 1);
           if (node.kind === 'server') {
@@ -145,26 +167,46 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
 
 function FavouritesList(props: { onSelect(path: string): void }) {
   const t = useT('app');
+  const errorText = useErrorText();
+  const { culture } = useCulture();
   const { items } = useFavourites();
+  const devices = useDeviceReads(useMemo(() => items.map((favourite) => favourite.id), [items]));
   if (items.length === 0) {
     return <p className="p-2 text-sm text-wp-text-muted">{t('navigator.noFavourites')}</p>;
   }
+  // The stored name is from the day the device was marked: it is shown only while the server cannot say more.
+  const entry = (favourite: Favourite) => {
+    const read = devices.get(favourite.id);
+    if (read === undefined || (read.isPending && read.error === null)) {
+      return { name: '…', outdated: false };
+    }
+    if (read.error !== null) {
+      return isTransient(read.error)
+        ? { name: favourite.label, outdated: true }
+        : { name: errorText(read.error).title, outdated: false };
+    }
+    return { name: read.data ? deviceTitle(read.data, culture) : t('device.notFound'), outdated: read.outdated };
+  };
+  const entries = items.map((favourite) => ({ id: favourite.id, ...entry(favourite) }));
   return (
-    <ul aria-label={t('navigator.favourites')} className="text-sm">
-      {items.map((favourite) => (
-        <li key={favourite.id}>
-          <button
-            type="button"
-            className="w-full truncate rounded px-2 py-1 text-start hover:bg-wp-surface-raised"
-            onClick={() => {
-              props.onSelect(`/devices/${favourite.id}`);
-            }}
-          >
-            {favourite.label}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {entries.some((favourite) => favourite.outdated) ? <StaleNote /> : null}
+      <ul aria-label={t('navigator.favourites')} className="text-sm">
+        {entries.map((favourite) => (
+          <li key={favourite.id}>
+            <button
+              type="button"
+              className="w-full truncate rounded px-2 py-1 text-start hover:bg-wp-surface-raised"
+              onClick={() => {
+                props.onSelect(`/devices/${favourite.id}`);
+              }}
+            >
+              {favourite.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

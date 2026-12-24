@@ -144,6 +144,9 @@ public interface ICurrentUser
   endpoint using `GetVisibleScopeAsync` (e.g. REG `DeviceQuery.Within`) — the filter checks only
   that the user holds the permission somewhere.
 - Denied → 403 problem `common.forbidden` with arg `permission`.
+- The registry reads follow the user's scope by default and give whole lists only with `?view=configuration`
+  (REG §11). After `Resync("rightsChanged")` or `Resync("common.forbidden")` a client reads again what it holds
+  from REST, once per change, not once per subscription.
 
 ### 5.3 Client kind rule for configuration
 
@@ -401,6 +404,10 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
   shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
   topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
 - **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
+- **Closing** (every reason): the message goes ahead of everything else, and the connection is cut 250 ms after the decision to
+  close it. Cut at once, a loaded node loses the reason now and then (T3.17: about 2 of 1,000 under load, none with the delay), and the client reconnects instead of
+  showing why. The cut waits for nothing else: a client that does not read holds up every send, the closing message included, and is
+  cut at the same moment. Meanwhile the hub refuses its calls (`api.live.connection_closed`).
 - **Maintenance** (MNT, M3) → `Closing("maintenance")` for operation-side sessions.
 - Shutdown → `Closing("shutdown")`.
 

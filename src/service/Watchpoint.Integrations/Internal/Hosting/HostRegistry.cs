@@ -5,6 +5,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -49,10 +50,16 @@ internal sealed class HostRegistryFeed : IHostObserver
 /// </summary>
 internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository repository, TimeProvider time, ILogger<HostRegistry> logger,
     IIsolatedHostDirectory? directory = null, IRemoteHosts? remote = null, IPairingRepository? pairing = null,
-    Func<IEnumerable<Connection>>? connections = null, IAuditSink? audit = null) : IHostRegistry, IHostRegistryStartup, IAsyncDisposable
+    Func<IEnumerable<Connection>>? connections = null, IAuditSink? audit = null, IWorkOwnership? ownership = null) : IHostRegistry, IHostRegistryStartup, IAsyncDisposable
 {
     /// <summary>How long timeline entries are kept.</summary>
     public static readonly TimeSpan EventRetention = TimeSpan.FromDays(30);
+
+    /// <summary>How often a node of a cluster reads the remote hosts changed on other nodes (IHO §9).</summary>
+    public static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long such a read may take.</summary>
+    public static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>The stored kind of isolated hosts.</summary>
     public const string IsolatedKind = "isolated";
@@ -64,7 +71,10 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     private readonly ConcurrentDictionary<string, byte> _revoked = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _writes = new(1, 1);
     private readonly string _machine = Environment.MachineName;
+    private readonly CancellationTokenSource _stopping = new();
     private Task _loop = Task.CompletedTask;
+    private Task _refresh = Task.CompletedTask;
+    private int _disposed;
     private DateTimeOffset _lastPurge = DateTimeOffset.MinValue;
 
     public event Action<HostInfo>? Changed;
@@ -97,7 +107,13 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
         }
 
         _loop = Task.Run(() => FollowAsync(CancellationToken.None), CancellationToken.None);
+        if (IsClustered)
+        {
+            _refresh = RefreshLoopAsync(new PeriodicTimer(RefreshInterval, time), _stopping.Token);
+        }
     }
+
+    private bool IsClustered => ownership is { IsClustered: true };
 
     /// <summary>The credential of a paired remote host (the link authenticator's lookup, from memory).</summary>
     public RemoteHostCredential? Credential(Guid id) =>
@@ -113,6 +129,7 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     public async Task SetCertificateAsync(Guid id, string thumbprint, DateTimeOffset notAfter, bool renewal, CancellationToken ct)
     {
         string? name;
+        await RefreshAsync(ct).ConfigureAwait(false);
         await _writes.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -190,6 +207,7 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
 
     public async Task<Result> SetEnabledAsync(HostId id, bool enabled, UserId actor, CancellationToken ct)
     {
+        await RefreshAsync(ct).ConfigureAwait(false);
         for (var attempt = 0; attempt < 3; attempt++)
         {
             if (Info(id.Value) is not { } info)
@@ -210,6 +228,7 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     public async Task<Result<HostInfo>> UpdateAsync(HostId id, HostUpdate update, long? expectedVersion, UserId actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(update);
+        await RefreshAsync(ct).ConfigureAwait(false);
         if (Info(id.Value) is not { } host)
         {
             return NotFound(id);
@@ -292,6 +311,7 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
 
     public async Task<Result> DeleteAsync(HostId id, UserId actor, CancellationToken ct)
     {
+        await RefreshAsync(ct).ConfigureAwait(false);
         await _writes.WaitAsync(ct).ConfigureAwait(false);
         HostRow row;
         try
@@ -347,12 +367,21 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     public async Task<Result<HostInfo>> AddRemoteAsync(HostRow row, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (!await repository.AddAsync(row, ct).ConfigureAwait(false))
+        await _writes.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            return Error.Conflict(HostingErrors.PairingCodeInvalid, ("host", row.Id.ToString("D")));
+            if (!await repository.AddAsync(row, ct).ConfigureAwait(false))
+            {
+                return Error.Conflict(HostingErrors.PairingCodeInvalid, ("host", row.Id.ToString("D")));
+            }
+
+            _rows[row.Id] = row with { RowVersion = 0 };
+        }
+        finally
+        {
+            _writes.Release();
         }
 
-        _rows[row.Id] = row with { RowVersion = 0 };
         var info = Info(row.Id)!;
         Changed?.Invoke(info);
         return info;
@@ -375,9 +404,110 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
 
     public async ValueTask DisposeAsync()
     {
+        // Registered as several services: the container disposes it once for each.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await _stopping.CancelAsync().ConfigureAwait(false);
+        await _refresh.ConfigureAwait(false);
         feed.Complete();
         await _loop.ConfigureAwait(false);
         _writes.Dispose();
+        _stopping.Dispose();
+    }
+
+    private async Task RefreshLoopAsync(PeriodicTimer timer, CancellationToken ct)
+    {
+        using var ticks = timer;
+        var failed = false;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await ticks.WaitForNextTickAsync(ct).ConfigureAwait(false);
+                using var timeout = new CancellationTokenSource(RefreshTimeout, time);
+                using var reading = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+                await RefreshAsync(reading.Token).ConfigureAwait(false);
+                failed = false;
+            }
+            catch (Exception) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (!failed)
+                {
+                    IntegrationLog.OtherNodesNotRead(logger, ex, "remote hosts");
+                }
+
+                failed = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// In a cluster, takes over the remote hosts as they are stored now, with the revoked certificates: another node may have
+    /// paired, renewed, changed or deleted them. A host disabled or deleted there loses its session on this node.
+    /// </summary>
+    private async Task RefreshAsync(CancellationToken ct)
+    {
+        if (!IsClustered)
+        {
+            return;
+        }
+
+        List<Guid> changed = [];
+        await _writes.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var stored = (await repository.ListAsync(ct).ConfigureAwait(false)).Where(r => r.Kind == RemoteKind).ToDictionary(r => r.Id);
+
+            // Read after the rows: a host is revoked before it is deleted.
+            foreach (var thumbprint in await (pairing?.RevokedAsync(ct) ?? Task.FromResult<IReadOnlyList<string>>([])).ConfigureAwait(false))
+            {
+                _revoked[thumbprint.ToUpperInvariant()] = 0;
+            }
+
+            foreach (var row in stored.Values)
+            {
+                _rows.TryGetValue(row.Id, out var known);
+                if (known is not null && Facts(known).Equals(Facts(row)))
+                {
+                    continue;
+                }
+
+                _rows[row.Id] = row;
+                changed.Add(row.Id);
+                if (known is { Enabled: true } && !row.Enabled)
+                {
+                    remote?.Disconnect(row.Id, "disabled");
+                }
+            }
+
+            foreach (var gone in _rows.Values.Where(r => r.Kind == RemoteKind && !stored.ContainsKey(r.Id)).Select(r => r.Id).ToList())
+            {
+                _rows.TryRemove(gone, out _);
+                remote?.Disconnect(gone, "revoked");
+            }
+        }
+        finally
+        {
+            _writes.Release();
+        }
+
+        foreach (var id in changed)
+        {
+            if (Info(id) is { } info)
+            {
+                Changed?.Invoke(info);
+            }
+        }
+
+        // A new name has a new row version.
+        static object Facts(HostRow r) => (r.RowVersion, r.Enabled, r.BackupHost, r.CertThumbprint, r.CertPreviousThumbprint, r.CertNotAfter, r.Version, r.Os, r.Arch, r.LastSeen);
     }
 
     private static Error NotFound(HostId id) => Error.NotFound(HostingErrors.HostNotFound, ("host", id.Value.ToString("D")));

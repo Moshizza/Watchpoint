@@ -85,7 +85,7 @@ Grant patterns: a grant's permission may end with `.*` (all permissions under th
 | operation.commands | Generated: `commands.<capability>.<command>` for every capability command in MOD (Devices; constraints RequireReason, RequireFourEyes, RequireStepUp, ClientKinds), plus `commands.approve` (Devices), `commands.viewAll` (Devices), `commands.cancelAny` (Devices), `commands.priority.critical` (None) |
 | operation.video (M6) | `video.live`, `video.playback` (MaxLookback), `video.export`, `video.ptz`, `video.unmask` |
 | operation.workspace | `operate.workspaces.save` (None), `operate.workspaces.publish` (None), `operate.duringMaintenance` (None; Sensitive — operation side stays available during maintenance mode, MNT) |
-| configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.edit`, `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`; later families: `config.synoptics.*` (M6), `config.automations.*` (M8), `config.scripts.*` (M8), `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7), `config.system.cluster` (join tokens, roles, drain, moves — M9), `config.system.health` (thresholds — M9), `config.federation.*` (M9) — scope Locations for registry/alarms/synoptics, None otherwise |
+| configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.view`, `config.calendars.edit`, `config.history.view`, `config.history.edit` (Sensitive: a shorter retention deletes history), `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`; later families: `config.synoptics.*` (M6), `config.automations.*` (M8), `config.scripts.*` (M8), `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7), `config.system.cluster` (join tokens, roles, drain, moves — M9), `config.system.health` (thresholds — M9), `config.federation.*` (M9) — scope Locations for registry/alarms/synoptics, None otherwise |
 | automations (M8) | `automations.view`, `automations.run`, `automations.control` (Locations), `automations.answer`, `automations.testReal` (None); scripts: `scripts.testReal` (None), `alarms.raise.script` (Devices) |
 | reports (M5) | `reports.run`, `reports.schedule`, `reports.schedule.manage`, `config.reports.view/edit`, `admin.bi.manage` (all None) |
 | administration | `admin.audit.view`, `admin.sessions.view`, `admin.sessions.manage`, `admin.workstations.view`, `admin.workstations.manage` (T3.16b, DSK §11.1), `admin.health.view`, `admin.diagnostics.export`, `admin.privacy` (None) |
@@ -203,6 +203,8 @@ Performance:
 ### 6.1 Adapters
 
 - `ICurrentUser` (API §5.2) implemented with this evaluator (replaces the M1–M2 fallback).
+- Registry reads (REG §11): the visible devices and locations of `operate.devices.view`; the locations on the way to
+  a visible one are added by REG, so that alarm and notification visibility of a location is unchanged.
 - `ICommandAuthorizer` (CMD §5 step 6): `Authorize(user, "commands.<cap>.<cmd>", Device)` →
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.
@@ -525,6 +527,7 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-123 | The validity of a user begins and ends their rights the same way |
 | RGT-U-124 | Many users of the same moment are published in batches |
 | RGT-U-125 | The moment follows the calendar's time zone across the change to summer time (integration project) |
+| RGT-U-102 | Every configuration object type names permissions of the catalogue to view, edit and publish |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -544,3 +547,4 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | T3.02e | §8.1 (steps 7, 8) | RGT-I-009 |
 | T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |
 | T3.02f | §5 (calendars of grants) | RGT-U-094, RGT-U-095 |
+| T3.02g | §4.1 (`config.calendars.view`, `config.history.*`) | RGT-U-102, ARCH-11 |

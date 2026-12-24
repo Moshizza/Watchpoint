@@ -57,13 +57,13 @@ internal sealed class JwtTokenService : ITokenService
             claims["adm"] = true;
         }
 
-        if (!string.IsNullOrEmpty(session.WorkstationId))
-        {
-            claims["wks"] = session.WorkstationId;
-        }
-
         if (session.WorkstationVerified)
         {
+            if (!string.IsNullOrEmpty(session.WorkstationId))
+            {
+                claims["wks"] = session.WorkstationId;
+            }
+
             // The workstation proved its certificate (spec IDN §12); absent = not verified (UI warning).
             claims["wkv"] = true;
         }

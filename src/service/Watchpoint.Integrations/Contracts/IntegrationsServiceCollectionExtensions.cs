@@ -124,7 +124,8 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton(sp => new HostRegistry(sp.GetRequiredService<HostRegistryFeed>(), sp.GetRequiredService<IHostRepository>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<HostRegistry>>(), sp.GetService<Hosting.Contracts.IIsolatedHostDirectory>(),
             sp.GetService<Hosting.Contracts.IRemoteHosts>(), sp.GetRequiredService<IPairingRepository>(),
-            () => sp.GetService<IConnectionManager>()?.List() ?? [], sp.GetService<Audit.Contracts.IAuditSink>()));
+            () => sp.GetService<IConnectionManager>()?.List() ?? [], sp.GetService<Audit.Contracts.IAuditSink>(),
+            sp.GetService<Kernel.Cluster.IWorkOwnership>()));
 
         // What the remote host link trusts (IHO §8, design D5): the registry's credentials and revocations, the site CA.
         services.AddSingleton<Hosting.Contracts.IRemoteHostTrust>(sp => new RemoteHostTrust(sp.GetRequiredService<HostRegistry>,

@@ -25,8 +25,10 @@ public static class CommandGroupRecordKinds
 /// <param name="Count">The number of targets.</param>
 /// <param name="Targets">The targets, in request order.</param>
 /// <param name="RetryOf">The group whose failed children this group retries, if any.</param>
+/// <param name="ClientKey">The client's key of the request (<c>clientCommandId</c>), if any: the same request sent again gives this group.</param>
+/// <param name="Content">With a key: a hash of what was requested; the key with another content is refused.</param>
 public sealed record CommandGroupRequestedBody(CommandId GroupId, CommandPath Path, JsonElement Args, CommandIssuer Issuer, int Count,
-    IReadOnlyList<DeviceId> Targets, CommandId? RetryOf = null);
+    IReadOnlyList<DeviceId> Targets, CommandId? RetryOf = null, string? ClientKey = null, string? Content = null);
 
 /// <summary><c>commandGroup.progress</c> / <c>commandGroup.completed</c>.</summary>
 /// <param name="GroupId">The group id.</param>

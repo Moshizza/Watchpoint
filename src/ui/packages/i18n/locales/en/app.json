@@ -371,6 +371,10 @@
           }
         },
         "calendars": {
+          "view": {
+            "label": "View calendars",
+            "description": "See calendars and holidays in the configuration."
+          },
           "edit": {
             "label": "Edit calendars",
             "description": "Change calendars and holidays."
@@ -428,6 +432,16 @@
           "health": {
             "label": "Configure health thresholds",
             "description": "Change the thresholds of the system health dashboard."
+          }
+        },
+        "history": {
+          "view": {
+            "label": "View history settings",
+            "description": "See how long history is kept and what is recorded."
+          },
+          "edit": {
+            "label": "Edit history settings",
+            "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
         }
       }
@@ -2672,6 +2686,7 @@
         "commandsSucceeded": "Commands succeeded",
         "commandsFailed": "Commands failed",
         "commandLatencyP95Ms": "Command time (95 %)",
+        "sourceTimesBack": "Updates with a time that went back",
         "milliseconds": "{value} ms"
       },
       "details": {
@@ -2860,7 +2875,7 @@
         "offset": "Offset"
       },
       "db": {
-        "latencyP95": "Latency (p95)",
+        "latencyP95": "Database latency (p95)",
         "connections": "Connections used",
         "replicationLag": "Replication lag",
         "sizeBytes": "Size",
@@ -2877,7 +2892,7 @@
       },
       "pipeline": {
         "ingestRate": "Ingest rate",
-        "latencyP95": "Latency (p95)",
+        "latencyP95": "Pipeline latency (p95)",
         "backlog": "Backlog",
         "coalesced": "Coalesced",
         "quotaDropped": "Dropped (quota)",
@@ -2980,7 +2995,17 @@
         "resetMetric": "Restore the default of {metric}",
         "cancel": "Cancel",
         "save": "Save"
-      }
+      },
+      "historyFailed": "History could not be read."
+    },
+    "units": {
+      "percent": "%",
+      "gigabytes": "GB",
+      "seconds": "s",
+      "milliseconds": "ms",
+      "records": "records",
+      "days": "days",
+      "hours": "h"
     }
   }
 }

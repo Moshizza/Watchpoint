@@ -90,7 +90,7 @@ public sealed class TemplateTests
 
     private static AlarmRule Template(string key) => _templates.Single(t => t.Key == key);
 
-    private static ServiceProvider StandardLibrary()
+    internal static ServiceProvider StandardLibrary()
     {
         // The catalogue never reaches the database for the standard library: the storage is registered, not connected.
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

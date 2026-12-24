@@ -250,7 +250,7 @@ public sealed class PublishTests : IDisposable
         h.Store.Versions.ShouldBeEmpty();
 
         (await h.Publisher.ApproveAsync(draft.Id, Alice, Ct)).ShouldFailWith(ConfigurationErrors.ApprovalSelfForbidden);
-        h.Config.Authorizer.Denied.Add((Bob, "config.registry.publish"));
+        h.Config.Authorizer.Denied.Add((Bob, "config.publish"));
         (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldFailWith("common.forbidden");
         h.Config.Authorizer.Denied.Clear();
 
@@ -462,6 +462,60 @@ public sealed class PublishTests : IDisposable
         _h.Appliers["Registry"].RefuseWith = "registry.invariant";
         (await _h.PublishAsync(refused)).ShouldFailWith(ConfigurationErrors.PublishFailed);
         _h.Audit.Records.Count.ShouldBe(2);
+        _h.Audit.Steps.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CFG_U_103_The_audit_says_who_asked_for_a_publish_and_who_approved_or_rejected_it()
+    {
+        using var h = new PublishHarness(new ConfigurationSettings { ApprovalRequiredFor = [LocationType] });
+        var at = h.Time.GetUtcNow();
+        var asked = new ApprovalInfo(Alice, at);
+
+        // Rejected, asked again, approved for later, and published at that time: the approver is still known then.
+        var draft = await h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "please", null, Ct)).ShouldBeSuccess();
+        (await h.Publisher.RejectAsync(draft.Id, Bob, "wrong floor", Ct)).ShouldBeSuccess();
+        draft = await h.ReloadAsync(draft);
+        (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "again", at.AddHours(1), Ct)).ShouldBeSuccess();
+        h.Time.Advance(TimeSpan.FromMinutes(5));
+        (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Scheduled);
+        var approved = asked with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
+        h.Audit.Steps.ShouldBe([
+            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked),
+            (ConfigAuditStep.ApprovalRequested, Alice, "again", asked), (ConfigAuditStep.Approved, Bob, null, approved),
+        ]);
+        h.Audit.Records.ShouldBeEmpty();
+        h.Time.Advance(TimeSpan.FromHours(1));
+        await h.Scheduler.FireAsync(h.Scheduler.Pending.Single().Key);
+        h.Audit.Records.Select(r => (r.Version.Author, r.Approval)).ShouldBe([(Alice, approved)]);
+
+        // Nobody else's refusal is a step.
+        draft = await h.DraftAsync((LocationType, 2, EntryOperation.Create, LocationJson("Wing"), null));
+        (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, null, Ct)).ShouldBeSuccess();
+        (await h.Publisher.ApproveAsync(draft.Id, Alice, Ct)).ShouldFailWith(ConfigurationErrors.ApprovalSelfForbidden);
+        h.Audit.Steps.Count.ShouldBe(5);
+
+        // A quick edit that waits for approval.
+        var quick = new ConfigHarness(new ConfigurationSettings { ApprovalRequiredFor = [LocationType] });
+        await quick.Quick.ApplyAsync([new EntryRequest(Location(1), EntryOperation.Create, null, System.Text.Json.JsonDocument.Parse(LocationJson("Lobby")).RootElement)], Alice, "quick", Ct);
+        quick.Audit.Steps.Select(s => (s.Step, s.Actor, s.Reason)).ShouldBe([(ConfigAuditStep.ApprovalRequested, Alice, "quick")]);
+    }
+
+    [Fact]
+    public async Task CFG_U_104_A_committed_publish_is_audited_whatever_happens_next()
+    {
+        // The caller leaves while the modules take over their changes, and WP_CFG is down.
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _h.Sink.Fail = true;
+        _h.Appliers["Registry"].OnComplete = caller.Cancel;
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+
+        (await _h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, null, caller.Token)).ShouldBeSuccess();
+
+        caller.IsCancellationRequested.ShouldBeTrue();
+        _h.Audit.Records.ShouldHaveSingleItem();
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Published);
     }
 
     [Fact]

@@ -10,6 +10,12 @@
     "low": "Basse",
     "info": "Information"
   },
+  "neutral": {
+    "unknownUser": "Utilisateur inconnu",
+    "unknownGroup": "Groupe inconnu",
+    "otherLocations": "d'autres emplacements",
+    "partOfTheSite": "une partie du site"
+  },
   "kinds": {
     "alarm.raised": {
       "subject": "[{{alarm.priorityLabel}}] {{alarm.title}}",
@@ -27,7 +33,8 @@
         "L'alarme {{alarm.title}} n'est toujours pas traitée et a été escaladée au niveau {{escalation.level}}.",
         "Source : {{source.name}} — {{source.locationPath}}",
         "Priorité : {{alarm.priorityLabel}}",
-        "Déclenchée le : {{alarm.raisedAt | time}}"
+        "Déclenchée le : {{alarm.raisedAt | time}}",
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
       ],
       "sms": "Escalade N{{escalation.level}} : {{alarm.title}} - {{source.name}}"
     },
@@ -35,7 +42,8 @@
       "subject": "Rappel : {{alarm.title}}",
       "lines": [
         "L'alarme {{alarm.title}} est toujours ouverte (depuis {{reminder.openFor | duration}}).",
-        "Source : {{source.name}} — {{source.locationPath}}"
+        "Source : {{source.name}} — {{source.locationPath}}",
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
       ],
       "sms": "Rappel : {{alarm.title}} ouverte depuis {{reminder.openFor | duration}}"
     },

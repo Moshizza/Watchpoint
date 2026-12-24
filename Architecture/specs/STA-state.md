@@ -126,7 +126,7 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 
 | Record kind | Effect |
 |---|---|
-| `property` | Replace `PropertyState` (value, quality, times, sequence, causedBy from `corr.command`) |
+| `property` | Replace `PropertyState` (value, quality, times, sequence, causedBy from `corr.command`). The last to arrive wins, whatever its source time (INT §6.1) |
 | `event` | Update `LastEvents[path]` |
 | `health` | Replace `Health`; `Since` set when connectivity changes; for **servers**: recompute `ServerUnavailable` of all devices of that server (and child servers) — work posted to each affected device's partition through `IPartitionDispatcher` |
 | touch (`OnTouched`) | Update `LastSeen`; if quality was `Stale` because of `staleAfter`, restore stored quality |
@@ -148,6 +148,10 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 - STA listens to `IRegistryReader.Changed`. For each created device/server: post to its
   partition an initialisation (all properties unknown — or the definition's `Default` — health
   `Unknown`, summary computed). For deleted ones: remove state, adjust aggregates.
+- The connection of a new device can report before that initialisation runs. A record of an entity that has no state yet but is in
+  REG initialises it first, then applies; an entity that is not in REG gets no state. The posted work decides on the
+  partition whether the entity is new, never before: an entity is initialised once and keeps what came since. A value dropped here
+  would not come again, because PIP takes its repetitions as unchanged (PIP §7.2).
 - PIP's last value cache is not STA's: PIP purges the entries of deleted devices/servers itself on the
   same registry changes (PIP §7.2, T1.10b). STA discards entities no longer in REG only from its own
   state (here and at recovery, §8.2).
@@ -440,6 +444,9 @@ Integration: `Watchpoint.IntegrationTests/State`.
 |---|---|---|---|
 | STA-U-001 | U | New device initialised unknown | REG creates door → state with all properties null value, health unknown, overall `Unknown` |
 | STA-U-002 | U | Default values used | Property with `default` → initial value set, quality uncertain |
+| STA-U-080 | U | A value before the notice of its new device (#492) | Record, then the posted initialisation → value kept, counted once |
+| STA-U-081 | U | Two changes of a new device posted together (#492) | Record between them → value kept, counted once |
+| STA-U-082 | U | Server health before the new server; record of an unknown device (#492) | Health kept; no state for a device not in REG |
 | STA-U-003 | U | Property record applied | `doorPosition.position=open` → state updated with times and sequence |
 | STA-U-004 | U | Summary recomputed | forced → overall `Alarm`, cause `doorPosition.position` |
 | STA-U-005 | U | Event record updates last events only | `doorPosition.forced` event → `LastEvents` entry; properties unchanged |
@@ -525,6 +532,7 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.11 | §4–§7, §9–§12 | STA-U-001…STA-U-035 |
 | T1.11b | §6.3 (membership changes not named by the batch) | STA-U-048, STA-U-049 |
 | T1.11d | §6.4 (consistency check while the workers write) | STA-U-058…STA-U-062 |
+| T1.11e | §6.3 (reports before the initialisation, #492) | STA-U-080…STA-U-082 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
 | T9.02g | §8.1 (snapshots in a cluster, #447), §8.3, §11 (1721…1724) | STA-U-065…STA-U-074, STA-I-007 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |

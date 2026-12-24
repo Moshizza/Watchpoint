@@ -268,7 +268,7 @@ public sealed class HealthModule : IWatchpointModule
         public IReadOnlyList<HostSample> Hosts() => hosts is null ? [] :
         [
             .. hosts.All.Where(h => h.Enabled)
-                .Select(h => new HostSample(h.Id.Value, h.Name.Default, Map(h.State), h.UnavailableSince ?? h.LastSeen ?? time.GetUtcNow(), h.Restarts)),
+                .Select(h => new HostSample(h.Id.Value, h.Name.Default, Map(h.State), h.UnavailableSince ?? h.LastSeen ?? time.GetUtcNow(), h.Restarts, h.Kind == HostKind.Remote)),
         ];
 
         internal static IntegrationState Map(ConnectionState state) => state switch

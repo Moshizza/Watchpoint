@@ -73,6 +73,12 @@ internal sealed class DefaultTemplates
     public string PriorityLabel(string band, string culture) =>
         (_phrases.GetValueOrDefault(culture) ?? _phrases.GetValueOrDefault(Language(culture)) ?? _phrases["en"]).Priority.GetValueOrDefault(band) ?? band;
 
+    /// <summary>What stands for a name that is unknown, or that the reader may not see.</summary>
+    /// <param name="culture">The culture.</param>
+    /// <returns>The texts.</returns>
+    public NeutralPhrases Neutral(string culture) =>
+        (_phrases.GetValueOrDefault(culture) ?? _phrases.GetValueOrDefault(Language(culture)) ?? _phrases["en"]).Neutral;
+
     /// <summary>The Teams or Slack preset body of a webhook (spec NOT §8.2), in the culture.</summary>
     /// <param name="preset"><c>teams</c> or <c>slack</c>.</param>
     /// <param name="kind">The kind.</param>
@@ -138,8 +144,11 @@ internal sealed class DefaultTemplates
 }
 
 /// <summary>The phrases of one culture (<c>DefaultTemplates/&lt;culture&gt;.json</c>).</summary>
-internal sealed record Phrases(string Dir, string OpenLink, string Procedure, string Footer, IReadOnlyDictionary<string, string> Priority,
+internal sealed record Phrases(string Dir, string OpenLink, string Procedure, string Footer, IReadOnlyDictionary<string, string> Priority, NeutralPhrases Neutral,
     IReadOnlyDictionary<string, KindPhrases> Kinds);
+
+/// <summary>Neutral texts in the place of names.</summary>
+internal sealed record NeutralPhrases(string UnknownUser, string UnknownGroup, string OtherLocations, string PartOfTheSite);
 
 /// <summary>The phrases of one kind.</summary>
 internal sealed record KindPhrases(string Subject, IReadOnlyList<string> Lines, string Sms);

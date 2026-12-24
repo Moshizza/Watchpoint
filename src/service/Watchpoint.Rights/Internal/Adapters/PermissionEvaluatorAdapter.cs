@@ -30,5 +30,7 @@ internal sealed class PermissionEvaluatorAdapter(IRightsEvaluator evaluator, Tim
         public bool IsEverything => inner.Everything;
 
         public IReadOnlySet<DeviceId>? Devices => inner.Devices;
+
+        public IReadOnlySet<LocationId>? Locations => inner.Locations;
     }
 }
