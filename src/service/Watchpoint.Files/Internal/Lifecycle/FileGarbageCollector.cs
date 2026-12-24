@@ -16,8 +16,10 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
     /// <summary>How long a deleted file keeps its row and its content.</summary>
     public static readonly TimeSpan PurgeAfter = TimeSpan.FromDays(7);
 
-    private const int Batch = 1000;
     private const int LargeSweep = 1000;
+
+    /// <summary>How many files one query takes; a pass asks again until none is left.</summary>
+    internal int BatchSize { get; set; } = 1000;
 
     public async Task<GcReport> RunAsync(CancellationToken ct)
     {
@@ -46,12 +48,43 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
                 || (f.ExpiresAt == null && !f.IntegrityFailed && f.CreatedAt < unused && (f.ReleasedAt == null || f.ReleasedAt < unused)
                     && !db.References.Any(r => r.FileId == f.Id))));
 
+    // Batch after batch, so that a site with many files does not fall behind; a batch that changes nothing ends the pass.
     private async Task<int> SoftDeleteAsync(CancellationToken ct)
+    {
+        var deleted = 0;
+        (int Taken, int Deleted) batch;
+        do
+        {
+            batch = await SoftDeleteBatchAsync(ct).ConfigureAwait(false);
+            deleted += batch.Deleted;
+        }
+        while (batch.Taken >= BatchSize && batch.Deleted > 0);
+
+        return deleted;
+    }
+
+    private async Task<(int Count, long Bytes)> PurgeAsync(CancellationToken ct)
+    {
+        var count = 0;
+        long bytes = 0;
+        (int Taken, int Count, long Bytes) batch;
+        do
+        {
+            batch = await PurgeBatchAsync(ct).ConfigureAwait(false);
+            count += batch.Count;
+            bytes += batch.Bytes;
+        }
+        while (batch.Taken >= BatchSize && batch.Count > 0);
+
+        return (count, bytes);
+    }
+
+    private async Task<(int Taken, int Deleted)> SoftDeleteBatchAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var unused = now - settings.UnreferencedGrace;
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var due = await Due(db, now, unused).Select(f => f.Id).Take(Batch).ToListAsync(ct).ConfigureAwait(false);
+        var due = await Due(db, now, unused).Select(f => f.Id).Take(BatchSize).ToListAsync(ct).ConfigureAwait(false);
         var deleted = 0;
         foreach (var id in due)
         {
@@ -70,17 +103,17 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
-        return deleted;
+        return (due.Count, deleted);
     }
 
     // Each node purges what it stored: only it has the content.
-    private async Task<(int Count, long Bytes)> PurgeAsync(CancellationToken ct)
+    private async Task<(int Taken, int Count, long Bytes)> PurgeBatchAsync(CancellationToken ct)
     {
         var before = time.GetUtcNow() - PurgeAfter;
         var node = settings.Node.Value;
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var due = await db.Files.Where(f => f.State == (short)FileState.Deleted && f.Node == node && f.DeletedAt < before)
-            .Select(f => new { f.Id, f.Sha256 }).Take(Batch).ToListAsync(ct).ConfigureAwait(false);
+            .Select(f => new { f.Id, f.Sha256 }).Take(BatchSize).ToListAsync(ct).ConfigureAwait(false);
         var count = 0;
         long bytes = 0;
         foreach (var file in due)
@@ -98,7 +131,7 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
-        return (count, bytes);
+        return (due.Count, count, bytes);
     }
 
     // Upload sessions that expired, and assembled files that lost their session.

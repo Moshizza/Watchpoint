@@ -58,14 +58,16 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
                 found = await CheckAsync(blob.Sha256, ct).ConfigureAwait(false);
             }
 
-            if (found == Found.Good || await RepairAsync(blob.Sha256, blob.Size, ct).ConfigureAwait(false))
+            var repair = found == Found.Good ? Repair.Done : await RepairAsync(blob.Sha256, blob.Size, ct).ConfigureAwait(false);
+            if (repair == Repair.Done)
             {
                 status.Missing.TryRemove(blob.Sha256, out _);
                 continue;
             }
 
-            // Absent is not damaged: reading says so, and the file works again when the blob is back.
-            if (found == Found.Absent)
+            // Absent is not damaged: reading says so, and the file works again when the blob is back. A good copy that could
+            // not be put in place is tried again next time.
+            if (found == Found.Absent || repair == Repair.NotPlaced)
             {
                 status.Missing[blob.Sha256] = true;
                 continue;
@@ -89,6 +91,13 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
         Absent,
     }
 
+    private enum Repair
+    {
+        Done,
+        NoCopy,
+        NotPlaced,
+    }
+
     // A blob that cannot be read was not found to be different: it counts as absent.
     private async Task<Found> CheckAsync(string sha256, CancellationToken ct)
     {
@@ -107,18 +116,18 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
                     : Found.Damaged;
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Found.Absent;
         }
     }
 
-    private async Task<bool> RepairAsync(string sha256, long size, CancellationToken ct)
+    private async Task<Repair> RepairAsync(string sha256, long size, CancellationToken ct)
     {
         var remote = await replicator.FetchMissingAsync(sha256, ct).ConfigureAwait(false);
         if (remote is null)
         {
-            return false;
+            return Repair.NoCopy;
         }
 
         await using (remote.ConfigureAwait(false))
@@ -126,18 +135,19 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
             var written = await blobs.WriteTempAsync(remote, size, null, ct).ConfigureAwait(false);
             if (!written.TryGetValue(out var temp, out _))
             {
-                return false;
+                return Repair.NoCopy;
             }
 
             using (temp)
             {
                 if (temp.Sha256 != sha256)
                 {
-                    return false;
+                    return Repair.NoCopy;
                 }
 
+                // Windows keeps a blob that is being read, here the damaged one: read what is there now.
                 blobs.Commit(temp);
-                return true;
+                return await CheckAsync(sha256, ct).ConfigureAwait(false) == Found.Good ? Repair.Done : Repair.NotPlaced;
             }
         }
     }
