@@ -12,6 +12,8 @@ namespace Watchpoint.Integration.Modbus.Tests;
 
 public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusConnector>, IAsyncDisposable
 {
+    protected override (string Device, string Property, object NewValue)? RefreshedChange => ("door-0001", "doorPosition.position", "open");
+
     private ModbusVendorSimulator? _simulator;
 
     protected override IVendorSimulator CreateSimulator()

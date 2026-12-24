@@ -74,6 +74,9 @@ public sealed class TestObservationSink : IObservationSink
     /// <summary>List of recorded inventory changes.</summary>
     public IReadOnlyList<InventorySnapshot> InventoryChanges => _inventoryChanges.ToArray();
 
+    /// <summary>Called before a property report is recorded, on the reporting thread: a test can hold the report there.</summary>
+    public Action<DeviceKey, string>? BeforeProperty { get; set; }
+
     /// <summary>Total flush count.</summary>
     public int FlushCount { get; private set; }
 
@@ -93,6 +96,8 @@ public sealed class TestObservationSink : IObservationSink
         {
             CallsAfterStopCount++;
         }
+
+        BeforeProperty?.Invoke(device, propertyPath);
         _properties.Enqueue(new RecordedProperty(device, propertyPath, value, quality, sourceTime, unit, causedByCommand));
     }
 

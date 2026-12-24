@@ -287,3 +287,4 @@ while the trace is off. It is the reference for the other connectors (T1.16g).
 | T1.17b | §11 | MODB-I-002 (end-to-end through the integration runtime) |
 | T1.16e | §10 | MODB-U-031, MODB-I-007 |
 | T4.05f | §tests (timeouts on the real clock) | MODB-U-032 |
+| T4.05g | §6 (a refresh and the regular poll overlap, INT §6.1) | INT-C-041 |
