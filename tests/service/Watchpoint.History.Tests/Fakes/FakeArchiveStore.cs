@@ -29,7 +29,7 @@ internal sealed class FakeArchiveStore : IHistoryArchiveStore
 
     public DateTimeOffset? LastProgress { get; set; }
 
-    public Task<IHistoryArchiveSession?> TryBeginArchiveAsync(CancellationToken ct) => Task.FromResult<IHistoryArchiveSession?>(new Session(this));
+    public Task<IHistoryArchiveSession?> TryBeginArchiveAsync(Guid node, CancellationToken ct) => Task.FromResult<IHistoryArchiveSession?>(new Session(this));
 
     private sealed class Session(FakeArchiveStore store) : IHistoryArchiveSession
     {
@@ -71,9 +71,9 @@ internal sealed class FakeArchiveStore : IHistoryArchiveStore
             }
         }
 
-        public Task RecordAsync(string table, DateOnly day, HistoryArchiveFile? file, long rows, CancellationToken ct)
+        public Task RecordAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, long rows, CancellationToken ct)
         {
-            Note(day, rows, file);
+            Note(day, rows, files);
             return Task.CompletedTask;
         }
 
@@ -90,23 +90,19 @@ internal sealed class FakeArchiveStore : IHistoryArchiveStore
             return Task.FromResult<IReadOnlyList<(string, DateOnly)>>([.. store.Waiting.Keys.Select(d => ("alarms", d))]);
         }
 
-        public Task RecordWaitingAsync(string table, DateOnly day, HistoryArchiveFile? file, CancellationToken ct)
+        public Task RecordWaitingAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, CancellationToken ct)
         {
-            Note(day, null, file);
+            Note(day, null, files);
             store.Waiting.Remove(day);
             return Task.CompletedTask;
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-        private void Note(DateOnly day, long? rows, HistoryArchiveFile? file)
+        private void Note(DateOnly day, long? rows, IReadOnlyList<HistoryArchiveFile> added)
         {
             var (known, files) = store.Notes.TryGetValue(day, out var note) ? note : (null, []);
-            if (file is not null)
-            {
-                files.Add(file);
-            }
-
+            files.AddRange(added);
             store.Notes[day] = (rows ?? known, files);
         }
     }

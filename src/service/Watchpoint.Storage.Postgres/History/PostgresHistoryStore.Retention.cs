@@ -10,6 +10,8 @@ internal sealed partial class PostgresHistoryStore
     /// <summary>How long a policy change waits for a table or for another node; the pass then fails and the caller retries it.</summary>
     private const string PolicyLockTimeout = "2s";
 
+    private const string RetentionLock = "hashtext('wp_history_retention')";
+
     private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
 
     private bool? _policyJobs;
@@ -28,26 +30,24 @@ internal sealed partial class PostgresHistoryStore
         return result;
     }
 
-    public async Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, bool archive, CancellationToken ct)
+    public async Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         var dropped = new Dictionary<string, int>(StringComparer.Ordinal);
-        if (!archive)
-        {
-            await EndArchiveAsync(connection, ct).ConfigureAwait(false);
-        }
+        await NoteArchiveAsync(connection, archive, ct).ConfigureAwait(false);
+        var elsewhere = !archive.Archives && !await EndArchiveAsync(connection, ct).ConfigureAwait(false);
 
         if (await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
         {
             foreach (var (table, retention) in retentionByTable)
             {
-                await ApplyRetentionPolicyAsync(connection, table, archive && _tables.Contains(table, StringComparer.Ordinal) ? null : Days(retention), ct).ConfigureAwait(false);
+                await ApplyRetentionPolicyAsync(connection, table, Days(retention), elsewhere, ct).ConfigureAwait(false);
 
                 // TimescaleDB drops chunks on its own background schedule, not synchronously with this call.
                 dropped[table] = 0;
             }
 
-            return new HistoryRetentionResult(dropped);
+            return new HistoryRetentionResult(dropped, elsewhere);
         }
 
         foreach (var table in _tables)
@@ -58,9 +58,9 @@ internal sealed partial class PostgresHistoryStore
             }
 
             await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, transaction, $"SELECT pg_advisory_xact_lock({RetentionLock})", ct).ConfigureAwait(false);
             var existing = await ExistingPartitionsAsync(connection, transaction, table, ct).ConfigureAwait(false);
-            var toDrop = archive ? [] : HistoryPartitionPlanner.PlanDrop(existing, now, retention);
+            var toDrop = elsewhere || await IsArchivedAsync(connection, transaction, ct).ConfigureAwait(false) ? [] : HistoryPartitionPlanner.PlanDrop(existing, now, retention);
             foreach (var partition in toDrop)
             {
                 await ExecuteAsync(connection, transaction, $"DROP TABLE IF EXISTS wp_history.{partition.Name}", ct).ConfigureAwait(false);
@@ -83,7 +83,7 @@ internal sealed partial class PostgresHistoryStore
             dropped[aggregate] = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        return new HistoryRetentionResult(dropped);
+        return new HistoryRetentionResult(dropped, elsewhere);
     }
 
     public async Task ApplyCompressionAsync(CancellationToken ct)
@@ -251,10 +251,21 @@ internal sealed partial class PostgresHistoryStore
     public async Task<IReadOnlyDictionary<string, long>> GetTableSizesAsync(CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var sizes = await IsTimescaleAsync(connection, ct).ConfigureAwait(false)
+            ? """
+              SELECT coalesce(
+                hypertable_size((SELECT format('%I.%I', materialization_hypertable_schema, materialization_hypertable_name)::regclass
+                                 FROM timescaledb_information.continuous_aggregates WHERE format('%I.%I', view_schema, view_name) = @name)),
+                hypertable_size((SELECT format('%I.%I', hypertable_schema, hypertable_name)::regclass
+                                 FROM timescaledb_information.hypertables WHERE format('%I.%I', hypertable_schema, hypertable_name) = @name)),
+                pg_total_relation_size(@name::regclass))
+              """
+            : "SELECT coalesce((SELECT sum(pg_total_relation_size(relid)) FROM pg_partition_tree(@name::regclass)), pg_total_relation_size(@name::regclass))";
         var result = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var table in _tables.Concat(_aggregateTables))
         {
-            await using var command = new NpgsqlCommand("SELECT pg_total_relation_size(@name)", connection);
+            // The rows are in the chunks or partitions, those of an aggregate in a table of its own: the relation itself is empty.
+            await using var command = new NpgsqlCommand(sizes, connection);
             command.Parameters.AddWithValue("name", $"wp_history.{table}");
             try
             {
@@ -376,11 +387,12 @@ internal sealed partial class PostgresHistoryStore
     /// Replaces the retention policy only when its limit changed: removing a policy stops its running job and erases its run statistics.
     /// The advisory lock serialises the nodes, which otherwise delete the same job at once. No limit: no policy, the archive drops.
     /// </summary>
-    private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int? days, CancellationToken ct)
+    private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int retentionDays, bool archived, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SELECT pg_advisory_xact_lock({RetentionLock})", ct).ConfigureAwait(false);
+        int? days = _tables.Contains(table, StringComparer.Ordinal) && (archived || await IsArchivedAsync(connection, transaction, ct).ConfigureAwait(false)) ? null : retentionDays;
         const string Unchanged = """
             SELECT (SELECT (config->>'drop_after')::interval FROM timescaledb_information.jobs
             WHERE hypertable_schema = 'wp_history' AND hypertable_name = @table AND proc_name = 'policy_retention')

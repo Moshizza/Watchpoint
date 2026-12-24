@@ -2846,6 +2846,7 @@
       "historyPassFailing": "This pass of the node has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
       "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
       "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
@@ -2951,7 +2952,8 @@
       "history": {
         "jobFailures": "Consecutive failures",
         "jobHoursSinceSuccess": "Hours since the last success",
-        "jobMissedRuns": "Missed runs"
+        "jobMissedRuns": "Missed runs",
+        "sizeBytes": "Size of the history"
       }
     },
     "ui": {

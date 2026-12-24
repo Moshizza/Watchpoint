@@ -9,6 +9,26 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<HistoryJobKind, Pass> _passes = [];
+    private bool _archivedElsewhere;
+    private long? _historyBytes;
+
+    /// <summary>Whether this node has no archive while another one has.</summary>
+    public void ArchivedElsewhere(bool value)
+    {
+        lock (_gate)
+        {
+            _archivedElsewhere = value;
+        }
+    }
+
+    /// <summary>The size of the history, which grows while the archive waits.</summary>
+    public void Size(long bytes)
+    {
+        lock (_gate)
+        {
+            _historyBytes = bytes;
+        }
+    }
 
     public void Succeeded(HistoryJobKind kind, TimeSpan late = default, int? days = null)
     {
@@ -44,7 +64,8 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
         var now = time.GetUtcNow();
         lock (_gate)
         {
-            return [.. _passes.Select(p => new HistoryJob(
+            IEnumerable<HistoryJob> elsewhere = _archivedElsewhere ? [new HistoryJob(HistoryJobKind.Archive, null, false, null, null, 0, null, null)] : [];
+            return [.. elsewhere, .. _passes.Select(p => new HistoryJob(
                 p.Key,
                 null,
                 true,
@@ -53,7 +74,8 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
                 p.Value.Failures,
                 p.Value.Error,
                 Late(p.Value, now),
-                p.Value.Days))];
+                p.Value.Days,
+                p.Key == HistoryJobKind.Archive ? _historyBytes : null))];
         }
     }
 

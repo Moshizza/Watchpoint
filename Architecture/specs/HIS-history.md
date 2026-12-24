@@ -411,6 +411,7 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 - A pass cut at any step is repeated by the next one, on any node. Rows that a file of the day holds already are not written again, so nothing is lost
   or doubled; that also covers a database restored from a backup.
 - **Recording never waits** for a file. **Late rows of a sealed day are not shown by queries**, neither before nor after the drop.
+- **A file that has its name but no note** (cut in between, or a restored database) gets its note with its hash from the next pass over that day.
 - Without TimescaleDB, rows of a month that had no partition when they came (the default partition) are not archived.
 - **Waiting rows** are archived by the next pass: those that a file holds already are thrown away, others get a further file. So an event log that is read
   again from its start brings no archived day back. An alarm or a command that changed after its day was archived is there twice, with another `seq`: the
@@ -418,9 +419,12 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 - **The folder has an identity** (`watchpoint-archive-id`) that the database knows. Without it, or with another one, nothing is written or dropped: a share that
   is not mounted looks like an empty folder. Move an archive with this file.
 - **A failure keeps the data.** It is retried with back-off (1 s to 60 s), logged (3221) and shown by a health item of the node (HLT §5), whose change raises
-  the system event: how many days wait, and since when nothing went on; two days are a warning. The database grows meanwhile: the disk item warns at
-  15 % free, but only for disks of a node. A database server of its own needs a watch of its own.
-- **Switched off again**: rows that wait for a day still in the database go back there, those of dropped days are deleted (they are past the limit), and
+  the system event: how many days wait, and since when nothing went on; two days are a warning. The database grows meanwhile: the item shows
+  the size of the history, and the disk item warns at 15 % free, but only for disks of a node (§13, operation).
+- **Nodes with different settings**: each node that archives notes itself in `archive_nodes`, renewed by every pass. While there is a note, no node drops rows of
+  the five tables or ends the archive; one without the setting has a health warning that says so, and looks again every hour. A node switched off removes its note
+  when it starts; one that does not come back is forgotten after 7 days, but not in the first day of the node that looks: all may have been off for long.
+- **Switched off on every node**: rows that wait for a day still in the database go back there, those of dropped days are deleted (they are past the limit), and
   retention drops as before. The files stay; Watchpoint never deletes or reads back an archive.
 
 **Personal data.** A day is archived only after its purge (§12); a table whose limit is shorter than the personal one is purged when its archive is due, and
@@ -536,7 +540,10 @@ Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query
 
 Metrics: `watchpoint.history.written` (counter by table), `watchpoint.history.lag` (gauge seconds by
 consumer), `watchpoint.history.batch.duration` (histogram by consumer), `watchpoint.history.size` (gauge bytes
-by table; T5.01). The error text of a database failure is never logged (it can carry row values): only its type.
+by table, with its chunks or partitions; T5.01). The error text of a database failure is never logged (it can carry row values): only its type.
+
+**Operation**: Watchpoint sees the disks of its nodes, not those of a database server of its own. Whoever runs that server watches its disks; the archive item
+shows the size of the history, which grows while an archive waits.
 
 ## 14. Tests
 

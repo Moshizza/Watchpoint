@@ -27,13 +27,14 @@ public static class HistoryModule
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration root.</param>
+    /// <param name="nodeId">The id of this node.</param>
     /// <returns><paramref name="services"/>.</returns>
     /// <exception cref="InvalidOperationException">A setting is out of range.</exception>
-    public static IServiceCollection AddWatchpointHistory(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddWatchpointHistory(this IServiceCollection services, IConfiguration configuration, Guid nodeId)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
-        return services.AddHistory(ReadSettings(configuration));
+        return services.AddHistory(ReadSettings(configuration) with { NodeId = nodeId });
     }
 
     internal static IServiceCollection AddHistory(this IServiceCollection services, HistorySettings settings)

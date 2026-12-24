@@ -22,7 +22,7 @@ public enum HistoryJobKind
 /// <summary>The run statistics of one history job (spec HLT §5): a TimescaleDB policy job, or a pass the node runs itself.</summary>
 /// <param name="Kind">What the job does.</param>
 /// <param name="Table">The table or aggregate of a policy job; null for a pass of the node.</param>
-/// <param name="Scheduled">False when the job was switched off.</param>
+/// <param name="Scheduled">False when the job was switched off, or when this node has no archive while another node has one.</param>
 /// <param name="Interval">The job's own schedule; null for a pass that runs only until it succeeds.</param>
 /// <param name="SinceSuccess">
 /// The time since the last successful run, or since the first failure of a job that never succeeded; null when there is neither.
@@ -35,6 +35,7 @@ public enum HistoryJobKind
 /// <param name="ConsecutiveFailures">The runs that failed since the last success.</param>
 /// <param name="Error">The code of the last failure (SQLSTATE or exception type), never its message; null when none or not readable.</param>
 /// <param name="WaitingDays">The days of history that wait for the archive; null for other jobs.</param>
+/// <param name="HistoryBytes">The size of the whole history in the database, with the archive; null for other jobs.</param>
 public sealed record HistoryJob(
     HistoryJobKind Kind,
     string? Table,
@@ -44,4 +45,5 @@ public sealed record HistoryJob(
     int ConsecutiveFailures,
     string? Error,
     TimeSpan? Late,
-    int? WaitingDays = null);
+    int? WaitingDays = null,
+    long? HistoryBytes = null);

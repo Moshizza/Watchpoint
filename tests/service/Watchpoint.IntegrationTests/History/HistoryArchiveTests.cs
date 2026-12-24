@@ -33,6 +33,9 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
 
     private static readonly string[] _tables = ["events", "alarms", "alarm_timeline", "commands", "property_changes"];
 
+    private static readonly HistoryArchiveUse _on = new(Guid.NewGuid(), true, null);
+    private static readonly HistoryArchiveUse _off = _on with { Archives = false };
+
     private readonly List<IAsyncDisposable> _owned = [];
     private readonly ParquetArchiveFormat _format = new();
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("wp-archive-");
@@ -48,7 +51,7 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
     /// <summary>A day that is past every default limit, with its month without TimescaleDB.</summary>
     private static DateTimeOffset Old => Today.AddDays(-1200);
 
-    private HistorySettings Settings => new() { ArchivePath = _folder.FullName, PrivacyRestMax = TimeSpan.Zero, ArchiveBatchSize = 3 };
+    private HistorySettings Settings => new() { NodeId = _on.Node, ArchivePath = _folder.FullName, PrivacyRestMax = TimeSpan.Zero, ArchiveBatchSize = 3 };
 
     public async ValueTask DisposeAsync()
     {
@@ -71,11 +74,11 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         await SeedAsync(Today.AddDays(-2).AddHours(9));
         if (timescale)
         {
-            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), archive: false, Ct);
+            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
             (await PoliciesAsync()).ShouldBe(5);
         }
 
-        await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), archive: true, Ct);
+        await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _on, Ct);
         if (timescale)
         {
             (await PoliciesAsync()).ShouldBe(0, "the database would drop rows by itself");
@@ -147,6 +150,8 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
                 (await ArchivedIdsAsync(table, at)).Order().ShouldBe(ids[table].Order(), $"{table} after a cut at step {step}, {cut.Where}");
             }
 
+            await AssertFilesNotedAsync($"after a cut at step {step}, {cut.Where}");
+
             if (done)
             {
                 cut.Where.ShouldBeNull();
@@ -200,12 +205,12 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         await AssertNothingWaitsAsync();
 
         // One node at a time.
-        await using (await _store.Archive.TryBeginArchiveAsync(Ct))
+        await using (await _store.Archive.TryBeginArchiveAsync(_on.Node, Ct))
         {
-            (await _store.Archive.TryBeginArchiveAsync(Ct)).ShouldBeNull();
+            (await _store.Archive.TryBeginArchiveAsync(_on.Node, Ct)).ShouldBeNull();
         }
 
-        await using (var again = await _store.Archive.TryBeginArchiveAsync(Ct))
+        await using (var again = await _store.Archive.TryBeginArchiveAsync(_on.Node, Ct))
         {
             again.ShouldNotBeNull();
         }
@@ -271,7 +276,7 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         var at = Old.AddHours(9);
         await SeedAsync(at);
         await PurgeAsync();
-        await using (var session = (await _store.Archive.TryBeginArchiveAsync(Ct))!)
+        await using (var session = (await _store.Archive.TryBeginArchiveAsync(_on.Node, Ct))!)
         {
             foreach (var part in (await session.PlanAsync(Retention(), TimeProvider.System.GetUtcNow(), Ct)).Parts)
             {
@@ -285,7 +290,7 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         (await CountsAsync(old: true))[0].ShouldBe(5);
         if (timescale)
         {
-            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), archive: false, Ct);
+            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
             (await CountsAsync(old: true))[0].ShouldBe(6);
             (await PoliciesAsync()).ShouldBe(5);
             (await ScalarAsync<long>("SELECT count(*) FROM wp_history.late_days WHERE table_name = 'events'")).ShouldBeGreaterThan(0, "the row has a name");
@@ -294,14 +299,101 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         {
             // Longer limits: the partitions stay, so that the row can be seen.
             var longer = Retention().ToDictionary(r => r.Key, _ => TimeSpan.FromDays(3650));
-            await _store.ApplyRetentionAsync(longer, TimeProvider.System.GetUtcNow(), archive: false, Ct);
+            await _store.ApplyRetentionAsync(longer, TimeProvider.System.GetUtcNow(), _off, Ct);
             (await CountsAsync(old: true))[0].ShouldBe(6);
-            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), archive: false, Ct);
+            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
             (await CountsAsync(old: true))[0].ShouldBe(0);
         }
 
         await AssertNothingWaitsAsync();
         (await ScalarAsync<long>("SELECT count(*) FROM wp_history.archived_days")).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HIS_I_041_A_node_without_an_archive_drops_nothing_while_another_node_archives(bool timescale)
+    {
+        await StartAsync(timescale);
+        var at = Old.AddHours(9);
+        await SeedAsync(at);
+        await PurgeAsync();
+        await using (var session = (await _store.Archive.TryBeginArchiveAsync(_on.Node, Ct))!)
+        {
+            foreach (var part in (await session.PlanAsync(Retention(), TimeProvider.System.GetUtcNow(), Ct)).Parts)
+            {
+                (await session.SealAsync(part, Ct)).ShouldBeTrue();
+            }
+        }
+
+        await _store.WriteEventsAsync([Event(at.AddMinutes(30))], Ct);
+        var other = new HistoryArchiveUse(Guid.NewGuid(), false, TimeSpan.FromDays(7));
+        await KeepsAsync(other);
+
+        // All nodes were off for long, and this one is back first.
+        await ExecuteAsync("UPDATE wp_history.archive_nodes SET seen_at = now() - INTERVAL '8 days'");
+        await KeepsAsync(other with { Keep = null });
+        await ExecuteAsync("UPDATE wp_history.archive_nodes SET seen_at = now() - INTERVAL '6 days'");
+        await KeepsAsync(other);
+
+        // The other archives again, as if nothing had happened.
+        (await Archiver().TickAsync(Ct)).ShouldBeTrue();
+        (await ArchivedIdsAsync("events", at)).Count.ShouldBe(5);
+        (await Archiver().TickAsync(Ct)).ShouldBeTrue();
+        (await ArchivedIdsAsync("events", at)).Count.ShouldBe(6);
+
+        // Switched off there too: at once. A node that never came back: after the time.
+        (await ApplyAsync(_off)).ShouldBeFalse();
+        await AssertDropsAsync();
+        (await ApplyAsync(_on)).ShouldBeFalse();
+        await KeepsPoliciesAsync();
+        await ExecuteAsync("UPDATE wp_history.archive_nodes SET seen_at = now() - INTERVAL '8 days'");
+        (await ApplyAsync(other)).ShouldBeFalse();
+        await AssertDropsAsync();
+
+        async Task KeepsAsync(HistoryArchiveUse use)
+        {
+            (await ApplyAsync(use)).ShouldBeTrue();
+            (await CountsAsync(old: true)).ShouldBe([5, 5, 5, 5, 5]);
+            (await ScalarAsync<long>("SELECT count(*) FROM wp_history.waiting_events")).ShouldBe(1);
+            (await ScalarAsync<long>("SELECT count(*) FROM wp_history.archived_days")).ShouldBeGreaterThan(0);
+            await KeepsPoliciesAsync();
+        }
+
+        async Task KeepsPoliciesAsync()
+        {
+            if (timescale)
+            {
+                (await PoliciesAsync()).ShouldBe(0, "the database would drop rows by itself");
+            }
+        }
+
+        async Task AssertDropsAsync()
+        {
+            (await ScalarAsync<long>("SELECT count(*) FROM wp_history.archive_nodes")).ShouldBe(0);
+            if (timescale)
+            {
+                (await PoliciesAsync()).ShouldBe(5);
+            }
+            else
+            {
+                await _store.EnsureSchemaAsync(at.AddDays(-400), Ct);
+                await ApplyAsync(other);
+                (await ListAsync("SELECT relname::text FROM pg_class WHERE relname ~ '^events_p[0-9]{6}$'", r => r.GetString(0)))
+                    .ShouldAllBe(p => string.CompareOrdinal(p, "events_p" + Today.AddDays(-400).ToString("yyyyMM", CultureInfo.InvariantCulture)) >= 0);
+            }
+        }
+
+        async Task<bool> ApplyAsync(HistoryArchiveUse use) => (await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), use, Ct)).ArchivedElsewhere;
+    }
+
+    [Fact]
+    public async Task HIS_I_042_The_size_of_the_history_counts_the_partitions()
+    {
+        await StartAsync(timescale: false);
+        var before = await _store.GetTableSizesAsync(Ct);
+        await _store.WriteEventsAsync([.. Enumerable.Range(0, 3000).Select(i => Event(Today.AddSeconds(i)))], Ct);
+        (await _store.GetTableSizesAsync(Ct))["events"].ShouldBeGreaterThan(before["events"] + 500_000);
     }
 
     private static IReadOnlyDictionary<string, TimeSpan> Retention() => HistoryRetentionSettings.Default.ToTableRetention();
@@ -408,6 +500,20 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         }
 
         return ids;
+    }
+
+    /// <summary>Every file has a note, with the hash of what is on the disk.</summary>
+    private async Task AssertFilesNotedAsync(string when)
+    {
+        var notes = await ListAsync("SELECT path, sha256 FROM wp_history.archived_files ORDER BY path", r => (r.GetString(0), r.GetString(1)));
+        var files = new List<(string, string)>();
+        foreach (var path in Directory.EnumerateFiles(_folder.FullName, "*.parquet", SearchOption.AllDirectories))
+        {
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(path, Ct)));
+            files.Add((Path.GetRelativePath(_folder.FullName, path).Replace('\\', '/'), hash));
+        }
+
+        notes.Order().ShouldBe(files.Order(), when);
     }
 
     private string FileOf(string table, DateTimeOffset at, string number) =>

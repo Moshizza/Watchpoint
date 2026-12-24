@@ -59,7 +59,7 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) =>
         (await configuration.GetRetentionAsync(ct).ConfigureAwait(false)).Days;
 
-    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, bool archive, CancellationToken ct) =>
+    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct) =>
         Inner.ApplyRetentionAsync(retentionByTable, now, archive, ct);
 
     public Task ApplyCompressionAsync(CancellationToken ct) => Inner.ApplyCompressionAsync(ct);

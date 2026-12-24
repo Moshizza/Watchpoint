@@ -128,10 +128,10 @@ public interface IHistoryStore
     /// <param name="retentionByTable">How long to keep rows, by table name (<c>events</c>, <c>alarms</c>, <c>alarm_timeline</c>, <c>commands</c>,
     /// <c>property_changes</c>, and the <see cref="HistoryAggregates"/> table names).</param>
     /// <param name="now">The current time.</param>
-    /// <param name="archive">Whether an archive takes the rows: then only the aggregates are dropped here, the tables by <see cref="Archive"/>.</param>
+    /// <param name="archive">Whether this node archives. While any node does, only the aggregates are dropped here, the tables by <see cref="Archive"/>.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>How many chunks or partitions were dropped, by table.</returns>
-    Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, bool archive, CancellationToken ct);
+    /// <returns>How many chunks or partitions were dropped, by table, and whether only another node archives.</returns>
+    Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct);
 
     /// <summary>Enables native compression and its policy on every history table (spec HIS §9); a no-op without TimescaleDB. Throws when a table is busy: the caller retries.</summary>
     /// <param name="ct">Cancellation.</param>

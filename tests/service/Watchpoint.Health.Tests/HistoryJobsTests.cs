@@ -165,6 +165,19 @@ public sealed class HistoryJobsTests
         }
     }
 
+    [Fact]
+    public async Task HLT_U_090_a_node_without_an_archive_warns_while_another_has_one_and_the_archive_shows_the_size_of_the_history()
+    {
+        _source.Sample = new(true, []);
+        _source.Node = [new(HistoryJobGroup.Archive, null, true, _day, null, 0, null, null, 0, 5_000_000_000)];
+        (await RunAsync(0, 120))[$"history.{_node.Id:N}.archive"].Metrics.Single(m => m.Name == HealthMetrics.HistorySize).Value.ShouldBe(5_000_000_000m);
+
+        _source.Node = [new(HistoryJobGroup.Archive, null, false, null, null, 0, null, null)];
+        var item = (await RunAsync(240, 360, 480))[$"history.{_node.Id:N}.archive"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldEndWith("historyArchiveNotHere");
+    }
+
     private sealed class Source : IHistoryJobsHealthSource
     {
         public HistoryJobsSample Sample { get; set; } = new(false, []);

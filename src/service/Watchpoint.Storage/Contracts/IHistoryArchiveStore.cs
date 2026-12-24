@@ -1,5 +1,14 @@
 namespace Watchpoint.Storage.Contracts;
 
+/// <summary>
+/// Whether a node has an archive (spec HIS §11). While any node has one, no node drops rows of the archived tables: the settings of the
+/// nodes can differ, and the rows would go without a file.
+/// </summary>
+/// <param name="Node">The node.</param>
+/// <param name="Archives">Whether it is set to archive.</param>
+/// <param name="Keep">How long another node that was not seen since still counts as archiving; null for as long as it is noted.</param>
+public sealed record HistoryArchiveUse(Guid Node, bool Archives, TimeSpan? Keep);
+
 /// <summary>A stretch of whole UTC days of one history table that is past its limit and dropped at once (spec HIS §11).</summary>
 /// <param name="Table">The table.</param>
 /// <param name="From">The first day.</param>
@@ -75,10 +84,11 @@ public interface IHistoryArchiveStore
     /// <summary>The archived tables.</summary>
     IReadOnlyList<HistoryArchiveTable> Tables { get; }
 
-    /// <summary>Begins an archive pass. One node at a time can.</summary>
+    /// <summary>Notes that a node archives, and begins an archive pass. One node at a time can.</summary>
+    /// <param name="node">The node.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The session, or null while another node archives.</returns>
-    Task<IHistoryArchiveSession?> TryBeginArchiveAsync(CancellationToken ct);
+    Task<IHistoryArchiveSession?> TryBeginArchiveAsync(Guid node, CancellationToken ct);
 }
 
 /// <summary>An archive pass in progress; disposing it lets another node archive. It is used by one caller at a time.</summary>
@@ -135,11 +145,11 @@ public interface IHistoryArchiveSession : IAsyncDisposable
     /// <summary>Notes that all rows of a day in the history are in files.</summary>
     /// <param name="table">The table.</param>
     /// <param name="day">The day.</param>
-    /// <param name="file">The file written now; null when earlier files already held every row.</param>
+    /// <param name="files">The files that are not noted yet: the one written now, and those of a pass that was cut before its note.</param>
     /// <param name="rows">The number of rows of the day in the history.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    Task RecordAsync(string table, DateOnly day, HistoryArchiveFile? file, long rows, CancellationToken ct);
+    Task RecordAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, long rows, CancellationToken ct);
 
     /// <summary>
     /// Drops a part in one transaction, if every day still has the rows that were noted. Waits for a lock 2 s at most.
@@ -160,8 +170,8 @@ public interface IHistoryArchiveSession : IAsyncDisposable
     /// <summary>Notes that the prepared waiting rows of a day are in files, and removes them. Rows that changed meanwhile stay.</summary>
     /// <param name="table">The table.</param>
     /// <param name="day">The day.</param>
-    /// <param name="file">The file written now; null when earlier files already held every row.</param>
+    /// <param name="files">The files that are not noted yet, as for <see cref="RecordAsync"/>.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    Task RecordWaitingAsync(string table, DateOnly day, HistoryArchiveFile? file, CancellationToken ct);
+    Task RecordWaitingAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, CancellationToken ct);
 }

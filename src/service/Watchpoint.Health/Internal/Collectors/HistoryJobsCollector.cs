@@ -98,6 +98,12 @@ internal sealed class HistoryPassCollector(HealthNode node, IHistoryJobsHealthSo
             HistoryJobGroup.Archive => ("archive", Texts.Item("historyArchiveNode", ("node", node.Name))),
             _ => ("aggregates", Texts.Item("historyAggregatesNode", ("node", node.Name))),
         };
+        if (!pass.Scheduled)
+        {
+            return new HealthReading(
+                $"history.{node.Id:N}.{name}", Category, label, [], HealthStatus.Warning, Texts.Says("historyArchiveNotHere"), "health.history");
+        }
+
         var lateDays = pass.Late is { } late ? (int)late.TotalDays : 0;
         var message = pass is { WaitingDays: > 0 and var waiting } && (pass.ConsecutiveFailures > 0 || lateDays > 0)
             ? pass.ConsecutiveFailures > 0
@@ -131,6 +137,11 @@ internal static class HistoryMetricsOf
         if (worst?.SinceSuccess is { } since)
         {
             metrics.Add(new MetricReading(HistoryJobHoursSinceSuccess, Math.Round((decimal)since.TotalHours, 1), "h"));
+        }
+
+        if (worst?.HistoryBytes is { } bytes)
+        {
+            metrics.Add(new MetricReading(HistorySize, bytes, "B"));
         }
 
         return metrics;

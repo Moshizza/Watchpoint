@@ -21,6 +21,7 @@ internal sealed class HistoryArchiver
     private readonly ILogger<HistoryArchiver> _logger;
     private readonly ArchiveFolder _folder;
     private readonly DateTimeOffset _started;
+    private DateTimeOffset? _measured;
 
     public HistoryArchiver(IHistoryStore store, HistorySettings settings, TimeProvider time, HistoryPassLog passes, ILogger<HistoryArchiver> logger)
         : this(store, settings, time, passes, logger, new ParquetArchiveFormat())
@@ -93,7 +94,14 @@ internal sealed class HistoryArchiver
     /// <returns>What is left: the days that wait for the privacy purge.</returns>
     private async Task<(TimeSpan Late, int Days)> ArchiveAsync(CancellationToken ct)
     {
-        var session = await _store.Archive.TryBeginArchiveAsync(ct).ConfigureAwait(false);
+        if (_measured is null || _time.GetUtcNow() - _measured >= _settings.ArchiveInterval)
+        {
+            // On every node: a pass that fails is repeated by the minute, but the size is read once an interval.
+            _passes.Size((await _store.GetTableSizesAsync(ct).ConfigureAwait(false)).Values.Sum());
+            _measured = _time.GetUtcNow();
+        }
+
+        var session = await _store.Archive.TryBeginArchiveAsync(_settings.NodeId, ct).ConfigureAwait(false);
         if (session is null)
         {
             // Another node archives, and reports it.
@@ -211,6 +219,13 @@ internal sealed class HistoryArchiver
 
         var source = _store.Archive.Tables.Single(t => string.Equals(t.Table, table, StringComparison.Ordinal));
         var known = await _folder.KnownAsync(source, day, ct).ConfigureAwait(false);
+        var files = new List<HistoryArchiveFile>();
+        foreach (var (number, _) in _folder.Files(table, day).Where(f => !noted.Files.Any(n => n.Number == f.Number)).OrderBy(f => f.Number))
+        {
+            // Of a pass that was cut before its note, or of before the database was restored: without a hash nobody could prove later that it is whole.
+            files.Add(await _folder.DescribeAsync(source, day, number, ct).ConfigureAwait(false));
+        }
+
         var read = new Counter();
         var rows = Unknown(session.ReadAsync(table, day, expected is null, _settings.ArchiveBatchSize, ct), source, known, read, ct).GetAsyncEnumerator(ct);
         HistoryArchiveFile? file = null;
@@ -222,16 +237,17 @@ internal sealed class HistoryArchiver
                     _folder.Files(table, day).Select(f => f.Number).DefaultIfEmpty().Max(),
                     noted.Files.Select(f => f.Number).DefaultIfEmpty().Max());
                 file = await _folder.WriteAsync(source, day, number, Rest(rows), ct).ConfigureAwait(false);
+                files.Add(file);
             }
         }
 
         if (expected is null)
         {
-            await session.RecordWaitingAsync(table, day, file, ct).ConfigureAwait(false);
+            await session.RecordWaitingAsync(table, day, files, ct).ConfigureAwait(false);
         }
         else if (read.Rows == expected)
         {
-            await session.RecordAsync(table, day, file, read.Rows, ct).ConfigureAwait(false);
+            await session.RecordAsync(table, day, files, read.Rows, ct).ConfigureAwait(false);
         }
         else
         {

@@ -48,6 +48,12 @@ public sealed record HistorySettings
     /// <summary>Gets how often the archive looks for rows past their limit; shortened in tests.</summary>
     public TimeSpan ArchiveInterval { get; init; } = TimeSpan.FromHours(1);
 
+    /// <summary>Gets how long a node without an archive waits for another one that archived and is not seen any more, before retention drops rows again.</summary>
+    public TimeSpan ArchiveKeep { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>Gets the id of this node.</summary>
+    public Guid NodeId { get; init; }
+
     /// <summary>Gets the number of rows the archive reads and writes at once.</summary>
     public int ArchiveBatchSize { get; init; } = 20_000;
 

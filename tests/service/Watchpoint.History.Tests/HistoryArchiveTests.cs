@@ -181,8 +181,15 @@ public sealed class HistoryArchiveTests : IDisposable
         Store.Target = null;
         Store.Days[Old] = [(known, 6, "a2"), (Guid.NewGuid(), 9, "d")];
         (await Archiver().TickAsync(Ct)).ShouldBeTrue();
-        Store.Notes[Old].Files.ShouldHaveSingleItem().Number.ShouldBe(3);
-        Store.Notes[Old].Files[0].Rows.ShouldBe(1);
+        Store.Notes[Old].Files.Select(f => (f.Number, f.Rows)).ShouldBe([(1, 2), (2, 2), (3, 1)], "the files that were there are noted again");
+        await AssertNotedAsync();
+
+        // Cut between the name of a file and its note: no new file, and the one that is there gets its note.
+        Store.Notes[Old] = (null, [.. Store.Notes[Old].Files.Take(2)]);
+        Store.Days[Old] = [(known, 6, "a2")];
+        (await Archiver().TickAsync(Ct)).ShouldBeTrue();
+        Files().Count.ShouldBe(3);
+        await AssertNotedAsync();
 
         // The files were moved away: their numbers are not used again.
         foreach (var file in Files())
@@ -193,6 +200,17 @@ public sealed class HistoryArchiveTests : IDisposable
         Store.Waiting[Old] = [(known, 6, "a2")];
         (await Archiver().TickAsync(Ct)).ShouldBeTrue();
         Path.GetFileName(Files().ShouldHaveSingleItem()).ShouldEndWith(".4.parquet");
+
+        async Task AssertNotedAsync()
+        {
+            Store.Notes[Old].Files.Count.ShouldBe(Files().Count);
+            foreach (var file in Store.Notes[Old].Files)
+            {
+                var bytes = await File.ReadAllBytesAsync(Path.Combine(_root.FullName, file.Path), Ct);
+                file.Bytes.ShouldBe(bytes.Length);
+                file.Sha256.ShouldBe(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+            }
+        }
     }
 
     [Fact]
@@ -230,6 +248,47 @@ public sealed class HistoryArchiveTests : IDisposable
         else
         {
             sooner.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task HIS_U_069_A_node_without_an_archive_says_so_while_another_has_one_and_forgets_nobody_in_its_first_day()
+    {
+        var elsewhere = true;
+        _h.Store.RetentionResult = (_, _) => new HistoryRetentionResult(new Dictionary<string, int>(StringComparer.Ordinal), elsewhere);
+        var settings = _h.Settings with { ArchivePath = null, NodeId = Guid.NewGuid() };
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var loop = new RetentionManager(_h.Store, settings, _h.Time, _h.Metrics, _loggers.CreateLogger<RetentionManager>(), null, _passes).RunAsync(stop.Token);
+
+        await PassesAsync(1);
+        _h.Store.ArchiveUses[0].ShouldBe(new HistoryArchiveUse(settings.NodeId, false, null));
+        _passes.Snapshot().Single(p => p.Kind == HistoryJobKind.Archive).Scheduled.ShouldBeFalse();
+
+        // It looks again by the hour, not by the day.
+        for (var pass = 2; pass <= 25; pass++)
+        {
+            _h.Time.Advance(settings.ArchiveInterval);
+            await PassesAsync(pass);
+        }
+
+        _h.Store.ArchiveUses[^2].Keep.ShouldBeNull();
+        _h.Store.ArchiveUses[^1].Keep.ShouldBe(TimeSpan.FromDays(7));
+        elsewhere = false;
+        _h.Time.Advance(settings.ArchiveInterval);
+        await PassesAsync(26);
+        await stop.CancelAsync();
+        await loop;
+        _passes.Snapshot().ShouldNotContain(p => p.Kind == HistoryJobKind.Archive);
+
+        async Task PassesAsync(int count)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while ((_h.Store.ArchiveUses.Count < count || !_passes.Snapshot().Any(p => p.Kind == HistoryJobKind.Retention)) && clock.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                await Task.Yield();
+            }
+
+            _h.Store.ArchiveUses.Count.ShouldBe(count);
         }
     }
 

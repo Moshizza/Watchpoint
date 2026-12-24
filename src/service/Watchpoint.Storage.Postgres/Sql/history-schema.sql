@@ -198,6 +198,12 @@ CREATE TABLE IF NOT EXISTS wp_history.archive_target (
   id       uuid    NOT NULL
 );
 
+-- The nodes that are set to archive. While there is one, no node drops rows without a file.
+CREATE TABLE IF NOT EXISTS wp_history.archive_nodes (
+  node    uuid        PRIMARY KEY,
+  seen_at timestamptz NOT NULL
+);
+
 -- archive_state: 0 as written, 1 being cleaned of personal data, 2 ready for the archive.
 CREATE TABLE IF NOT EXISTS wp_history.waiting_events (LIKE wp_history.events INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (id, time));
 CREATE TABLE IF NOT EXISTS wp_history.waiting_alarms (LIKE wp_history.alarms INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (id, time));

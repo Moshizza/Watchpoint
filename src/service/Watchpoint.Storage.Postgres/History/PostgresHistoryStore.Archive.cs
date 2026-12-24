@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Npgsql;
+using NpgsqlTypes;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Storage.Postgres.History;
@@ -97,11 +98,12 @@ internal sealed partial class PostgresHistoryStore
 
     IReadOnlyList<HistoryArchiveTable> IHistoryArchiveStore.Tables => [.. _tables.Select(t => _archive[t].Table)];
 
-    public async Task<IHistoryArchiveSession?> TryBeginArchiveAsync(CancellationToken ct)
+    public async Task<IHistoryArchiveSession?> TryBeginArchiveAsync(Guid node, CancellationToken ct)
     {
         var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
+            await NoteArchiveAsync(connection, new HistoryArchiveUse(node, true, null), ct).ConfigureAwait(false);
             await using var command = new NpgsqlCommand($"SELECT pg_try_advisory_lock({ArchiveLock})", connection);
             if ((bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!)
             {
@@ -116,6 +118,37 @@ internal sealed partial class PostgresHistoryStore
 
         await connection.DisposeAsync().ConfigureAwait(false);
         return null;
+    }
+
+    /// <summary>
+    /// Notes whether this node archives, and forgets the nodes that were not seen for long. It waits for the lock of the retention, so
+    /// that no node is still dropping rows when the note is made.
+    /// </summary>
+    private static async Task NoteArchiveAsync(NpgsqlConnection connection, HistoryArchiveUse use, CancellationToken ct)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SELECT pg_advisory_xact_lock({RetentionLock})", ct).ConfigureAwait(false);
+        await using (var command = new NpgsqlCommand(
+            use.Archives
+                ? "INSERT INTO wp_history.archive_nodes (node, seen_at) VALUES (@node, now()) ON CONFLICT (node) DO UPDATE SET seen_at = now()"
+                : "DELETE FROM wp_history.archive_nodes WHERE node = @node OR seen_at < now() - @keep",
+            connection,
+            transaction))
+        {
+            command.Parameters.AddWithValue("node", use.Node);
+            command.Parameters.Add(new NpgsqlParameter("keep", NpgsqlDbType.Interval) { Value = (object?)use.Keep ?? DBNull.Value });
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether any node archives. The caller holds the lock of the retention, so the answer stays true until its transaction ends.</summary>
+    private static async Task<bool> IsArchivedAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM wp_history.archive_nodes)", connection, transaction);
+        return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
     private static string DayOf(string rows) => $"({rows}.time AT TIME ZONE 'UTC')::date";
@@ -151,31 +184,38 @@ internal sealed partial class PostgresHistoryStore
     private static bool IsPurged(string table) => _purgeTables.Any(t => string.Equals(t.Name, table, StringComparison.Ordinal));
 
     /// <summary>
-    /// Undoes what an archive that was switched off left behind: sealed days that are still in the history get their waiting rows back,
+    /// Undoes what an archive that was switched off on every node left behind: sealed days that are still in the history get their waiting rows back,
     /// the other waiting rows are past their limit.
     /// </summary>
-    private static async Task EndArchiveAsync(NpgsqlConnection connection, CancellationToken ct)
+    /// <returns><see langword="false"/> while another node archives.</returns>
+    private static async Task<bool> EndArchiveAsync(NpgsqlConnection connection, CancellationToken ct)
     {
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SELECT pg_advisory_xact_lock({RetentionLock})", ct).ConfigureAwait(false);
+        if (await IsArchivedAsync(connection, transaction, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
         var some = string.Join(" OR ", _tables.Select(t => $"EXISTS (SELECT 1 FROM wp_history.waiting_{t})"));
-        await using (var any = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM wp_history.archived_days WHERE dropped_at IS NULL) OR {some}", connection))
+        await using (var any = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM wp_history.archived_days WHERE dropped_at IS NULL) OR {some}", connection, transaction))
         {
             if (!(bool)(await any.ExecuteScalarAsync(ct).ConfigureAwait(false))!)
             {
-                return;
+                return true;
             }
         }
 
-        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var turn = new NpgsqlCommand($"SELECT pg_try_advisory_xact_lock({ArchiveLock})", connection, transaction))
         {
             if (!(bool)(await turn.ExecuteScalarAsync(ct).ConfigureAwait(false))!)
             {
-                // Another node still archives.
-                return;
+                // A pass that began before its node was forgotten goes on.
+                return false;
             }
         }
 
-        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, $"SELECT pg_advisory_xact_lock({SealLock})", ct).ConfigureAwait(false);
         foreach (var table in _tables)
         {
@@ -193,6 +233,7 @@ internal sealed partial class PostgresHistoryStore
 
         await ExecuteAsync(connection, transaction, "DELETE FROM wp_history.archived_days WHERE dropped_at IS NULL", ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>How a table is archived.</summary>
@@ -336,10 +377,10 @@ internal sealed partial class PostgresHistoryStore
             }
         }
 
-        public async Task RecordAsync(string table, DateOnly day, HistoryArchiveFile? file, long rows, CancellationToken ct)
+        public async Task RecordAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, long rows, CancellationToken ct)
         {
             await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await AddFileAsync(table, day, file, ct).ConfigureAwait(false);
+            await AddFilesAsync(table, day, files, ct).ConfigureAwait(false);
             await using (var command = DayCommand("UPDATE wp_history.archived_days SET rows = @rows WHERE table_name = @table AND day = @day", table, day))
             {
                 command.Parameters.AddWithValue("rows", rows);
@@ -429,10 +470,10 @@ internal sealed partial class PostgresHistoryStore
             return days;
         }
 
-        public async Task RecordWaitingAsync(string table, DateOnly day, HistoryArchiveFile? file, CancellationToken ct)
+        public async Task RecordWaitingAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, CancellationToken ct)
         {
             await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await AddFileAsync(table, day, file, ct).ConfigureAwait(false);
+            await AddFilesAsync(table, day, files, ct).ConfigureAwait(false);
             await using (var command = PartCommand(
                 $"DELETE FROM wp_history.waiting_{_archive[table].Name} t WHERE t.time >= @from AND t.time < @to AND t.archive_state = 2",
                 new HistoryArchivePart(table, day, day.AddDays(1))))
@@ -561,13 +602,16 @@ internal sealed partial class PostgresHistoryStore
             return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
         }
 
-        private async Task AddFileAsync(string table, DateOnly day, HistoryArchiveFile? file, CancellationToken ct)
+        private async Task AddFilesAsync(string table, DateOnly day, IReadOnlyList<HistoryArchiveFile> files, CancellationToken ct)
         {
-            if (file is null)
+            foreach (var file in files)
             {
-                return;
+                await AddFileAsync(table, day, file, ct).ConfigureAwait(false);
             }
+        }
 
+        private async Task AddFileAsync(string table, DateOnly day, HistoryArchiveFile file, CancellationToken ct)
+        {
             await using var command = DayCommand(
                 """
                 INSERT INTO wp_history.archived_files (table_name, day, number, path, rows, bytes, sha256, written_at)

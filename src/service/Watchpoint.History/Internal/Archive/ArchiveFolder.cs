@@ -91,6 +91,25 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
         return info.Exists && info.Length == file.Bytes;
     }
 
+    /// <summary>Reads a whole file that has its name but no note, for its note.</summary>
+    public async Task<HistoryArchiveFile> DescribeAsync(HistoryArchiveTable table, DateOnly day, int number, CancellationToken ct)
+    {
+        var relative = RelativePath(table.Table, day, number);
+        var file = OpenRead(FullPath(relative));
+        await using (file.ConfigureAwait(false))
+        {
+            var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false));
+            file.Position = 0;
+            long count = 0;
+            await foreach (var rows in format.ReadAsync(file, table.Columns, ct).ConfigureAwait(false))
+            {
+                count += rows.Count;
+            }
+
+            return new HistoryArchiveFile(number, relative, count, file.Length, hash);
+        }
+    }
+
     /// <summary>The newest version of every row in the files of a day.</summary>
     public async Task<Dictionary<Guid, long>> KnownAsync(HistoryArchiveTable table, DateOnly day, CancellationToken ct)
     {

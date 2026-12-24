@@ -2846,6 +2846,7 @@
       "historyPassFailing": "فشلت هذه العملية على العقدة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
       "historyArchiveWaiting": "أيام من السجل تنتظر الأرشفة: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
       "historyArchiveFailing": "فشلت الأرشفة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}). أيام من السجل تنتظر في قاعدة البيانات: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
+      "historyArchiveNotHere": "لا توجد أرشفة على هذه العقدة، لكنها مفعّلة على عقدة أخرى أو كانت مفعّلة خلال الأسبوع الماضي. لا تحذف هذه العقدة السجل القديم في هذه الأثناء. اضبط الأرشفة بالطريقة نفسها على كل العقد.",
       "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
       "licenceRestricted": "الترخيص يقيّد المنتج.",
@@ -2951,7 +2952,8 @@
       "history": {
         "jobFailures": "الإخفاقات المتتالية",
         "jobHoursSinceSuccess": "الساعات منذ آخر نجاح",
-        "jobMissedRuns": "عمليات التشغيل الفائتة"
+        "jobMissedRuns": "عمليات التشغيل الفائتة",
+        "sizeBytes": "حجم السجل"
       }
     },
     "ui": {
