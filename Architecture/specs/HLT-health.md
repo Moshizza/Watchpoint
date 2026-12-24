@@ -247,7 +247,8 @@ client reads one shape for both.
 Dashboard: overall status banner; nodes cards (roles, CPU/memory/disk sparklines, owned
 partitions/connections); categories grid with items (status icon + colour + text), click → detail
 drawer (metrics, thresholds, history chart, help link, related system events); recommendations
-panel; bundle wizard. RTL, accessibility as UIC.
+panel; bundle wizard. RTL, accessibility as UIC. `GET /api/v1/health`, the item history and the topic are reads of the operation
+side: they go on when a node cannot reach the database (IDN §6.2, API §5.1).
 
 - **Sparklines** (CPU, memory, the fullest data volume) show the last six hours of the item history.
 - **History charts** draw a series of one point as a point. A history that cannot be read says so; it is not shown as

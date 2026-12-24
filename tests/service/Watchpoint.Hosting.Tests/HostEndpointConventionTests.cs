@@ -31,14 +31,14 @@ public sealed class HostEndpointConventionTests
         marked.ShouldBe(
             [
                 "Alarms_Counters", "Alarms_Get", "Alarms_List", "Auth_GetMe", "Commands_Available", "Commands_Get", "Commands_GetGroup", "Commands_List",
-                "Devices_GetDevice", "Devices_ListChildren", "Devices_ListDevices", "Devices_ListLinks", "Events_Get", "Events_Query", "Events_Types",
+                "Devices_GetDevice", "Devices_ListChildren", "Devices_ListDevices", "Devices_ListLinks", "Events_Get", "Events_Query", "Events_Types", "Health_Get", "Health_ItemHistory",
                 "Locations_GetLocation", "Locations_ListLocations", "Rights_MyPermissions", "Servers_GetServer", "Servers_ListServers", "Site_GetSite",
                 "States_GetAggregates", "States_GetDeviceState", "States_GetStates", "States_QueryStates", "Tags_ListTagFamilies", "Tags_ListTags",
                 "Types_GetCapability", "Types_GetSymbol", "Types_GetType", "Types_ListTypes",
             ],
             ignoreOrder: true);
         ((IEndpointRouteBuilder)app).ServiceProvider.GetServices<ILiveTopic>().Where(t => t.OperationRead).Select(t => t.Name)
-            .ShouldBe(["aggregates", "alarms", "approvals", "commandGroups", "commands", "devices", "events", "system"], ignoreOrder: true);
+            .ShouldBe(["aggregates", "alarms", "approvals", "commandGroups", "commands", "devices", "events", "health", "system"], ignoreOrder: true);
     }
 
     [Fact]
