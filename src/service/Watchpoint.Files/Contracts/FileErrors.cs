@@ -45,6 +45,9 @@ public static class FileErrors
     /// <summary>The chunk does not fit the upload.</summary>
     public const string UploadRangeInvalid = "files.upload.range_invalid";
 
+    /// <summary>The upload is being completed: ask again shortly.</summary>
+    public const string UploadCompleting = "files.upload.completing";
+
     /// <summary>Not every byte has arrived.</summary>
     public const string UploadIncomplete = "files.upload.incomplete";
 

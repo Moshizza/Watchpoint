@@ -178,13 +178,16 @@ Upload rules:
 - A session belongs to its user (others get `files.upload.not_found`) and to its node. It reserves its size in the quota for
   24 h; a user has at most 20 (`files.upload.too_many`). A chunk is exactly its `Content-Range` (≤ 8 MiB) or does not count.
 - `complete` needs every byte (`files.upload.incomplete`). A full disk, a full quota or an absent scanner keeps the session;
-  a wrong hash or refused content ends it.
+  a wrong hash or refused content ends it. While one completion runs, another answers 409 `files.upload.completing`. After a
+  success the session stays until it expires, with `fileId` (reserving nothing), and `complete` asked again answers the same
+  file: for a client that lost the answer.
 
 Download rules: every answer carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
 `Content-Security-Policy: default-src 'none'; sandbox` (SVG adds `style-src 'unsafe-inline'`). Only PNG and JPEG are shown
 `inline`, when asked; everything else is an attachment. `Cache-Control` is `private, no-cache`, `private, no-store` for
-sensitive categories. One range is served; several get the whole file. Every download of a sensitive category is audited
-(`files.downloaded`), with the user of the session or of the signed address.
+sensitive categories. One range is served; several get the whole file. Downloads of a sensitive category are audited
+(`files.downloaded`), with the user of the session or of the signed address: one record per user, file and 5 minutes on a
+node, whatever the ranges asked.
 
 ### 6.2 Signed URLs
 
@@ -316,7 +319,7 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 `files.size.too_large`, `files.content.type_not_allowed`, `files.content.type_mismatch`,
 `files.content.invalid` (validator), `files.content.infected`, `files.scanner.unavailable`, `files.quota.exceeded`,
 `files.disk.full`, `files.upload.not_found`, `files.upload.range_invalid`,
-`files.upload.incomplete`, `files.upload.too_many`, `files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
+`files.upload.completing`, `files.upload.incomplete`, `files.upload.too_many`, `files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
 `files.content.range_invalid`, `files.blob.missing`, `files.blob.elsewhere`.
 
 ## 11. Observability

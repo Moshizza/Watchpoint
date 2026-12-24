@@ -8,6 +8,7 @@ using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Access;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Http;
 using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Scanning;
 using Watchpoint.Files.Internal.Signing;
@@ -57,6 +58,7 @@ public static class FilesModule
         services.TryAddSingleton<FileIntegrityCheck>();
         services.AddHostedService<FileLifecycleService>();
         services.TryAddSingleton<FilesMetrics>();
+        services.TryAddSingleton<DownloadAudit>();
         services.TryAddSingleton<FileAccessControl>();
         services.TryAddSingleton<UrlSigner>();
         services.TryAddSingleton<FileUrlService>();

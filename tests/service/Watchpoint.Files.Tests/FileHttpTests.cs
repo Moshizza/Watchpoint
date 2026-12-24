@@ -51,7 +51,12 @@ public sealed class FileHttpTests : IDisposable
         var file = (await uploads.CompleteAsync(session.UploadId, _user.UserId, Ct)).Value;
 
         (file.Sha256, file.Size).ShouldBe((Hash(bytes), 3000L));
-        (await uploads.GetAsync(session.UploadId, _user.UserId, Ct)).Error.Code.Value.ShouldBe(FileErrors.UploadNotFound);
+        // The session stays for its lifetime, to tell a client that lost the answer; it reserves nothing any more.
+        (await uploads.GetAsync(session.UploadId, _user.UserId, Ct)).Value.FileId.ShouldBe(file.Id.Value);
+        (await uploads.CompleteAsync(session.UploadId, _user.UserId, Ct)).Value.Id.ShouldBe(file.Id);
+        (await uploads.WriteAsync(session.UploadId, _user.UserId, 0, 9, 3000, new MemoryStream(new byte[10]), Ct)).Error.Code.Value
+            .ShouldBe(FileErrors.UploadRangeInvalid);
+        (await uploads.CreateAsync(new NewUpload("b.png", Plan, 5000), _user.UserId, Ct)).IsSuccess.ShouldBeTrue();
         File.Exists(_h.Blobs().UploadPath(session.UploadId)).ShouldBeFalse();
     }
 

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Shouldly;
@@ -12,6 +13,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Access;
+using Watchpoint.Files.Internal.Http;
 using Watchpoint.Files.Internal.Signing;
 using Watchpoint.Files.Internal.Uploads;
 using Watchpoint.Identity.Contracts;
@@ -58,6 +60,7 @@ public sealed class FileApiTests : IAsyncLifetime
         services.AddSingleton<IFileAccessPolicy>(_secretPolicy);
         services.AddSingleton<ISecretVault, FileHttpTests.FakeVault>();
         services.AddSingleton<FilesMetrics>();
+        services.AddSingleton<DownloadAudit>();
         services.AddSingleton<FileAccessControl>();
         services.AddSingleton<UrlSigner>();
         services.AddSingleton<FileUrlService>();
@@ -178,6 +181,66 @@ public sealed class FileApiTests : IAsyncLifetime
             .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         _h.Clock.Advance(TimeSpan.FromSeconds(61));
         (await anonymous.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task FIL_U_010_A_sensitive_file_is_audited_once_per_user_and_five_minutes_whatever_the_range()
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        using var client = Client();
+        using var other = Client();
+        async Task GetAsync(HttpClient c, long from)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/files/{file.Id.Value}/content") { Headers = { Range = new RangeHeaderValue(from, from) } };
+            (await c.SendAsync(request, Ct)).StatusCode.ShouldBe(HttpStatusCode.PartialContent);
+        }
+
+        // Starting at byte 1 is a download like any other.
+        await GetAsync(client, 1);
+        await GetAsync(client, 0);
+        await GetAsync(client, 7);
+        _h.Audit.Records.Count.ShouldBe(1);
+
+        await GetAsync(other, 1);
+        _h.Audit.Records.Count.ShouldBe(2);
+        _h.Clock.Advance(TimeSpan.FromMinutes(5));
+        await GetAsync(client, 3);
+        _h.Audit.Records.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task FIL_U_009_A_completion_asked_again_gets_the_same_file_and_a_running_one_says_so()
+    {
+        using var client = Client();
+        var bytes = Png(100);
+        var session = await JsonAsync(await client.PostAsJsonAsync("/api/v1/files/uploads", new { name = "a.png", category = Plan, size = 100 }, Ct));
+        var id = session.GetProperty("uploadId").GetGuid();
+        var url = $"/api/v1/files/uploads/{id}";
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentRange = new ContentRangeHeaderValue(0, 99, 100);
+        (await client.PutAsync(url, content, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await using (var db = _h.Factory.CreateDbContext())
+        {
+            await db.Uploads.ExecuteUpdateAsync(s => s.SetProperty(u => u.Completing, true), Ct);
+        }
+
+        var running = await client.PostAsync(url + "/complete", null, Ct);
+        running.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await JsonAsync(running)).GetProperty("code").GetString().ShouldBe(FileErrors.UploadCompleting);
+        await using (var db = _h.Factory.CreateDbContext())
+        {
+            await db.Uploads.ExecuteUpdateAsync(s => s.SetProperty(u => u.Completing, false), Ct);
+        }
+
+        var first = await JsonAsync(await client.PostAsync(url + "/complete", null, Ct));
+        var again = await client.PostAsync(url + "/complete", null, Ct);
+
+        again.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await JsonAsync(again)).GetProperty("id").GetGuid().ShouldBe(first.GetProperty("id").GetGuid());
+        (await JsonAsync(await client.GetAsync(url, Ct))).GetProperty("fileId").GetGuid().ShouldBe(first.GetProperty("id").GetGuid());
+        await using var after = _h.Factory.CreateDbContext();
+        (await after.Files.CountAsync(Ct)).ShouldBe(1);
     }
 
     private HttpClient Client()

@@ -14,7 +14,7 @@ internal sealed record NewUpload(string Name, string Category, long Size, string
 
 /// <summary>A session as its owner sees it; <see cref="Received"/> holds <c>[first, last]</c> byte ranges.</summary>
 internal sealed record UploadSession(Guid UploadId, string Category, long Size, long ChunkSize, DateTimeOffset ExpiresAt,
-    IReadOnlyList<long[]> Received, UploadTarget? Target);
+    IReadOnlyList<long[]> Received, UploadTarget? Target, Guid? FileId);
 
 /// <summary>Resumable uploads (spec FIL §6.1). A session belongs to the user who made it and to the node that holds its bytes.</summary>
 internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, FileStore store,
@@ -69,7 +69,7 @@ internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> fac
             return full;
         }
 
-        if (await db.Uploads.CountAsync(u => u.CreatedBy == user.Value && u.ExpiresAt > now, ct).ConfigureAwait(false) >= MaxOpenPerUser)
+        if (await db.Uploads.CountAsync(u => u.CreatedBy == user.Value && u.ExpiresAt > now && u.FileId == null, ct).ConfigureAwait(false) >= MaxOpenPerUser)
         {
             return Error.Unprocessable(FileErrors.UploadTooMany, ("max", MaxOpenPerUser));
         }
@@ -101,7 +101,7 @@ internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> fac
             row = session;
         }
 
-        if (row.Completing || total != row.Size || first < 0 || last < first || last >= row.Size || last - first + 1 > ChunkSize)
+        if (row.Completing || row.FileId is not null || total != row.Size || first < 0 || last < first || last >= row.Size || last - first + 1 > ChunkSize)
         {
             return Error.Unprocessable(FileErrors.UploadRangeInvalid);
         }
@@ -138,6 +138,13 @@ internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> fac
             }
 
             row = session;
+
+            // The client lost the answer: it gets the same file.
+            if (row.FileId is { } done1)
+            {
+                return await store.GetInfoAsync(Kernel.Ids.FileId.From(done1), ct).ConfigureAwait(false);
+            }
+
             if (Ranges(row.Received) is not [[0, var end]] || end != row.Size - 1)
             {
                 return Error.Unprocessable(FileErrors.UploadIncomplete);
@@ -147,34 +154,39 @@ internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> fac
             if (await db.Uploads.Where(u => u.Id == id && !u.Completing)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.Completing, true), ct).ConfigureAwait(false) == 0)
             {
-                return Error.Conflict(FileErrors.UploadRangeInvalid);
+                return Error.Conflict(FileErrors.UploadCompleting);
             }
         }
 
-        var done = false;
+        Result<FileInfo>? stored = null;
         try
         {
             var target = row.Target is null ? null : JsonSerializer.Deserialize<UploadTarget>(row.Target);
             var file = new NewFile(row.Name, row.ContentType, row.Category, user, null, InitialReference: target is null
                 ? null
                 : new FileRef(default, target.OwnerModule, target.EntityType, target.EntityId, target.Role));
-            Result<FileInfo> stored;
             var assembled = File.OpenRead(blobs.UploadPath(row.Id));
             await using (assembled.ConfigureAwait(false))
             {
                 stored = await store.PutAsync(file, assembled, row.Sha256, row.Id, ct).ConfigureAwait(false);
             }
 
-            // What time or an administrator can mend keeps the session; what the bytes are does not.
-            done = stored.IsSuccess
-                || stored.Error.Code.Value is not (FileErrors.DiskFull or FileErrors.ScannerUnavailable or FileErrors.QuotaExceeded);
-            return stored;
+            return stored.Value;
         }
         finally
         {
             await using var db = await factory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
-            if (done)
+            if (stored is { IsSuccess: true })
             {
+                // The row stays until it expires, with the file it became.
+                await db.Uploads.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.Completing, false), CancellationToken.None)
+                    .ConfigureAwait(false);
+                blobs.DeleteUpload(id);
+            }
+            else if (stored is { IsSuccess: false } refused
+                && refused.Error.Code.Value is not (FileErrors.DiskFull or FileErrors.ScannerUnavailable or FileErrors.QuotaExceeded))
+            {
+                // What the bytes are cannot be mended; time or an administrator can mend the rest, which keeps the session.
                 await db.Uploads.Where(u => u.Id == id).ExecuteDeleteAsync(CancellationToken.None).ConfigureAwait(false);
                 blobs.DeleteUpload(id);
             }
@@ -233,5 +245,5 @@ internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> fac
     }
 
     private static UploadSession ToSession(UploadRecord row) => new(row.Id, row.Category, row.Size, ChunkSize, row.ExpiresAt, Ranges(row.Received),
-        row.Target is null ? null : JsonSerializer.Deserialize<UploadTarget>(row.Target));
+        row.Target is null ? null : JsonSerializer.Deserialize<UploadTarget>(row.Target), row.FileId);
 }

@@ -915,7 +915,8 @@
       "range_invalid": "This part does not fit the upload.",
       "incomplete": "The upload is not complete yet.",
       "hash_mismatch": "The received file differs from the one that was sent; send it again.",
-      "too_many": "You have too many unfinished uploads (at most {max})."
+      "too_many": "You have too many unfinished uploads (at most {max}).",
+      "completing": "The upload is being completed; try again in a moment."
     },
     "url": {
       "invalid_signature": "This download link is not valid.",

@@ -457,6 +457,13 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             await db.LockBlobAsync(row.Node, row.Sha256, ct).ConfigureAwait(false);
             blobs.Commit(temp);
             db.Files.Add(row);
+
+            // In the same transaction: a completion cut off after this cannot make a second file.
+            if (session is { } upload)
+            {
+                await db.Uploads.Where(u => u.Id == upload).ExecuteUpdateAsync(s => s.SetProperty(u => u.FileId, row.Id), ct).ConfigureAwait(false);
+            }
+
             if (file.InitialReference is { } reference)
             {
                 db.References.Add(ToRecord(reference with { File = FileId.From(row.Id) }));
@@ -483,7 +490,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         var used = await db.Files.Where(f => f.Category == category.Code && f.State != (short)FileState.Deleted && f.State != (short)FileState.Quarantined)
             .SumAsync(f => f.Size, ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
-        var reserved = await db.Uploads.Where(u => u.Category == category.Code && u.ExpiresAt > now && u.Id != (session ?? Guid.Empty))
+        var reserved = await db.Uploads.Where(u => u.Category == category.Code && u.ExpiresAt > now && u.FileId == null && u.Id != (session ?? Guid.Empty))
             .SumAsync(u => u.Size, ct).ConfigureAwait(false);
         return used + reserved + size > limit ? Error.Unprocessable(FileErrors.QuotaExceeded, ("limit", limit)) : null;
     }

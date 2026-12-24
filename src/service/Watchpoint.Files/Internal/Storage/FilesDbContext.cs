@@ -101,6 +101,7 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.Received).HasColumnName("received").IsRequired();
             b.Property(e => e.Target).HasColumnName("target");
             b.Property(e => e.Completing).HasColumnName("completing");
+            b.Property(e => e.FileId).HasColumnName("file_id");
             b.Property(e => e.Node).HasColumnName("node_id");
             b.Property(e => e.Revision).HasColumnName("revision");
             if (postgres)
@@ -229,6 +230,9 @@ internal sealed class UploadRecord
     public string? Target { get; set; }
 
     public bool Completing { get; set; }
+
+    /// <summary>The file it became; the row then only remembers that.</summary>
+    public Guid? FileId { get; set; }
 
     public Guid Node { get; set; }
 

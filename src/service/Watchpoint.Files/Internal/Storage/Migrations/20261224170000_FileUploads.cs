@@ -31,6 +31,7 @@ internal sealed partial class FileUploads : Migration
                 received = table.Column<string>(type: "jsonb", nullable: false),
                 target = table.Column<string>(type: "jsonb", nullable: true),
                 completing = table.Column<bool>(type: "boolean", nullable: false),
+                file_id = table.Column<Guid>(type: "uuid", nullable: true),
                 node_id = table.Column<Guid>(type: "uuid", nullable: false),
                 revision = table.Column<long>(type: "bigint", nullable: false)
             },

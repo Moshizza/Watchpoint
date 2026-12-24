@@ -27,8 +27,9 @@ public sealed record FileDto(Guid Id, string Name, string ContentType, long Size
 public sealed record CreateUploadBody(string? Name, string? Category, long Size, string? Sha256 = null, string? ContentType = null,
     string? OwnerModule = null, string? EntityType = null, Guid? EntityId = null, string? Role = null);
 
-/// <summary>A resumable upload; <see cref="Received"/> holds <c>[first, last]</c> byte ranges.</summary>
-public sealed record UploadDto(Guid UploadId, long Size, long ChunkSize, DateTimeOffset ExpiresAt, IReadOnlyList<long[]> Received);
+/// <summary>A resumable upload; <see cref="Received"/> holds <c>[first, last]</c> byte ranges, <see cref="FileId"/> the file once done.</summary>
+public sealed record UploadDto(Guid UploadId, long Size, long ChunkSize, DateTimeOffset ExpiresAt, IReadOnlyList<long[]> Received,
+    Guid? FileId = null);
 
 /// <summary>The REST endpoints of the file store (spec FIL §6).</summary>
 public static class FilesEndpoints
@@ -173,7 +174,7 @@ public static class FilesEndpoints
         }
 
         var userId = user.UserId;
-        if (session.Size <= JobBytes)
+        if (session.Size <= JobBytes || session.FileId is not null)
         {
             return Created(await uploads.CompleteAsync(id, userId, ct).ConfigureAwait(false));
         }
@@ -194,7 +195,7 @@ public static class FilesEndpoints
                 f => ApiResults.Ok(Dto(f)));
 
     private static async Task<IResult> DownloadAsync(Guid id, HttpContext http, [FromServices] FileAccessControl access, [FromServices] FileUrlService urls,
-        [FromServices] IFileStore store, [FromServices] IAuditSink audit, [FromServices] FilesMetrics metrics, long? exp, Guid? u, string? disposition,
+        [FromServices] IFileStore store, [FromServices] IAuditSink audit, [FromServices] FilesMetrics metrics, [FromServices] DownloadAudit downloads, long? exp, Guid? u, string? disposition,
         string? kid, string? sig)
     {
         var ct = http.RequestAborted;
@@ -245,11 +246,23 @@ public static class FilesEndpoints
             Sending = async token =>
             {
                 metrics.Downloaded(file.Category.Code);
-                if (file.Category.Sensitive)
+                if (file.Category.Sensitive && downloads.Due(userId, file.Id.Value))
                 {
-                    await audit.WriteAsync(new AuditRecord(new AuditAction("files.downloaded"), AuditOutcome.Success,
-                        AuditActor.User(userId, userId.ToString("D")), [new AuditObjectRef("files.file", file.Id.Value, file.Name)], null, null,
-                        AuditSeverity.Sensitive), token).ConfigureAwait(false);
+                    var written = false;
+                    try
+                    {
+                        await audit.WriteAsync(new AuditRecord(new AuditAction("files.downloaded"), AuditOutcome.Success,
+                            AuditActor.User(userId, userId.ToString("D")), [new AuditObjectRef("files.file", file.Id.Value, file.Name)], null, null,
+                            AuditSeverity.Sensitive), token).ConfigureAwait(false);
+                        written = true;
+                    }
+                    finally
+                    {
+                        if (!written)
+                        {
+                            downloads.Forget(userId, file.Id.Value);
+                        }
+                    }
                 }
             },
         };
@@ -285,7 +298,7 @@ public static class FilesEndpoints
 
     private static FileDto Dto(FileInfo f) => new(f.Id.Value, f.Name, f.ContentType, f.Size, f.Sha256, f.Category.Code, f.CreatedAt, f.ExpiresAt, f.Metadata);
 
-    private static UploadDto Dto(UploadSession s) => new(s.UploadId, s.Size, s.ChunkSize, s.ExpiresAt, s.Received);
+    private static UploadDto Dto(UploadSession s) => new(s.UploadId, s.Size, s.ChunkSize, s.ExpiresAt, s.Received, s.FileId);
 
     private static IResult Forbidden() => HttpResults.Problem(Error.Forbidden("common.forbidden"));
 
