@@ -120,6 +120,27 @@ internal sealed class StateFixture
 
             Subscriber.OnRecoveryCompleted(p, 0);
         }
+
+        ((IPartitionSubscriber)Subscriber).OnPartitionsRecovered([.. Enumerable.Range(0, Partitioning.PartitionCount)]);
+    }
+
+    /// <summary>
+    /// A running node gains partitions (spec CLU §7, PIP §7.4): the records another node wrote are replayed, then the
+    /// partitions are complete. Nothing else is restored.
+    /// </summary>
+    public void Gain(IReadOnlyCollection<int> partitions, params LogRecord[] tail)
+    {
+        foreach (var group in tail.GroupBy(r => r.Envelope.P))
+        {
+            Store.ApplyRecords(group.Key, Time.GetUtcNow(), true, [.. group]);
+        }
+
+        foreach (var partition in partitions)
+        {
+            Subscriber.OnRecoveryCompleted(partition, 0);
+        }
+
+        ((IPartitionSubscriber)Subscriber).OnPartitionsRecovered(partitions);
     }
 
     public MembershipTracker Tracker { get; }
