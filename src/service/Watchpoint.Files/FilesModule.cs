@@ -6,10 +6,14 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
+using Watchpoint.Files.Internal.Access;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Http;
 using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Scanning;
+using Watchpoint.Files.Internal.Signing;
 using Watchpoint.Files.Internal.Storage;
+using Watchpoint.Files.Internal.Uploads;
 using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Storage.Contracts;
@@ -53,6 +57,13 @@ public static class FilesModule
         services.TryAddSingleton<FileGarbageCollector>();
         services.TryAddSingleton<FileIntegrityCheck>();
         services.AddHostedService<FileLifecycleService>();
+        services.TryAddSingleton<FilesMetrics>();
+        services.TryAddSingleton<DownloadAudit>();
+        services.TryAddSingleton<FileAccessControl>();
+        services.TryAddSingleton<UrlSigner>();
+        services.TryAddSingleton<FileUrlService>();
+        services.TryAddSingleton<IFileUrls>(sp => sp.GetRequiredService<FileUrlService>());
+        services.TryAddSingleton<UploadSessionService>();
         return services;
     }
 
@@ -67,6 +78,16 @@ public static class FilesModule
         {
             FilesLog.UnfinishedRemoved(logger, removed);
         }
+    }
+
+    /// <summary>Lets completions that a restart cut off be asked again; needs the schema.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task.</returns>
+    public static Task ReopenUploadsAsync(IServiceProvider services, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<UploadSessionService>().ReopenAsync(ct);
     }
 
     /// <summary>

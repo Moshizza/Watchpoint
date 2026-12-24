@@ -24,6 +24,24 @@ internal sealed class ValidationScheduler(LicenceValidator validator, LicensingO
     /// <returns>The computed status.</returns>
     public Task<Contracts.LicenceStatus> RunNowAsync(CancellationToken ct) => validator.ValidateAsync(ct);
 
+    /// <summary>
+    /// The run at start: a licence that cannot be evaluated does not stop the node, which keeps the last known state until a
+    /// later run succeeds.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task RunAtStartAsync(CancellationToken ct)
+    {
+        try
+        {
+            await validator.ValidateAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LicensingLog.ValidationFailed(logger, ex);
+        }
+    }
+
     /// <summary>Requests a validation run as soon as the background loop next wakes (coalesced with any pending request).</summary>
     public void RequestRun() => _trigger.Writer.TryWrite(0);
 

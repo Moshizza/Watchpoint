@@ -31,7 +31,9 @@ public interface ICalendarService
 public interface ITimeTriggerService
 {
     /// <summary>
-    /// Registers an in-memory time trigger callback. Key must be stable across restarts.
+    /// Registers an in-memory time trigger callback. Key must be stable across restarts. An occurrence can reach the callback more than
+    /// once, on another node too, with the same <see cref="TriggerFired.ScheduledAt"/>: when a node stops before it is stored as
+    /// handled. The callback must recognise it.
     /// </summary>
     IDisposable Register(
         string owner,
@@ -42,4 +44,19 @@ public interface ITimeTriggerService
 
     /// <summary>Returns the next scheduled fire time for a registered trigger.</summary>
     DateTimeOffset? NextFire(string owner, string key);
+}
+
+/// <summary>
+/// A module that registers time triggers kept in its own data (spec SCH §5). Asked when this node begins to fire the triggers and every minute
+/// after, because in a cluster another node may have created or removed them.
+/// </summary>
+public interface ITriggerOwner
+{
+    /// <summary>Gets the owner name used in <see cref="ITimeTriggerService.Register"/>.</summary>
+    string Owner { get; }
+
+    /// <summary>Registers the triggers that are not registered yet and drops those that no longer exist.</summary>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task RegisterTriggersAsync(CancellationToken ct);
 }

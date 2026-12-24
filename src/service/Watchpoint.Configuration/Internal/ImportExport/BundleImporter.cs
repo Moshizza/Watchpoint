@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
+using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -17,7 +18,7 @@ namespace Watchpoint.Configuration.Internal.ImportExport;
 /// target's objects with the same key. A reference to an object neither in the bundle nor in the target is reported
 /// (<c>config.import.unmapped_reference</c>); an explicit <see cref="ImportRequest.Mapping"/> answers it.
 /// </summary>
-internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger logger)
+internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger logger, IConfigAudit? audit = null)
 {
     public async Task<Result<ImportReport>> ImportAsync(ConfigBundle bundle, ImportRequest request, UserId actor, CancellationToken ct)
     {
@@ -116,6 +117,8 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
             draftId = draft.Id;
             int creates = Count(ImportAction.Create), updates = Count(ImportAction.Update);
             ConfigurationLog.Imported(logger, draft.Id.Value, actor.Value, creates, updates);
+            await audit.RecordAsync(logger, "config.imported", draft.Id.Value, a => a.ImportedAsync(draft.Id, actor, "bundle", [.. entries.Select(e => e.Ref)], CancellationToken.None))
+                .ConfigureAwait(false);
         }
 
         return new ImportReport(

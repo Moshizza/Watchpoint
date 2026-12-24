@@ -479,7 +479,7 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
     {
         if (onWorkers)
         {
-            return _work.RunAsync(partition, work, ct);
+            return _work.RunOwnedAsync(partition, work, ct);
         }
 
         work();
