@@ -93,7 +93,8 @@ The owning modules give small read-only statistics that the host turns into thes
 server metadata or a cached value, never a table or a stream (T9.05c):
 
 - **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
-  answer: `log.cluster`, `log.storage` and `log.retention` are Unknown. Storage is held against the account limit, else
+  answer: `log.cluster`, `log.storage`, `log.retention` and `log.positions` are Unknown. `log.positions` is Warning while a
+  snapshot still holds positions of a lost or restored event log (STA §8.4). Storage is held against the account limit, else
   against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
   last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
 - **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest
@@ -119,7 +120,7 @@ and logged (3704), as is one the publisher refuses. The events are published bes
 
 Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
 Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
-`Roaming` for work that runs on one node at a time and moves between them (the connections). The
+`Roaming` for work that runs on one node at a time and moves between them (the connections, the sessions of the remote hosts). The
 events of node items are raised by their node, those of site and roaming items by one node of the cluster (§6). `Site` is only right when
 every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
 reach raises none; the dashboard shows it on that node.
@@ -134,7 +135,8 @@ reach raises none; the dashboard shows it on that node.
   `WP_SYS` stream (30 days / 2 GB) and reach its HIS/ALM consumers for nothing; a missed snapshot
   is replaced 10 s later. `ClusterHealthAggregator` on every front node merges the latest
   snapshots (stale node snapshot > 30 s → node and its items Unknown; a member that never
-  published → Unknown; site-wide items reported by several nodes are kept once, freshest first).
+  published → Unknown; site-wide items reported by several nodes are kept once, freshest first,
+  roaming items with their best status).
   A collector that throws keeps its previous items, marked Unknown. A receiver of the snapshot
   (system events, history) that throws is logged (3706) and stops neither the others nor the loop.
 - **Site-wide items raise their events once per site** (T9.05e). Every node measures them and keeps its own thresholds state;
@@ -157,6 +159,11 @@ reach raises none; the dashboard shows it on that node.
   - Each node sends the statuses of the roaming items it has with its snapshot (`Roaming`). The `site-health` node compares
     them with the same `SiteHealthReport`, so ids, waiting events and the takeover work as above. While an item moves, two
     nodes can list it: the best status counts. Snapshots older than 30 s do not count.
+  - A **remote host** is paired with the site and has its session with one node, but every node lists it, `Unavailable` where the
+    session is not (IHO §7). The best status counts here too: it is in error once no node has its session. The dashboard shows
+    the same: a node is not in error for a remote host that is connected to another one. Isolated hosts belong to their node.
+  - While a member is silent (its last snapshot is older than 30 s), a status gets worse only after 15 s: the silent node may
+    have the session, and after a NATS outage this node's snapshot can come just before the others.
   - A state can be **undecided**: it is shown on the dashboard, but neither raises nor ends a fault. A connection is undecided
     while it starts, reconnects (for at most 5 min, then it is a warning) or stops, so a connector that fails at every
     restart is one fault, not one per attempt.

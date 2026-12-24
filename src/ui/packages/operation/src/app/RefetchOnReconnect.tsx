@@ -35,3 +35,14 @@ export function RefetchOnReconnect() {
   }, [client, liveStatus]);
   return null;
 }
+
+/**
+ * Reads everything again after a change of the user's rights (API §8.6): what may be seen over REST changed with it,
+ * and only the live connection is told. Once per change, not per open list.
+ */
+export function RefetchOnRightsChange() {
+  const client = useQueryClient();
+  const { live } = useOperation();
+  useEffect(() => live.onRightsChanged?.(() => void client.invalidateQueries()), [client, live]);
+  return null;
+}

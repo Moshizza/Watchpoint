@@ -96,6 +96,9 @@ internal sealed class RegistryReader : IRegistryReader
     {
         var items = Snapshot.Servers.Values.AsEnumerable();
 
+        if (query.Within is { } within)
+            items = items.Where(s => within.Contains(s.Id));
+
         if (query.ConnectionId != null)
             items = items.Where(s => s.ConnectionId == query.ConnectionId);
 

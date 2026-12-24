@@ -190,7 +190,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
     private ValueTask AuditKioskExitAsync(UserId? user, IdentityAuditOutcome outcome, string? code, ClientContext client, CancellationToken ct) =>
         _auditor.RecordAsync("identity.kioskExitChecked", outcome, user, user, IdentityAuditSeverity.Normal, ct, null,
-            ("code", code), ("remoteIp", client.RemoteIp?.ToString()), ("workstationId", client.WorkstationId));
+            ("code", code), ("remoteIp", client.RemoteIp?.ToString()), ("workstationId", WorkstationOf(client)));
 
     private async Task<Result<SignInOutcome>> SignInCoreAsync(SignInRequest request, string login, CancellationToken ct)
     {
@@ -836,7 +836,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         }
 
         if (user.AllowedWorkstations.Count > 0 &&
-            (string.IsNullOrEmpty(client.WorkstationId) || !user.AllowedWorkstations.Contains(client.WorkstationId)))
+            (WorkstationOf(client) is not { } workstation || !user.AllowedWorkstations.Contains(workstation, StringComparer.OrdinalIgnoreCase)))
         {
             return IdentityErrors.WorkstationNotAllowed();
         }
@@ -854,6 +854,9 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         return null;
     }
+
+    /// <summary>The workstation of a client: only the one its certificate names (spec IDN §12).</summary>
+    private static string? WorkstationOf(ClientContext client) => IsWorkstationVerified(client) && client.WorkstationId is { Length: > 0 } id ? id : null;
 
     private static bool IsWorkstationVerified(ClientContext client) => client.Kind == ClientKind.Desktop && client.WorkstationVerified;
 
@@ -949,7 +952,7 @@ internal sealed class AuthenticationService : IAuthenticationService
             user.Id,
             client.Kind,
             client.ClientInstanceId,
-            client.WorkstationId,
+            WorkstationOf(client),
             client.RemoteIp?.ToString(),
             client.UserAgent,
             client.AppVersion,

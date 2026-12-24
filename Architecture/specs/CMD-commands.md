@@ -172,7 +172,7 @@ duplicates):
 
 | # | Check | Error |
 |---|---|---|
-| 1 | Idempotency: `(issuer user/identity, ClientCommandId)` seen in the last 24 h → return the existing command (no new record) | — |
+| 1 | Idempotency: `(issuer user/identity, ClientCommandId)` seen in the last 24 h → with the same content → return the existing command (no new record); with another content → refused (T2.03c) | `commands.key_reused` |
 | 2 | Device exists, enabled, not orphaned | `commands.target.not_found` / `.disabled` / `.orphaned` |
 | 3 | Command exists in the device type and capability not unsupported | `model.command.not_found` / `commands.not_supported` |
 | 4 | Arguments valid (MOD `ValidateArguments`, defaults applied) | `model.value.*` field errors |
@@ -190,6 +190,9 @@ identities nothing; nobody needs approval; only administrators may approve; cons
 
 Notes on the checks (T2.01):
 
+- Step 1 compares a hash of target, command, arguments as sent, reason, priority, not-before and timeout, not the step-up proof (T2.03c). The hash is
+  in the command's record (`clientContent`), so a restart or a failover changes nothing. A command recorded without it, by an earlier version,
+  keeps its key and is not compared. A key that a group holds is refused too, as far as this node has read the group records (§10).
 - Step 1 runs before validation and again, atomically, when the records are written; only accepted commands hold
   a key (a rejected request can be retried with the same key). `ClientCommandId` longer than 64 characters →
   `common.validation.failed` (`/clientCommandId`).
@@ -435,7 +438,9 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
   device covered, the group's own). A group without any covered device answers `commands.command.not_found` and is not on
   the topic. The topic sends a group again only when this part changed, and a change of rights resyncs it.
 - **Available commands** (`GET /devices/{id}/commands`): `[{ command, parameters, effectiveRisk, requiresReason,
-  requiresStepUp, requiresApproval, batchable }]`, empty for an unknown device or a caller who may run nothing.
+  requiresStepUp, requiresApproval, batchable, byArgument }]`, empty for an unknown device or a caller who may run nothing.
+  `byArgument` (T1.25i) is `[{ argument, value, effectiveRisk, requiresReason, requiresStepUp, requiresApproval }]`: what
+  each value of `riskByArgument` that raises the risk would require (§5 step 5). The request is checked again when sent.
 
 Live topics (per-node sequence, no resume: a reconnecting client gets a new snapshot):
 
@@ -470,7 +475,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
 `commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
-`commands.group.nothing_to_retry`, `commands.group.key_reused` (409),
+`commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):
 `errors.commands.approval.rejected` (arg `reason`). Codes of other modules returned as they are:

@@ -481,6 +481,8 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
                 inner.ReadItemsAsync(kind, partitions, ct);
 
             public Task<IReadOnlyDictionary<int, long>> ReadCheckpointsAsync(string consumer, CancellationToken ct) => inner.ReadCheckpointsAsync(consumer, ct);
+
+            public Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct) => inner.ReadStreamsAsync(consumer, ct);
         }
     }
 }

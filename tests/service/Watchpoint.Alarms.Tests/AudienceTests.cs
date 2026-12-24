@@ -1,8 +1,12 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Audience;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Xunit;
 
@@ -65,6 +69,43 @@ public sealed class AudienceTests : AlarmRig
         Sees(alarm, tech).ShouldBeFalse();
         Sees(alarm with { Audience = AlarmAudience.Everyone }, tech).ShouldBeTrue("an empty audience is everyone in scope");
         _query.Matches(alarm, AlarmFilter.All, new Scope()).ShouldBeTrue("internal callers pass no user");
+    }
+
+    [Fact]
+    public void ALM_U_187_The_workstation_of_a_reader_is_the_one_of_the_session()
+    {
+        var other = WorkstationId.New().Value;
+        var filter = JsonDocument.Parse($$"""{"workstation":"{{other}}"}""").RootElement;
+        var http = new DefaultHttpContext();
+        http.Request.Headers["X-Workstation"] = other.ToString();
+
+        foreach (var (session, expected) in new (string?, WorkstationId?)[] { (_desk.Value.ToString(), _desk), (null, null), ("not an id", null) })
+        {
+            var user = new Reader(session);
+            AlarmsTopic.Parse(filter, user).Value.Workstation.ShouldBe(expected);
+            AlarmEndpoints.Bind(http, user).Value.Workstation.ShouldBe(expected);
+        }
+    }
+
+    private sealed class Reader(string? workstation) : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public UserId UserId { get; } = UserId.New();
+
+        public SessionId SessionId { get; } = SessionId.New();
+
+        public ClientKind ClientKind => ClientKind.Desktop;
+
+        public string? WorkstationId => workstation;
+
+        public bool IsAdministrator => false;
+
+        public string Language => "en";
+
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
     }
 
     [Fact]

@@ -58,5 +58,15 @@ public sealed record CommandAccepted(CommandId Id, bool IsGroup, CommandState St
 /// <param name="RequiresStepUp">Whether a step-up proof is required.</param>
 /// <param name="RequiresApproval">Whether a second person must approve.</param>
 /// <param name="Batchable">Whether the command can be batched in a group.</param>
+/// <param name="ByArgument">What running it requires with an argument value that raises its risk (<c>riskByArgument</c>).</param>
 public sealed record AvailableCommand(CommandPath Path, ParameterSchema Parameters, Risk EffectiveRisk,
-    bool RequiresReason, bool RequiresStepUp, bool RequiresApproval, bool Batchable);
+    bool RequiresReason, bool RequiresStepUp, bool RequiresApproval, bool Batchable, IReadOnlyList<ArgumentRequirement> ByArgument);
+
+/// <summary>What running a command requires when one argument has one value that raises its risk.</summary>
+/// <param name="Argument">The argument name.</param>
+/// <param name="Value">The value, as text.</param>
+/// <param name="EffectiveRisk">The risk with this value.</param>
+/// <param name="RequiresReason">Whether a reason is required.</param>
+/// <param name="RequiresStepUp">Whether a step-up proof is required.</param>
+/// <param name="RequiresApproval">Whether a second person must approve.</param>
+public sealed record ArgumentRequirement(string Argument, string Value, Risk EffectiveRisk, bool RequiresReason, bool RequiresStepUp, bool RequiresApproval);

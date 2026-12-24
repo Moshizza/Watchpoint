@@ -6,7 +6,8 @@ namespace Watchpoint.Health.Internal.Aggregation;
 /// <summary>
 /// Merges the latest snapshot of every node (spec HLT §6): a node whose snapshot is older than <see cref="StaleAfter"/>, or
 /// a cluster member that never published, is <see cref="HealthStatus.Unknown"/>, and so are the items it last reported.
-/// Items with the same id from several nodes (site-wide items) appear once.
+/// Items with the same id from several nodes (site-wide and roaming items) appear once. A roaming item counts with its best
+/// status, for its nodes too: a node is not in error for a remote host that is connected to another one.
 /// </summary>
 internal sealed class ClusterHealthAggregator : IDisposable
 {
@@ -35,11 +36,16 @@ internal sealed class ClusterHealthAggregator : IDisposable
         var nodes = new List<NodeHealth>();
         var items = new List<HealthItem>();
         var known = new HashSet<Guid>();
+        var best = _latest.Values.Where(s => at - s.At <= StaleAfter && s.Roaming is not null)
+            .SelectMany(s => s.Items.IntersectBy(s.Roaming!.Select(r => r.ItemId), i => i.Id, StringComparer.Ordinal))
+            .Where(i => i.Status != HealthStatus.Unknown)
+            .GroupBy(i => i.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderBy(i => i.Status.Rank()).ThenByDescending(i => i.At).First(), StringComparer.Ordinal);
         foreach (var latest in _latest.Values.OrderBy(s => s.Node.Name, StringComparer.Ordinal))
         {
             known.Add(latest.Node.Id);
             var stale = at - latest.At > StaleAfter;
-            var nodeItems = stale ? [.. latest.Items.Select(i => i with { Status = HealthStatus.Unknown })] : latest.Items;
+            IEnumerable<HealthItem> nodeItems = stale ? latest.Items.Select(i => i with { Status = HealthStatus.Unknown }) : latest.Items.Select(i => best.GetValueOrDefault(i.Id, i));
             items.AddRange(nodeItems);
             var status = stale ? HealthStatus.Unknown : HealthStatuses.Worst(nodeItems.Select(i => i.Status));
             nodes.Add(new NodeHealth(latest.Node.Id, latest.Node.Name, latest.Node.Roles, status, latest.At));
