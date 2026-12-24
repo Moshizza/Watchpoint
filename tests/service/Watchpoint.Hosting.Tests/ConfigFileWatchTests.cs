@@ -6,6 +6,8 @@ using Microsoft.Extensions.FileProviders.Physical;
 using Microsoft.Extensions.Primitives;
 using Shouldly;
 using Watchpoint.Host;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Logging;
 using Xunit;
 
 namespace Watchpoint.Hosting.Tests;
@@ -72,6 +74,86 @@ public sealed class ConfigFileWatchTests : IDisposable
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "watchpoint.json"), Json("late"));
         });
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"Node\": {\"Na")]
+    [InlineData(null)]
+    public async Task HST_U_055_A_changed_watchpoint_json_that_cannot_be_read_keeps_the_last_good_settings(string? content)
+    {
+        var path = Path.Combine(_root, "watchpoint.json");
+        File.WriteAllText(path, Json("first"));
+        var builder = new ConfigurationBuilder();
+        Program.ConfigureConfiguration(builder, watchpointJsonPath: path);
+        var config = builder.Build();
+        using var disposable = (IDisposable)config;
+        if (content is null)
+        {
+            File.Delete(path);
+        }
+        else
+        {
+            File.WriteAllText(path, content);
+        }
+
+        // Said in the log, also when it happened before there was a logger.
+        using var logs = new LogCollector();
+        builder.Sources.OfType<NodeConfigurationSource>().Single().UseLogger(logs.CreateLogger("Watchpoint.Host"));
+        await Eventually.UntilAsync(() => logs.WithEventId(HostingLog.SettingsReloadFailed.Id).Any(), ct: TestContext.Current.CancellationToken);
+        config["Node:Name"].ShouldBe("first");
+        await ReloadsTo(config, "second", () => File.WriteAllText(path, Json("second")));
+    }
+
+    [Fact]
+    public void HST_U_056_The_ids_are_written_to_watchpoint_json_in_one_step()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not replace a file that a reader keeps open.");
+        var target = Path.Combine(_root, "real.json");
+        var path = Path.Combine(_root, "watchpoint.json");
+        File.WriteAllText(target, Json("first"));
+        const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(target, ownerOnly);
+        }
+
+        File.CreateSymbolicLink(path, target);
+        using var logs = new LogCollector();
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+        var settings = new NodeSettings();
+        var node = Program.EnsureNodeId(settings, path, logs.CreateLogger("Watchpoint.Host"));
+
+        // Who opened the file before still reads all of the old one.
+        reader.ReadToEnd().ShouldBe(Json("first"));
+        File.ReadAllText(target).ShouldContain(node.ToString());
+        File.ResolveLinkTarget(path, returnFinalTarget: true)!.FullName.ShouldBe(target);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(target).ShouldBe(ownerOnly);
+        }
+
+        Directory.GetFiles(_root).Length.ShouldBe(2);
+        logs.Entries.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("{}", 1)]
+    [InlineData("{\"Database\": {\"Databases\": {\"default\": {\"Host\": \"db\"}}}}", 0)]
+    public void HST_U_057_A_node_without_a_configured_database_says_that_it_uses_the_default(string content, int warnings)
+    {
+        var path = Path.Combine(_root, "watchpoint.json");
+        File.WriteAllText(path, content);
+        var builder = new ConfigurationBuilder();
+        Program.ConfigureConfiguration(builder, watchpointJsonPath: path, envSource: new Dictionary<string, string?>());
+        var config = builder.Build();
+        using var disposable = (IDisposable)config;
+        using var logs = new LogCollector();
+
+        Program.WarnDefaultDatabase(config, path, logs.CreateLogger("Watchpoint.Host"));
+
+        logs.WithEventId(HostingLog.DefaultDatabase.Id).Count().ShouldBe(warnings);
     }
 
     private static string Json(string name) => "{\"Node\": {\"Name\": \"" + name + "\"}}";
