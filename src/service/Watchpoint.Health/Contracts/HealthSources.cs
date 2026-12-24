@@ -315,3 +315,53 @@ public interface ICalendarHealthSource
 /// <param name="Name">The node name.</param>
 /// <param name="Roles">The node roles (camelCase).</param>
 public sealed record HealthNode(Guid Id, string Name, IReadOnlyList<string> Roles);
+
+/// <summary>What a history job does.</summary>
+public enum HistoryJobGroup
+{
+    /// <summary>Retention.</summary>
+    Retention,
+
+    /// <summary>Compression.</summary>
+    Compression,
+
+    /// <summary>Aggregate refresh.</summary>
+    Aggregates,
+}
+
+/// <summary>One history job.</summary>
+/// <param name="Group">What it does.</param>
+/// <param name="Table">The table of a database policy job; null for a pass of the node.</param>
+/// <param name="Scheduled">False when the job was switched off.</param>
+/// <param name="Interval">The job's schedule, or null.</param>
+/// <param name="SinceSuccess">The time since the last success (or since the first failure without one), or null.</param>
+/// <param name="ConsecutiveFailures">The failures since the last success.</param>
+/// <param name="Error">The code of the last failure, never a message, or null.</param>
+/// <param name="Late">How long the job has been behind its schedule, or null when it has not been due yet.</param>
+public sealed record HistoryJobSample(
+    HistoryJobGroup Group,
+    string? Table,
+    bool Scheduled,
+    TimeSpan? Interval,
+    TimeSpan? SinceSuccess,
+    int ConsecutiveFailures,
+    string? Error,
+    TimeSpan? Late);
+
+/// <summary>The history jobs now.</summary>
+/// <param name="DatabaseJobs">True when the database runs policy jobs, false without them, null when they cannot be read.</param>
+/// <param name="Jobs">The jobs.</param>
+public sealed record HistoryJobsSample(bool? DatabaseJobs, IReadOnlyList<HistoryJobSample> Jobs);
+
+/// <summary>The history jobs (spec HLT §5), registered by the host over the history module.</summary>
+public interface IHistoryJobsHealthSource
+{
+    /// <summary>The passes this node runs itself, without a query.</summary>
+    /// <returns>The passes that have run.</returns>
+    IReadOnlyList<HistoryJobSample> Passes();
+
+    /// <summary>Reads the database policy jobs, the same on every node.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The jobs.</returns>
+    ValueTask<HistoryJobsSample> SampleAsync(CancellationToken ct);
+}

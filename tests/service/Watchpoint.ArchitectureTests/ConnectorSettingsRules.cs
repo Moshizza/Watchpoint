@@ -32,7 +32,7 @@ public sealed class ConnectorSettingsRules
     };
 
     [Fact]
-    public void INT_U_045_Every_setting_a_connector_reads_is_declared_in_its_schema()
+    public void INT_U_046_Every_setting_a_connector_reads_is_declared_in_its_schema()
     {
         var integrations = Path.Combine(RepositoryPaths.Root, "src", "integrations");
         var problems = new List<string>();

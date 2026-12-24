@@ -42,7 +42,8 @@ internal sealed class HistoryService : BackgroundService
         ILoggerFactory loggers,
         IPeriodicPropertySource? periodicSource = null,
         HistoryConfigSignal? signal = null,
-        HistorySchemaGate? gate = null)
+        HistorySchemaGate? gate = null,
+        HistoryPassLog? passes = null)
     {
         _store = store;
         _writers = writers;
@@ -52,9 +53,9 @@ internal sealed class HistoryService : BackgroundService
         _logger = logger;
         _sampler = periodicSource is null ? null : new PeriodicSampler(periodicSource, store, time, loggers.CreateLogger<PeriodicSampler>());
         _gate = gate;
-        _retention = new RetentionManager(store, settings, time, metrics, loggers.CreateLogger<RetentionManager>(), signal);
-        _compression = new CompressionManager(store, settings, time, loggers.CreateLogger<CompressionManager>());
-        _aggregates = new AggregatesManager(store, settings, time, loggers.CreateLogger<AggregatesManager>());
+        _retention = new RetentionManager(store, settings, time, metrics, loggers.CreateLogger<RetentionManager>(), signal, passes);
+        _compression = new CompressionManager(store, settings, time, loggers.CreateLogger<CompressionManager>(), passes);
+        _aggregates = new AggregatesManager(store, settings, time, loggers.CreateLogger<AggregatesManager>(), passes);
 
         // Record kinds are registered before the host starts any other service, so that anything appended after start-up can use them.
         HistoryJson.RegisterKinds(registry);

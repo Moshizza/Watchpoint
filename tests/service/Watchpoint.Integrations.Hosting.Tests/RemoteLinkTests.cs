@@ -18,6 +18,7 @@ using Watchpoint.Integrations.Hosting.Tests.Harness;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading.Packages;
 using Watchpoint.Integrations.Testing;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.Integrations.Hosting.Tests;
@@ -361,11 +362,8 @@ public sealed class RemoteLinkTests : IDisposable
             using var certificate = _pki.ClientFor(key, host.ToString("D"));
             _trust.Hosts[host] = new RemoteHostCredential(host, true, FakeRemoteHostTrust.Thumbprint(certificate), null);
 
-            // Nothing listens on the first address (a port just released).
-            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            probe.Start();
-            var closed = $"https://127.0.0.1:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}";
-            probe.Stop();
+            // Nothing listens on the first address.
+            var closed = $"https://127.0.0.1:{TestPorts.Free()}";
             new RemoteHostStore(data).Save(new RemoteHostConfig(host.ToString("D"), [closed, link.Address], _pki.Ca.ExportCertificatePem(), certificate.ExportCertificatePem()), key);
 
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);

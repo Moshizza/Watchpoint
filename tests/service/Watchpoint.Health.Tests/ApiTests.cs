@@ -14,6 +14,7 @@ using Watchpoint.Health.Internal.History;
 using Watchpoint.Health.Internal.Thresholds;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Live;
 using Xunit;
 using static Watchpoint.Health.Tests.Readings;
 
@@ -83,6 +84,7 @@ public sealed class ApiTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(10));
         await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
         state.Publish(service.Snapshot()).ShouldBeNull();
+        await subscription.SettledAsync();
         sink.Deltas.ShouldBeEmpty();
 
         // CPU changes: one delta with that item only.
@@ -90,6 +92,7 @@ public sealed class ApiTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(10));
         await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
         state.Publish(service.Snapshot());
+        await subscription.SettledAsync();
         var (sequence, delta, key) = sink.Deltas.ShouldHaveSingleItem();
         sequence.ShouldBe(2);
         key.ShouldBe("health");

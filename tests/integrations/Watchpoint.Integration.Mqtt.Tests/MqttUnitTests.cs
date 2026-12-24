@@ -593,7 +593,8 @@ public sealed class MqttUnitTests
         await Eventually.UntilAsync(() => second.Count == 1, because: "acknowledged on the new link", ct: TestContext.Current.CancellationToken);
         first.ShouldBeEmpty("their link is gone");
 
-        // Settled before its redelivery arrives: acknowledged at once.
+        // Settled before its redelivery arrives: acknowledged at once. Each message settles on its own, so wait for 2 and 3.
+        await Eventually.UntilAsync(() => connector.SettledForRedelivery == 2, because: "messages 2 and 3 are settled", ct: TestContext.Current.CancellationToken);
         await connector.ProcessApplicationMessageAsync(Message("new", 2, second, dup: true));
         second.ToArray().ShouldBe([(ushort)1, (ushort)2]);
         sink.Properties.Count.ShouldBe(3);

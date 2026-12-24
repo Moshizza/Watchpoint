@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using MQTTnet;
@@ -14,6 +13,7 @@ using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.Integration.Mqtt.Tests;
@@ -433,10 +433,7 @@ public sealed class MqttDiagnosticsTests
 
         public static async Task<Broker> StartAsync(string? username = null, string? password = null)
         {
-            using var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
+            var port = TestPorts.Free();
             var server = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
                 .WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback)
                 .WithDefaultEndpointBoundIPV6Address(IPAddress.None).WithDefaultEndpointPort(port).WithMaxPendingMessagesPerClient(5000).Build());
