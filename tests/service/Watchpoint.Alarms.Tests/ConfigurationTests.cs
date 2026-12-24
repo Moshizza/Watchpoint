@@ -9,6 +9,7 @@ using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Testing.Scheduling;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -179,14 +180,14 @@ public sealed class ConfigurationTests : IDisposable
     {
         var ruleType = new AlarmRuleObjectType(_rules);
         var bad = Harness.Rule(_forced, key: "door.forced", scope: new RuleScope());
-        var problems = await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, bad.Id.Value, EntryOperation.Create, AlarmDocuments.Of(bad).Content), null!, Ct);
+        var problems = await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, bad.Id.Value, EntryOperation.Create, AlarmDocuments.Of(bad).Content), new EmptyDraft(), Ct);
         problems.Single().Path.ShouldBe("/scope");
 
         var named = Harness.Rule(_forced, key: "door.forced") with { Procedure = ProcedureId.New() };
-        (await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, named.Id.Value, EntryOperation.Create, AlarmDocuments.Of(named).Content), null!, Ct))
+        (await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, named.Id.Value, EntryOperation.Create, AlarmDocuments.Of(named).Content), new EmptyDraft(), Ct))
             .ShouldBeEmpty("an unknown procedure is a missing reference, checked by CFG against the draft");
 
-        (await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, Guid.CreateVersion7(), EntryOperation.Create, Json("""{"key":3}""")), null!, Ct))
+        (await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, Guid.CreateVersion7(), EntryOperation.Create, Json("""{"key":3}""")), new EmptyDraft(), Ct))
             .Single().Code.ShouldBe(ConfigurationErrors.EntryInvalid);
 
         var procedures = new AlarmProcedureObjectType(_procedures);
@@ -195,9 +196,9 @@ public sealed class ConfigurationTests : IDisposable
         procedures.SupportsSoftLock.ShouldBeTrue();
 
         var settings = new AlarmSettingsObjectType(_bands);
-        (await settings.ValidateAsync(Entry(AlarmDocuments.SettingsType, AlarmDocuments.SettingsId, EntryOperation.Update, Bands(("a", 1, 10))), null!, Ct))
+        (await settings.ValidateAsync(Entry(AlarmDocuments.SettingsType, AlarmDocuments.SettingsId, EntryOperation.Update, Bands(("a", 1, 10))), new EmptyDraft(), Ct))
             .Single().Path.ShouldBe("/priorityBands");
-        (await settings.ValidateAsync(Entry(AlarmDocuments.SettingsType, AlarmDocuments.SettingsId, EntryOperation.Delete, null), null!, Ct))
+        (await settings.ValidateAsync(Entry(AlarmDocuments.SettingsType, AlarmDocuments.SettingsId, EntryOperation.Delete, null), new EmptyDraft(), Ct))
             .Single().Code.ShouldBe(ConfigurationErrors.PublishNotSupported);
         (await settings.LoadAsync(AlarmDocuments.SettingsId, Ct))!.Version.ShouldBe(0);
         ruleType.PermissionFor(ConfigAccess.Edit).Value.ShouldBe(AlarmPermissions.ConfigEdit);

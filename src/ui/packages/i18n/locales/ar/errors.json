@@ -480,10 +480,10 @@
   },
   "scheduling": {
     "calendar": {
-      "in_use": "التقويم {id} لا يزال مستخدمًا ({references}).",
+      "in_use": "لا يزال التقويم {calendar} مستخدمًا في {count, plural, zero {# عنصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}، ولا يمكن حذفه أو إعادة تسميته.",
       "key_taken": "يوجد بالفعل تقويم بالمفتاح {key}.",
       "not_found": "تعذر العثور على التقويم {calendar}.",
-      "references_unknown": "قد يكون التقويم {calendar} لا يزال مستخدمًا: لا يمكن لـ {modules} تأكيد ذلك. كل ما يستخدمه سيصبح غير نشط."
+      "quiet_hours": "ساعات الهدوء لدى {count, plural, zero {# مستخدم} one {مستخدم واحد} two {مستخدمَين} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}} تتبع التقويم {calendar}. من دونه لا تبقى ساعات هدوء وتصل الإشعارات في أي وقت."
     },
     "cron": {
       "invalid": "الجدول {expression} غير صالح ({reason})."
@@ -836,6 +836,9 @@
     },
     "preview": {
       "no_sample": "لا يوجد إنذار للمعاينة بعد."
+    },
+    "calendar": {
+      "unknown": "التقويم {calendar} غير موجود."
     }
   },
   "licensing": {

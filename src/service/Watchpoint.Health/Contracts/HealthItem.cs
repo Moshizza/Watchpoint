@@ -37,6 +37,9 @@ public static class HealthCategories
 
     /// <summary>Backups.</summary>
     public const string Backups = "backups";
+
+    /// <summary>Configured objects that cannot work as they are.</summary>
+    public const string Configuration = "configuration";
 }
 
 /// <summary>One measured value of a health item, with the thresholds in force (spec HLT §4).</summary>

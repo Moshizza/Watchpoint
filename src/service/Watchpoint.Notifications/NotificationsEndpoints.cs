@@ -183,23 +183,23 @@ public static class NotificationsEndpoints
 
     private static void MapMe(RouteGroupBuilder api)
     {
-        api.MapGet("/me/subscriptions", async (HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+        api.MapGet("/me/subscriptions", async (HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
             HttpResults.From(await subscriptions.ListAsync(http.CurrentUser().UserId, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
-                s => ApiResults.Ok(new { items = s.Select(SubscriptionDto.Of) })))
+                s => ApiResults.Ok(new { items = s.Select(x => SubscriptionDto.Of(x, calendars)) })))
             .RequirePermission(Subscribe).WithName("Subscriptions_ListMine").WithSummary("Own subscriptions");
 
-        api.MapPost("/me/subscriptions", async (SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+        api.MapPost("/me/subscriptions", async (SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
         {
             var me = http.CurrentUser().UserId;
             return HttpResults.From(await subscriptions.SaveAsync(me, body.ToSubscription(SubscriptionId.New(), me), http.RequestAborted).ConfigureAwait(false),
-                s => Results.Json(SubscriptionDto.Of(s), ApiJson.Options, statusCode: StatusCodes.Status201Created));
+                s => Results.Json(SubscriptionDto.Of(s, calendars), ApiJson.Options, statusCode: StatusCodes.Status201Created));
         }).RequirePermission(Subscribe).WithName("Subscriptions_CreateMine").WithSummary("Creates an own subscription");
 
-        api.MapPut("/me/subscriptions/{id:guid}", async (Guid id, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+        api.MapPut("/me/subscriptions/{id:guid}", async (Guid id, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
         {
             var me = http.CurrentUser().UserId;
             return HttpResults.From(await subscriptions.SaveAsync(me, body.ToSubscription(new SubscriptionId(id), me), http.RequestAborted).ConfigureAwait(false),
-                s => ApiResults.Ok(SubscriptionDto.Of(s)));
+                s => ApiResults.Ok(SubscriptionDto.Of(s, calendars)));
         }).RequirePermission(Subscribe).WithName("Subscriptions_UpdateMine").WithSummary("Replaces an own subscription");
 
         api.MapDelete("/me/subscriptions/{id:guid}", async (Guid id, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
@@ -207,14 +207,19 @@ public static class NotificationsEndpoints
                 () => Results.NoContent()))
             .RequirePermission(Subscribe).WithName("Subscriptions_DeleteMine").WithSummary("Deletes an own subscription");
 
-        api.MapGet("/me/notification-settings", async (HttpContext http, [FromServices] NotificationConfigStore store) =>
-            ApiResults.Ok((await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).SettingsOf(http.CurrentUser().UserId)))
+        api.MapGet("/me/notification-settings", async (HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] QuietCalendars calendars) =>
+            ApiResults.Ok(SettingsDto.Of((await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).SettingsOf(http.CurrentUser().UserId), calendars)))
             .RequireAuthentication().WithName("NotificationSettings_GetMine").WithSummary("Own quiet hours and preferred channels");
 
-        api.MapPut("/me/notification-settings", async (UserNotificationSettings body, HttpContext http, [FromServices] NotificationConfigStore store) =>
+        api.MapPut("/me/notification-settings", async (UserNotificationSettings body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] QuietCalendars calendars) =>
         {
+            if (calendars.Refusal(body.QuietCalendar) is { } missing)
+            {
+                return HttpResults.Problem(missing);
+            }
+
             await store.SaveUserSettingsAsync(http.CurrentUser().UserId, body, http.RequestAborted).ConfigureAwait(false);
-            return ApiResults.Ok(body);
+            return ApiResults.Ok(SettingsDto.Of(body, calendars));
         }).RequireAuthentication().WithName("NotificationSettings_SetMine").WithSummary("Sets own quiet hours and preferred channels");
 
         api.MapPost("/me/contact-verification", async (VerificationBody body, HttpContext http, [FromServices] ContactVerification verification) =>
@@ -254,11 +259,18 @@ public static class NotificationsEndpoints
         }
     }
 
-    internal sealed record SubscriptionDto(Guid Id, IReadOnlyList<string> Kinds, SubscriptionFilterDocument Filter, IReadOnlyList<ChannelKind> Channels, string? QuietCalendar, bool Enabled)
+    /// <summary>A user's settings, and whether their quiet hours count as none because the calendar does not exist any more (NOT §4.2).</summary>
+    internal sealed record SettingsDto(string? QuietCalendar, bool? DeliverLater, IReadOnlyDictionary<string, IReadOnlyList<ChannelKind>>? PreferredChannels, bool QuietCalendarMissing)
     {
-        public static SubscriptionDto Of(Subscription s) => new(s.Id.Value, [.. s.Kinds.Select(k => k.Value)],
+        public static SettingsDto Of(UserNotificationSettings s, QuietCalendars calendars) => new(s.QuietCalendar, s.DeliverLater, s.PreferredChannels, calendars.IsMissing(s.QuietCalendar));
+    }
+
+    internal sealed record SubscriptionDto(Guid Id, IReadOnlyList<string> Kinds, SubscriptionFilterDocument Filter, IReadOnlyList<ChannelKind> Channels, string? QuietCalendar, bool Enabled,
+        bool QuietCalendarMissing)
+    {
+        public static SubscriptionDto Of(Subscription s, QuietCalendars calendars) => new(s.Id.Value, [.. s.Kinds.Select(k => k.Value)],
             new SubscriptionFilterDocument(s.Filter.MinPriority, [.. s.Filter.Locations.Select(l => l.Value)], s.Filter.Categories, s.Filter.DeviceTypes),
-            s.Channels, s.QuietCalendar, s.Enabled);
+            s.Channels, s.QuietCalendar, s.Enabled, calendars.IsMissing(s.QuietCalendar));
     }
 
     internal sealed record VerificationBody(ChannelKind Channel, string? Code);

@@ -14,7 +14,7 @@ namespace Watchpoint.Rights.Internal.Configuration;
 /// <see cref="ValidateAsync"/> reports problems in plain language keys; <see cref="ApplyAsync"/> is what the CFG module adapter
 /// calls on publish (after T3.02: <c>PrepareApply</c>/<c>CompleteApply</c>).
 /// </summary>
-internal sealed class GrantsObjectType(GrantStore store, IPermissionCatalogue catalogue, Func<string, bool> calendarExists, Func<Guid, bool> isGroup) : IConfigurableObjectType
+internal sealed class GrantsObjectType(GrantStore store, IPermissionCatalogue catalogue, Func<string, IReadOnlyCollection<DraftEntry>, bool> calendarExists, Func<Guid, bool> isGroup) : IConfigurableObjectType
 {
     public const string TypeName = "rights.grants";
 
@@ -78,9 +78,9 @@ internal sealed class GrantsObjectType(GrantStore store, IPermissionCatalogue ca
             problems.Add(Fail(error.Code.Value, entry, [.. error.Args.Select(a => (a.Key, a.Value))]));
         }
 
-        foreach (var g in grants.Where(g => g.ScheduleCalendar is { } c && !calendarExists(c)))
+        foreach (var g in grants.Where(g => g.ScheduleCalendar is { } c && !calendarExists(c, draft.Entries)))
         {
-            problems.Add(Fail("rights.grant.calendar_unknown", entry, ("calendar", g.ScheduleCalendar)));
+            problems.Add(Fail(RightsErrors.CalendarUnknownCode, entry, ("calendar", g.ScheduleCalendar)));
         }
 
         return ValueTask.FromResult<IReadOnlyList<Problem>>(problems);

@@ -336,6 +336,61 @@ describe('drafts', () => {
     }
   });
 
+  it('UIF-U-122 what uses an object that cannot go is listed, with how many more there are', async () => {
+    const user = userEvent.setup();
+    const args = {
+      calendar: 'night',
+      count: 4,
+      references: [
+        { kind: 'alarms.rule', id: 'r1', name: 'Forced door' },
+        { kind: 'rights.grants', id: 'u1', name: 'Ann' },
+      ],
+      more: 2,
+    };
+    const inUse = problemOf('l1', undefined, 'error', 'scheduling.calendar.in_use', { args });
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')] }),
+      routes: {
+        'POST /api/v1/drafts/{id}/publish': () => {
+          h.setDraft(draftOf({ entries: [entry('l1')], problems: [inUse], version: 6 }));
+          return problem(409, 'scheduling.calendar.in_use', {
+            args: { calendar: 'night', count: 4 },
+            problems: [inUse],
+          });
+        },
+      },
+    });
+    const expectUsers = (list: HTMLElement) => {
+      expect(
+        within(list)
+          .getAllByRole('listitem')
+          .map((item) => plain(item.textContent)),
+      ).toEqual(['Alarm rule Forced door', 'Rights of Ann', 'And 2 more that you are not shown']);
+      expect(within(list).getByRole('link', { name: 'Forced door' }).getAttribute('href')).toBe(
+        '/config/alarm-rules/r1',
+      );
+    };
+
+    // Someone started to use the calendar after the last validation: the refused publish says who.
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByTestId('publish-dialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Publish' })).toHaveProperty('disabled', false),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    const result = await within(dialog).findByTestId('publish-result');
+    expect(plain(result.textContent)).toContain(
+      'Calendar night is still used by 4 objects and can be neither deleted nor renamed.',
+    );
+    expectUsers(within(result).getByTestId('object-users'));
+    await user.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+
+    // The draft is open again, with the problem and the same list.
+    await user.click(await within(await bar()).findByRole('button', { name: /1 error/i }));
+    expectUsers(within(await screen.findByTestId('validation-panel')).getByTestId('object-users'));
+  });
+
   it('UIF-U-017 approval panel approves and rejects; own requests cannot be approved', async () => {
     const user = userEvent.setup();
     const theirs = draftOf({

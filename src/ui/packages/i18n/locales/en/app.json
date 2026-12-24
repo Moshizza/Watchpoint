@@ -1309,6 +1309,16 @@
       "severity": {
         "error": "Error",
         "warning": "Warning"
+      },
+      "usedBy": "Used by",
+      "usedByMore": "And {count} more that you are not shown",
+      "kinds": {
+        "alarms": {
+          "rule": "Alarm rule"
+        },
+        "rights": {
+          "grants": "Rights of"
+        }
       }
     },
     "validation": {
@@ -2732,7 +2742,8 @@
       "files": "Files",
       "security": "Security",
       "licence": "Licence",
-      "backups": "Backups"
+      "backups": "Backups",
+      "configuration": "Configuration"
     },
     "items": {
       "auditChain": "Audit chain",
@@ -2763,7 +2774,8 @@
       "pipelineLatency": "Pipeline latency on {node}",
       "pipelineSideEffects": "Side-effect queues on {node}",
       "runtime": "Runtime of {node}",
-      "scriptHost": "Script host"
+      "scriptHost": "Script host",
+      "calendars": "Calendars in use"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2779,7 +2791,8 @@
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
-      "scriptHostDown": "The script host is down."
+      "scriptHostDown": "The script host is down.",
+      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
     },
     "recommendations": {
       "pipeline": {

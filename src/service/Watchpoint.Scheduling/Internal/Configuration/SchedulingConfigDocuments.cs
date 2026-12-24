@@ -12,12 +12,9 @@ namespace Watchpoint.Scheduling.Internal.Configuration;
 /// that end after they start and do not overlap, unique key, and a calendar other objects use is neither deleted nor renamed.
 /// </summary>
 /// <param name="calendars">The calendars in force.</param>
-/// <param name="references">The modules that refer to calendars.</param>
-internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnumerable<ICalendarReferenceProvider> references) : IConfigModuleDocuments
+/// <param name="uses">Who uses the calendars.</param>
+internal sealed class SchedulingConfigDocuments(CalendarService calendars, CalendarUses uses) : IConfigModuleDocuments
 {
-    /// <summary>The modules that name calendars by key: a rule, a grant or quiet hours whose calendar is gone sees it inactive.</summary>
-    private static readonly string[] _users = ["Alarms", "Rights", "Notifications"];
-
     /// <inheritdoc />
     public string Module => SchedulingDocuments.Module;
 
@@ -73,7 +70,7 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
         {
             // Holiday sets are referred to by documents: CFG checks them.
             return entry.Ref.Type == SchedulingDocuments.CalendarType && calendars.Find(CalendarId.From(entry.Ref.Id)) is { } gone
-                ? await GoneAsync(gone, null, ct).ConfigureAwait(false)
+                ? await GoneAsync(gone, null, draft, ct).ConfigureAwait(false)
                 : [];
         }
 
@@ -99,7 +96,7 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
 
             if (calendars.Find(calendar.Id) is { } live && live.Key != calendar.Key)
             {
-                problems.AddRange(await GoneAsync(live, "/key", ct).ConfigureAwait(false));
+                problems.AddRange(await GoneAsync(live, "/key", draft, ct).ConfigureAwait(false));
             }
 
             return problems;
@@ -153,34 +150,21 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
         return errors;
     }
 
-    /// <summary>The refusal to delete or rename a calendar other objects use, or <see langword="null"/>.</summary>
-    /// <param name="id">The calendar.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>The error.</returns>
-    public async ValueTask<Error?> UsedAsync(CalendarId id, CancellationToken ct)
+    /// <summary>The problems of a key that goes: an error while objects use it, those the draft itself creates or changes included; a warning for users' own settings.</summary>
+    private async ValueTask<IReadOnlyList<Problem>> GoneAsync(Calendar calendar, string? path, IDraftView draft, CancellationToken ct)
     {
-        List<string> users = [];
-        foreach (var provider in references)
+        var users = await uses.UsersAsync(calendar.Key, draft.Entries, ct).ConfigureAwait(false);
+        var blocking = users.Where(u => u.PersonalTo is null).Select(u => new ObjectUse(u.Kind, u.Id, u.Name, u.Permission)).ToList();
+        List<Problem> problems = blocking.Count == 0 ? [] : [ObjectsInUse.Problem(SchedulingErrors.CalendarInUseCode, path, blocking, ("calendar", calendar.Key))];
+
+        // Nobody but the user can change these: how many, not whose.
+        if (users.Select(u => u.PersonalTo).OfType<Guid>().Distinct().Count() is > 0 and var personal)
         {
-            users.AddRange(await provider.GetReferencesAsync(id, ct).ConfigureAwait(false) ?? []);
+            problems.Add(new Problem(ProblemSeverity.Warning, SchedulingErrors.CalendarQuietHoursCode,
+                new Dictionary<string, object?> { ["calendar"] = calendar.Key, ["count"] = personal }, null, path, []));
         }
 
-        return users.Count > 0 ? SchedulingErrors.CalendarInUse(id, users) : null;
-    }
-
-    /// <summary>
-    /// The problems of a key that goes: an error when an object uses it, and a warning when a module that uses calendars cannot say (its rules
-    /// or grants would silently become inactive).
-    /// </summary>
-    private async ValueTask<IReadOnlyList<Problem>> GoneAsync(Calendar calendar, string? path, CancellationToken ct)
-    {
-        if (await UsedAsync(calendar.Id, ct).ConfigureAwait(false) is { } used)
-        {
-            return [Problem(used, path)];
-        }
-
-        var silent = _users.Except(references.Select(r => r.ModuleName), StringComparer.Ordinal).ToList();
-        return silent.Count == 0 ? [] : [Problem(SchedulingErrors.CalendarReferencesUnknown(calendar.Key, silent), path) with { Severity = ProblemSeverity.Warning }];
+        return problems;
     }
 
     private static void AddCustom(List<(Error, string)> errors, ExceptionMode mode, IReadOnlyList<TimeRange>? ranges, string path)
@@ -231,8 +215,7 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
         return state.Source switch
         {
             DraftObjectSource.Deleted or DraftObjectSource.Missing => false,
-            DraftObjectSource.Draft => state.Document is { } edited && edited.Content.TryGetProperty("key", out var key)
-                && key.ValueKind == System.Text.Json.JsonValueKind.String && key.GetString() == calendar.Key,
+            DraftObjectSource.Draft => SchedulingDocuments.KeyOf(state.Document?.Content) == calendar.Key,
             _ => true,
         };
     }
