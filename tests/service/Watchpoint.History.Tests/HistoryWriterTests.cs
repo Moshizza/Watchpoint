@@ -6,6 +6,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -354,5 +355,16 @@ public sealed class HistoryWriterTests : IDisposable
 
         // The JSON column reads back to the value written.
         JsonSerializer.Deserialize(list.Json, Internal.HistoryJson.Info<WpValue>()).ShouldBe(WpValue.List([WpValue.Int(1), WpValue.Int(2)]));
+    }
+
+    [Fact]
+    public void HIS_U_062_Old_records_with_closed_and_shelved_exchanged_are_stored_with_the_right_state()
+    {
+        HistoryAlarmRow Row(AlarmTransitionBody body) => new AlarmFolder(_h.Registry, _h.Enrichment).Fold([_h.Record(10, "alarm.commented", body)]).Alarms.Single();
+
+        Row(Alarm(AlarmHistoryState.Shelved, 1, closed: _raised.AddMinutes(1))).State.ShouldBe((short)AlarmHistoryState.Closed);
+        Row(Alarm(AlarmHistoryState.Closed, 1, closed: _raised.AddMinutes(1))).State.ShouldBe((short)AlarmHistoryState.Closed);
+        Row(Alarm(AlarmHistoryState.Closed, 1)).State.ShouldBe((short)AlarmHistoryState.Shelved);
+        Row(Alarm(AlarmHistoryState.Shelved, 1)).State.ShouldBe((short)AlarmHistoryState.Shelved);
     }
 }

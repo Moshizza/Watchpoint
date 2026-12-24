@@ -48,12 +48,40 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
         }
 
         return new AlarmTransitionBody(
-            a.Id.Value, a.RuleId.Value, a.RuleKey, a.RuleVersion, (AlarmHistoryState)(int)a.State, a.Priority, a.InitialPriority, a.Count, a.RaisedAt,
+            a.Id.Value, a.RuleId.Value, a.RuleKey, a.RuleVersion, State(a.State), a.Priority, a.InitialPriority, a.Count, a.RaisedAt,
             a.LastOccurrenceAt, a.Source.Device?.Value, a.Source.Device is null ? (short)1 : (short)0, a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.ResolvedAt,
             a.ClosedAt, a.ClosedBy?.Value, a.Report, a.Owner is { } o ? JsonSerializer.SerializeToElement(o, AlarmJson.Info<AlarmOwner>()) : null,
             a.EscalationLevel, a.Procedure?.Value, a.ProcedureVersion, a.ProcedureAnswers.Values.Any(p => p.FalseAlarm) ? true : null,
             new HistoryActor(t.Actor.User?.Value, t.Actor.Session?.Value, (short)t.Actor.ClientKind), detail);
     }
+
+    /// <summary>The state in history. By name: the two enums number their members differently.</summary>
+    /// <param name="state">The state.</param>
+    /// <returns>The same state.</returns>
+    public static AlarmHistoryState State(AlarmState state) => state switch
+    {
+        AlarmState.Active => AlarmHistoryState.Active,
+        AlarmState.Acknowledged => AlarmHistoryState.Acknowledged,
+        AlarmState.ActiveResolved => AlarmHistoryState.ActiveResolved,
+        AlarmState.Resolved => AlarmHistoryState.Resolved,
+        AlarmState.Shelved => AlarmHistoryState.Shelved,
+        AlarmState.Closed => AlarmHistoryState.Closed,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
+    /// <summary>The state of an alarm from the one in history.</summary>
+    /// <param name="state">The state.</param>
+    /// <returns>The same state.</returns>
+    public static AlarmState State(AlarmHistoryState state) => state switch
+    {
+        AlarmHistoryState.Active => AlarmState.Active,
+        AlarmHistoryState.Acknowledged => AlarmState.Acknowledged,
+        AlarmHistoryState.ActiveResolved => AlarmState.ActiveResolved,
+        AlarmHistoryState.Resolved => AlarmState.Resolved,
+        AlarmHistoryState.Shelved => AlarmState.Shelved,
+        AlarmHistoryState.Closed => AlarmState.Closed,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
 
     /// <summary>
     /// A deterministic UUIDv7: the unix milliseconds of the transition, then its sequence in the batch (12 bits), then a hash. The alarm timeline

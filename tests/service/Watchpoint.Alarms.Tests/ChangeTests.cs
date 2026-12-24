@@ -360,4 +360,34 @@ public sealed class ChangeTests : AlarmRig
         count.ShouldBeGreaterThan(4000);
         best.ShouldBeLessThan(TimeSpan.FromMilliseconds(20));
     }
+
+    [Fact]
+    public void ALM_U_188_History_and_recovery_keep_the_state_of_closed_and_shelved_alarms()
+    {
+        foreach (var state in Enum.GetValues<AlarmState>())
+        {
+            AlarmRecordCodec.State(state).ToString().ShouldBe(state.ToString());
+            AlarmRecordCodec.State(AlarmRecordCodec.State(state)).ShouldBe(state);
+        }
+
+        var rule = Harness.Rule(_forced);
+        var raised = new AlarmLifecycle(0).Raise(new RaiseSpec(rule), new AlarmSource(Ids.D1), 400, Ids.T0, Guid.Empty).Single();
+        var closed = AlarmRecordCodec.Body(raised with { Alarm = raised.Alarm with { State = AlarmState.Closed, ClosedAt = Ids.T0.AddMinutes(1) } });
+        var shelved = AlarmRecordCodec.Body(raised with { Alarm = raised.Alarm with { State = AlarmState.Shelved } });
+        closed.State.ShouldBe(Watchpoint.History.Contracts.AlarmHistoryState.Closed);
+        shelved.State.ShouldBe(Watchpoint.History.Contracts.AlarmHistoryState.Shelved);
+
+        // Records of before T5.01c have the two names exchanged: read back, a closed alarm must not come back shelved.
+        Replayed(closed).ShouldBe(AlarmState.Closed);
+        Replayed(closed with { State = shelved.State }).ShouldBe(AlarmState.Closed);
+        Replayed(shelved).ShouldBe(AlarmState.Shelved);
+        Replayed(shelved with { State = closed.State }).ShouldBe(AlarmState.Shelved);
+
+        AlarmState Replayed(Watchpoint.History.Contracts.AlarmTransitionBody body)
+        {
+            var lifecycle = new AlarmLifecycle(0);
+            lifecycle.Replay(body, rule);
+            return lifecycle.Find(raised.Alarm.Id)!.State;
+        }
+    }
 }
