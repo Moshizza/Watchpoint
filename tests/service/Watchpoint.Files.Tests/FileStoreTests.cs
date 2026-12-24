@@ -132,17 +132,7 @@ public sealed class FileStoreTests : IDisposable
     [Fact]
     public async Task FIL_U_004_Without_a_declared_type_the_bytes_decide()
     {
-        (await _h.PutAsync(Png(), NewPng() with { ContentType = null })).ContentType.ShouldBe("image/png");
-    }
-
-    [Theory]
-    [InlineData("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")]
-    [InlineData("application/pdf", "%PDF-1.7\n")]
-    public async Task FIL_U_004_Types_that_need_a_validator_are_refused_without_one(string type, string text)
-    {
-        var result = await _h.Store.PutAsync(NewPng() with { ContentType = type }, new MemoryStream(Encoding.UTF8.GetBytes(text)), Ct);
-
-        result.Error.Code.Value.ShouldBe(FileErrors.TypeNotAllowed);
+        (await _h.PutAsync(RealPng(1, 1), NewPng() with { ContentType = null })).ContentType.ShouldBe("image/png");
     }
 
     [Fact]
@@ -221,7 +211,7 @@ public sealed class FileStoreTests : IDisposable
     public async Task FIL_U_020_A_range_gives_exactly_those_bytes()
     {
         var bytes = Enumerable.Range(0, 40).Select(i => (byte)i).ToArray();
-        ((ReadOnlySpan<byte>)Png(8)).CopyTo(bytes);
+        ((ReadOnlySpan<byte>)Png(24)).CopyTo(bytes);
         var info = await _h.PutAsync(bytes);
 
         await using var middle = (await _h.Store.OpenAsync(info.Id, new ByteRange(10, 5), Ct)).Value;

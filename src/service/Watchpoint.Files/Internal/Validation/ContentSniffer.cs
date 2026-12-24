@@ -33,7 +33,7 @@ internal sealed class ContentSniffer
         "application/zip" or "application/vnd.watchpoint.package" or "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" =>
             Head.StartsWith((ReadOnlySpan<byte>)[0x50, 0x4B, 0x03, 0x04]) || Head.StartsWith((ReadOnlySpan<byte>)[0x50, 0x4B, 0x05, 0x06]),
         "video/mp4" => Head.Length >= 12 && Head[4..8].SequenceEqual("ftyp"u8),
-        "image/svg+xml" => _text && _first == '<' && Head.IndexOf("<svg"u8) >= 0,
+        "image/svg+xml" => _text && _first == '<',
         "application/json" => _text && _first is '{' or '[',
         "text/html" => _text && _first == '<',
         "text/csv" => _text,
@@ -46,7 +46,8 @@ internal sealed class ContentSniffer
     {
         foreach (var type in (ReadOnlySpan<string>)["image/png", "image/jpeg", "application/pdf", "application/zip", "video/mp4", "image/svg+xml"])
         {
-            if (Matches(type))
+            // Any XML starts like an SVG: without a declared type, one is only taken for it when the tag shows.
+            if (Matches(type) && (type != "image/svg+xml" || Head.IndexOf("<svg"u8) >= 0))
             {
                 return type;
             }
