@@ -477,7 +477,7 @@ describe('system health dashboard', () => {
     expect(within(await row('db.latencyP95')).getAllByText('ms')).toHaveLength(2);
     expect(within(await row('log.consumerLag')).getAllByText('records')).toHaveLength(2);
     expect((await row('history.jobFailures')).querySelectorAll('[data-testid="health-unit"]')).toHaveLength(0);
-    expect(within(dialog).getByLabelText('Database latency (p95): Error at (ms)')).not.toBeNull();
+    expect(within(dialog).getByLabelText(/Database latency.*Error at.*\(ms\)/)).not.toBeNull();
   });
 
   it('HLT-U-024 bundle wizard: preview the files, confirm, then download', async () => {

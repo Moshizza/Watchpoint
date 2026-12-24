@@ -78,6 +78,11 @@ public sealed class ApiTests : IDisposable
         builder.Services.AddSingleton(service);
         await using var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
+        app.Use((context, next) =>
+        {
+            context.Features.Set<ICurrentUser>(new Viewer());
+            return next(context);
+        });
         app.MapHealthEndpoints();
         await app.StartAsync(Ct);
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
@@ -219,5 +224,25 @@ public sealed class ApiTests : IDisposable
             Records.Add(record);
             return ValueTask.CompletedTask;
         }
+    }
+
+    private sealed class Viewer : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public UserId UserId => UserId.From(_admin);
+
+        public SessionId SessionId => default;
+
+        public Identity.Contracts.ClientKind ClientKind => Identity.Contracts.ClientKind.Web;
+
+        public bool IsAdministrator => true;
+
+        public string Language => "en";
+
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
+            ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
     }
 }

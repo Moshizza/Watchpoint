@@ -9,7 +9,7 @@ import { ConfigPage } from '../../shared/ConfigPage.tsx';
 import { Dialog, buttonClass } from '../../shared/Dialog.tsx';
 import { BundleWizard } from './BundleWizard.tsx';
 import { RelatedEvents } from './RelatedEvents.tsx';
-import { Sparkline } from './Sparkline.tsx';
+import { HealthPoint, Sparkline } from './Sparkline.tsx';
 import { ThresholdsEditor } from './ThresholdsEditor.tsx';
 import {
   applyDelta,
@@ -443,7 +443,11 @@ function ItemDrawer(props: {
       <MetricsList metrics={item.metrics} caption={t('health.ui.metrics')} />
       <section aria-label={t('health.ui.history')} className="flex flex-col gap-2">
         <h3 className="font-medium">{t('health.ui.history')}</h3>
-        {history.isPending ? null : series.length === 0 ? (
+        {history.isPending ? null : history.isError ? (
+          <p role="alert" className="text-sm text-wp-state-fault-fg">
+            {t('health.ui.historyFailed')}
+          </p>
+        ) : series.length === 0 ? (
           <p className="text-sm text-wp-text-muted">{t('health.ui.noHistory')}</p>
         ) : (
           series.map(([metric, points]) => (
@@ -487,8 +491,10 @@ export function HistoryChart(props: {
   const low = Math.min(...props.points.map((point) => point.min));
   const high = Math.max(...props.points.map((point) => point.max));
   const range = Math.max(high - low, 1e-9);
-  const x = (at: string) => ((new Date(at).getTime() - start) / span) * width;
-  const y = (v: number) => height - ((v - low) / range) * height;
+  // One point has no extent in time, nor maybe in value: it stands in the middle.
+  const single = props.points.length === 1;
+  const x = (at: string) => (single ? width / 2 : ((new Date(at).getTime() - start) / span) * width);
+  const y = (v: number) => (single && high === low ? height / 2 : height - ((v - low) / range) * height);
   const line = props.points.map((point) => `${x(point.at).toFixed(1)},${y(point.avg).toFixed(1)}`).join(' ');
   const band = [
     ...props.points.map((point) => `${x(point.at).toFixed(1)},${y(point.max).toFixed(1)}`),
@@ -514,6 +520,7 @@ export function HistoryChart(props: {
       >
         <polygon points={band} className="fill-current opacity-20" />
         <polyline points={line} className="fill-none stroke-current" strokeWidth={1.5} />
+        {props.points.map((point) => (single ? <HealthPoint key={point.at} x={x(point.at)} y={y(point.avg)} /> : null))}
       </svg>
     </figure>
   );

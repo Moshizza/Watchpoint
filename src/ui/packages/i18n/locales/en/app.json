@@ -2853,7 +2853,7 @@
         "offset": "Offset"
       },
       "db": {
-        "latencyP95": "Latency (p95)",
+        "latencyP95": "Database latency (p95)",
         "connections": "Connections used",
         "replicationLag": "Replication lag",
         "sizeBytes": "Size",
@@ -2870,7 +2870,7 @@
       },
       "pipeline": {
         "ingestRate": "Ingest rate",
-        "latencyP95": "Latency (p95)",
+        "latencyP95": "Pipeline latency (p95)",
         "backlog": "Backlog",
         "coalesced": "Coalesced",
         "quotaDropped": "Dropped (quota)",
@@ -2973,7 +2973,17 @@
         "resetMetric": "Restore the default of {metric}",
         "cancel": "Cancel",
         "save": "Save"
-      }
+      },
+      "historyFailed": "History could not be read."
+    },
+    "units": {
+      "percent": "%",
+      "gigabytes": "GB",
+      "seconds": "s",
+      "milliseconds": "ms",
+      "records": "records",
+      "days": "days",
+      "hours": "h"
     }
   }
 }

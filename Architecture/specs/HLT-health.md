@@ -224,7 +224,7 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/health` | `admin.health.view` | Current cluster snapshot |
-| `GET /api/v1/health/items/{id}/history?from=&to=` | `admin.health.view` | 5-min series |
+| `GET /api/v1/health/history?item=&from=&to=` | `admin.health.view` | 5-min series of an item. The id is a query parameter: ids hold volume paths and names with `/` (T9.05j) |
 | `GET /api/v1/health/recommendations` | `admin.health.view` | Capacity advisor |
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
 | `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
@@ -243,10 +243,14 @@ drawer (metrics, thresholds, history chart, help link, related system events); r
 panel; bundle wizard. RTL, accessibility as UIC.
 
 - **Sparklines** (CPU, memory, the fullest data volume) show the last six hours of the item history.
+- **History charts** draw a series of one point as a point. A history that cannot be read says so; it is not shown as
+  empty (T9.05j).
 - **Related events**: the `health.*` system events of the item over seven days (of the newest 200), for users who may
   read the event journal; without that right the section is not shown.
 - **Operation side**: `/system-health` (`/health` is the server's own path), a top bar link for `admin.health.view`;
   no thresholds editor and no bundle there.
+- **Threshold names and units** (T9.05j): the thresholds answer gives the `unit` of each metric that has one, shown
+  beside the warning and error fields; no two metrics share a name.
 - **Thresholds editor** (`config.system.health`): one row per default; a row that differs from the default is saved as
   an override, an empty field removes that threshold.
 

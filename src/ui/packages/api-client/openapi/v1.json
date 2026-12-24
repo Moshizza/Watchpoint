@@ -10944,7 +10944,7 @@
         }
       }
     },
-    "/api/v1/health/items/{id}/history": {
+    "/api/v1/health/history": {
       "get": {
         "tags": [
           "Health"
@@ -10953,18 +10953,18 @@
         "operationId": "Health_ItemHistory",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "from",
             "in": "query",
             "schema": {
               "format": "date-time"
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -16775,6 +16775,12 @@
           "sustainSeconds": {
             "type": "integer",
             "format": "int32"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
