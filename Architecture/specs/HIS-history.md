@@ -269,6 +269,8 @@ public interface IHistoryQueries     // every method returns Result<…>: failur
     Task<Result<Page<AlarmHistoryRow>>> QueryAlarmsAsync(AlarmHistoryQuery query, PageRequest page, CancellationToken ct);
     Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct);
     Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct);
+    Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> QueryAlarmStatsAsync(AlarmStatsQuery query, CancellationToken ct);   // reports
+    Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct);   // reports
     Task<Result<IReadOnlyList<BucketCount>>> CountAsync(CountQuery query, CancellationToken ct);       // reports, dashboards
 }
 public sealed record SeriesQuery(DeviceId Device, PropertyPath Path, DateTimeOffset From, DateTimeOffset To,
@@ -301,6 +303,11 @@ EVT §7.1). History stores events, health events, system events and operator not
   `rule_key`, `state`, `source_id`, `location_id`, `type_id`, `priority_final`, `false_alarm`; commands: `state`, `risk`,
   `priority`, `device_id`, `path`, `issuer_user`. Filter values are a value or an array of values; numbers and UUIDs are validated.
   Buckets are `date_bin` from 2000-01-01 UTC and at least one second.
+- **Statistics** (T5.06): `QueryAlarmStatsAsync` and `QueryEventStatsAsync` group in the database, per hour, day, week or month **of a
+  time zone** (or the whole range), and by rule, source, location, priority band, acknowledging user (alarms) or kind, category,
+  severity, location (events). Alarms: numbers raised, acknowledged, closed, false; mean, 90th percentile and maximum of the time to
+  acknowledge, mean and 90th percentile to close. They read the raw tables, so every restriction of the lists applies. Limits:
+  10,000 rows, 366 days for alarms (31 per hour), 32 days for events, the statement timeout.
 - **Series**: raw points are limited to 10,000, buckets to 10,000: above that `history.query.too_many_points` (`max`), "ask for a
   bucket". Bucketed numeric values: min, average, max, count.
 - Statement timeout `History:QueryTimeout` (30 s) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout

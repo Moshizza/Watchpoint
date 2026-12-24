@@ -36,55 +36,17 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return cursorError;
             }
 
-            var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
-            IReadOnlyList<string>? tagKeys = null;
-            if (query.Tags is { Count: > 0 })
+            if (!Filter(query, after).TryGetValue(out var filter, out var filterError))
             {
-                var keys = tagKeyLookup.KeysOf([.. query.Tags]);
-                nothingVisible |= keys.Count == 0;
-                tagKeys = keys;
+                return filterError;
             }
 
-            if (nothingVisible)
+            if (filter.Rows is null)
             {
                 return new Page<JournalEvent>([], null);
             }
 
-            List<string> exact = [];
-            List<string> prefixes = [];
-            foreach (var kind in query.Kinds ?? [])
-            {
-                if (kind.EndsWith(".*", StringComparison.Ordinal) && kind.Length > 2)
-                {
-                    prefixes.Add(kind[..^1]);
-                }
-                else if (kind.Contains('*', StringComparison.Ordinal) || kind.Length == 0)
-                {
-                    return HistoryErrors.InvalidQuery("kinds", "pattern");
-                }
-                else
-                {
-                    exact.Add(kind);
-                }
-            }
-
-            var filter = new HistoryEventFilter(
-                query.From, query.To,
-                query.Categories?.Select(c => (short)c).ToList(),
-                exact.Count == 0 ? null : exact,
-                prefixes.Count == 0 ? null : prefixes,
-                query.MinSeverity is { } s ? (short)s : null,
-                query.LocationsSubtree?.Select(l => l.Value).ToList(),
-                query.Servers?.Select(x => x.Value).ToList(),
-                query.Entities,
-                tagKeys,
-                query.PersonRef,
-                query.Operator?.Value,
-                query.Text,
-                scope,
-                query.Descending,
-                after);
-            var rows = await store.QueryEventsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryEventsAsync(filter.Rows, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToJournalEvent);
         });
 
@@ -124,30 +86,15 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
         async () =>
         {
             var alarms = query.Alarms;
-            if (Check(new PageRequest(1), alarms.From, alarms.To, MaxCountDays) is { } invalid)
+            if ((Check(new PageRequest(1), alarms.From, alarms.To, MaxCountDays) ?? CheckStats(query.Period, query.TimeZone, query.Limit)) is { } invalid)
             {
                 return invalid;
-            }
-
-            if (query.Limit is < 1 or > AlarmStatsQuery.MaxRows)
-            {
-                return CommonErrors.OutOfRange(1, AlarmStatsQuery.MaxRows);
-            }
-
-            if (query.Period is { } period && !HistoryAlarmStatsRequest.Periods.Contains(period))
-            {
-                return HistoryErrors.InvalidQuery("period", "unknown");
             }
 
             // A year of hours in every group would be more than anybody reads: the limit of rows would cut it anyway.
             if (query.Period == "hour" && alarms.To - alarms.From > TimeSpan.FromDays(MaxEventDays))
             {
                 return HistoryErrors.RangeTooLarge(MaxEventDays);
-            }
-
-            if (NodaTime.DateTimeZoneProviders.Tzdb.GetZoneOrNull(query.TimeZone) is null)
-            {
-                return HistoryErrors.InvalidQuery("timeZone", "unknown");
             }
 
             var bands = query.Bands ?? [];
@@ -161,6 +108,25 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 ? Array.Empty<HistoryAlarmStatsRow>()
                 : Result.Success(await store.AlarmStatsAsync(
                     new HistoryAlarmStatsRequest(Filter(alarms, scope, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), settings.QueryTimeout, ct).ConfigureAwait(false));
+        });
+
+    public Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<HistoryEventStatsRow>>(
+        async () =>
+        {
+            if ((Check(new PageRequest(1), query.Events.From, query.Events.To, EventStatsQuery.MaxDays) ?? CheckStats(query.Period, query.TimeZone, query.Limit)) is { } invalid)
+            {
+                return invalid;
+            }
+
+            if (!Filter(query.Events, null).TryGetValue(out var filter, out var filterError))
+            {
+                return filterError;
+            }
+
+            return filter.Rows is null
+                ? Array.Empty<HistoryEventStatsRow>()
+                : Result.Success(await store.EventStatsAsync(new HistoryEventStatsRequest(filter.Rows, query.SourcesOnly, query.Period, query.TimeZone, query.GroupBy, query.Limit),
+                    settings.QueryTimeout, ct).ConfigureAwait(false));
         });
 
     public Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<CommandHistoryRow>>(
@@ -260,6 +226,74 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             var rows = await store.CountAsync(request, settings.QueryTimeout, ct).ConfigureAwait(false);
             return rows.Select(r => new BucketCount(r.Bucket, r.Group, r.Count)).ToList();
         });
+
+    /// <summary>The filter of the events a query asks for; no filter when nothing can be visible.</summary>
+    private Result<EventRows> Filter(EventQuery query, HistoryKeyset? after)
+    {
+        var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
+        IReadOnlyList<string>? tagKeys = null;
+        if (query.Tags is { Count: > 0 })
+        {
+            var keys = tagKeyLookup.KeysOf([.. query.Tags]);
+            nothingVisible |= keys.Count == 0;
+            tagKeys = keys;
+        }
+
+        if (nothingVisible)
+        {
+            return new EventRows(null);
+        }
+
+        List<string> exact = [];
+        List<string> prefixes = [];
+        foreach (var kind in query.Kinds ?? [])
+        {
+            if (kind.EndsWith(".*", StringComparison.Ordinal) && kind.Length > 2)
+            {
+                prefixes.Add(kind[..^1]);
+            }
+            else if (kind.Contains('*', StringComparison.Ordinal) || kind.Length == 0)
+            {
+                return HistoryErrors.InvalidQuery("kinds", "pattern");
+            }
+            else
+            {
+                exact.Add(kind);
+            }
+        }
+
+        return new EventRows(new HistoryEventFilter(
+            query.From, query.To,
+            query.Categories?.Select(c => (short)c).ToList(),
+            exact.Count == 0 ? null : exact,
+            prefixes.Count == 0 ? null : prefixes,
+            query.MinSeverity is { } s ? (short)s : null,
+            query.LocationsSubtree?.Select(l => l.Value).ToList(),
+            query.Servers?.Select(x => x.Value).ToList(),
+            query.Entities,
+            tagKeys,
+            query.PersonRef,
+            query.Operator?.Value,
+            query.Text,
+            scope,
+            query.Descending,
+            after));
+    }
+
+    private static Error? CheckStats(string? period, string timeZone, int limit)
+    {
+        if (limit is < 1 or > AlarmStatsQuery.MaxRows)
+        {
+            return CommonErrors.OutOfRange(1, AlarmStatsQuery.MaxRows);
+        }
+
+        if (period is not null && !HistoryAlarmStatsRequest.Periods.Contains(period))
+        {
+            return HistoryErrors.InvalidQuery("period", "unknown");
+        }
+
+        return NodaTime.DateTimeZoneProviders.Tzdb.GetZoneOrNull(timeZone) is null ? HistoryErrors.InvalidQuery("timeZone", "unknown") : null;
+    }
 
     private static Result<IReadOnlyList<HistoryCountFilter>> ParseFilters(JsonElement filters, IReadOnlyDictionary<string, HistoryCountColumns.ColumnType> columns)
     {
@@ -379,4 +413,6 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             : null;
         return new SeriesPoint(r.Time, value, r.Min, r.Avg, r.Max, r.Count);
     }
+
+    private sealed record EventRows(HistoryEventFilter? Rows);
 }

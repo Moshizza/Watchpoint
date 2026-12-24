@@ -137,6 +137,40 @@ public sealed record HistoryAlarmStatsRequest(HistoryAlarmFilter Filter, string?
 public sealed record HistoryAlarmStatsRow(DateTimeOffset? Period, string? RuleKey, Guid? SourceId, string? SourceName, Guid? LocationId, int? Band, Guid? AcknowledgedBy,
     long Raised, long Acknowledged, long Closed, long FalseAlarms, double? AcknowledgeMean, double? AcknowledgeP90, double? AcknowledgeMax, double? CloseMean, double? CloseP90);
 
+/// <summary>What event statistics are grouped by.</summary>
+public enum HistoryEventGroup
+{
+    /// <summary>The kind.</summary>
+    Kind,
+
+    /// <summary>The category.</summary>
+    Category,
+
+    /// <summary>The severity.</summary>
+    Severity,
+
+    /// <summary>The location of the source.</summary>
+    Location,
+}
+
+/// <summary>A request for event statistics.</summary>
+/// <param name="Filter">Which events; its keyset position and order are not used.</param>
+/// <param name="SourcesOnly">Leaves out the events without a source.</param>
+/// <param name="Period">One of <see cref="HistoryAlarmStatsRequest.Periods"/>, or <see langword="null"/> for the whole range.</param>
+/// <param name="TimeZone">The IANA time zone in which a period starts.</param>
+/// <param name="GroupBy">The groups.</param>
+/// <param name="Limit">The most rows.</param>
+public sealed record HistoryEventStatsRequest(HistoryEventFilter Filter, bool SourcesOnly, string? Period, string TimeZone, IReadOnlyList<HistoryEventGroup> GroupBy, int Limit);
+
+/// <summary>The number of events of a period and group.</summary>
+/// <param name="Period">The start of the period, if asked for.</param>
+/// <param name="Kind">The kind.</param>
+/// <param name="Category">The category.</param>
+/// <param name="Severity">The severity.</param>
+/// <param name="LocationId">The location.</param>
+/// <param name="Count">The number of events.</param>
+public sealed record HistoryEventStatsRow(DateTimeOffset? Period, string? Kind, short? Category, short? Severity, Guid? LocationId, long Count);
+
 /// <summary>Filters of a commands query.</summary>
 /// <param name="From">Inclusive start of the request time.</param>
 /// <param name="To">Exclusive end.</param>

@@ -568,6 +568,7 @@ for (REST list/counters/detail, live topic); internal callers see everything.
 alarm, so the audience is the one its **rule has today**: who may see the alarms of a rule now may see its old ones. A column with the
 audience of the moment would not help older rows, and would keep an alarm visible to a group after the rule was taken away from it.
 The audience of a **deleted rule** is not known any more: its alarms are only for users with an unrestricted scope.
+`IAlarmHistoryReader` applies these rules for one person, for lists and statistics; the endpoints and the reports use it.
 
 ## 14. Actions (T2.12)
 

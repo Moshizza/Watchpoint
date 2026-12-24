@@ -54,6 +54,9 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
     public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.AlarmStatsAsync(request, timeout, ct);
 
+    public Task<IReadOnlyList<HistoryEventStatsRow>> EventStatsAsync(HistoryEventStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
+        Inner.EventStatsAsync(request, timeout, ct);
+
     public Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.CountAsync(request, timeout, ct);
 

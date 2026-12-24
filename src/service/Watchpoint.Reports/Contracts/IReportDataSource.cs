@@ -1,0 +1,116 @@
+using System.Text.Json;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
+
+namespace Watchpoint.Reports.Contracts;
+
+/// <summary>
+/// A source of report data (spec RPT §5). It answers for the person in <see cref="ReportContext.Reader"/> and shows nothing that this person
+/// could not see in the application: it asks the module that owns the data, which applies its own rules.
+/// </summary>
+public interface IReportDataSource
+{
+    /// <summary>Gets what the source offers.</summary>
+    DataSourceDescriptor Descriptor { get; }
+
+    /// <summary>Reads the data.</summary>
+    /// <param name="arguments">The arguments, checked against the descriptor.</param>
+    /// <param name="context">For whom, and how much.</param>
+    /// <param name="ct">Cancellation: the time is up, or nobody waits any more.</param>
+    /// <returns>The rows, at most <see cref="ReportContext.RowLimit"/>.</returns>
+    Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct);
+}
+
+/// <summary>What a data source offers.</summary>
+/// <param name="Key">The key.</param>
+/// <param name="Permissions">What the reader must hold, all of them.</param>
+/// <param name="Arguments">The arguments.</param>
+/// <param name="Columns">The columns.</param>
+/// <param name="Sensitive">Whether each run is audited: personal data, or the work of named people.</param>
+public sealed record DataSourceDescriptor(string Key, IReadOnlyList<string> Permissions, IReadOnlyList<DataArgument> Arguments, IReadOnlyList<DataColumn> Columns, bool Sensitive = false)
+{
+    /// <summary>Gets the translation key of the name.</summary>
+    public string LabelKey => "reports.sources." + Key + ".label";
+}
+
+/// <summary>An argument of a data source.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Kind">The kind of value, as for a parameter.</param>
+/// <param name="Required">Whether it is needed.</param>
+/// <param name="Options">The values of an <see cref="ParameterKind.Enum"/>.</param>
+public sealed record DataArgument(string Name, ParameterKind Kind, bool Required = false, IReadOnlyList<string>? Options = null);
+
+/// <summary>A column.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Type">The type of its values.</param>
+public sealed record DataColumn(string Name, DataType Type)
+{
+    /// <summary>Gets whether a chart or a key figure can use it.</summary>
+    public bool Numeric => Type is DataType.WholeNumber or DataType.Number or DataType.Percent or DataType.Duration;
+}
+
+/// <summary>The types of values; <see langword="null"/> is allowed in all.</summary>
+public enum DataType
+{
+    /// <summary><see cref="string"/>: always shown as text, whatever it holds.</summary>
+    Text,
+
+    /// <summary>A <see cref="LocalizedName"/>, shown in the language of the report.</summary>
+    Name,
+
+    /// <summary>A translation key (<see cref="string"/>) of the module, e.g. an alarm state.</summary>
+    Term,
+
+    /// <summary><see cref="long"/>.</summary>
+    WholeNumber,
+
+    /// <summary><see cref="double"/>.</summary>
+    Number,
+
+    /// <summary><see cref="double"/>, 0 to 1.</summary>
+    Percent,
+
+    /// <summary>Seconds as <see cref="double"/>.</summary>
+    Duration,
+
+    /// <summary><see cref="DateTimeOffset"/>, shown in the time zone of the report.</summary>
+    Time,
+
+    /// <summary><see cref="DateTimeOffset"/>: the start of a period; the day is shown.</summary>
+    Date,
+
+    /// <summary><see cref="bool"/>.</summary>
+    Boolean,
+}
+
+/// <summary>For whom data is read, and how much.</summary>
+/// <param name="Reader">The person; its rights are the ones of now.</param>
+/// <param name="Culture">The language.</param>
+/// <param name="TimeZone">The IANA time zone.</param>
+/// <param name="Now">The time of the run.</param>
+/// <param name="RowLimit">The most rows.</param>
+public sealed record ReportContext(ICurrentUser Reader, string Culture, string TimeZone, DateTimeOffset Now, int RowLimit);
+
+/// <summary>Rows of data.</summary>
+/// <param name="Columns">The columns.</param>
+/// <param name="Rows">The rows, one value per column.</param>
+/// <param name="Truncated">Whether there were more; the report says so.</param>
+public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false)
+{
+    /// <summary>The position of a column.</summary>
+    /// <param name="name">Its name.</param>
+    /// <returns>The index, or -1.</returns>
+    public int IndexOf(string name)
+    {
+        for (var i = 0; i < Columns.Count; i++)
+        {
+            if (string.Equals(Columns[i].Name, name, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

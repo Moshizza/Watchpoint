@@ -14,72 +14,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IReadOnlyList<HistoryEventRow>> QueryEventsAsync(HistoryEventFilter f, int limit, TimeSpan timeout, CancellationToken ct)
     {
-        var q = new QueryBuilder();
-        q.Where("time >= @from AND time < @to", ("from", Utc(f.From), NpgsqlDbType.TimestampTz), ("to", Utc(f.To), NpgsqlDbType.TimestampTz));
-        if (f.Categories is { Count: > 0 })
-        {
-            q.Where("category = ANY(@categories)", ("categories", f.Categories.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Smallint));
-        }
-
-        if (f.KindsExact is { Count: > 0 } || f.KindPrefixes is { Count: > 0 })
-        {
-            var parts = new List<string>();
-            if (f.KindsExact is { Count: > 0 })
-            {
-                parts.Add("kind = ANY(@kinds)");
-                q.Param("kinds", f.KindsExact.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text);
-            }
-
-            if (f.KindPrefixes is { Count: > 0 })
-            {
-                parts.Add("kind LIKE ANY(@kindLikes)");
-                q.Param("kindLikes", f.KindPrefixes.Select(p => EscapeLike(p) + "%").ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text);
-            }
-
-            q.Where("(" + string.Join(" OR ", parts) + ")");
-        }
-
-        if (f.MinSeverity is { } severity)
-        {
-            q.Where("severity >= @severity", ("severity", severity, NpgsqlDbType.Smallint));
-        }
-
-        if (f.LocationsSubtree is { Count: > 0 })
-        {
-            q.Where("location_ids && @subtree", ("subtree", f.LocationsSubtree.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
-        }
-
-        if (f.Servers is { Count: > 0 })
-        {
-            q.Where("server_id = ANY(@servers)", ("servers", f.Servers.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
-        }
-
-        if (f.Entities is { Count: > 0 })
-        {
-            q.Where("entity_id = ANY(@entities)", ("entities", f.Entities.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
-        }
-
-        if (f.TagKeys is { Count: > 0 })
-        {
-            q.Where("tag_keys && @tags", ("tags", f.TagKeys.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text));
-        }
-
-        if (f.PersonRef is not null)
-        {
-            q.Where("person_refs @> @personRef", ("personRef", new[] { f.PersonRef }, NpgsqlDbType.Array | NpgsqlDbType.Text));
-        }
-
-        if (f.OperatorUser is { } user)
-        {
-            q.Where("origin_type = 1 AND origin_id = @operator", ("operator", user, NpgsqlDbType.Uuid));
-        }
-
-        if (!string.IsNullOrEmpty(f.Text))
-        {
-            q.Where("(payload::text ILIKE @text OR title_args::text ILIKE @text)", ("text", "%" + EscapeLike(f.Text) + "%", NpgsqlDbType.Text));
-        }
-
-        q.Scope(f.Scope, "entity_id");
+        var q = EventFilter(f);
         q.Keyset(f.After, f.Descending);
         var sql = $"SELECT {SelectEvents} FROM wp_history.events{q.WhereSql} ORDER BY time {Direction(f.Descending)}, id {Direction(f.Descending)} LIMIT @limit";
         q.Param("limit", limit, NpgsqlDbType.Integer);
@@ -356,6 +291,54 @@ internal sealed partial class PostgresHistoryStore
         static double? Seconds(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetDouble(i);
     }
 
+    public async Task<IReadOnlyList<HistoryEventStatsRow>> EventStatsAsync(HistoryEventStatsRequest request, TimeSpan timeout, CancellationToken ct)
+    {
+        if (request.Period is { } unknown && !HistoryAlarmStatsRequest.Periods.Contains(unknown))
+        {
+            throw new ArgumentException($"Unknown period '{unknown}'.", nameof(request));
+        }
+
+        var q = EventFilter(request.Filter);
+        if (request.SourcesOnly)
+        {
+            q.Where("entity_id IS NOT NULL");
+        }
+
+        List<string> keys = [];
+        if (request.Period is not null)
+        {
+            q.Param("period", request.Period, NpgsqlDbType.Text);
+            q.Param("zone", request.TimeZone, NpgsqlDbType.Text);
+            keys.Add("date_trunc(@period, time, @zone)");
+        }
+
+        var period = keys.FirstOrDefault() ?? "NULL::timestamptz";
+        string Key(HistoryEventGroup group, string column, string type)
+        {
+            if (!request.GroupBy.Contains(group))
+            {
+                return "NULL::" + type;
+            }
+
+            keys.Add(column);
+            return column;
+        }
+
+        var columns = string.Join(", ", Key(HistoryEventGroup.Kind, "kind", "text"), Key(HistoryEventGroup.Category, "category", "smallint"),
+            Key(HistoryEventGroup.Severity, "severity", "smallint"), Key(HistoryEventGroup.Location, "location_id", "uuid"));
+        q.Param("limit", request.Limit, NpgsqlDbType.Integer);
+        var sql = $"""
+            SELECT {period} AS period, {columns}, count(*) AS n
+            FROM wp_history.events{q.WhereSql}
+            {(keys.Count == 0 ? "HAVING count(*) > 0" : "GROUP BY " + string.Join(", ", keys))}
+            ORDER BY period NULLS FIRST, n DESC{string.Concat(keys.Skip(request.Period is null ? 0 : 1).Select(k => ", " + k))}
+            LIMIT @limit
+            """;
+        return await ReadAsync(sql, q, timeout, r => new HistoryEventStatsRow(
+            r.IsDBNull(0) ? null : Time(r, 0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2),
+            r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetInt64(5)), ct).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)
     {
         if (!HistoryCountColumns.TryGetColumns(request.Table, out var columns))
@@ -551,6 +534,77 @@ internal sealed partial class PostgresHistoryStore
         {
             throw new HistoryQueryTimeoutException(ex);
         }
+    }
+
+    private static QueryBuilder EventFilter(HistoryEventFilter f)
+    {
+        var q = new QueryBuilder();
+        q.Where("time >= @from AND time < @to", ("from", Utc(f.From), NpgsqlDbType.TimestampTz), ("to", Utc(f.To), NpgsqlDbType.TimestampTz));
+        if (f.Categories is { Count: > 0 })
+        {
+            q.Where("category = ANY(@categories)", ("categories", f.Categories.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Smallint));
+        }
+
+        if (f.KindsExact is { Count: > 0 } || f.KindPrefixes is { Count: > 0 })
+        {
+            var parts = new List<string>();
+            if (f.KindsExact is { Count: > 0 })
+            {
+                parts.Add("kind = ANY(@kinds)");
+                q.Param("kinds", f.KindsExact.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text);
+            }
+
+            if (f.KindPrefixes is { Count: > 0 })
+            {
+                parts.Add("kind LIKE ANY(@kindLikes)");
+                q.Param("kindLikes", f.KindPrefixes.Select(p => EscapeLike(p) + "%").ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text);
+            }
+
+            q.Where("(" + string.Join(" OR ", parts) + ")");
+        }
+
+        if (f.MinSeverity is { } severity)
+        {
+            q.Where("severity >= @severity", ("severity", severity, NpgsqlDbType.Smallint));
+        }
+
+        if (f.LocationsSubtree is { Count: > 0 })
+        {
+            q.Where("location_ids && @subtree", ("subtree", f.LocationsSubtree.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+        }
+
+        if (f.Servers is { Count: > 0 })
+        {
+            q.Where("server_id = ANY(@servers)", ("servers", f.Servers.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+        }
+
+        if (f.Entities is { Count: > 0 })
+        {
+            q.Where("entity_id = ANY(@entities)", ("entities", f.Entities.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+        }
+
+        if (f.TagKeys is { Count: > 0 })
+        {
+            q.Where("tag_keys && @tags", ("tags", f.TagKeys.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text));
+        }
+
+        if (f.PersonRef is not null)
+        {
+            q.Where("person_refs @> @personRef", ("personRef", new[] { f.PersonRef }, NpgsqlDbType.Array | NpgsqlDbType.Text));
+        }
+
+        if (f.OperatorUser is { } user)
+        {
+            q.Where("origin_type = 1 AND origin_id = @operator", ("operator", user, NpgsqlDbType.Uuid));
+        }
+
+        if (!string.IsNullOrEmpty(f.Text))
+        {
+            q.Where("(payload::text ILIKE @text OR title_args::text ILIKE @text)", ("text", "%" + EscapeLike(f.Text) + "%", NpgsqlDbType.Text));
+        }
+
+        q.Scope(f.Scope, "entity_id");
+        return q;
     }
 
     /// <summary>Collects the conditions and parameters of one query; names are chosen by the caller, values are never concatenated into the SQL.</summary>

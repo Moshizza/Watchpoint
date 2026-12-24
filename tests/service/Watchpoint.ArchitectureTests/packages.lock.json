@@ -1312,6 +1312,14 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.reports": {
+        "type": "Project",
+        "dependencies": {
+          "NodaTime": "[3.3.7, )",
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
       "watchpoint.rights": {
         "type": "Project",
         "dependencies": {

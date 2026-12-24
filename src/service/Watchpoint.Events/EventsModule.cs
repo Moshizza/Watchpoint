@@ -43,6 +43,7 @@ public static class EventsModule
         services.AddSingleton<IPartitionSubscriber, HealthEventDeriver>();
         services.AddSingleton<OperatorNotes>();
         services.AddSingleton<IEventJournal, EventJournal>();
+        services.AddSingleton<IEventReader, EventReader>();
         services.AddSingleton<IEventSourceResolver, RegistryEventSourceResolver>();
         services.AddSingleton<RecordProjector>();
         services.AddSingleton<EventsTopic>();
