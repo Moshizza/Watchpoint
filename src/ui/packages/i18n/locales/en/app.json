@@ -2681,6 +2681,7 @@
         "commandsSucceeded": "Commands succeeded",
         "commandsFailed": "Commands failed",
         "commandLatencyP95Ms": "Command time (95 %)",
+        "sourceTimesBack": "Updates with a time that went back",
         "milliseconds": "{value} ms"
       },
       "details": {

@@ -539,6 +539,37 @@ public sealed class ConnectorContextTests
     }
 
     [Fact]
+    public async Task IRT_U_092_A_source_time_that_goes_back_is_counted_and_logged_once_an_hour_and_the_value_kept()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = Sink(h, out var counters);
+        var now = h.Clock.GetUtcNow();
+
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"), sourceTime: now);
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now);
+        sink.ReportProperty(_d1, "lockable.lockState", WpValue.Enum("locked"), sourceTime: now.AddMinutes(-5));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("ajar"));
+        counters.Snapshot().SourceTimesBack.ShouldBe(0, "the same time, another property, or no time is no step back");
+
+        // The clock of the source is set back: the value is a real change and goes on, the next one is measured against it.
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"), sourceTime: now.AddSeconds(-30));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now.AddSeconds(-20));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"), sourceTime: now.AddSeconds(-25));
+        await sink.FlushAsync(Ct);
+
+        h.Ingest.All.Count.ShouldBe(7, "every value goes to the ingest, the last to arrive wins");
+        counters.Snapshot().SourceTimesBack.ShouldBe(2);
+        h.Logs.WithEventId(1899).Count().ShouldBe(1);
+
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now.AddSeconds(-40));
+
+        counters.Snapshot().SourceTimesBack.ShouldBe(3);
+        h.Logs.WithEventId(1899).Count().ShouldBe(2);
+        h.Logs.WithEventId(1899).Last().Properties["Count"].ShouldBe(2L, "with the one not logged before");
+    }
+
+    [Fact]
     public async Task SNMP_U_017_Connections_sharing_a_UDP_key_share_one_socket_and_both_receive_every_datagram()
     {
         await using var h = new ConnectionHarness();
