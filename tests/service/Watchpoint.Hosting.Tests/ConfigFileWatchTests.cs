@@ -87,6 +87,9 @@ public sealed class ConfigFileWatchTests : IDisposable
             }
         });
 
+        GC.Collect(); // the watch must not depend on the garbage collector's timing
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
         change();
 
         await seen.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);

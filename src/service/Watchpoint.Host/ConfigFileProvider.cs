@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.FileProviders.Physical;
 using Microsoft.Extensions.Primitives;
@@ -17,6 +18,9 @@ namespace Watchpoint.Host;
 /// </summary>
 internal sealed class ConfigFileProvider(string folder) : IFileProvider
 {
+    // A FileSystemWatcher does not keep itself alive: unreferenced, it is collected and stops raising events.
+    private readonly ConcurrentDictionary<OneShotWatch, bool> _active = new();
+
     public IFileInfo GetFileInfo(string subpath) => new PhysicalFileInfo(new FileInfo(Path.Combine(folder, subpath)));
 
     public IDirectoryContents GetDirectoryContents(string subpath) => NotFoundDirectoryContents.Singleton;
@@ -31,7 +35,10 @@ internal sealed class ConfigFileProvider(string folder) : IFileProvider
             watched = parent;
         }
 
-        return new OneShotWatch(watched, name).Token;
+        var watch = new OneShotWatch(watched, name, finished => _active.TryRemove(finished, out _));
+        _active[watch] = true;
+        watch.Start(); // only now: a watch that signals at once must find itself to remove
+        return watch.Token;
     }
 
     private sealed class OneShotWatch : IDisposable
@@ -39,11 +46,13 @@ internal sealed class ConfigFileProvider(string folder) : IFileProvider
         private readonly CancellationTokenSource _changed = new();
         private readonly FileSystemWatcher _watcher;
         private readonly string _name;
+        private readonly Action<OneShotWatch> _finished;
         private int _signalled;
 
-        public OneShotWatch(string folder, string name)
+        public OneShotWatch(string folder, string name, Action<OneShotWatch> finished)
         {
             _name = name;
+            _finished = finished;
             Token = new CancellationChangeToken(_changed.Token);
             _watcher = new FileSystemWatcher(folder)
             {
@@ -54,10 +63,11 @@ internal sealed class ConfigFileProvider(string folder) : IFileProvider
             _watcher.Deleted += OnEvent;
             _watcher.Renamed += OnRenamed;
             _watcher.Error += (_, _) => Signal();
-            _watcher.EnableRaisingEvents = true;
         }
 
         public IChangeToken Token { get; }
+
+        public void Start() => _watcher.EnableRaisingEvents = true;
 
         // The handlers compare names only: no path arithmetic, so nothing here can throw.
         private bool Matches(string? name) => string.IsNullOrEmpty(name) || string.Equals(name, _name, StringComparison.OrdinalIgnoreCase);
@@ -102,6 +112,7 @@ internal sealed class ConfigFileProvider(string folder) : IFileProvider
                 }
                 finally
                 {
+                    _finished(this);
                     Dispose();
                 }
             });
