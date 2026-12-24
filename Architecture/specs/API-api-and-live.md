@@ -379,6 +379,9 @@ public interface ILiveSink
 }
 ```
 
+A connection that ends, or a node that stops, while `Subscribe`, `UpdateSubscription` or `Unsubscribe` runs is no error:
+the method ends quietly and leaves no subscription behind. Any other failure, also a cancellation of something else, is logged.
+
 ### 8.6 Outbound queue, coalescing, overload
 
 - One `OutboundQueue` per connection: ordered queue of pending messages; for coalescable topics,
@@ -567,6 +570,10 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-082 | I | Aggregates resync when a schedule begins | `rightsChanged` and a new snapshot |
 | API-U-086 | U | Aggregates count again after a failed read of the rights | Nothing sent from the old rights; a snapshot once the rights can be read |
 | API-U-090 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
+| API-U-091 | U | A connection that ends while a subscription starts | Nothing is left: no subscription, listener or count; no error logged |
+| API-U-092 | U | A connection that ends while a subscription is created | The same |
+| API-U-093 | U | A connection that ends while a filter is changed | No error |
+| API-U-094 | U | A cancellation that is not the end of the connection (a read that timed out) | Logged, `common.unavailable` |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
