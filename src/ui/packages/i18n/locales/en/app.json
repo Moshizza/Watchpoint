@@ -107,7 +107,8 @@
         "rejected": "Configuration rejected",
         "lockBroken": "Lock broken",
         "imported": "Configuration imported",
-        "exported": "Configuration exported"
+        "exported": "Configuration exported",
+        "changedDirectly": "Configuration changed directly"
       },
       "rights": {
         "grantsChanged": "Rights changed",
@@ -158,7 +159,9 @@
       "privacy": {
         "personalDataViewed": "Personal data viewed",
         "personalDataPurged": "Personal data of the history purged",
+        "subjectSearched": "Subject data searched",
         "subjectExported": "Subject data exported",
+        "subjectEraseRequested": "Erasure of subject data requested",
         "subjectErased": "Subject data erased",
         "eventsExported": "Events exported"
       },
@@ -954,6 +957,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "History (last 30 days)",
+      "empty": "No alarm closed in the last 30 days",
+      "closed": "Closed",
+      "loadMore": "Load more"
+    },
     "console": "Alarm console",
     "tab": "Alarms",
     "loading": "Loading alarms…",
@@ -1085,6 +1094,7 @@
     },
     "timeline": {
       "workstation": "workstation {name}",
+      "workstationUnverified": "workstation {name} (not verified)",
       "title": "Timeline",
       "behind": "The history may be incomplete.",
       "reload": "Reload",
@@ -2060,6 +2070,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (not verified)",
       "none": "There is no active session.",
       "select": "Select",
       "actions": "Actions",

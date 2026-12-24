@@ -6,6 +6,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Adapters;
 using Watchpoint.Rights.Internal.Catalogue;
@@ -62,6 +63,7 @@ public static class RightsModule
         services.TryAddSingleton(sp => new EscalationGuard(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<IRightsUserLookup>(),
             sp.GetRequiredService<IPermissionCatalogue>(), sp.GetRequiredService<RightsEvaluator>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EscalationGuard>>()));
+        services.TryAddSingleton<IRightsDelegation, RightsDelegation>();
         services.TryAddSingleton(sp => new RightsCopyService(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<ICopyDirectory>(),
             sp.GetRequiredService<IUserGroupService>(), sp.GetRequiredService<IPermissionCatalogue>(), sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(),
             sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<IRightsPersistence>(), sp.GetService<IQuickEdit>, sp.GetService<IVersionService>,
@@ -85,6 +87,7 @@ public static class RightsModule
 
         // These replace the fallbacks the API, CMD and CFG (administrators only) register with TryAdd, whichever module comes first.
         services.Replace(ServiceDescriptor.Singleton<IConfigurationAuthorizer, ConfigurationAuthorizer>());
+        services.TryAddSingleton<IRegistryWriteAuthorizer, RegistryWriteAuthorizer>();
         services.Replace(ServiceDescriptor.Singleton<IPermissionEvaluator, PermissionEvaluatorAdapter>());
         services.Replace(ServiceDescriptor.Singleton<ICommandAuthorizer, CommandAuthorizer>());
         return services;

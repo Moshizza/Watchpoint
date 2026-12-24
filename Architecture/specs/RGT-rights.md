@@ -234,6 +234,9 @@ can publish from then on; the node logs how many users besides the administrator
   devices it covers, but does not change their location, add to it, move them or change their tags.
 - A location created in the same draft is where its first existing ancestor is. An unknown one (or one that does not exist any more) needs a
   site-wide grant; so undoing a version that deleted a location together with what was in it takes one.
+- **Direct writes to the registry** (REG §11: batch, patch, import of discovered devices) follow the same rule (`RegistryWriteAuthorizer`, the implementation of REG's
+  `IRegistryWriteAuthorizer`). What a deletion takes with it needs a grant too: the devices of a server, the children of a device. A device keeps its cover while its location,
+  server, type and tags stay. A discovered device is ignored where its server is. Refused: `403 common.forbidden`, the same for an object elsewhere and for one that does not exist.
 
 ## 7. User groups (T3.04)
 
@@ -405,6 +408,11 @@ Denial reasons (`rights.escalation.denied` arg `reason`): `actor_unknown`, `righ
 the rights copy (per grant, skip), in `PUT /users/{id}/grants` and in `RightsConfigApplier` (every
 CFG publish of `rights.grants`) on the grants **added** by the
 change.
+
+**Choosing an identity that acts for you** (`IRightsDelegation`, T8.01): an automation runs under a Script user, later, when nobody checks
+who chose it. So who chooses it must be able to give it every grant it has, by the rules above (permission, scope, schedule, constraints);
+`config.rights.edit` is not needed, because nothing is granted. Only an administrator may choose an administrator. The first grant that
+fails is named with its reason.
 
 ## 11. Data (`wp_rights`)
 

@@ -19,6 +19,7 @@ using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Documents;
 using Watchpoint.Testing.Async;
 
 namespace Watchpoint.Integrations.Tests;
@@ -194,6 +195,73 @@ public sealed partial class ConnectionApiTests
         }
     }
 
+    [Fact]
+    public async Task IRT_U_095_An_upgrade_is_checked_without_touching_the_connection()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        var id = await h.StartedAsync();
+        var path = $"/api/v1/connections/{id.Value:D}";
+        var before = h.Manager.Get(id).Value;
+
+        (await admin.GetFromJsonAsync<JsonElement>(path, Ct)).GetProperty("updateAvailable").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        SemVersion next = new(1, 5, 0), disabled = new(2, 0, 0), strict = new(1, 4, 0);
+        h.Packages.Others[next] = new OtherVersion(new ConnectionSettingsSchema(ConnectionHarness.ServerType, ConnectionHarness.Json("""
+            {"type":"object","required":["address"],"properties":{"address":{"type":"string"},"port":{"type":"integer"}},"additionalProperties":false}
+            """), [new SecretFieldSchema("password", "password", true), new SecretFieldSchema("apiKey", "apiKey", true)], null))
+        {
+            Migrations = [new SettingsMigrationDoc(Range("^1.0"), next, [new SettingsPatchDoc("move", "/address", "/host")])],
+        };
+        h.Packages.Others[strict] = new OtherVersion(h.Packages.Others[next].Schema);
+        h.Packages.Others[disabled] = new OtherVersion(State: PackageState.Disabled);
+
+        // The highest active version is offered, a disabled one is not.
+        (await admin.GetFromJsonAsync<JsonElement>(path, Ct)).GetProperty("updateAvailable").GetString().ShouldBe("1.5.0");
+
+        Task<HttpResponseMessage> CheckAsync(HttpClient client, object body, string? on = null) => client.PostAsJsonAsync((on ?? path) + "/upgrade/check", body, Ct);
+
+        using (var ready = await CheckAsync(admin, new { toVersion = "1.5.0", secrets = new { apiKey = "s3cret" } }))
+        {
+            ready.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var preview = await ready.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            preview.GetProperty("fromVersion").GetString().ShouldBe("1.0.0");
+            preview.GetProperty("settings").GetRawText().ShouldBe("""{"port":443,"address":"acme.local"}""");
+            preview.GetRawText().ShouldNotContain("s3cret");
+        }
+
+        static async Task<string[]> ErrorsAsync(HttpResponseMessage response)
+        {
+            using (response)
+            {
+                response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+                return [.. (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("errors").EnumerateArray()
+                    .Select(e => e.GetProperty("path").GetString() + " " + e.GetProperty("code").GetString()).Order(StringComparer.Ordinal)];
+            }
+        }
+
+        // A required secret is missing; a secret the version does not declare.
+        (await ErrorsAsync(await CheckAsync(admin, new { toVersion = "1.5.0" }))).ShouldBe(["/secrets/apiKey irt.connection.secret_required"]);
+        (await ErrorsAsync(await CheckAsync(admin, new { toVersion = "1.5.0", secrets = new { apiKey = "k", other = "o" } }))).ShouldBe(["/secrets/other irt.connection.secret_unknown"]);
+        // Without a migration the old settings do not fit the new schema.
+        (await ErrorsAsync(await CheckAsync(admin, new { toVersion = "1.4.0", secrets = new { apiKey = "k" } }))).ShouldContain("/settings/address common.value.required");
+
+        (await CodeAsync(await CheckAsync(admin, new { toVersion = "1.0.0" }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.UpgradeSameVersion));
+        (await CodeAsync(await CheckAsync(admin, new { toVersion = "2.0.0" }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.PackageNotActive));
+        (await CodeAsync(await CheckAsync(admin, new { toVersion = "9.0.0" }))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.PackageNotFound));
+        (await CodeAsync(await CheckAsync(admin, new { toVersion = "x" }))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await CodeAsync(await CheckAsync(admin, new { toVersion = "1.5.0" }, $"/api/v1/connections/{Guid.CreateVersion7():D}")))
+            .ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.ConnectionNotFound));
+        (await CodeAsync(await CheckAsync(user, new { toVersion = "1.5.0" }))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+
+        h.Manager.Get(id).Value.ShouldBe(before);
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
+    }
+
+    private static SemVersionRange Range(string text) => SemVersionRange.Parse(text).Value;
+
     private static async Task<Api> ApiAsync(ConnectionHarness h)
     {
         var tokens = new FakeTokens();
@@ -204,6 +272,7 @@ public sealed partial class ConnectionApiTests
         builder.Services.AddSingleton<ITokenService>(tokens);
         builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
         builder.Services.AddSingleton<IConnectionManager>(h.Manager);
+        builder.Services.AddSingleton<IConnectionUpgrades>(h.Manager);
         builder.Services.AddSingleton(h.Router);
         builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
         var app = builder.Build();

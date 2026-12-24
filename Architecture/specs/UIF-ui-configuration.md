@@ -370,7 +370,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
 
 ## 11. System pages (T3.14)
 
-- **SessionsGrid** (`admin.sessions.view`): user, client kind, workstation, IP, started, last
+- **SessionsGrid** (`admin.sessions.view`): user, client kind, workstation (by name, "(not verified)" unless its certificate proved it), IP, started, last
   activity, side; live updates; **Sign out** (`admin.sessions.manage`) single/bulk with reason.
 - **WorkstationsPage** (`admin.workstations.view`, T3.14 on the T3.16b API, DSK §11.1): enrolled desktop workstations — name, OS and
   version, shell version, enrolled (when, by), last seen, certificate expiry, state (active / revoked / certificate

@@ -58,7 +58,15 @@ internal sealed class NatsHealthSnapshotChannel(Func<NatsOpts> options, Guid sel
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
         if (Interlocked.Exchange(ref _connection, null) is { } connection)
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (NatsException e)
+            {
+                // The client could not write its last messages; it closed the socket already.
+                HealthLog.PublishFailed(logger, e);
+            }
         }
     }
 

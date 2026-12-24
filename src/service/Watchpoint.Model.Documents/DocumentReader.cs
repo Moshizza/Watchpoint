@@ -653,6 +653,8 @@ public sealed class DocumentReader : IDocumentReader
                 limits)
             {
                 DiagnosticActions = ReadDiagnosticActions(c, $"/connectors/{connIdx}/diagnosticActions", features, semanticErrors),
+                SettingsMigrations = ReadSettingsMigrations(c, $"/connectors/{connIdx}/settingsMigrations",
+                    root.GetProperty("version").GetString()!, semanticErrors),
             });
 
             connIdx++;
@@ -708,6 +710,74 @@ public sealed class DocumentReader : IDocumentReader
                 : null,
             root.TryGetProperty("permissions", out var perms) ? perms.EnumerateArray().Select(x => x.GetString()!).ToList() : [],
             root.TryGetProperty("hostArchitecture", out var arch) ? arch.GetString() : null);
+    }
+
+    private static List<SettingsMigrationDoc> ReadSettingsMigrations(JsonElement connector, string path, string packageVersion, List<FieldError> errors)
+    {
+        var migrations = new List<SettingsMigrationDoc>();
+        if (!connector.TryGetProperty("settingsMigrations", out var declared))
+        {
+            return migrations;
+        }
+
+        _ = SemVersion.TryParse(packageVersion, out var package);
+        SemVersion? previous = null;
+        var index = 0;
+        foreach (var migration in declared.EnumerateArray())
+        {
+            var item = $"{path}/{index++}";
+            if (!SemVersionRange.TryParse(migration.GetProperty("from").GetString(), out var range))
+            {
+                errors.Add(CommonErrors.InvalidFormatAt(item + "/from", "version range"));
+            }
+
+            if (!SemVersion.TryParse(migration.GetProperty("to").GetString(), out var to))
+            {
+                errors.Add(CommonErrors.InvalidFormatAt(item + "/to", "semver"));
+            }
+            else if (package is not null && to > package)
+            {
+                errors.Add(CommonErrors.InvalidFormatAt(item + "/to", "at most the package version"));
+            }
+            else if (previous is not null && to < previous)
+            {
+                errors.Add(CommonErrors.InvalidFormatAt(item + "/to", "ascending order"));
+            }
+
+            previous = to ?? previous;
+
+            var operations = new List<SettingsPatchDoc>();
+            foreach (var operation in migration.GetProperty("patch").EnumerateArray())
+            {
+                var at = $"{item}/patch/{operations.Count}";
+                var op = operation.GetProperty("op").GetString()!;
+                var target = operation.GetProperty("path").GetString()!;
+                var source = operation.TryGetProperty("from", out var from) ? from.GetString() : null;
+                JsonElement? value = operation.TryGetProperty("value", out var given) ? given.Clone() : null;
+                if (op is "add" or "replace" or "test" && value is null)
+                {
+                    errors.Add(CommonErrors.RequiredAt(at + "/value"));
+                }
+
+                if (op is "move" or "copy" && source is null)
+                {
+                    errors.Add(CommonErrors.RequiredAt(at + "/from"));
+                }
+                else if (op == "move" && target.StartsWith(source + "/", StringComparison.Ordinal))
+                {
+                    errors.Add(CommonErrors.InvalidFormatAt(at + "/path", "outside the moved value"));
+                }
+
+                operations.Add(new SettingsPatchDoc(op, target, source, value));
+            }
+
+            if (range is not null && to is not null)
+            {
+                migrations.Add(new SettingsMigrationDoc(range, to, operations));
+            }
+        }
+
+        return migrations;
     }
 
     private static List<DiagnosticActionDoc> ReadDiagnosticActions(JsonElement connector, string path, List<string> features, List<FieldError> errors)

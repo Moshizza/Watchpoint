@@ -197,6 +197,25 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
     }
 
     [Fact]
+    public async Task IDN_I_015_The_unverified_workstation_name_is_stored_with_the_session_on_PostgreSQL()
+    {
+        var db = await DatabaseAsync(nameof(IDN_I_015_The_unverified_workstation_name_is_stored_with_the_session_on_PostgreSQL));
+        Watchpoint.Kernel.Ids.SessionId id;
+        await using (var node = await NodeAsync(db))
+        {
+            var auth = node.Services.GetRequiredService<IAuthenticationService>();
+            (await node.Services.GetRequiredService<IUserDirectory>().CreateAsync(new NewUser("named", "Named"), "SecureUserSecret1!", _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+            var client = new ClientContext(ClientKind.Desktop, "inst-1", WorkstationName: "OPS-PC-01");
+            id = (await auth.SignInLocalAsync(new SignInRequest("named", "SecureUserSecret1!", client), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>().Tokens.Session;
+        }
+
+        // Another start of the node reads it from the database.
+        await using var restarted = await NodeAsync(db);
+        var session = (await restarted.Services.GetRequiredService<ISessionRegistry>().GetAsync(id, Ct)).Value;
+        (session.WorkstationName, session.WorkstationVerified).ShouldBe(("OPS-PC-01", false));
+    }
+
+    [Fact]
     public async Task IDN_I_013_Edits_in_place_are_stored_on_PostgreSQL()
     {
         // Production contexts do not track by default: each of these edits saved nothing before T0.21.

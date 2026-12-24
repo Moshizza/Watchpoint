@@ -4,10 +4,12 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -178,6 +180,127 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         node.Services.GetRequiredService<IRegistryReader>().GetDevice(site.DoorA).Value.DisplayName!.Default.ShouldBe("Renamed");
     }
 
+    [Fact]
+    public async Task RGT_I_011_Direct_registry_writes_over_HTTP_stay_in_the_part_of_the_site_the_grant_covers()
+    {
+        var users = new TestDirectory();
+        await using var node = await StartAsync("i011", users);
+        var site = await SeedAsync(node);
+        var manager = users.Add("manager of A");
+        await Store(node).ReplaceAsync(manager, [Grant(manager, "config.registry.edit", new GrantScope(LocationsSubtree: [site.BuildingA])), Grant(manager, "config.publish")], Ct);
+        var registry = node.Services.GetRequiredService<IRegistryReader>();
+        var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        InventoryDevice Found(string id) => new(id, server.NativeId, null, door, id, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []);
+        (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId,
+            new InventoryReport([], [Found("new-1"), Found("new-2")], IsComplete: false), new ReconcileOptions(false, site.BuildingB), Ct)).IsSuccess.ShouldBeTrue();
+        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(manager, administrator: false));
+        async Task<System.Net.HttpStatusCode> SendAsync(HttpMethod method, string path, object body, long? version = null)
+        {
+            using var request = new HttpRequestMessage(method, "/api/v1" + path) { Content = new StringContent(JsonSerializer.Serialize(body, ApiJson.Options), System.Text.Encoding.UTF8, "application/json") };
+            if (version is { } v)
+            {
+                request.Headers.IfMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue("\"" + v + "\""));
+            }
+
+            using var response = await http.SendAsync(request, Ct);
+            return response.StatusCode;
+        }
+
+        Task<System.Net.HttpStatusCode> PatchAsync(DeviceId device, LocationId at) =>
+            SendAsync(HttpMethod.Patch, $"/devices/{device.Value}", new { locationId = at.Value, attributes = new { } }, registry.GetDevice(device).Value.Version);
+        Task<System.Net.HttpStatusCode> BatchAsync(DeviceId device, LocationId at) =>
+            SendAsync(HttpMethod.Post, "/registry/batch", new { changes = new[] { new { op = "patchDevice", id = device.Value, patch = new { locationId = at.Value, maintenance = true } } } });
+        foreach (var write in new[] { PatchAsync, BatchAsync })
+        {
+            (await write(site.DoorB, site.BuildingB)).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+            (await write(site.DoorB, site.BuildingA)).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+            (await write(site.DoorA, site.BuildingB)).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+            registry.GetDevice(site.DoorA).Value.LocationId.ShouldBe(site.BuildingA);
+            registry.GetDevice(site.DoorB).Value.LocationId.ShouldBe(site.BuildingB);
+            (await write(site.DoorA, site.BuildingA)).ShouldBe(System.Net.HttpStatusCode.OK);
+        }
+
+        string[] first = ["new-1"], second = ["new-2"];
+        var discovered = $"/connections/{server.ConnectionId.Value}/discovered";
+        (await SendAsync(HttpMethod.Post, discovered + "/import", new { nativeIds = first, defaultLocation = site.BuildingB.Value })).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        ((int)await SendAsync(HttpMethod.Post, discovered + "/import", new { nativeIds = first, defaultLocation = site.BuildingA.Value })).ShouldBeInRange(200, 204);
+        registry.FindDeviceByNativeId(server.Id, "new-1").Value.LocationId.ShouldBe(site.BuildingA);
+        ((int)await SendAsync(HttpMethod.Post, discovered + "/ignore", new { nativeIds = second })).ShouldBeInRange(200, 204);
+
+        // The server is in building A; for somebody responsible for B the same item is out of reach.
+        await Store(node).ReplaceAsync(manager, [Grant(manager, "config.registry.edit", new GrantScope(LocationsSubtree: [site.BuildingB]))], Ct);
+        (await SendAsync(HttpMethod.Post, discovered + "/ignore", new { nativeIds = second, ignored = false })).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    [Trait("spec", "CFG")]
+    public async Task CFG_I_019_Nobody_changes_the_live_registry_over_HTTP_without_the_right_to_publish_a_second_person_and_a_record()
+    {
+        var users = new TestDirectory();
+        var sink = new RecordingSink();
+        await using var node = await StartAsync("i019", users, new() { ["Configuration:ApprovalRequiredFor:0"] = "registry.location" }, sink);
+        var site = await SeedAsync(node);
+        UserId editor = users.Add("editor"), publisher = users.Add("publisher");
+        await Store(node).ReplaceAsync(editor, [Grant(editor, "config.registry.edit")], Ct);
+        await Store(node).ReplaceAsync(publisher, [Grant(publisher, "config.registry.edit"), Grant(publisher, "config.publish")], Ct);
+        var registry = node.Services.GetRequiredService<IRegistryReader>();
+        async Task<(int Status, string Body)> SendAsync(UserId user, HttpMethod method, string path, object body)
+        {
+            using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(user, administrator: false));
+            using var request = new HttpRequestMessage(method, "/api/v1" + path) { Content = new StringContent(JsonSerializer.Serialize(body, ApiJson.Options), System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.IfMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue("\"" + registry.GetDevice(site.DoorA).Value.Version + "\""));
+            using var response = await http.SendAsync(request, Ct);
+            return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+        }
+
+        Task<(int Status, string Body)> PatchAsync(UserId user, object patch) => SendAsync(user, HttpMethod.Patch, $"/devices/{site.DoorA.Value}", patch);
+        Task<long> VersionsAsync() => node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct);
+        object Door(bool maintenance) => new { op = "patchDevice", id = site.DoorA.Value, patch = new { maintenance } };
+        object held = new { heldOpenAfter = WpValue.Duration(TimeSpan.FromMinutes(1)) };
+
+        // A patch with attributes, as the configuration pages send it, is a publish like every other quick edit.
+        (await PatchAsync(editor, new { attributes = held })).Status.ShouldBe(403);
+        registry.GetDevice(site.DoorA).Value.Attributes.ShouldBeEmpty();
+        var patched = await PatchAsync(publisher, new { attributes = held });
+        patched.Status.ShouldBe(200, patched.Body);
+        registry.GetDevice(site.DoorA).Value.Attributes["heldOpenAfter"].ShouldBe(WpValue.Duration(TimeSpan.FromMinutes(1)));
+        (await VersionsAsync()).ShouldBe(1);
+        var invalid = await PatchAsync(publisher, new { attributes = new { heldOpenAfter = WpValue.Duration(TimeSpan.FromHours(2)) } });
+        invalid.Status.ShouldBe(400);
+        invalid.Body.ShouldContain("/attributes/heldOpenAfter");
+        (await PatchAsync(publisher, new { attributes = new { heldOpenAfter = (object?)null } })).Status.ShouldBe(200);
+        registry.GetDevice(site.DoorA).Value.Attributes.ShouldBeEmpty();
+        (await VersionsAsync()).ShouldBe(2);
+
+        // A batch makes no version: it takes the right to publish, and nothing in it may need a second person.
+        (await SendAsync(editor, HttpMethod.Post, "/registry/batch", new { changes = new[] { Door(true) } })).Status.ShouldBe(403);
+        object location = new { op = "upsertLocation", location = new { id = Guid.CreateVersion7(), parentId = site.BuildingA.Value, name = new { @default = "Room" }, kind = "room", version = 0 } };
+        var second = await SendAsync(publisher, HttpMethod.Post, "/registry/batch", new { changes = new[] { Door(true), location } });
+        (second.Status, JsonDocument.Parse(second.Body).RootElement.GetProperty("code").GetString()).ShouldBe((403, "config.approval.required"));
+        registry.GetDevice(site.DoorA).Value.Maintenance.ShouldBeFalse();
+        sink.Records.ShouldNotContain(r => r.Action.Value == "config.changedDirectly");
+        (await SendAsync(publisher, HttpMethod.Post, "/registry/batch", new { changes = new[] { Door(true) }, comment = "works" })).Status.ShouldBe(200);
+        registry.GetDevice(site.DoorA).Value.Maintenance.ShouldBeTrue();
+        (await VersionsAsync()).ShouldBe(2);
+        var record = sink.Records.Single(r => r.Action.Value == "config.changedDirectly");
+        (record.Actor.Id, record.Reason, record.Objects.Single().Type, record.Objects.Single().Id).ShouldBe((publisher.Value, "works", "registry.device", site.DoorA.Value));
+        sink.Records.Count(r => r.Action.Value == "config.published").ShouldBe(2);
+    }
+
+    private sealed class RecordingSink : Watchpoint.Audit.Contracts.IAuditSink
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Watchpoint.Audit.Contracts.AuditRecord> _records = [];
+
+        public IReadOnlyCollection<Watchpoint.Audit.Contracts.AuditRecord> Records => _records;
+
+        public ValueTask WriteAsync(Watchpoint.Audit.Contracts.AuditRecord record, CancellationToken ct = default)
+        {
+            _records.Enqueue(record);
+            return ValueTask.CompletedTask;
+        }
+    }
+
     private static IGrantStore Store(ConnectionNode node) => node.Services.GetRequiredService<IGrantStore>();
 
     private static IRightsCopyService Copy(ConnectionNode node) => node.Services.GetRequiredService<IRightsCopyService>();
@@ -188,12 +311,17 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         new(RightGrantId.New(), user, PermissionCode.FromTrusted(permission), scope ?? GrantScope.All, null, GrantConstraints.None, new GrantSource.Manual(),
             DateTimeOffset.UtcNow, user);
 
-    private Task<ConnectionNode> StartAsync(string name, TestDirectory users) =>
+    private Task<ConnectionNode> StartAsync(string name, TestDirectory users, Dictionary<string, string?>? settings = null, Watchpoint.Audit.Contracts.IAuditSink? audit = null) =>
         ConnectionNode.StartAsync(postgres, "rgt-" + name, new NodeOptions(
             [new ConfigurationModule(), new RightsModule()],
-            new Dictionary<string, string?>(),
+            settings ?? [],
             services =>
             {
+                if (audit is not null)
+                {
+                    services.AddSingleton(audit);
+                }
+
                 services.TryAddSingleton<IRightsUserLookup>(users);
                 services.TryAddSingleton<ICopyDirectory>(users);
                 services.TryAddSingleton<IUserBulkActions, NoBulkActions>();

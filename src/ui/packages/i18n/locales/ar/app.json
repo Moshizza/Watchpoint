@@ -107,7 +107,8 @@
         "rejected": "رفض الإعدادات",
         "lockBroken": "كسر القفل",
         "imported": "استيراد الإعدادات",
-        "exported": "تصدير الإعدادات"
+        "exported": "تصدير الإعدادات",
+        "changedDirectly": "تعديل الإعدادات مباشرة"
       },
       "rights": {
         "grantsChanged": "تغيير الصلاحيات",
@@ -158,7 +159,9 @@
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
         "personalDataPurged": "تطهير البيانات الشخصية من السجل",
+        "subjectSearched": "البحث عن بيانات شخص",
         "subjectExported": "تصدير بيانات شخص",
+        "subjectEraseRequested": "طلب محو بيانات شخص",
         "subjectErased": "محو بيانات شخص",
         "eventsExported": "تصدير الأحداث"
       },
@@ -954,6 +957,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "السجل (آخر 30 يومًا)",
+      "empty": "لا توجد إنذارات مغلقة في آخر 30 يومًا",
+      "closed": "وقت الإغلاق",
+      "loadMore": "تحميل المزيد"
+    },
     "console": "وحدة الإنذارات",
     "tab": "الإنذارات",
     "loading": "جارٍ تحميل الإنذارات…",
@@ -1085,6 +1094,7 @@
     },
     "timeline": {
       "workstation": "محطة العمل {name}",
+      "workstationUnverified": "محطة العمل {name} (غير متحقق منها)",
       "title": "التسلسل الزمني",
       "behind": "قد يكون السجل غير مكتمل.",
       "reload": "إعادة التحميل",
@@ -2060,6 +2070,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (غير متحقق منها)",
       "none": "لا توجد جلسات نشطة.",
       "select": "تحديد",
       "actions": "الإجراءات",

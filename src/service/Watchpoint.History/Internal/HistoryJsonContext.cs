@@ -22,7 +22,9 @@ internal sealed partial class HistoryJsonContext : JsonSerializerContext;
 /// <param name="Count">The occurrence count after the transition.</param>
 /// <param name="Detail">The kind-specific detail.</param>
 /// <param name="Workstation">The id of the workstation of the actor's session, when it has one.</param>
-internal sealed record HistoryAlarmTimelineBody(AlarmHistoryState State, int Priority, int Count, System.Text.Json.JsonElement? Detail, string? Workstation = null);
+/// <param name="WorkstationName">The name the client gave its workstation, not verified.</param>
+internal sealed record HistoryAlarmTimelineBody(AlarmHistoryState State, int Priority, int Count, System.Text.Json.JsonElement? Detail, string? Workstation = null,
+    string? WorkstationName = null);
 
 /// <summary>The JSON stored in the <c>correlation</c> columns.</summary>
 /// <param name="Command">The command.</param>

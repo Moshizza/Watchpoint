@@ -87,6 +87,9 @@ export interface SessionRecord {
   clientKind: string;
   clientInstanceId: string;
   workstationId: string | null;
+  /** The enrolled name of a verified workstation, else what the client called it. */
+  workstationName?: string | null;
+  workstationVerified?: boolean;
   remoteIp: string | null;
   createdAt: string;
   lastActivityAt: string;

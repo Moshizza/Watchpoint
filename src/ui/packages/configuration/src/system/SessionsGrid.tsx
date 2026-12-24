@@ -101,6 +101,12 @@ export function SessionsTable(props: { user?: string }) {
   const list = sessions.data ?? [];
   const when = (value: string) => formatDateTime(value, { culture, timeZone, style: 'short' });
   const chosen = list.filter((session) => selected.has(session.id));
+  const workstation = (session: SessionRecord) =>
+    session.workstationName == null
+      ? ''
+      : session.workstationVerified === true
+        ? session.workstationName
+        : t('config.sessions.workstationUnverified', { name: session.workstationName });
   return (
     <div className="flex flex-col gap-2">
       {sessions.error === null ? null : <PageError error={sessions.error} />}
@@ -172,7 +178,7 @@ export function SessionsTable(props: { user?: string }) {
                 </td>
                 <td>{t(`config.users.clientKinds.${session.clientKind}`)}</td>
                 <td>
-                  <bdi>{session.workstationId ?? ''}</bdi>
+                  <bdi>{workstation(session)}</bdi>
                 </td>
                 <td>
                   <span dir="ltr">{session.remoteIp ?? ''}</span>
