@@ -61,6 +61,14 @@ describe('alarm rules list', () => {
     expect(within(table).getByTestId('rule-r1')).toBeTruthy();
   });
 
+  it('UIF-U-125 the list shows the problem of a stored rule on that rule', async () => {
+    await renderAlarms({ initialEntries: ['/config/alarm-rules'], draft: draftOf() });
+    const table = await screen.findByTestId('rules-table');
+    const faulty = await within(table).findByTestId('rule-r2');
+    expect(plain((await within(faulty).findByTestId('rule-problem')).textContent)).toContain('ac.door');
+    expect(within(within(table).getByTestId('rule-r1')).queryByTestId('rule-problem')).toBeNull();
+  });
+
   it('UIF-U-072 duplicate creates a draft entry with a new key and name, then opens it', async () => {
     const h = await renderAlarms({
       initialEntries: ['/config/alarm-rules'],

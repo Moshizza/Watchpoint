@@ -513,6 +513,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-122 | What uses an object that cannot go: kind, name with a link to its editor, and how many more; in the refused publish and in the Problems panel (T3.02f) |
 | UIF-U-123 | A member a nested settings object no longer declares is not sent back (T4.06d) |
 | UIF-U-124 | An open connection page says that access ended when the right to view it is lost (API §8.6) |
+| UIF-U-125 | The rules list shows the problem of a stored rule on that rule (ALM §4.2, T1.25i) |
 
 ## 13. Tasks
 
