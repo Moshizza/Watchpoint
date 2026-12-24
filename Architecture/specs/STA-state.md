@@ -451,6 +451,9 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-067 | U | A job cancelled because its partition was lost (#447) | The next partition is written, the periodic snapshots go on |
 | STA-U-068 | U | Large snapshot of a participant (#447) | 12,000 items → three batches, the checkpoint moves with the last one |
 | STA-U-069 | U | A write cancelled at shutdown (#447) | The final snapshot has the changes of the state and of the participant |
+| STA-U-075 | U | Aggregates count devices, not servers | |
+| STA-U-076 | U | A partly visible scope counts only the visible devices | |
+| STA-U-077 | U | A scope without a visible device counts like an unknown one | |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
