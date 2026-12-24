@@ -116,12 +116,51 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return new Page<AlarmHistoryRow>([], null);
             }
 
-            var filter = new HistoryAlarmFilter(
-                query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States?.Select(x => (short)x).ToList(), query.MinPriority,
-                query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.Id?.Value,
-                query.MaxPriority, query.VisibleRules, query.HiddenRules);
-            var rows = await store.QueryAlarmsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryAlarmsAsync(Filter(query, scope, after), page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToAlarmRow, binding);
+        });
+
+    public Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> QueryAlarmStatsAsync(AlarmStatsQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<HistoryAlarmStatsRow>>(
+        async () =>
+        {
+            var alarms = query.Alarms;
+            if (Check(new PageRequest(1), alarms.From, alarms.To, MaxCountDays) is { } invalid)
+            {
+                return invalid;
+            }
+
+            if (query.Limit is < 1 or > AlarmStatsQuery.MaxRows)
+            {
+                return CommonErrors.OutOfRange(1, AlarmStatsQuery.MaxRows);
+            }
+
+            if (query.Period is { } period && !HistoryAlarmStatsRequest.Periods.Contains(period))
+            {
+                return HistoryErrors.InvalidQuery("period", "unknown");
+            }
+
+            // A year of hours in every group would be more than anybody reads: the limit of rows would cut it anyway.
+            if (query.Period == "hour" && alarms.To - alarms.From > TimeSpan.FromDays(MaxEventDays))
+            {
+                return HistoryErrors.RangeTooLarge(MaxEventDays);
+            }
+
+            if (NodaTime.DateTimeZoneProviders.Tzdb.GetZoneOrNull(query.TimeZone) is null)
+            {
+                return HistoryErrors.InvalidQuery("timeZone", "unknown");
+            }
+
+            var bands = query.Bands ?? [];
+            if (query.GroupBy.Contains(HistoryAlarmGroup.Band) && (bands.Count == 0 || bands.Zip(bands.Skip(1)).Any(b => b.First >= b.Second)))
+            {
+                return HistoryErrors.InvalidQuery("bands", "ascending");
+            }
+
+            var scope = ScopeSelector.Select(alarms.Scope, out var nothingVisible);
+            return nothingVisible || alarms.VisibleRules is { Count: 0 }
+                ? Array.Empty<HistoryAlarmStatsRow>()
+                : Result.Success(await store.AlarmStatsAsync(
+                    new HistoryAlarmStatsRequest(Filter(alarms, scope, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), settings.QueryTimeout, ct).ConfigureAwait(false));
         });
 
     public Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<CommandHistoryRow>>(
@@ -316,6 +355,11 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             new RecordOrigin((RecordOriginType)r.OriginType, r.OriginId), HistoryJson.Parse(r.PayloadJson), HistoryJson.ParseOrNull(r.PersonalJson),
             r.TitleKey, HistoryJson.Parse(r.TitleArgsJson), correlation);
     }
+
+    private static HistoryAlarmFilter Filter(AlarmHistoryQuery query, HistoryScopeClause scope, HistoryKeyset? after) => new(
+        query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States?.Select(x => (short)x).ToList(), query.MinPriority,
+        query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.Id?.Value,
+        query.MaxPriority, query.VisibleRules, query.HiddenRules);
 
     private static AlarmHistoryRow ToAlarmRow(HistoryAlarmRow r) => new(
         r.Id, r.Time, r.RuleId, r.RuleKey, r.RuleVersion, r.SourceId, r.SourceName, r.LocationId, r.TypeId, (AlarmHistoryState)r.State, r.PriorityInitial,

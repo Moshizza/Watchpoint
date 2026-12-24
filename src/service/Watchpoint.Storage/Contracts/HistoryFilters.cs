@@ -85,6 +85,58 @@ public sealed record HistoryAlarmFilter(
     IReadOnlyList<Guid>? VisibleRules = null,
     IReadOnlyList<Guid>? HiddenRules = null);
 
+/// <summary>What alarm statistics are grouped by.</summary>
+public enum HistoryAlarmGroup
+{
+    /// <summary>The rule key.</summary>
+    Rule,
+
+    /// <summary>The source, with its latest name.</summary>
+    Source,
+
+    /// <summary>The location of the source.</summary>
+    Location,
+
+    /// <summary>The priority band: the index of the last of <see cref="HistoryAlarmStatsRequest.Bands"/> that is not above the final priority.</summary>
+    Band,
+
+    /// <summary>The user who acknowledged.</summary>
+    AcknowledgedBy,
+}
+
+/// <summary>A request for alarm statistics.</summary>
+/// <param name="Filter">Which alarms; its keyset position and order are not used.</param>
+/// <param name="Period"><c>hour</c>, <c>day</c>, <c>week</c>, <c>month</c>, or <see langword="null"/> for the whole range.</param>
+/// <param name="TimeZone">The IANA time zone in which a period starts.</param>
+/// <param name="GroupBy">The groups.</param>
+/// <param name="Bands">The first priority of each band, ascending; needed for <see cref="HistoryAlarmGroup.Band"/>.</param>
+/// <param name="Limit">The most rows.</param>
+public sealed record HistoryAlarmStatsRequest(HistoryAlarmFilter Filter, string? Period, string TimeZone, IReadOnlyList<HistoryAlarmGroup> GroupBy, IReadOnlyList<int> Bands, int Limit)
+{
+    /// <summary>Gets the periods.</summary>
+    public static IReadOnlySet<string> Periods { get; } = new HashSet<string>(["hour", "day", "week", "month"], StringComparer.Ordinal);
+}
+
+/// <summary>Statistics of the alarms of a period and group. Times count from when the alarm was raised, in seconds, over the alarms that have them.</summary>
+/// <param name="Period">The start of the period, if asked for.</param>
+/// <param name="RuleKey">The rule.</param>
+/// <param name="SourceId">The source.</param>
+/// <param name="SourceName">The name the source had at its latest alarm.</param>
+/// <param name="LocationId">The location.</param>
+/// <param name="Band">The band index.</param>
+/// <param name="AcknowledgedBy">The user.</param>
+/// <param name="Raised">The number of alarms.</param>
+/// <param name="Acknowledged">How many were acknowledged.</param>
+/// <param name="Closed">How many were closed.</param>
+/// <param name="FalseAlarms">How many were marked false.</param>
+/// <param name="AcknowledgeMean">Mean time to acknowledge.</param>
+/// <param name="AcknowledgeP90">90 % were acknowledged within this time.</param>
+/// <param name="AcknowledgeMax">The longest time to acknowledge.</param>
+/// <param name="CloseMean">Mean time to close.</param>
+/// <param name="CloseP90">90 % were closed within this time.</param>
+public sealed record HistoryAlarmStatsRow(DateTimeOffset? Period, string? RuleKey, Guid? SourceId, string? SourceName, Guid? LocationId, int? Band, Guid? AcknowledgedBy,
+    long Raised, long Acknowledged, long Closed, long FalseAlarms, double? AcknowledgeMean, double? AcknowledgeP90, double? AcknowledgeMax, double? CloseMean, double? CloseP90);
+
 /// <summary>Filters of a commands query.</summary>
 /// <param name="From">Inclusive start of the request time.</param>
 /// <param name="To">Exclusive end.</param>

@@ -86,7 +86,8 @@ internal sealed partial class PostgresHistoryStore
         return await ReadAsync(sql, q, timeout, ReadEvent, ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<HistoryAlarmRow>> QueryAlarmsAsync(HistoryAlarmFilter f, int limit, TimeSpan timeout, CancellationToken ct)
+    /// <summary>The conditions of an alarm filter, what the reader may see included; without its position.</summary>
+    private static QueryBuilder AlarmFilter(HistoryAlarmFilter f)
     {
         var q = new QueryBuilder();
         q.Where("time >= @from AND time < @to", ("from", Utc(f.From), NpgsqlDbType.TimestampTz), ("to", Utc(f.To), NpgsqlDbType.TimestampTz));
@@ -146,6 +147,12 @@ internal sealed partial class PostgresHistoryStore
         }
 
         q.Scope(f.Scope, "source_id");
+        return q;
+    }
+
+    public async Task<IReadOnlyList<HistoryAlarmRow>> QueryAlarmsAsync(HistoryAlarmFilter f, int limit, TimeSpan timeout, CancellationToken ct)
+    {
+        var q = AlarmFilter(f);
         q.Keyset(f.After, f.Descending);
         var sql = $"SELECT {_selectAlarms} FROM wp_history.alarms{q.WhereSql} ORDER BY time {Direction(f.Descending)}, id {Direction(f.Descending)} LIMIT @limit";
         q.Param("limit", limit, NpgsqlDbType.Integer);
@@ -284,6 +291,69 @@ internal sealed partial class PostgresHistoryStore
             FROM wp_history.{HistoryAggregates.PropertyHourly} {Filter} GROUP BY 1 ORDER BY 1 LIMIT @limit
             """,
             q, timeout, Map, ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct)
+    {
+        if (request.Period is { } unknown && !HistoryAlarmStatsRequest.Periods.Contains(unknown))
+        {
+            throw new ArgumentException($"Unknown period '{unknown}'.", nameof(request));
+        }
+
+        var q = AlarmFilter(request.Filter);
+        var groups = request.GroupBy.ToHashSet();
+        List<string> keys = [];
+
+        // Every column is always there, so that a row reads the same whatever it is grouped by; only the keys are grouped.
+        string Key(bool wanted, string expression, string type)
+        {
+            if (!wanted)
+            {
+                return "NULL::" + type;
+            }
+
+            keys.Add(expression);
+            return expression;
+        }
+
+        var period = request.Period is null ? "NULL::timestamptz" : Key(true, "date_trunc(@period, time, @zone)", "timestamptz");
+        if (request.Period is not null)
+        {
+            q.Param("period", request.Period, NpgsqlDbType.Text);
+            q.Param("zone", request.TimeZone, NpgsqlDbType.Text);
+        }
+
+        var rule = Key(groups.Contains(HistoryAlarmGroup.Rule), "rule_key", "text");
+        var bySource = groups.Contains(HistoryAlarmGroup.Source);
+        var source = Key(bySource, "source_id", "uuid");
+        var location = Key(groups.Contains(HistoryAlarmGroup.Location), "location_id", "uuid");
+        var band = Key(groups.Contains(HistoryAlarmGroup.Band), "width_bucket(priority_final, @bands) - 1", "integer");
+        if (groups.Contains(HistoryAlarmGroup.Band))
+        {
+            q.Param("bands", request.Bands.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Integer);
+        }
+
+        var user = Key(groups.Contains(HistoryAlarmGroup.AcknowledgedBy), "acknowledged_by", "uuid");
+        q.Param("limit", request.Limit, NpgsqlDbType.Integer);
+        const string Acknowledge = "extract(epoch FROM acknowledged_at - time)::float8";
+        const string Close = "extract(epoch FROM closed_at - time)::float8";
+        var sql = $"""
+            SELECT {period} AS period, {rule}, {source}, {(bySource ? "(array_agg(source_name ORDER BY time DESC))[1]" : "NULL::text")}, {location}, {band}, {user},
+                   count(*) AS raised, count(acknowledged_at), count(closed_at), count(*) FILTER (WHERE false_alarm),
+                   avg({Acknowledge}), percentile_cont(0.9) WITHIN GROUP (ORDER BY {Acknowledge}), max({Acknowledge}),
+                   avg({Close}), percentile_cont(0.9) WITHIN GROUP (ORDER BY {Close})
+            FROM wp_history.alarms{q.WhereSql}
+            {(keys.Count == 0 ? "HAVING count(*) > 0" : "GROUP BY " + string.Join(", ", keys))}
+            ORDER BY period NULLS FIRST, raised DESC{string.Concat(keys.Skip(request.Period is null ? 0 : 1).Select(k => ", " + k))}
+            LIMIT @limit
+            """;
+        return await ReadAsync(sql, q, timeout, r => new HistoryAlarmStatsRow(
+            r.IsDBNull(0) ? null : Time(r, 0), Text(r, 1), Uuid(r, 2), Text(r, 3), Uuid(r, 4), r.IsDBNull(5) ? null : r.GetInt32(5), Uuid(r, 6),
+            r.GetInt64(7), r.GetInt64(8), r.GetInt64(9), r.GetInt64(10), Seconds(r, 11), Seconds(r, 12), Seconds(r, 13), Seconds(r, 14), Seconds(r, 15)), ct).ConfigureAwait(false);
+
+        static string? Text(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+        static Guid? Uuid(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetGuid(i);
+        static double? Seconds(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetDouble(i);
     }
 
     public async Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)
