@@ -516,8 +516,6 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-030 | U | Every endpoint has RequirePermission or AllowAnonymous (reflection over endpoint metadata) |
 | API-U-075 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
 | API-U-076 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
-| API-U-031 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
-| API-U-032 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
 | API-U-031 | U | Hub refuses unsupported protocol version |
 | API-U-032 | U | Hub connection bound to session; 5th connection for same session refused |
 | API-U-033 | U | RenewToken extends connection; expiry without renewal → Closing("tokenExpired") after grace (TestClock) |

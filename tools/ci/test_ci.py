@@ -18,6 +18,7 @@ import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
 import shards  # noqa: E402
+import spec_tests  # noqa: E402
 import tasks  # noqa: E402
 
 next_task = importlib.import_module("next-task")
@@ -290,6 +291,25 @@ class Audit(unittest.TestCase):
         for entry in json.loads(audit.EXCEPTIONS.read_text(encoding="utf-8")):
             self.assertEqual({"id", "reason", "until"}, set(entry))
             datetime.date.fromisoformat(entry["until"])
+
+
+class SpecRows(unittest.TestCase):
+    TEXT = "## 12. Tests\n\n| Id | Test |\n|---|---|\n| A-U-001…003 | x |\n\n## 13. Tasks\n\n| Task | Sections | Tests |\n|---|---|---|\n| T1.01 | §1 | A-U-001 |\n"
+
+    def test_rows_of_both_tables_and_the_ids_of_a_range(self):
+        found = list(spec_tests.rows(self.TEXT))
+        self.assertEqual([("Tests", "A-U-001…003"), ("Tasks", "T1.01")], [(r[0], r[3]) for r in found])
+        self.assertEqual(["A-U-001", "A-U-002", "A-U-003"], spec_tests.ids(found[0][3]))
+
+    def test_a_moved_row_joins_the_table_of_its_columns(self):
+        header = ("| Id | Test |", "|---|---|")
+        once = spec_tests.insert("# A · T1.01\n", "Tests", header, "| A-U-004 | y |")
+        twice = spec_tests.insert(once, "Tests", header, "| A-U-005 | z |")
+        self.assertEqual(["A-U-004", "A-U-005"], [r[3] for r in spec_tests.rows(twice)])
+        self.assertEqual(1, twice.count("## Tests"))
+
+    def test_the_specs_have_no_id_defined_twice(self):
+        self.assertEqual([], spec_tests.problems(None)[1])
 
 
 if __name__ == "__main__":

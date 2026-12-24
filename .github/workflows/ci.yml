@@ -45,6 +45,9 @@ jobs:
       - name: Task files
         run: python3 tools/tasks.py check
 
+      - name: Test rows of the specs
+        run: python3 tools/spec_tests.py check
+
       - name: Decide
         id: decide
         env:
