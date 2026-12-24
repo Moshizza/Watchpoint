@@ -19,17 +19,11 @@ public sealed class CalendarService : ICalendarService
     private readonly ConcurrentDictionary<HolidaySetId, HolidaySet> _holidaySets = new();
     private readonly HashSet<string> _loggedUnknownKeys = [];
     private readonly Lock _loggedKeysGate = new();
-    private readonly IEnumerable<ICalendarReferenceProvider> _referenceProviders;
     private string? _siteTimeZone;
 
     /// <summary>Creates a CalendarService.</summary>
-    public CalendarService(
-        ILogger<CalendarService> logger,
-        IEnumerable<ICalendarReferenceProvider>? referenceProviders = null)
-    {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _referenceProviders = referenceProviders ?? [];
-    }
+    /// <param name="logger">The logger.</param>
+    public CalendarService(ILogger<CalendarService> logger) => _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>Gets or sets the fallback site time zone IANA id.</summary>
     public string? SiteTimeZone
@@ -157,36 +151,6 @@ public sealed class CalendarService : ICalendarService
     {
         ArgumentNullException.ThrowIfNull(holidaySet);
         _holidaySets[holidaySet.Id] = holidaySet;
-    }
-
-    /// <summary>Deletes a calendar if not in use by any referencing module.</summary>
-    public async ValueTask<Result<bool>> DeleteAsync(CalendarId id, CancellationToken ct = default)
-    {
-        if (!_calendarsById.TryGetValue(id, out var cal))
-        {
-            return SchedulingErrors.CalendarNotFound(id);
-        }
-
-        var refs = new List<string>();
-        foreach (var provider in _referenceProviders)
-        {
-            var r = await provider.GetReferencesAsync(id, ct).ConfigureAwait(false);
-            if (r is not null && r.Count > 0)
-            {
-                refs.AddRange(r);
-            }
-        }
-
-        if (refs.Count > 0)
-        {
-            return SchedulingErrors.CalendarInUse(id, refs);
-        }
-
-        _calendarsById.TryRemove(id, out _);
-        _calendarsByKey.TryRemove(cal.Key, out _);
-
-        Changed?.Invoke(this, new CalendarChangedEventArgs(cal.Key, id));
-        return true;
     }
 
     /// <inheritdoc/>

@@ -1,9 +1,15 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Scheduling;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -191,5 +197,74 @@ public sealed class RuleServiceTests : IDisposable
     private sealed class Templates(params AlarmRule[] rules) : IAlarmRuleTemplateSource
     {
         IReadOnlyList<AlarmRule> IAlarmRuleTemplateSource.Templates => rules;
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_160_A_rule_reports_every_calendar_it_names_and_holds_them_while_it_is_saved()
+    {
+        var usage = new FakeCalendarUsage("office-hours", "night", "weekend");
+        _h.Environment.CalendarKeys.Add("weekend");
+        using var service = new AlarmRuleService(_store, _h.Compiler, _set, _h.Overrides, calendarUsage: usage);
+        var references = new RuleCalendars(service);
+        var rule = Harness.Rule(_forced, key: "a.rule") with
+        {
+            ActiveCalendar = "night",
+            PriorityByCalendar = [new CalendarPriority("office-hours", 100)],
+            Condition = "inSchedule(\"weekend\") || inSchedule(\"night\")",
+        };
+
+        var saved = (await service.SaveAsync(rule, create: true, Ct)).Value;
+
+        usage.Begun.ShouldBe(["office-hours", "night", "weekend"]);
+        usage.Open.ShouldBe(0);
+        var live = await references.GetReferencesAsync(Ct);
+        live.Select(r => r.Calendar).ShouldBe(["office-hours", "night", "weekend"]);
+        live.ShouldAllBe(r => r.Kind == "alarms.rule" && r.Id == saved.Id.Value && r.Name == saved.Name.Default && r.Permission == "config.alarms.view");
+
+        // The same in a draft; other types and unreadable documents have none.
+        var entry = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef("alarms.rule", saved.Id.Value), EntryOperation.Update, 1, AlarmDocuments.Of(rule with { ActiveCalendar = null, Condition = null }).Content, default);
+        references.ReferencesIn(entry).Select(r => r.Calendar).ShouldBe(["office-hours"]);
+        references.ReferencesIn(entry with { Ref = new ConfigObjectRef("alarms.procedure", saved.Id.Value) }).ShouldBeEmpty();
+        references.ReferencesIn(entry with { Content = System.Text.Json.JsonDocument.Parse("""{"trigger":7}""").RootElement }).ShouldBeEmpty();
+
+        // The calendar is being deleted at that moment: the rule is refused and nothing is stored.
+        usage.Calendars.Remove("night");
+        var refused = await service.SaveAsync(rule with { Key = "b.rule" }, create: true, Ct);
+        refused.Error.Code.Value.ShouldBe(AlarmErrors.RuleCalendarUnknown);
+        refused.Error.Kind.ShouldBe(ErrorKind.Conflict);
+        (await _store.ListRulesAsync(Ct)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_161_A_calendar_that_does_not_exist_is_refused_in_a_condition_too()
+    {
+        var refused = await _service.SaveAsync(Harness.Rule(_forced, key: "a.rule") with { Condition = "inSchedule(\"gone\")" }, create: true, Ct);
+
+        var error = refused.Error.FieldErrors.ShouldHaveSingleItem();
+        (error.Path, error.Code.Value, error.Args["calendar"]).ShouldBe(("/condition", AlarmErrors.RuleCalendarUnknown, (object?)"gone"));
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_162_A_stored_rule_whose_calendar_is_missing_is_reported_and_runs_again_when_the_calendar_is_back()
+    {
+        await _store.SaveRuleAsync(Harness.Rule(_forced, key: "gated.rule") with { Version = 1, ActiveCalendar = "gone" }, Ct);
+        await _store.SaveRuleAsync(Harness.Rule(_forced, key: "condition.rule") with { Version = 1, Condition = "!inSchedule(\"gone\")" }, Ct);
+
+        var failed = await _service.LoadAsync(Ct);
+
+        // The gated rule does not run; the other one still does (inSchedule is false), and both are reported.
+        failed.ShouldHaveSingleItem().Problems.Single().Code.ShouldBe(AlarmErrors.RuleCalendarUnknown);
+        _set.Index.Rules.Select(r => r.Rule.Key).ShouldBe(["condition.rule"]);
+        (await new RuleCalendars(_service).GetReferencesAsync(Ct)).Select(r => r.Calendar).ShouldBe(["gone", "gone"]);
+
+        var trigger = new RuleCalendarTrigger(_service, _h.Calendars, NullLogger<RuleCalendarTrigger>.Instance);
+        await trigger.StartAsync(Ct);
+        _h.Environment.CalendarKeys.Add("gone");
+        _h.Calendars.RaiseChanged();
+        await Eventually.UntilAsync(() => _set.Index.Rules.Count == 2, ct: Ct);
+        await trigger.StopAsync(Ct);
     }
 }

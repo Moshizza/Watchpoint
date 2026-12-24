@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 
@@ -11,7 +12,7 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
 {
     private readonly Dictionary<ConfigObjectRef, DraftEntry> _entries = entries.ToDictionary(e => e.Ref);
     private readonly Dictionary<ConfigObjectRef, ConfigDocument?> _live = [];
-    private List<(ConfigObjectRef Ref, IReadOnlyList<ConfigObjectRef> References)>? _liveReferences;
+    private List<(ConfigObjectRef Ref, ObjectUse Use, IReadOnlyList<ConfigObjectRef> References)>? _liveReferences;
 
     public UserId? Actor => actor;
 
@@ -53,16 +54,17 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
     }
 
     /// <summary>The live objects the draft does not touch that refer to <paramref name="target"/>.</summary>
-    public async ValueTask<IReadOnlyList<ConfigObjectRef>> LiveReferrersAsync(ConfigObjectRef target, CancellationToken ct)
+    public async ValueTask<IReadOnlyList<ObjectUse>> LiveReferrersAsync(ConfigObjectRef target, CancellationToken ct)
     {
         if (_liveReferences is null)
         {
-            List<(ConfigObjectRef, IReadOnlyList<ConfigObjectRef>)> all = [];
+            List<(ConfigObjectRef, ObjectUse, IReadOnlyList<ConfigObjectRef>)> all = [];
             foreach (var type in types.All)
             {
+                var permission = type.PermissionFor(ConfigAccess.View).Value;
                 await foreach (var document in type.ListAsync(new ConfigListQuery(), ct).ConfigureAwait(false))
                 {
-                    all.Add((document.Ref, type.GetReferences(document.Content)));
+                    all.Add((document.Ref, new ObjectUse(type.Type, document.Ref.Id, NameOf(document), permission), type.GetReferences(document.Content)));
                 }
             }
 
@@ -71,8 +73,26 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
 
         return [.. _liveReferences
             .Where(r => !_entries.ContainsKey(r.Ref) && r.References.Contains(target))
-            .Select(r => r.Ref)
-            .OrderBy(r => r.Type, StringComparer.Ordinal)
+            .Select(r => r.Use)
+            .OrderBy(r => r.Kind, StringComparer.Ordinal)
             .ThenBy(r => r.Id)];
+    }
+
+    /// <summary>The name a document gives its object, else its key, else its id.</summary>
+    private static string NameOf(ConfigDocument document)
+    {
+        foreach (var field in new[] { "name", "displayName", "key" })
+        {
+            if (document.Content.ValueKind == JsonValueKind.Object && document.Content.TryGetProperty(field, out var value))
+            {
+                var text = value.ValueKind == JsonValueKind.Object && value.TryGetProperty("default", out var named) ? named : value;
+                if (text.ValueKind == JsonValueKind.String && text.GetString() is { Length: > 0 } name)
+                {
+                    return name;
+                }
+            }
+        }
+
+        return document.Ref.Id.ToString("D");
     }
 }

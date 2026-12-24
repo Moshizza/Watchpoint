@@ -12,6 +12,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Adapters;
 using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Groups;
+using Watchpoint.Testing.Scheduling;
 using Xunit;
 using ApiVisibleScope = Watchpoint.Api.Contracts.IVisibleScope;
 
@@ -170,18 +171,18 @@ public sealed class AdapterTests
     {
         using var h = new Harness();
         var groupId = Guid.NewGuid();
-        var type = new GrantsObjectType(h.Store, h.Catalogue, _ => true, id => id == groupId);
+        var type = new GrantsObjectType(h.Store, h.Catalogue, (_, _) => true, id => id == groupId);
         var content = GrantsObjectType.ToContent([Harness.Grant(h.NewUser(), View)]);
-        var problems = await type.ValidateAsync(Entry(groupId, content), null!, CancellationToken.None);
+        var problems = await type.ValidateAsync(Entry(groupId, content), new EmptyDraft(), CancellationToken.None);
         problems.Single().Code.ShouldBe("rights.grant.group_target");
-        (await type.ValidateAsync(Entry(Guid.NewGuid(), content), null!, CancellationToken.None)).ShouldBeEmpty();
+        (await type.ValidateAsync(Entry(Guid.NewGuid(), content), new EmptyDraft(), CancellationToken.None)).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task RGT_U_033_Grants_object_type_validates_loads_and_applies()
     {
         using var h = new Harness();
-        var type = new GrantsObjectType(h.Store, h.Catalogue, key => key == "office", _ => false);
+        var type = new GrantsObjectType(h.Store, h.Catalogue, (key, _) => key == "office", _ => false);
         type.Type.ShouldBe("rights.grants");
         type.PermissionFor(ConfigAccess.Edit).Value.ShouldBe("config.rights.edit");
         type.PermissionFor(ConfigAccess.View).Value.ShouldBe("config.rights.view");
@@ -189,13 +190,13 @@ public sealed class AdapterTests
 
         var u = h.NewUser();
         var bad = GrantsObjectType.ToContent([Harness.Grant(u, "nope.thing"), Harness.Grant(u, View, schedule: "missing"), Harness.Grant(u, "alarms.mute", new GrantScope(Devices: [h.DoorA1]))]);
-        var problems = await type.ValidateAsync(Entry(u.Value, bad), null!, CancellationToken.None);
+        var problems = await type.ValidateAsync(Entry(u.Value, bad), new EmptyDraft(), CancellationToken.None);
         problems.Select(p => p.Code).ShouldBe(["rights.permission.unknown", "rights.grant.invalid_scope", "rights.grant.calendar_unknown"], ignoreOrder: true);
         problems.ShouldAllBe(p => p.Severity == ProblemSeverity.Error);
 
         var good = GrantsObjectType.ToContent([Harness.Grant(u, "alarms.view", new GrantScope(LocationsSubtree: [h.BuildingA], Devices: [h.DoorB]), "office",
             new GrantConstraints(Priorities: new PriorityRange(1, 2)))]);
-        (await type.ValidateAsync(Entry(u.Value, good), null!, CancellationToken.None)).ShouldBeEmpty();
+        (await type.ValidateAsync(Entry(u.Value, good), new EmptyDraft(), CancellationToken.None)).ShouldBeEmpty();
         (await type.LoadAsync(u.Value, CancellationToken.None)).ShouldBeNull();
 
         await type.ApplyAsync(u, good, CancellationToken.None);
@@ -204,7 +205,7 @@ public sealed class AdapterTests
         parsed.Single().Scope.LocationsSubtree.ShouldBe([h.BuildingA]);
         parsed.Single().Constraints.Priorities.ShouldBe(new PriorityRange(1, 2));
         h.Store.GetGrants(u).Single().ScheduleCalendar.ShouldBe("office");
-        (await type.ValidateAsync(Entry(u.Value, null), null!, CancellationToken.None)).Single().Code.ShouldBe("rights.grant.invalid_document");
+        (await type.ValidateAsync(Entry(u.Value, null), new EmptyDraft(), CancellationToken.None)).Single().Code.ShouldBe("rights.grant.invalid_document");
     }
 
     [Fact]

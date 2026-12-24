@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Policies;
@@ -26,6 +28,7 @@ using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
+using RuleSet = Watchpoint.Alarms.RuleSet;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
@@ -282,6 +285,65 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         // Another restart does not take the old rows over a second time.
         await node.RestartAsync(Ct);
         (await node.ScalarAsync<string>("SELECT policy->>'mode' FROM wp_historyconfig.policy_overrides", Ct)).ShouldBe("none");
+    }
+
+    [Fact]
+    public async Task CFG_I_016_A_used_calendar_goes_only_with_its_users()
+    {
+        var users = new RightsCopyIntegrationTests.TestDirectory();
+        var publisher = users.Add("publisher", admin: true);
+        var guard = users.Add("guard");
+        await using var node = await StartAsync("i016", [], services =>
+        {
+            services.TryAddSingleton<IRightsUserLookup>(users);
+            services.TryAddSingleton<ICopyDirectory>(users);
+            services.TryAddSingleton<IUserBulkActions, RightsCopyIntegrationTests.NoBulkActions>();
+        }, new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new RightsModule(), new AlarmsModule());
+        var office = Guid.CreateVersion7();
+        var rule = new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "it.cal.forced",
+            Name = LocalizedName.Of("Forced door"),
+            Scope = new RuleScope { TypeKeys = ["ac.door"] },
+            Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
+            Priority = 300,
+            Lifecycle = new LifecyclePolicy(),
+            ActiveCalendar = "always",
+        };
+        const string always = """
+            {"key":"always","name":{"default":"Always"},"timeZone":"UTC","weekly":{"monday":[{"start":"00:00","end":"24:00"}],"tuesday":[{"start":"00:00","end":"24:00"}],
+             "wednesday":[{"start":"00:00","end":"24:00"}],"thursday":[{"start":"00:00","end":"24:00"}],"friday":[{"start":"00:00","end":"24:00"}],
+             "saturday":[{"start":"00:00","end":"24:00"}],"sunday":[{"start":"00:00","end":"24:00"}]}}
+            """;
+        bool Allowed() => node.Services.GetRequiredService<IRightsEvaluator>().HasPermission(guard, PermissionCode.FromTrusted("alarms.view"), DateTimeOffset.UtcNow);
+        bool RuleRuns() => node.Services.GetRequiredService<RuleSet>().Index.Rules.Any(r => r.Rule.Id == rule.Id)
+            && node.Services.GetRequiredService<ICalendarProbe>().IsActive("always", DateTimeOffset.UtcNow);
+        await PublishAsync(node, publisher, ("scheduling.calendar", office, EntryOperation.Create, always));
+        await PublishAsync(node, publisher, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText()),
+            ("rights.grants", guard.Value, EntryOperation.Create, """{"grants":[{"permission":"alarms.view","scope":{"everything":true},"schedule":"always"}]}"""));
+        Allowed().ShouldBeTrue();
+        RuleRuns().ShouldBeTrue();
+
+        // Alone the calendar does not go: the rule and the grant would silently stop.
+        var refused = await TryPublishAsync(node, await DraftAsync(node, publisher, ("scheduling.calendar", office, EntryOperation.Delete, null)));
+        Allowed().ShouldBeTrue("the grant still applies");
+        RuleRuns().ShouldBeTrue("the rule still runs");
+        refused.Error.Code.Value.ShouldBe(SchedulingErrors.CalendarInUseCode);
+        refused.Error.Kind.ShouldBe(ErrorKind.Conflict);
+        refused.Error.Args["count"].ShouldBe(2);
+
+        // With only one of its users it does not go either; with both it does.
+        var half = await DraftAsync(node, publisher, ("scheduling.calendar", office, EntryOperation.Delete, null), (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null));
+        (await TryPublishAsync(node, half)).Error.Args["count"].ShouldBe(1);
+        await PublishAsync(node, publisher, ("scheduling.calendar", office, EntryOperation.Delete, null), (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null),
+            ("rights.grants", guard.Value, EntryOperation.Delete, null));
+        Calendars(node).Get("always").IsSuccess.ShouldBeFalse();
+
+        // The rollback brings all three back, and they work.
+        await RollbackAsync(node, publisher, 3);
+        Allowed().ShouldBeTrue();
+        await Eventually.UntilAsync(RuleRuns, ct: Ct);
     }
 
     [Fact]
