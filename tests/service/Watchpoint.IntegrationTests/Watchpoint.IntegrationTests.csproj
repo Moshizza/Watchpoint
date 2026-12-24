@@ -63,6 +63,10 @@
   <ItemGroup>
     <!-- The registry, calendars and users of the rights unit tests, for the live lists that follow schedules. -->
     <Compile Include="../Watchpoint.Rights.Tests/Harness.cs" Link="Api/RightsHarness.cs" />
+
+    <!-- The registry and types of the state unit tests, for the state on several nodes. -->
+    <Compile Include="../Watchpoint.State.Tests/Fakes/*.cs" Link="State/Fakes/%(Filename)%(Extension)" />
+    <Compile Include="../Watchpoint.State.Tests/Support/Test*.cs" Link="State/Support/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

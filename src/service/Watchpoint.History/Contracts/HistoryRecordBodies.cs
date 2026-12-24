@@ -147,7 +147,16 @@ public sealed record AlarmTransitionBody(
     long? ProcedureVersion = null,
     bool? FalseAlarm = null,
     AlarmActor? Actor = null,
-    JsonElement? Detail = null);
+    JsonElement? Detail = null)
+{
+    /// <summary>
+    /// Gets the state to read. Records written before T5.01c named a closed alarm <c>shelved</c> and a shelved one <c>closed</c>; only a
+    /// closed alarm has <see cref="ClosedAt"/>, which tells them apart.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AlarmHistoryState EffectiveState =>
+        ClosedAt is not null ? AlarmHistoryState.Closed : State == AlarmHistoryState.Closed ? AlarmHistoryState.Shelved : State;
+}
 
 /// <summary>The state of a command in history (CMD §4 <c>CommandState</c>); stored as the numbers shown.</summary>
 public enum CommandHistoryState

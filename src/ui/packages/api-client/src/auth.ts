@@ -1,5 +1,5 @@
 import type { ApiClient } from './client.ts';
-import { apiErrorFromProblem } from './errors.ts';
+import { ApiError, apiErrorFromProblem } from './errors.ts';
 
 /** Where the app runs; decides how the refresh token is kept (spec UIC §6). */
 export interface ClientDescriptor {
@@ -168,7 +168,12 @@ export function createAuthProvider(
         })) as TokensBody,
       );
       return true;
-    } catch {
+    } catch (error) {
+      // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
+      // access token still opens the operation side until it ends, and the refresh token works again afterwards.
+      if (error instanceof ApiError && error.status >= 500) {
+        return false;
+      }
       await clear();
       options.onUnauthorized?.();
       return false;

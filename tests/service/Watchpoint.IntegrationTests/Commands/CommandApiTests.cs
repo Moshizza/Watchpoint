@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.History.Contracts;
@@ -37,6 +38,13 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
 {
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(60);
     private static readonly object _calm = new { profile = "office", doors = 2, areas = 1, zonesPerArea = 1, seed = 3, activity = "calm" };
+
+    /// <summary>What a command in history has in common with the recent command.</summary>
+    private static readonly string[] _sharedFields =
+    [
+        "id", "deviceId", "command", "arguments", "issuer", "reason", "effectiveRisk", "priority", "state", "requestedAt", "queuedAt", "dispatchedAt", "completedAt",
+        "verifiedAt", "attempt", "failure", "issuerUserName",
+    ];
 
     private readonly TestUsers _users = new();
 
@@ -368,7 +376,118 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         });
     }
 
-    private Task<ConnectionNode> StartAsync(string name, ICommandAuthorizer? authorizer = null, bool history = false)
+    [Fact]
+    public async Task CMD_I_017_History_of_commands_over_REST_for_the_readers_of_the_recent_list()
+    {
+        await using var node = await StartAsync("i017", history: true);
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            static string Iso(DateTimeOffset t) => Uri.EscapeDataString(t.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+            var now = DateTimeOffset.UtcNow;
+            var window = $"from={Iso(now.AddDays(-1))}&to={Iso(now.AddDays(1))}";
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+            using var alice = Http(node, _users.Alice);
+            using var bob = Http(node, _users.Bob);
+            using var carol = Http(node, _users.Carol);
+            List<string> ids = [];
+            foreach (var door in doors.Take(2))
+            {
+                var accepted = await PostAsync(alice, "api/v1/commands",
+                    new { target = new { deviceId = door.Value }, command = "openable.open", reason = "delivery" }, HttpStatusCode.Accepted);
+                ids.Add(accepted["id"]!.GetValue<string>());
+                await UntilStateAsync(alice, Guid.Parse(ids[^1]), "verified");
+            }
+
+            var items = await UntilAsync(async () => await GetPageAsync(alice, $"api/v1/history/commands?state=verified&{window}") is { Count: 2 } both ? both : null, "both commands in the history");
+
+            // Newest first, and the same values as the recent command.
+            items.Select(c => c!["id"]!.GetValue<string>()).ShouldBe([ids[1], ids[0]]);
+            var recent = await GetAsync(alice, $"api/v1/commands/{ids[0]}", HttpStatusCode.OK);
+            foreach (var field in _sharedFields)
+            {
+                JsonNode.DeepEquals(items[1]![field], recent[field]).ShouldBeTrue($"{field}: {items[1]![field]?.ToJsonString()} / {recent[field]?.ToJsonString()}");
+            }
+
+            // Carol sees none of Alice's; Bob (commands.viewAll) every one, but none of his own.
+            (await GetPageAsync(carol, $"api/v1/history/commands?{window}")).ShouldBeEmpty();
+            (await GetPageAsync(bob, $"api/v1/history/commands?device={doors[0].Value}&path=openable.open&{window}")).Single()!["id"]!.GetValue<string>().ShouldBe(ids[0]);
+            (await GetPageAsync(bob, $"api/v1/history/commands?mine=true&{window}")).ShouldBeEmpty();
+
+            // Paging; the cursor is of no use to another user or with other filters.
+            var first = await GetAsync(alice, $"api/v1/history/commands?limit=1&{window}", HttpStatusCode.OK);
+            var cursor = "cursor=" + Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>());
+            (await GetPageAsync(alice, $"api/v1/history/commands?limit=1&{window}&{cursor}")).Single()!["id"]!.GetValue<string>().ShouldBe(ids[0]);
+            (await GetAsync(bob, $"api/v1/history/commands?limit=1&{window}&{cursor}", HttpStatusCode.BadRequest))["code"]!.GetValue<string>().ShouldBe("common.cursor.invalid");
+            await GetAsync(alice, $"api/v1/history/commands?limit=1&state=verified&{window}&{cursor}", HttpStatusCode.BadRequest);
+
+            // Never without a time range, nor over a long one without a device; the error names the limit.
+            await GetAsync(alice, "api/v1/history/commands", HttpStatusCode.BadRequest);
+            await GetAsync(alice, $"api/v1/history/commands?from={Iso(now.AddDays(1))}&to={Iso(now.AddDays(2))}", HttpStatusCode.BadRequest);
+            var year = $"from={Iso(now.AddDays(-300))}&to={Iso(now)}";
+            (await GetAsync(alice, $"api/v1/history/commands?{year}", HttpStatusCode.BadRequest))["args"]!["maxDays"]!.GetValue<int>().ShouldBe(31);
+            await GetAsync(alice, $"api/v1/history/commands?device={doors[0].Value}&{year}", HttpStatusCode.OK);
+        });
+    }
+
+    [Fact]
+    public async Task CMD_I_018_Own_commands_are_listed_also_outside_the_scope_of_viewAll()
+    {
+        // Carol holds commands.viewAll on the first door only.
+        var rights = new ViewAllOn(_users.Carol);
+        await using var node = await StartAsync("i018", history: true, permissions: rights);
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            static string Iso(DateTimeOffset t) => Uri.EscapeDataString(t.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+            var window = $"from={Iso(DateTimeOffset.UtcNow.AddDays(-1))}&to={Iso(DateTimeOffset.UtcNow.AddDays(1))}";
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+            using var alice = Http(node, _users.Alice);
+            using var carol = Http(node, _users.Carol);
+            async Task<string> OpenAsync(HttpClient user, DeviceId door)
+            {
+                var id = (await PostAsync(user, "api/v1/commands", new { target = new { deviceId = door.Value }, command = "openable.open" }, HttpStatusCode.Accepted))["id"]!.GetValue<string>();
+                await UntilStateAsync(user, Guid.Parse(id), "verified");
+                return id;
+            }
+
+            var inScope = await OpenAsync(alice, doors[0]);
+            await OpenAsync(alice, doors[1]);
+            var own = await OpenAsync(carol, doors[1]);
+            await UntilAsync(async () => await GetPageAsync(alice, $"api/v1/history/commands?state=verified&{window}") is { Count: 2 } both ? both : null, "Alice's commands in the history");
+            await UntilAsync(async () => await GetPageAsync(carol, $"api/v1/history/commands?mine=true&state=verified&{window}") is { Count: 1 } one ? one : null, "Carol's command in the history");
+
+            rights.Devices = new HashSet<DeviceId> { doors[0] };
+            await SeesAsync(own, inScope);
+
+            // With viewAll on no device at all, her own remain.
+            rights.Devices = new HashSet<DeviceId>();
+            await SeesAsync(own);
+
+            async Task SeesAsync(params string[] expected)
+            {
+                foreach (var path in new[] { "api/v1/commands", $"api/v1/history/commands?{window}" })
+                {
+                    var seen = (await GetPageAsync(carol, path)).Select(c => c!["id"]!.GetValue<string>()).ToList();
+                    string.Join(", ", seen).ShouldBe(string.Join(", ", expected), path);
+                }
+            }
+        });
+    }
+
+    /// <summary>Everything needs only a signed-in user, but <c>commands.viewAll</c> is <paramref name="holder"/>'s, on <see cref="Devices"/>.</summary>
+    private sealed class ViewAllOn(UserId holder) : IPermissionEvaluator, IVisibleScope
+    {
+        public IReadOnlySet<DeviceId>? Devices { get; set; } = new HashSet<DeviceId>();
+
+        public bool IsEverything => false;
+
+        public ValueTask<bool> HasPermissionAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct) =>
+            ValueTask.FromResult(user.IsAuthenticated && (permission.Value != "commands.viewAll" || user.UserId == holder));
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct) =>
+            ValueTask.FromResult<IVisibleScope>(permission.Value == "commands.viewAll" ? this : EverythingScope.Instance);
+    }
+
+    private Task<ConnectionNode> StartAsync(string name, ICommandAuthorizer? authorizer = null, bool history = false, IPermissionEvaluator? permissions = null)
     {
         IWatchpointModule[] modules = history ? [new StateModule(), new HistoryModule(), new CommandsModule()] : [new StateModule(), new CommandsModule()];
         var settings = new Dictionary<string, string?> { ["History:MaxWait"] = "00:00:00.2" };
@@ -380,6 +499,11 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             if (authorizer is not null)
             {
                 services.AddSingleton(authorizer);
+            }
+
+            if (permissions is not null)
+            {
+                services.Replace(ServiceDescriptor.Singleton(permissions));
             }
         }), Ct);
     }

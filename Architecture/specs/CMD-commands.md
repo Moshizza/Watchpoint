@@ -409,7 +409,7 @@ unless they end before the records the log still has and the ones held here are 
 |---|---|---|
 | `POST /api/v1/commands` | per command (authorizer) | Body `{ target: { deviceId } \| { deviceIds: [] } \| { selector: {…} }, command: "openable.open", arguments: {…}, reason?, stepUpToken?, clientCommandId, priority?, notBefore?, timeout? }` → `202 { id, isGroup, state, targetCount }` or 4xx with the rejection error (a `Rejected` command still gets an id in the response body for traceability) |
 | `GET /api/v1/commands/{id}` | issuer, approvers, `commands.viewAll` | Command with full lifecycle |
-| `GET /api/v1/commands?mine=true&device=&state=&from=&to=&group=&limit=&cursor=` | own; others need `commands.viewAll` | Recent (24 h cache) — older from HIS (`/history/commands`) |
+| `GET /api/v1/commands?mine=true&device=&state=&from=&to=&group=&limit=&cursor=` | own; others need `commands.viewAll` | Recent (24 h cache) — older from `GET /api/v1/history/commands` (HIS §7.1), same readers |
 | `POST /api/v1/commands/{id}/cancel` | issuer or `commands.cancelAny` | |
 | `POST /api/v1/commands/{id}/approve` | `commands.approve` + scope, approver ≠ requester | |
 | `POST /api/v1/commands/{id}/reject` | same | `{ reason }` |
@@ -425,8 +425,8 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
   rejected command's id in `args.commandId` (the `command.rejected` record carries the same id).
 - **Read.** `GET /commands/{id}`: the issuer, a holder of `commands.viewAll` on the device, or a user the authorizer lets
   approve it (`CanApprove`); anyone else gets `commands.command.not_found`. `GET /commands` lists the commands readable
-  now (`ICommandService.List`, newest first, cursor `(requestedAt, id)`); `mine=true`, or a caller without
-  `commands.viewAll`, lists only the caller's own; with it, other users' commands within its device scope. `state`
+  now (`ICommandService.List`, newest first, cursor `(requestedAt, id)`): the caller's own, to any device, and with
+  `commands.viewAll` also those of other users within its device scope; `mine=true` lists only the caller's own. `state`
   repeats or is comma-separated (camelCase names).
 - **Names** (T2.16c). A command and a group carry `issuerUserName`, an approval `approvedByName` (live items: `IssuerUserName`,
   `ApprovedByName`): display names as they are now, `null` for an unknown or deleted user. Whoever may read the command may read them.

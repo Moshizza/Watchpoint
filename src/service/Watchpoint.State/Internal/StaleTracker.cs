@@ -19,6 +19,9 @@ internal sealed class StaleTracker
     public void Schedule(Guid entity, PropertyPath path, DateTimeOffset deadline) =>
         _queue.Enqueue((entity, path, deadline), deadline);
 
+    /// <summary>Forgets every deadline.</summary>
+    public void Clear() => _queue.Clear();
+
     /// <summary>Pops every entry whose deadline is at or before <paramref name="now"/>.</summary>
     /// <param name="now">The current time.</param>
     /// <returns>The expired entries, each with the deadline it was scheduled for.</returns>

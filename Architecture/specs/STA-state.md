@@ -142,6 +142,8 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 - `OnTick` pops expired entries; if still expired (not refreshed), set quality `Stale`,
   recompute summary, emit `StateChange`. Staleness is **not** logged as a record (derived
   state; reproducible from times after recovery: recovery recomputes it on first tick).
+- In a cluster only the node that runs a partition decides on staleness: a value that comes in unchanged is not in the log, so the other nodes
+  cannot know (§8.5). A node that gains the partition schedules its deadlines again.
 
 ### 6.3 New and deleted entities
 
@@ -384,6 +386,19 @@ checkpoint is written only from the one that was read (STO §7.3), so a former o
 The operator gets one system event per recovery and stream (`eventLog.recordsLost`: stream, old and new position; log 1727 when it cannot
 be written), and the health item `log.positions` is Warning until every affected partition of the node has written a snapshot against the
 new stream.
+
+### 8.5 The partitions of other nodes (T9.02b)
+
+A node also holds the state of the partitions that run elsewhere, read from the log (PIP §7.5). Queries, aggregates and the change feed
+cover every device on every node.
+
+- `StateSubscriber.OnFollowed` applies the records like those of its own partitions, the server cascade of §6.1 included.
+- `OnFollowing` brings the entities in line with REG and `ServerUnavailable` with the servers, as at a recovery. The restore of §8.2 is complete
+  when every partition is recovered or followed, so a node without partitions gets ready too.
+- Snapshots are written for the partitions of the node only (§8.1).
+- Work that changes what a node shows (registry changes, the cascade) runs on what it holds (`PostLocalAsync`), on every node.
+- **Not covered yet**, for partitions that run elsewhere: `Stale` and `LastSeen` of an unchanged value (part 3), and devices registered on
+  another node since the start (#386): a node shows the devices it knows.
 
 ## 9. Settings
 

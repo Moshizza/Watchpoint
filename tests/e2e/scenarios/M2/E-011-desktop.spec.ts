@@ -9,8 +9,6 @@ import {
   adminPassword,
   ApiDriver,
   grantOperator,
-  issues,
-  knownIssue,
   launchDesktop,
   openDevice,
   openLocation,
@@ -104,17 +102,20 @@ test('E-011 open door command with verification', async () => {
   await expect(entry, 'issuer by name').toContainText('Operator');
   await expect(entry).not.toContainText(operator.id);
 
-  // Step 3: GET /history/commands?device=… (after the HIS lag) → the same command with its timestamps. Not served
-  // yet (HIS §8 history endpoints); the recent cache above answers until then.
-  if (knownIssue(issues.historyEndpoints)) {
-    await expect
-      .poll(
-        async () => {
-          const page: { items: Command[] } = await admin.get(`/api/v1/history/commands?device=${door.id}`);
-          return page.items.map((item) => [item.id, item.state, item.verifiedAt]);
-        },
-        { timeout: 30_000 },
-      )
-      .toEqual([[command!.id, 'verified', command!.verifiedAt]]);
-  }
+  // Step 3: GET /history/commands?device=… (after the HIS lag) → the same command with its timestamps.
+  const hour = 60 * 60 * 1000;
+  const range = new URLSearchParams({
+    device: door.id,
+    from: new Date(Date.now() - hour).toISOString(),
+    to: new Date(Date.now() + hour).toISOString(),
+  });
+  await expect
+    .poll(
+      async () => {
+        const history: { items: Command[] } = await admin.get(`/api/v1/history/commands?${range.toString()}`);
+        return history.items.map((item) => [item.id, item.state, item.verifiedAt]);
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual([[command!.id, 'verified', command!.verifiedAt]]);
 });

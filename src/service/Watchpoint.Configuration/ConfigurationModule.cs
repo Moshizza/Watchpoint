@@ -47,11 +47,11 @@ public static class ConfigurationModule
         services.AddSingleton<ILockService>(sp => new SoftLockService(
             sp.GetRequiredService<ISoftLockStore>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(),
             sp.GetRequiredService<ConfigurationSettings>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ISoftLockNotifier>(),
-            sp.GetService<ILogger<SoftLockService>>()));
+            sp.GetService<ILogger<SoftLockService>>(), sp.GetService<IConfigAudit>()));
         services.AddSingleton<DraftService>();
         services.AddSingleton<IImportExportService>(sp => new ImportExportService(
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<ImportExportService>>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<ImportExportService>>(), sp.GetService<IConfigAudit>()));
         services.AddSingleton<IDraftService>(sp => sp.GetRequiredService<DraftService>());
         services.AddSingleton<IQuickEdit>(sp => new QuickEdit(
             sp.GetRequiredService<DraftService>(),

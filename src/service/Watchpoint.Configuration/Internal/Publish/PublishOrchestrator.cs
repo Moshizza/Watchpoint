@@ -185,7 +185,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             transaction = null;
 
             // Step 6: after the commit. The audit comes first and depends on nothing else: neither on the modules or WP_CFG, nor on the caller still waiting.
-            await AuditAsync(row, changeSet.Approval, all).ConfigureAwait(false);
+            await AuditAsync(row, changeSet.Approval, draft.Rollback, all).ConfigureAwait(false);
             await CompleteAsync(applied, context, ct).ConfigureAwait(false);
             await AnnounceAsync(row, all, actor).ConfigureAwait(false);
             var published = publishing with { Status = DraftStatus.Published, Problems = [], UpdatedAt = now, Version = publishing.Version + 1 };
@@ -294,13 +294,13 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         }
     }
 
-    private async Task AuditAsync(ConfigVersion row, ApprovalInfo? approval, List<AppliedEntry> all)
+    private async Task AuditAsync(ConfigVersion row, ApprovalInfo? approval, DraftRollback? rollback, List<AppliedEntry> all)
     {
         try
         {
             if (_audit is not null)
             {
-                await _audit.PublishedAsync(row, approval, all, CancellationToken.None).ConfigureAwait(false);
+                await _audit.PublishedAsync(row, approval, rollback, all, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch (Exception ex)

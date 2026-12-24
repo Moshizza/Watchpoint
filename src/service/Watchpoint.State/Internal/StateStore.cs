@@ -834,11 +834,44 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 
     private void RescheduleStale(PartitionStateStore store, Guid id, TypeRef type, PropertyPath path, DateTimeOffset lastSeen)
     {
-        if (_typeCatalog.Get(type).TryGetValue(out var definition, out _)
+        if (!store.Followed
+            && _typeCatalog.Get(type).TryGetValue(out var definition, out _)
             && definition.Properties.TryGetValue(path, out var property)
             && property.StaleAfter is { } staleAfter)
         {
             store.StaleTracker.Schedule(id, path, lastSeen + staleAfter);
+        }
+    }
+
+    /// <summary>Another node owns the partition from now on: only its owner sees unchanged values come in, so only it can tell what is stale.</summary>
+    /// <param name="partition">The partition.</param>
+    public void SetFollowed(int partition)
+    {
+        var store = _partitions[partition];
+        store.Followed = true;
+        store.StaleTracker.Clear();
+    }
+
+    /// <summary>This node owns the partition again: what it holds can become stale here.</summary>
+    /// <param name="partition">The partition.</param>
+    public void SetOwned(int partition)
+    {
+        var store = _partitions[partition];
+        if (!store.Followed)
+        {
+            return;
+        }
+
+        store.Followed = false;
+        foreach (var state in store.Snapshot())
+        {
+            foreach (var (path, property) in state.Properties)
+            {
+                if (property.LastSeen is { } lastSeen)
+                {
+                    RescheduleStale(store, state.EntityId, state.Type, path, lastSeen);
+                }
+            }
         }
     }
 

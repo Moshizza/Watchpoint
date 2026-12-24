@@ -157,10 +157,17 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    `licensing.support.expired_for_version` → treated like expiry with grace, and DEP refuses
    to install such versions in M11).
 5. Quotas vs usage (overuse states).
-6. **Clock guard**: persist the maximum observed UTC time (signed by node key, DB + file);
-   current time earlier than max − 24 h → `clockRollback` flag (grace then restricted);
+6. **Clock guard**: persist the maximum observed UTC time, signed (HMAC-SHA256, the key kept with the value), in the DB
+   (one row, shared by the nodes) and in a file of each node. The two differ on a second node, after a restore of the
+   database and after a stop between the writes, so they are merged: the larger value that verifies counts. A record that
+   does not verify → `Tampered`. Current time earlier than max − 24 h → `clockRollback` flag (grace then restricted);
    moving forward is always accepted.
 7. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
+
+Each evaluation is also stored in a file of the node (`licensing/last-status.json`: state, issues, licence summary, quotas,
+features). Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
+`Unknown`, which refuses nothing. A first evaluation that fails (database away) is logged (3421), does not stop the node,
+and the next one tries again.
 
 ## 8. Requests (T7.02)
 
@@ -192,6 +199,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   history), audit `licence.activated`, notify configurators, `licensing.statusChanged`.
   Invalid licence → refused with the precise reason (signature, footprint "2/5 components match on
   node X", expired, site/installation mismatch); never replaces a valid current licence.
+- **Installation id** (`site.installationId`) is `Site:Id`, the same on every node. Older versions generated an id per node
+  (`licensing/installation-id`, now only read): a licence that matches it stays valid, and the licence row remembers it
+  (`accepted_installation_id`) so that nodes without that file agree.
 - **Online-validated**: `CheckInService` every 24 h → `POST …/api/v1/checkin { installationId,
   licenceId, version, usage, nodePublicKey, signature }`; response may carry a newer licence
   (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
@@ -205,7 +215,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 ## 10. Enforcement (T7.02)
 
 ```csharp
-public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed */,
+public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed | Unknown */,
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
     NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing }
@@ -265,7 +275,7 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 ## 12. Data, settings, errors, observability
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
-imported_by, current bool), `requests` (id, kind, document jsonb, status, portal_request_id,
+imported_by, current bool, accepted_installation_id), `requests` (id, kind, document jsonb, status, portal_request_id,
 submitted_at, updated_at, message), `trial` (installation_id, started_at, signature),
 `clock_guard` (max_seen_utc, signature), `status_history` (at, state, issues jsonb).
 
@@ -294,6 +304,7 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 | 3420 | Warning | Clock rollback detected: now {Now}, max seen {MaxSeen} |
 | 3421 | Error | Licence validation failed |
 | 3422 | Error | Licence usage recompute failed (the next change or validation computes again) |
+| 3423 | Warning | The licence state could not be stored |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

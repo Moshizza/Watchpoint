@@ -20,7 +20,7 @@ internal static class ScopeSelector
 
         var useLocations = scope.VisibleDevices is null || (scope.VisibleLocations is not null && scope.VisibleLocations.Count <= scope.VisibleDevices.Count);
         var chosen = useLocations ? scope.VisibleLocations!.Select(l => l.Value).ToList() : scope.VisibleDevices!.Select(d => d.Value).ToList();
-        nothingVisible = chosen.Count == 0;
-        return useLocations ? new HistoryScopeClause(chosen, null) : new HistoryScopeClause(null, chosen);
+        nothingVisible = chosen.Count == 0 && !scope.WithoutSource;
+        return useLocations ? new HistoryScopeClause(chosen, null, scope.WithoutSource) : new HistoryScopeClause(null, chosen, scope.WithoutSource);
     }
 }
