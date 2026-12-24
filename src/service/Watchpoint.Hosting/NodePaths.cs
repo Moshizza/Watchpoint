@@ -19,17 +19,22 @@ public sealed class NodePaths
     /// <summary>Gets the binaries folder path.</summary>
     public string Binaries { get; }
 
+    /// <summary>Gets the file store folder path (spec FIL §5).</summary>
+    public string Files { get; }
+
     /// <summary>Initializes a new instance of the <see cref="NodePaths"/> class.</summary>
     /// <param name="data">Data path.</param>
     /// <param name="logs">Logs path.</param>
     /// <param name="packages">Packages path.</param>
     /// <param name="binaries">Binaries path.</param>
-    public NodePaths(string data, string logs, string packages, string binaries)
+    /// <param name="files">File store path; <c>files</c> in the data folder when <see langword="null"/>.</param>
+    public NodePaths(string data, string logs, string packages, string binaries, string? files = null)
     {
         Data = data;
         Logs = logs;
         Packages = packages;
         Binaries = binaries;
+        Files = files ?? Path.Combine(data, "files");
     }
 
     /// <summary>Resolves default paths based on the operating system.</summary>
@@ -56,7 +61,9 @@ public sealed class NodePaths
             ? pathsConfig.Binaries
             : (windows ? Path.Combine(baseDir, "bin").Replace('/', '\\') : Path.Combine(baseDir, "bin").Replace('\\', '/'));
 
-        return new NodePaths(data, logs, packages, binaries);
+        var files = !string.IsNullOrWhiteSpace(pathsConfig?.Files) ? pathsConfig.Files : null;
+
+        return new NodePaths(data, logs, packages, binaries, files);
     }
 
     /// <summary>Ensures required folders exist with restricted permissions.</summary>
@@ -65,6 +72,7 @@ public sealed class NodePaths
         EnsureDirectory(Data);
         EnsureDirectory(Logs);
         EnsureDirectory(Packages);
+        EnsureDirectory(Files);
     }
 
     private static void EnsureDirectory(string path)

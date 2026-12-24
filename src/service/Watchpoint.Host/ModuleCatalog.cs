@@ -16,6 +16,7 @@ public static class ModuleCatalog
     [
         new SecretsModule(),
         new StorageModule(),
+        new FilesModule(),
         new ModelModule(),
         new RegistryModule(),
         new PipelineModule(),

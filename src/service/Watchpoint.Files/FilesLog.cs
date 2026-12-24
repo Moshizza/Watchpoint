@@ -15,4 +15,7 @@ internal static partial class FilesLog
 
     [LoggerMessage(EventId = 2332, Level = LogLevel.Error, Message = "The blob of file {FileId} is missing")]
     public static partial void BlobMissing(ILogger logger, Guid fileId);
+
+    [LoggerMessage(EventId = 2333, Level = LogLevel.Information, Message = "Removed {Count} unfinished uploads")]
+    public static partial void UnfinishedRemoved(ILogger logger, int count);
 }
