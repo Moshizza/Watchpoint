@@ -41,6 +41,17 @@ public sealed class HostEndpointConventionTests
             .ShouldBe(["aggregates", "alarms", "approvals", "commandGroups", "commands", "devices", "events", "health", "system"], ignoreOrder: true);
     }
 
+    /// <summary>Endpoints without sign-in that show something only a right gives: refused while sessions or rights are unconfirmed.</summary>
+    [Fact]
+    public void API_U_097_The_endpoints_that_carry_their_own_right_are_a_fixed_list()
+    {
+        using var app = Program.ComposeForInspection();
+        ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints)
+            .Where(e => e.Metadata.GetMetadata<OwnRightMarker>() is not null)
+            .Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName)
+            .ShouldBe(["Files_Download"]);
+    }
+
     [Fact]
     public void API_U_076_No_endpoint_takes_a_large_body_without_sign_in()
     {

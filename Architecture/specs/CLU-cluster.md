@@ -24,8 +24,8 @@ Make one site run on **several nodes** as one system:
 
 Not in scope: multi-site links (FED).
 
-**Not to be used yet:** until T9.02m (rights and published configuration) and T9.02n (registry) are done, a node does not learn
-of these changes made on another node before it restarts, so a right taken away still counts there (#386).
+**Not to be used yet:** until T9.02m (published configuration and the settings of the modules) and T9.02n (registry) are done, a
+node does not learn of these changes made on another node before it restarts (#386).
 
 ## 2. Dependencies
 

@@ -217,7 +217,7 @@ public sealed class DriftAndEscalationTests : IDisposable
         _h.Guard.CanChange(_h.Actor, _h.Actor, _h.GrantsOf(_h.Actor), []).Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
 
         var published = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, _h.Actor.Value), EntryOperation.Delete,
-            _h.GrantsOf(_h.Actor).Count, null)], _h.Actor, null, CopyHarness.Ct);
+            GrantsObjectType.VersionOf(_h.GrantsOf(_h.Actor)), null)], _h.Actor, null, CopyHarness.Ct);
         published.Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
         _h.GrantsOf(_h.Actor).ShouldNotBeEmpty();
     }
@@ -236,7 +236,7 @@ public sealed class DriftAndEscalationTests : IDisposable
         var denied = _h.Guard.CanChange(nobody, target, before, [before[1]]);
         denied.Error.Args["reason"].ShouldBe("rights_edit_required");
 
-        var removed = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, target.Value), EntryOperation.Update, 2,
+        var removed = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, target.Value), EntryOperation.Update, GrantsObjectType.VersionOf(before),
             GrantsObjectType.ToContent([before[1]]))], _h.Actor, null, CopyHarness.Ct);
         removed.IsSuccess.ShouldBeTrue();
         _h.GrantsOf(target).ShouldBe([before[1]]);
