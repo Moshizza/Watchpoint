@@ -47,8 +47,12 @@ internal sealed class AlarmStatsSource(IAlarmHistoryReader alarms, LocationNames
                 r.Period, r.RuleKey is { } rule ? RuleName(alarms, rule, context) : null, r.Band is { } band ? BandKey(bands[band].Name) : null, locations.NameOf(r.LocationId, context.Culture),
                 source(r.SourceId, r.SourceName), r.Raised, r.Acknowledged, r.Closed, r.FalseAlarms, r.AcknowledgeMean, r.AcknowledgeP90, r.AcknowledgeMax, r.CloseMean, r.CloseP90,
             })],
-            rows.Count == AlarmStatsQuery.MaxRows, SourceArguments.PeriodsOf(period, from, to, context.TimeZone));
+            rows.Count == AlarmStatsQuery.MaxRows, SourceArguments.PeriodsOf(period, from, to, context.TimeZone), await NotesAsync(context, ct).ConfigureAwait(false));
     }
+
+    /// <summary>Who does not see everything does not see the alarms of deleted rules (ALM §13): the report says so, without a number.</summary>
+    internal static async Task<IReadOnlyList<string>?> NotesAsync(ReportContext context, CancellationToken ct) =>
+        (await context.Reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), ct).ConfigureAwait(false)).IsEverything ? null : ["reports.notes.deletedRules"];
 
     internal static string BandKey(string band) => "alarms.bands." + band;
 
@@ -94,7 +98,8 @@ internal sealed class AlarmListSource(IAlarmHistoryReader alarms, LocationNames 
         while (cursor is not null && rows.Count <= context.RowLimit);
 
         return new DataSet([.. Descriptor.Columns.Select(c => c.Name == "band" ? c with { Values = [.. bands.Select(b => AlarmStatsSource.BandKey(b.Name))] } : c)],
-            rows.Count > context.RowLimit ? rows[..context.RowLimit] : rows, rows.Count > context.RowLimit);
+            rows.Count > context.RowLimit ? rows[..context.RowLimit] : rows, rows.Count > context.RowLimit,
+            Notes: await AlarmStatsSource.NotesAsync(context, ct).ConfigureAwait(false));
     }
 
     private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];

@@ -95,7 +95,8 @@ public sealed record ReportContext(ICurrentUser Reader, string Culture, string T
 /// <param name="Rows">The rows, one value per column.</param>
 /// <param name="Truncated">Whether there were more; the report says so.</param>
 /// <param name="Periods">The start of every period of the range when the rows are per period, also of those without a row: a chart shows them empty.</param>
-public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false, IReadOnlyList<DateTimeOffset>? Periods = null)
+/// <param name="Notes">Translation keys of what the reader must know about the rows; the report says each once.</param>
+public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false, IReadOnlyList<DateTimeOffset>? Periods = null, IReadOnlyList<string>? Notes = null)
 {
     /// <summary>The position of a column.</summary>
     /// <param name="name">Its name.</param>

@@ -3111,6 +3111,9 @@
           "label": "Nombres d'événements"
         }
       }
+    },
+    "notes": {
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
     }
   }
 }

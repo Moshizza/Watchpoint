@@ -114,6 +114,8 @@ permission needed — the identity must hold it):
 | `maintenance.periods` | maintenance periods with initiator, reason, duration | MNT | `config.maintenance` or `admin.audit.view` |
 | `property.series` | time, min/avg/max of a property (≤ 20 devices) | HIS series | `operate.history.view` |
 
+- The alarms of deleted rules are only for who sees everything (ALM §13). For the others a line of the report says that they are not included,
+  without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
 - Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has

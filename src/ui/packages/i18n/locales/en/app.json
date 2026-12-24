@@ -3111,6 +3111,9 @@
           "label": "Numbers of events"
         }
       }
+    },
+    "notes": {
+      "deletedRules": "Alarms of deleted rules are not included."
     }
   }
 }
