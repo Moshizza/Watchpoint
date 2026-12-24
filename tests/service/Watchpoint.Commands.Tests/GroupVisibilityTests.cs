@@ -27,11 +27,11 @@ public sealed class GroupVisibilityTests : IDisposable
     public async Task CMD_U_078_A_group_counts_only_the_visible_devices()
     {
         var (group, doors) = await GroupAsync();
-        Move(group, doors[0], CommandState.Succeeded);
+        Move(group, doors[0], CommandState.Verified);
         Move(group, doors[1], CommandState.Failed);
 
         var ofOne = Body(await GetAsync(Viewer(doors[0]), group));
-        ofOne.Counters.ShouldBe(new CommandGroupCounters(1, 1, 0, 0, 0, 0, 0, 0));
+        ofOne.Counters.ShouldBe(new CommandGroupCounters(1, 1, 0, 0, 1, 0, 0, 0));
         ofOne.Children.Select(c => c.DeviceId).ShouldBe([doors[0].Value]);
         ofOne.CompletedAt.ShouldNotBeNull();
 
@@ -62,7 +62,7 @@ public sealed class GroupVisibilityTests : IDisposable
         one.DeltaSizes.ShouldBeEmpty();
 
         _h.Time.Advance(TimeSpan.FromSeconds(1));
-        Move(group, doors[0], CommandState.Succeeded);
+        Move(group, doors[0], CommandState.Verified);
         await ofOne.SettledAsync();
         await ofNone.SettledAsync();
         var shown = one.Shown<CommandGroupLiveItem>(group.Value.ToString())!;
@@ -109,7 +109,7 @@ public sealed class GroupVisibilityTests : IDisposable
     {
         var context = new DefaultHttpContext();
         context.Features.Set<ICurrentUser>(user);
-        return await CommandsEndpoints.GetGroupAsync(group.Value, context, _h.Service, Ct);
+        return await CommandsEndpoints.GetGroupAsync(group.Value, context, _h.Groups, Ct);
     }
 
     private static CommandsEndpoints.GroupDto Body(IResult result) =>

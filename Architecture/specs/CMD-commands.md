@@ -393,7 +393,7 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
 | `POST /api/v1/commands/{id}/approve` | `commands.approve` + scope, approver ≠ requester | |
 | `POST /api/v1/commands/{id}/reject` | same | `{ reason }` |
 | `GET /api/v1/devices/{id}/commands` | authenticated | `AvailableCommand[]` for the caller |
-| `GET /api/v1/command-groups/{id}`, `POST /api/v1/command-groups/{id}/retry` | issuer | Group with counters and children summary |
+| `GET /api/v1/command-groups/{id}`, `POST /api/v1/command-groups/{id}/retry` | issuer; reading also `commands.viewAll` | Group with counters and children summary |
 
 As built (T2.04), all endpoints require authentication; the rest is decided per request:
 
@@ -412,6 +412,11 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
 - **Groups.** `GET /command-groups/{id}` for the issuer or a holder of `commands.viewAll`; `retry` for the issuer only
   (a fresh step-up proof when the group needs one — proofs are single-use); `202` with the new group. Others get
   `commands.command.not_found`.
+- **What a group counts** (T2.03d). The issuer reads the whole group. Anyone else reads the part on the devices
+  `commands.viewAll` covers, as for the children in the command list: `children`, every counter (`total` is the number of
+  these targets) and `completedAt` (set when all of these children are terminal, to when the last one became so; on every
+  device covered, the group's own). A group without any covered device answers `commands.command.not_found` and is not on
+  the topic. The topic sends a group again only when this part changed, and a change of rights resyncs it.
 - **Available commands** (`GET /devices/{id}/commands`): `[{ command, parameters, effectiveRisk, requiresReason,
   requiresStepUp, requiresApproval, batchable }]`, empty for an unknown device or a caller who may run nothing.
 
@@ -421,7 +426,7 @@ Live topics (per-node sequence, no resume: a reconnecting client gets a new snap
 |---|---|---|
 | `commands` | exactly one of `{ "mine": true }` \| `{ "deviceIds": [...] }` (≤ 500) \| `{ "all": true }` (permission `commands.viewAll`, else `common.forbidden`) | `CommandLiveItem` on every transition, request included (not coalesced). Snapshot: the newest 1,000 matching commands readable now. A subscriber sees its own commands and, with `commands.viewAll`, others' within its scope |
 | `approvals` | `{}` | `CommandLiveItem` of the commands awaiting approval the user may approve (not their own); once more when one leaves `awaitingApproval`, so the client drops it |
-| `commandGroups` | `{ "ids": [...] }` (≤ 500) | `CommandGroupLiveItem` (counters, no children) on each progress or completion record (at most every 500 ms per group), coalesced by group; the issuer's groups, or all with `commands.viewAll` |
+| `commandGroups` | `{ "ids": [...] }` (≤ 500) | `CommandGroupLiveItem` (counters, no children) on each progress or completion record (at most every 500 ms per group), coalesced by group; the issuer's groups, and with `commands.viewAll` the others' counted over the covered devices (*What a group counts*) |
 
 `CommandLiveItem` carries the fields of the command DTO with enumerations as camelCase text and the issuer, arguments
 and failure as JSON text (`issuerJson`, `argumentsJson`, `failureJson`), because live items are MessagePack.
