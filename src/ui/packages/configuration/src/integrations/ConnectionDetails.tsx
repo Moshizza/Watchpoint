@@ -26,6 +26,7 @@ const counterNames = [
   'commandsSucceeded',
   'commandsFailed',
   'commandLatencyP95Ms',
+  'sourceTimesBack',
 ] as const;
 
 /** Counters are not on the live topic: read again this often. */

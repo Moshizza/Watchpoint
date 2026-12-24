@@ -150,7 +150,8 @@
     },
     "group": {
       "too_large": "A group command can target at most {max} devices ({count} selected).",
-      "nothing_to_retry": "No command of the group failed, timed out or expired; there is nothing to retry."
+      "nothing_to_retry": "No command of the group failed, timed out or expired; there is nothing to retry.",
+      "key_reused": "This request key was already used for another request; send the command again with a new key."
     },
     "cancel": {
       "too_late": "The command can no longer be cancelled ({state})."
@@ -724,6 +725,7 @@
       "absent_position": "The absent step position is not valid.",
       "action_invalid": "An alarm action has invalid parameters.",
       "calendar_unknown": "This calendar does not exist.",
+      "types_left_out": "The rule does not watch these device types, which lack values it names: {types}.",
       "condition_not_bool": "The condition must evaluate to true or false.",
       "count_range": "The count is out of range.",
       "delay_range": "The delay is out of range.",

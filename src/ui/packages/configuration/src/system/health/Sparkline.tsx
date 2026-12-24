@@ -7,6 +7,23 @@ import { healthApi } from './healthApi.ts';
 const hours = 6;
 const bucket = 5 * 60_000;
 
+/** A lone point of a chart: a zero-length line with round ends stays round when the chart is stretched. */
+export function HealthPoint(props: { x: number; y: number }) {
+  return (
+    <line
+      data-testid="health-point"
+      x1={props.x}
+      y1={props.y}
+      x2={props.x}
+      y2={props.y}
+      className="stroke-current"
+      strokeWidth={5}
+      strokeLinecap="round"
+      vectorEffect="non-scaling-stroke"
+    />
+  );
+}
+
 /** The last six hours of one metric as a small line, with its range as the accessible name (HLT §9). */
 export function Sparkline(props: { item: string; metric: string; unit?: string | null | undefined }) {
   const t = useT('app');
@@ -23,14 +40,18 @@ export function Sparkline(props: { item: string; metric: string; unit?: string |
     staleTime: bucket,
   });
   const points = (history.data?.points ?? []).filter((point) => point.metric === props.metric);
-  if (points.length < 2) {
+  if (points.length === 0) {
     return null;
   }
   const values = points.map((point) => point.avg);
   const low = Math.min(...values);
   const range = Math.max(Math.max(...values) - low, 1e-9);
+  const single = values.length === 1;
   const line = values
-    .map((v, i) => `${((i / (values.length - 1)) * 100).toFixed(1)},${(19 - ((v - low) / range) * 18).toFixed(1)}`)
+    .map(
+      (v, i) =>
+        `${((i / Math.max(values.length - 1, 1)) * 100).toFixed(1)},${(19 - ((v - low) / range) * 18).toFixed(1)}`,
+    )
     .join(' ');
   const format = (value: number) =>
     formatNumber(value, {
@@ -58,6 +79,7 @@ export function Sparkline(props: { item: string; metric: string; unit?: string |
         strokeWidth={1.5}
         vectorEffect="non-scaling-stroke"
       />
+      {single ? <HealthPoint x={50} y={10} /> : null}
     </svg>
   );
 }

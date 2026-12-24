@@ -18,6 +18,8 @@ export function RefetchOnReconnect() {
       if (!returned) {
         return;
       }
+      // Which queries to repeat, not what a page shows.
+      // eslint-disable-next-line no-restricted-syntax
       const failed = (query: Query) => query.state.status === 'error' && query.state.fetchStatus === 'idle';
       // A request sent before the connection returned may still be refused: it is looked at when it ends.
       const running = new Set(client.getQueryCache().findAll({ type: 'active', fetchStatus: 'fetching' }));

@@ -43,12 +43,18 @@ export default defineConfig(
       'no-restricted-syntax': [
         'error',
         {
-          selector: 'MemberExpression[property.name=/^(isError|isRefetchError)$/]',
+          selector: 'MemberExpression[property.name=/^(isError|isRefetchError|isLoadingError)$/]',
           message: 'Use keptQuery (shared/keptQuery.ts) instead of testing isError before data (spec UIO §6.1).',
         },
         {
-          selector: 'ObjectPattern > Property[key.name=/^(isError|isRefetchError)$/]',
+          selector: 'ObjectPattern > Property[key.name=/^(isError|isRefetchError|isLoadingError)$/]',
           message: 'Use keptQuery (shared/keptQuery.ts) instead of testing isError before data (spec UIO §6.1).',
+        },
+        {
+          // `query.status === 'error'`, `status !== 'error'`, `switch (query.status) { case 'error': … }`.
+          selector:
+            ":matches(BinaryExpression[operator=/^[!=]==?$/]:matches([left.name='status'], [right.name='status'], [left.property.name='status'], [right.property.name='status']) > Literal[value='error'], SwitchStatement:matches([discriminant.name='status'], [discriminant.property.name='status']) > SwitchCase > Literal[value='error'])",
+          message: "Use keptQuery (shared/keptQuery.ts) instead of testing status === 'error' (spec UIO §6.1).",
         },
       ],
     },

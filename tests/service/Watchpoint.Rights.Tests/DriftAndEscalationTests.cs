@@ -218,6 +218,25 @@ public sealed class DriftAndEscalationTests : IDisposable
     }
 
     [Fact]
+    public void RGT_U_102_Every_configuration_object_type_names_permissions_of_the_catalogue()
+    {
+        foreach (var type in Watchpoint.Configuration.Adapters.ModuleObjectTypes.Create(new NoDocuments()))
+        {
+            foreach (var access in Enum.GetValues<ConfigAccess>())
+            {
+                H.Catalogue.Get(type.PermissionFor(access)).IsSuccess.ShouldBeTrue($"{type.Type} {access}: {type.PermissionFor(access).Value}");
+            }
+        }
+    }
+
+    private sealed class NoDocuments : IConfigDocumentSource
+    {
+        public Task<ConfigDocument?> LoadAsync(string type, Guid id, CancellationToken ct) => Task.FromResult<ConfigDocument?>(null);
+
+        public IAsyncEnumerable<ConfigDocument> ListAsync(string type, CancellationToken ct) => AsyncEnumerable.Empty<ConfigDocument>();
+    }
+
+    [Fact]
     public void RGT_U_090_Every_permission_has_a_label_and_description_in_en_fr_ar()
     {
         var root = AppContext.BaseDirectory;

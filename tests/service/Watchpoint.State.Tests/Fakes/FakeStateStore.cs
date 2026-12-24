@@ -16,6 +16,9 @@ internal sealed class FakeStateStore : IStateStore
     /// <summary>Gets or sets the number of next writes that fail.</summary>
     public int FailNext { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether reads fail.</summary>
+    public bool FailReads { get; set; }
+
     /// <summary>Gets or sets what happens once, just before the next write (another node meanwhile).</summary>
     public Func<Task>? BeforeWrite { get; set; }
 
@@ -73,5 +76,6 @@ internal sealed class FakeStateStore : IStateStore
     }
 
     public Task<IReadOnlyDictionary<int, long>> ReadCheckpointsAsync(string consumer, CancellationToken ct) =>
+        FailReads ? Task.FromException<IReadOnlyDictionary<int, long>>(new InvalidOperationException("Simulated read failure.")) :
         Task.FromResult<IReadOnlyDictionary<int, long>>(_checkpoints.Where(kv => kv.Key.Consumer == consumer).ToDictionary(kv => kv.Key.Partition, kv => kv.Value));
 }
