@@ -118,6 +118,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
   `GET /devices?parent=`).
 - Selecting a node shows the device list of that node in the main area (`/explore/locations/:id`,
   `/explore/servers/:id`).
+- Below the trees, the section **Journals**: *Events* and *Commands*, each with its permission (§11, shell integration).
 
 ### 5.2 Device list
 
@@ -346,8 +347,11 @@ Route `/events`, also embedded in the device page.
   (`journals/extension.tsx`, exported by the package; the host passes it in `extensions`): routes `/events` (event
   journal) and `/commands` (command journal), device page tabs *Commands* and *Events* (the journal fixed to the
   device). The *Alarms* tab is T2.14's. `OperationApp` mounts `LiveClientProvider`; the shell mounts
-  `MyCommandsProvider` inside the session guard, so the `commands` subscription starts after sign-in. Navigator entries
-  for `/events` and `/commands` are not added yet (the navigator has no section for screens).
+  `MyCommandsProvider` inside the session guard, so the `commands` subscription starts after sign-in. The navigator
+  ends with the section *Journals* (`OperationExtension.journals`): *Events* (`/events`, with `operate.events.view`) and
+  *Commands* (`/commands`, with any `commands.*` permission: a command right or `commands.viewAll`); the section is absent
+  when the caller has neither. The command journal reads device names with `GET /devices/{id}`; a device that cannot be
+  read, and the issuer, show their id.
 - **Permissions**: `usePermissions()` (`permissions/permissions.ts`) reads `GET /me/permissions` (cached 5 min) for UI
   gating only: `commands.viewAll` (all commands), `operate.events.export`, `operate.notes.create`,
   `operate.personalData.view` (person filter). The server re-checks every call.
@@ -469,6 +473,8 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-106 | Own comment missing from the history → read again until it is there (T1.25h) |
 | UIO-U-107 | "Mute 5 min" in the top bar; muted or blocked sounds → a strip outside the scrolling content (T2.13b) |
 | UIO-U-108 | Sound controls in a panel window; axe on the top bar and the strip (T2.13b) |
+| UIO-U-109 | The navigator's Journals section opens the journals, each entry with its permission (T1.25i) |
+| UIO-U-110 | The command journal shows devices by name; one the caller cannot read keeps its id (T1.25i) |
 
 ## 13. Tasks
 
@@ -481,3 +487,4 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | T1.25d | §6.1 (data kept when a refetch fails, repeat on reconnect) | UIO-U-097…UIO-U-099 |
 | T1.25h | §8 (timeline follows the history) | UIO-U-104…UIO-U-106 |
 | T2.13b | §9.1 (sound controls in the shell) | UIO-U-107, UIO-U-108 |
+| T1.25i | §5.1 (journals), §10.2 (device names) | UIO-U-109, UIO-U-110 |

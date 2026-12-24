@@ -5,7 +5,8 @@ import { CommandJournal } from './CommandJournal.tsx';
 import { commonBatchableCommands } from './hooks.ts';
 import type { CommandGroupItem, CommandState } from './model.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
-import { available, commandItem, fakeServer, json, renderOperation } from './test-utils.tsx';
+import { device } from '../test-support/fixtures.ts';
+import { available, commandItem, fakeServer, json, problem, renderOperation } from './test-utils.tsx';
 
 afterEach(cleanup);
 
@@ -167,6 +168,26 @@ describe('command journal', () => {
     expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
     fireEvent.change(screen.getByTestId('journal-filter-state'), { target: { value: '' } });
     fireEvent.change(screen.getByTestId('journal-filter-text'), { target: { value: 'visitor' } });
+    expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
+  });
+
+  it('UIO-U-110 command journal shows devices by name', async () => {
+    const server = fakeServer();
+    server.on('GET /api/v1/devices/:id', ({ path }) =>
+      path.endsWith('/dev-1') ? json(device('dev-1', 'Door 1')) : problem(404, 'common.not_found'),
+    );
+    const view = await renderOperation(<CommandJournal canViewAll={false} />, { server });
+    act(() =>
+      view.live.emitSnapshot(
+        'commands',
+        [commandItem({ id: 'a', deviceId: 'dev-1' }), commandItem({ id: 'b', deviceId: 'dev-gone' })],
+        1,
+      ),
+    );
+    await waitFor(() => expect(screen.getByText('Door 1')).toBeTruthy());
+    // A device the caller cannot read keeps its id.
+    expect(screen.getByText('dev-gone')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('journal-filter-text'), { target: { value: 'door 1' } });
     expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
   });
 

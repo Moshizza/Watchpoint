@@ -1,9 +1,11 @@
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, type InfiniteData, type UseQueryResult } from '@tanstack/react-query';
 import type { ApiClient, ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
+import { useCulture } from '@watchpoint/i18n';
+import { useCallback } from 'react';
 import { keptQuery } from './keptQuery.ts';
-import type { DeviceRow } from './names.ts';
+import { deviceTitle, type DeviceRow } from './names.ts';
 
 export interface SiteInfo {
   product: string;
@@ -125,6 +127,39 @@ export interface DeviceDetail extends DeviceRow {
 export function useDevice(id: string) {
   return keptQuery(
     useApiQuery<DeviceDetail>('/api/v1/devices/{id}', { path: { id } }, { retry: false, enabled: id !== '' }),
+  );
+}
+
+/**
+ * Display names of the devices with these ids, one `GET /devices/{id}` each (shared with {@link useDevice}); undefined
+ * while loading and for a device the caller cannot read.
+ */
+export function useDeviceNames(ids: readonly string[]): (id: string) => string | undefined {
+  const api = useApiClient();
+  const { culture } = useCulture();
+  const combine = useCallback(
+    (results: UseQueryResult<DeviceDetail>[]) =>
+      new Map(results.flatMap(({ data }) => (data === undefined ? [] : [[data.id, data] as const]))),
+    [],
+  );
+  const devices = useQueries({
+    queries: [...new Set(ids)].sort().map((id) => ({
+      queryKey: ['/api/v1/devices/{id}', { path: { id } }],
+      queryFn: async () => {
+        const get = api.GET as unknown as (p: string, init: unknown) => Promise<{ data: unknown }>;
+        return (await get('/api/v1/devices/{id}', { params: { path: { id } } })).data as DeviceDetail;
+      },
+      retry: false,
+      staleTime: 300_000,
+    })),
+    combine,
+  });
+  return useCallback(
+    (id: string) => {
+      const device = devices.get(id);
+      return device === undefined ? undefined : deviceTitle(device, culture);
+    },
+    [devices, culture],
   );
 }
 
