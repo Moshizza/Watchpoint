@@ -24,7 +24,7 @@ using Watchpoint.Testing.Async;
 namespace Watchpoint.Integrations.Tests;
 
 /// <summary>The connection endpoints of the connection wizard and details (IRT §10, T3.11) over the fake connector harness.</summary>
-public sealed class ConnectionApiTests
+public sealed partial class ConnectionApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -4,7 +4,48 @@
       "integration": {
         "mqtt": {
           "name": "Connecteur MQTT",
-          "description": "Connecteur MQTT 5.0 et 3.1.1"
+          "description": "Connecteur MQTT 5.0 et 3.1.1",
+          "messages": {
+            "diagnostics": {
+              "sniff": "{count} messages sur {filter} ({omitted} non affichés) :\n{samples}",
+              "sniffLost": "Le courtier a fermé la connexion d'écoute après {count} messages sur {filter} ({omitted} non affichés) :\n{samples}",
+              "testMapping": "Appareil {deviceId} ({type}, {name}) : {target} = {value} (heure {time}). Rien n'a été publié ni transmis.",
+              "testNoMatch": "Le sujet {topic} ne correspond pas à la règle (abonnement {filter}).",
+              "testDecodeError": "La règle ne peut pas décoder la charge utile : {error}",
+              "publish": "{bytes} octets publiés sur {topic} (QoS {qos}, conservé {retain}).",
+              "stats": "{received} messages correspondant à une règle ; erreurs de décodage {decodeErrors}, regroupés {coalesced}, abandonnés {dropped}, appareils créés {devicesCreated}.\n{rules}\nDernière erreur : {lastError}"
+            }
+          },
+          "diagnostics": {
+            "connected": "Connecté au courtier",
+            "received": "Messages correspondant à une règle",
+            "decodeErrors": "Erreurs de décodage",
+            "coalesced": "Messages regroupés",
+            "dropped": "Messages abandonnés",
+            "devicesCreated": "Appareils créés",
+            "waitingAcknowledgements": "Messages en attente d'accusé de réception",
+            "lastError": "Dernière erreur de décodage",
+            "actions": {
+              "sniff": "Écouter des sujets",
+              "testMapping": "Tester une règle de correspondance",
+              "publish": "Publier un message",
+              "stats": "Statistiques"
+            }
+          },
+          "errors": {
+            "mqtt": {
+              "diagnostics": {
+                "unknown_action": "Action de diagnostic inconnue : {actionId}.",
+                "invalid_filter": "Filtre de sujet non valide (les abonnements partagés ne sont pas autorisés).",
+                "invalid_topic": "Un sujet de publication ne contient pas de caractère générique.",
+                "command_rule": "Une règle de commande ne décode aucun message.",
+                "sniff_failed": "Impossible d'écouter le courtier : {reason}",
+                "not_connected": "Le connecteur n'est pas connecté au courtier.",
+                "publish_refused": "Le courtier a refusé le message ({reason}).",
+                "publish_failed": "Publication impossible : {reason}"
+              }
+            }
+          }
         }
       }
     }
