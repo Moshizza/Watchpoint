@@ -894,7 +894,9 @@
     "content": {
       "type_not_allowed": "This type of file is not accepted here.",
       "type_mismatch": "The content of the file does not match its type ({type}).",
-      "range_invalid": "The requested part is outside the file."
+      "range_invalid": "The requested part is outside the file.",
+      "invalid": "The file was refused by the content check ({check}).",
+      "infected": "A threat was found in the file; it was not stored."
     },
     "quota": {
       "exceeded": "The storage space for this kind of file is full (limit: {limit} bytes)."
@@ -905,6 +907,9 @@
     "blob": {
       "missing": "The content of the file is missing on the server.",
       "elsewhere": "The content of the file is on another node ({node})."
+    },
+    "scanner": {
+      "unavailable": "The file cannot be checked for malware right now; try again later."
     }
   }
 }
