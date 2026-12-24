@@ -172,7 +172,7 @@ duplicates):
 
 | # | Check | Error |
 |---|---|---|
-| 1 | Idempotency: `(issuer user/identity, ClientCommandId)` seen in the last 24 h → return the existing command (no new record) | — |
+| 1 | Idempotency: `(issuer user/identity, ClientCommandId)` seen in the last 24 h → with the same content → return the existing command (no new record); with another content → refused (T2.03c) | `commands.key_reused` |
 | 2 | Device exists, enabled, not orphaned | `commands.target.not_found` / `.disabled` / `.orphaned` |
 | 3 | Command exists in the device type and capability not unsupported | `model.command.not_found` / `commands.not_supported` |
 | 4 | Arguments valid (MOD `ValidateArguments`, defaults applied) | `model.value.*` field errors |
@@ -190,6 +190,9 @@ identities nothing; nobody needs approval; only administrators may approve; cons
 
 Notes on the checks (T2.01):
 
+- Step 1 compares a hash of target, command, arguments as sent, reason, priority, not-before and timeout, not the step-up proof (T2.03c). The hash is
+  in the command's record (`clientContent`), so a restart or a failover changes nothing. A command recorded without it, by an earlier version,
+  keeps its key and is not compared. A key that a group holds is refused too, as far as this node has read the group records (§10).
 - Step 1 runs before validation and again, atomically, when the records are written; only accepted commands hold
   a key (a rejected request can be retried with the same key). `ClientCommandId` longer than 64 characters →
   `common.validation.failed` (`/clientCommandId`).
@@ -463,7 +466,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
 `commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
-`commands.group.nothing_to_retry`, `commands.group.key_reused` (409),
+`commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):
 `errors.commands.approval.rejected` (arg `reason`). Codes of other modules returned as they are:
@@ -500,6 +503,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 |---|---|---|
 | CMD-U-001 | U | Valid request → Requested + Queued records in the device partition |
 | CMD-U-002 | U | Idempotent duplicate returns existing command, no new records |
+| CMD-U-077 | U | The key of a command with another target, command, arguments, reason, priority or time, or the key of a group → `commands.key_reused`, nothing written, also on a node that has the command from the log (T2.03c) |
 | CMD-U-003 | U | Unknown/disabled/orphaned device rejected with codes |
 | CMD-U-004 | U | Command not in type → `model.command.not_found`; unsupported optional capability → `commands.not_supported` |
 | CMD-U-005 | U | Argument validation errors returned as field errors; defaults applied |
@@ -598,6 +602,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.01 | §4–§6 | CMD-U-001…CMD-U-030 |
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
+| T2.03c | §5 (step 1) | CMD-U-002, CMD-U-077, CMD-I-009 |
 | T2.03b | §10 (client key) | CMD-U-072…CMD-U-076, CMD-I-016 |
 | T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
