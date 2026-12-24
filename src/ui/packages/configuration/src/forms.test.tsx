@@ -315,6 +315,41 @@ describe('object editor', () => {
     }
   });
 
+  it('UIF-U-134 the client validation knows every keyword of our schemas, without compiling them', async () => {
+    const { validateClient } = await import('./forms/validation.ts');
+    const schema = {
+      type: 'object',
+      required: ['a/b', 'gone'],
+      properties: {
+        'a/b': { type: 'string', minLength: 2, maxLength: 3, pattern: '^[a-z]+$' },
+        gone: { type: 'string' },
+        note: { type: 'string' },
+        count: { type: 'integer', minimum: 1, maximum: 5 },
+        kind: { type: 'string', enum: ['x', 'y'] },
+        rows: { type: 'array', minItems: 1, items: { type: 'object', properties: { n: { type: 'number' } } } },
+      },
+    } as unknown as Parameters<typeof validateClient>[0];
+    const check = (value: Record<string, unknown>) =>
+      validateClient(schema, value).map((p) => `${p.path} ${p.key.split('.')[2]} ${JSON.stringify(p.args)}`);
+
+    expect(check({ 'a/b': 'ab', gone: 'x', note: null, count: 5, kind: 'y', rows: [{ n: 1.5 }] })).toEqual([]);
+    expect(check({ 'a/b': 'A', gone: null, count: 0, kind: 'z', rows: [{ n: 'one' }, 2] })).toEqual([
+      '/gone required {}',
+      '/a~1b minLength {"limit":2}',
+      '/a~1b pattern {}',
+      '/count minimum {"limit":1}',
+      '/kind enum {}',
+      '/rows/0/n type {"type":"number"}',
+      '/rows/1 type {"type":"object"}',
+    ]);
+    expect(check({ 'a/b': 'abcd', gone: 'x', count: 1.5, rows: [] })).toEqual([
+      '/a~1b maxLength {"limit":3}',
+      '/count type {"type":"integer"}',
+      '/rows invalid {}',
+    ]);
+    expect(check({ 'a/b': 'ab', gone: 'x', count: 6 })).toEqual(['/count maximum {"limit":5}']);
+  });
+
   it('UIF-U-024 server problems are merged onto fields by JSON pointer, over client messages', async () => {
     const user = userEvent.setup();
     await renderConfig({

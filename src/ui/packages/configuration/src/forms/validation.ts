@@ -89,13 +89,15 @@ function* problemsOf(rules: Rules, value: unknown, path: string): Generator<Clie
       }
     }
   } else if (isRecord(value)) {
+    // The server writes a member without a value as `null`: nothing was entered.
+    const isEmpty = (name: string) => value[name] === undefined || value[name] === null;
     for (const name of rules.required ?? []) {
-      if (value[name] === undefined) {
+      if (isEmpty(name)) {
         yield problem('required', {}, `${path}/${token(name)}`);
       }
     }
     for (const [name, child] of Object.entries(rules.properties ?? {})) {
-      if (value[name] !== undefined) {
+      if (!isEmpty(name)) {
         yield* problemsOf(child, value[name], `${path}/${token(name)}`);
       }
     }
