@@ -27,6 +27,8 @@ export function alarm(overrides: Partial<AlarmItem> = {}): AlarmItem {
     shelvedUntil: null,
     procedureId: null,
     escalationLevel: 0,
+    acknowledgedByName: null,
+    ownerUserName: null,
     removed: false,
     ...overrides,
   };

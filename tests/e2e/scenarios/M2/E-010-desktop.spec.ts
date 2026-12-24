@@ -92,6 +92,8 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   // A High tone is one pattern (three beeps, < 1 s); nothing plays once acknowledged (one bounded settle wait).
   await page.waitForTimeout(3_000);
   expect(await tonesSince(page, acknowledgedAt + 1_000), 'no tone after acknowledgement').toEqual([]);
+  // The administrator comments from the workstation "e2e" (the desktop signs in without one).
+  await admin.comment(id, 'Seen');
 
   // Step 3: +60 s the door closes → Resolved, then auto-closed (no report required by the template).
   await expect
@@ -102,29 +104,28 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   // Step 4: the alarm history — raised, acknowledged (by, workstation), resolved, closed, in time order.
   const { timeline } = await admin.alarm(id);
   const kinds = timeline.map((entry) => entry.kind);
-  expect(kinds).toEqual(['alarm.raised', 'alarm.acknowledged', 'alarm.resolved', 'alarm.closed']);
+  expect(kinds).toEqual(['alarm.raised', 'alarm.acknowledged', 'alarm.commented', 'alarm.resolved', 'alarm.closed']);
   const times = timeline.map((entry) => Date.parse(entry.time));
   expect(
     [...times].sort((a, b) => a - b),
     'times in order',
   ).toEqual(times);
   expect(times[0]!, 'raised at the timeline step').toBeGreaterThanOrEqual(zero.notBefore + 20_000 - 250);
-  expect(times[2]!, 'resolved at the door close').toBeGreaterThanOrEqual(zero.notBefore + 60_000 - 250);
+  expect(times[3]!, 'resolved at the door close').toBeGreaterThanOrEqual(zero.notBefore + 60_000 - 250);
   expect(timeline[1]!.actorUser).toBe(operator.id);
 
   // The same history in the details the pop-up opened (UIO §8), kept after the alarm closed.
   await expect(details.getByTestId('details-state')).toHaveText(/closed/i);
   const entries = details.getByTestId('timeline-entry');
-  await expect(entries).toHaveCount(4);
+  await expect(entries).toHaveCount(5);
   for (const [index, kind] of kinds.entries()) {
     await expect(entries.nth(index)).toHaveAttribute('data-kind', kind);
   }
-  // The acknowledging user by name and workstation: the operator cannot read user names, and timeline entries carry
-  // no workstation.
-  if (knownIssue(issues.names)) {
-    await expect(entries.nth(1)).toContainText('Operator');
-    await expect(entries.nth(1)).toContainText('e2e');
-  }
+  // Who acted, by name, and the workstation of the session: the operator reads both, also of a colleague.
+  await expect(entries.nth(1)).toContainText('Operator');
+  await expect(entries.nth(1)).not.toContainText(operator.id);
+  await expect(entries.nth(2)).toContainText((await admin.user(adminLogin)).displayName);
+  await expect(entries.nth(2)).toContainText('e2e');
   // From the device page → Alarms: the tab lists open alarms only, so the closed alarm's history is not reachable.
   if (knownIssue(issues.deviceAlarmHistory)) {
     await openLocation(page, ['HQ', 'Building A', 'Floor 0']);

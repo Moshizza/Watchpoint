@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.IntegrationTests.Api;
@@ -66,6 +67,24 @@ public sealed class AlarmRestIntegrationTests(AlarmNodeFixture node) : IClassFix
         ((int)comment.StatusCode).ShouldBeLessThan(300);
         // The timeline is read from the history, which consumes the alarm records asynchronously.
         await ApiNodeFixture.PollAsync(async () => (await admin.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct)).Contains("checked on site", StringComparison.Ordinal), _wait, "the comment is in the timeline", Ct);
+    }
+
+    [Fact]
+    public async Task ALM_I_025_The_timeline_names_the_actor_and_the_workstation_of_the_session()
+    {
+        using var client = node.Client(await node.SignInAsync("desktop", Ct, workstationId: "WKS-7"));
+        client.DefaultRequestHeaders.Add("X-Workstation", "somebody else's");
+        var alarm = await OpenForcedAsync(client);
+        using var comment = await client.PostAsJsonAsync($"api/v1/alarms/{alarm.Id}/comment", new { text = "seen from WKS-7" }, Ct);
+        ((int)comment.StatusCode).ShouldBeLessThan(300);
+
+        JsonNode? entry = null;
+        await ApiNodeFixture.PollAsync(async () => (entry = JsonNode.Parse(await client.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct))!["timeline"]!.AsArray()
+            .FirstOrDefault(e => e!["body"]!["detail"]?["text"]?.GetValue<string>() == "seen from WKS-7")) is not null, _wait, "the comment is in the timeline", Ct);
+
+        var me = JsonNode.Parse(await client.GetStringAsync("api/v1/auth/me", Ct))!;
+        entry!["actorUserName"]!.GetValue<string>().ShouldBe((me["user"] ?? me)["displayName"]!.GetValue<string>());
+        entry["body"]!["workstation"]!.GetValue<string>().ShouldBe("WKS-7", "from the session, not from the header");
     }
 
     [Fact]

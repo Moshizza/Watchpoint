@@ -21,7 +21,8 @@ internal sealed partial class HistoryJsonContext : JsonSerializerContext;
 /// <param name="Priority">The priority after the transition.</param>
 /// <param name="Count">The occurrence count after the transition.</param>
 /// <param name="Detail">The kind-specific detail.</param>
-internal sealed record HistoryAlarmTimelineBody(AlarmHistoryState State, int Priority, int Count, System.Text.Json.JsonElement? Detail);
+/// <param name="Workstation">The workstation of the actor's session, when it named one.</param>
+internal sealed record HistoryAlarmTimelineBody(AlarmHistoryState State, int Priority, int Count, System.Text.Json.JsonElement? Detail, string? Workstation = null);
 
 /// <summary>The JSON stored in the <c>correlation</c> columns.</summary>
 /// <param name="Command">The command.</param>

@@ -407,6 +407,8 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
   now (`ICommandService.List`, newest first, cursor `(requestedAt, id)`); `mine=true`, or a caller without
   `commands.viewAll`, lists only the caller's own; with it, other users' commands within its device scope. `state`
   repeats or is comma-separated (camelCase names).
+- **Names** (T2.16c). A command and a group carry `issuerUserName`, an approval `approvedByName` (live items: `IssuerUserName`,
+  `ApprovedByName`): display names as they are now, `null` for an unknown or deleted user. Whoever may read the command may read them.
 - **Cancel** by the issuer, or with `commands.cancelAny` on the device, else `common.forbidden`; `204`. **Approve /
   reject** `204`; the service checks `commands.approve` (`CanApprove`) and approver ≠ requester; `reject` needs a reason.
 - **Groups.** `GET /command-groups/{id}` for the issuer or a holder of `commands.viewAll`; `retry` for the issuer only

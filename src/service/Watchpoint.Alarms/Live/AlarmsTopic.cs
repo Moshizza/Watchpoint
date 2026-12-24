@@ -5,6 +5,7 @@ using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -34,15 +35,18 @@ public sealed class AlarmsTopic : ILiveTopic
     private int _sendingPopups;
 
     private readonly IAlarmViewerDirectory? _viewers;
+    private readonly IUserNames? _names;
 
     internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices,
-        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null)
+        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null,
+        IUserNames? names = null)
     {
         _runtime = runtime;
         _query = query;
         _bands = bands;
         _notices = notices;
         _viewers = viewers;
+        _names = names;
         _logger = logger;
         _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += OnTransition;
@@ -184,7 +188,8 @@ public sealed class AlarmsTopic : ILiveTopic
     internal AlarmDto Dto(Alarm a, bool removed = false) => new(
         a.Id.Value, a.RuleId.Value, a.RuleKey, a.Source.Device?.Value, Camel(a.State), a.Priority, _bands.BandOf(a.Priority), a.Title.Key,
         a.Title.Args.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? string.Empty), a.RaisedAt, a.LastOccurrenceAt, a.Count, a.ConditionActive,
-        a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.Owner?.User?.Value, a.Owner?.Group?.Value, a.ShelvedUntil, a.Procedure?.Value, a.EscalationLevel, removed, a.LouderSound);
+        a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.Owner?.User?.Value, a.Owner?.Group?.Value, a.ShelvedUntil, a.Procedure?.Value, a.EscalationLevel, removed, a.LouderSound,
+        _names?.NameOf(a.AcknowledgedBy), _names?.NameOf(a.Owner?.User));
 
     private static string Camel(AlarmState state) => char.ToLowerInvariant(state.ToString()[0]) + state.ToString()[1..];
 

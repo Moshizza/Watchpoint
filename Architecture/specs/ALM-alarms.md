@@ -402,7 +402,13 @@ API:
 | `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
 
 The session's workstation comes from the `X-Workstation` header (REST) or the `workstation` member of the
-filter (live) — see §13.
+filter (live) — see §13. That is for the audience only: who acted, and from which workstation, comes from the session (token
+claims), never from a header.
+
+**Names of users** (T2.16c). Whoever may read an alarm may read the display name of who acted on it: the alarm DTO (REST and
+live) carries `acknowledgedByName` and `ownerUserName` next to the ids, a timeline entry `actorUserName`. The server reads them from
+memory (`IUserNames`, IDN §4) when it answers, so a rename shows with the next answer or change of the alarm; `null` for an unknown or
+deleted user. Records hold no names. The body of a timeline entry holds `workstation` when the session of the actor named one.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =

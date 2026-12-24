@@ -14,7 +14,7 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Identity.Internal;
 
 /// <summary>Implementation of <see cref="IUserDirectory"/> managing users and enforcing rules U1–U7 (spec IDN §4).</summary>
-internal sealed partial class UserDirectory : IUserDirectory
+internal sealed partial class UserDirectory : IUserDirectory, IUserNames
 {
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
     private readonly ISessionRegistry _sessionRegistry;
@@ -70,6 +70,10 @@ internal sealed partial class UserDirectory : IUserDirectory
         _cache.RequestRefresh();
         return IdentityErrors.UserNotFound(id);
     }
+
+    /// <inheritdoc />
+    public string? NameOf(UserId? id) =>
+        id is { } user && _cache.Current is { } users && users.ById.TryGetValue(user, out var cached) ? cached.User.DisplayName : null;
 
     public Result<User> FindByLogin(string login)
     {

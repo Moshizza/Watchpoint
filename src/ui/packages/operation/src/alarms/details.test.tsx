@@ -36,7 +36,6 @@ async function openDetails(setup: Setup = {}) {
       'GET /api/v1/devices': () => ({ items: [], nextCursor: null }),
       'GET /api/v1/devices/{id}': ({ params }) => device(params['id'] ?? '', 'Front door'),
       'GET /api/v1/site': () => ({ id: 's', defaultTimezone: 'UTC', version: 1 }),
-      'GET /api/v1/users/{id}': ({ params }) => ({ id: params['id'], login: 'sara', displayName: 'Sara' }),
       'GET /api/v1/alarms/{id}': () => ({
         alarm: item,
         timeline: setup.timeline ?? [],
@@ -306,7 +305,8 @@ describe('alarm details', () => {
           recordId: 'r2',
           kind: 'alarm.commented',
           actorUser: 'u-2',
-          body: { text: 'On my way' },
+          actorUserName: 'Sara',
+          body: { text: 'On my way', workstation: 'WKS-7' },
         },
         { time: '2026-12-09T10:07:00Z', recordId: 'r4', kind: 'alarm.acknowledged', actorUser: 'u-2', body: null },
       ],
@@ -321,6 +321,24 @@ describe('alarm details', () => {
     const details = screen.getAllByTestId('timeline-detail').map((d) => plain(d.textContent));
     expect(details).toEqual(['On my way', 'Look at the camera: done']);
     await waitFor(() => expect(plain(screen.getAllByTestId('timeline-entry')[1]?.textContent)).toContain('by Sara'));
+  });
+
+  it('UIO-U-112 the timeline names the actor and the workstation, an unknown user neutrally, never by id', async () => {
+    const entry = { time: '2026-12-09T10:02:00Z', kind: 'alarm.commented', actorUser: 'u-2' };
+    const { h } = await openDetails({
+      item: alarm({ id: 'al-1', ownerUser: 'u-gone' }),
+      timeline: [
+        { ...entry, recordId: 'r1', actorUserName: 'Sara', body: { text: 'a', workstation: 'WKS-7' } },
+        { ...entry, recordId: 'r2', actorUserName: null, body: { text: 'b' } },
+      ],
+    });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2));
+    const [first, second] = screen.getAllByTestId('timeline-entry').map((e) => plain(e.textContent));
+    expect(first).toContain('by Sara · workstation WKS-7');
+    expect(second).toContain('by Unknown user');
+    expect(second).not.toMatch(/u-2|workstation/);
+    expect(screen.getByTestId('details-owner').textContent).toBe('Unknown user');
+    expect(h.server.requests.filter((r) => r.url.pathname.startsWith('/api/v1/users'))).toEqual([]);
   });
 
   it('UIO-U-053 comment length limit', async () => {
@@ -340,7 +358,7 @@ describe('alarm details', () => {
     const { h, item } = await openDetails();
     fireEvent.click(screen.getByTestId('details-take'));
     await waitFor(() => expect(posts(h).map((r) => r.url.pathname)).toEqual(['/api/v1/alarms/al-1/take']));
-    act(() => h.live.emitDelta('alarms', { ...item, ownerUser: 'user-1' }, 2));
+    act(() => h.live.emitDelta('alarms', { ...item, ownerUser: 'user-1', ownerUserName: 'Sara' }, 2));
     await waitFor(() => expect(screen.queryByTestId('details-take')).toBeNull());
     await waitFor(() => expect(screen.getByTestId('details-owner').textContent).toBe('Sara'));
   });

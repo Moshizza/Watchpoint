@@ -494,6 +494,8 @@
       "result": "Result"
     },
     "journal": {
+      "unknownUser": "Unknown user",
+      "unknownDevice": "Unknown device",
       "title": "Command journal",
       "mine": "My commands",
       "all": "All commands",
@@ -975,7 +977,7 @@
     "siteTime": "Site time ({zone})",
     "noOwner": "—",
     "ownerGroup": "Group {id}",
-    "unknownUser": "User {id}",
+    "unknownUser": "Unknown user",
     "select": "Select {title}",
     "selected": "{count} selected",
     "filters": {
@@ -1062,6 +1064,7 @@
       "personalHidden": "Personal data hidden"
     },
     "timeline": {
+      "workstation": "workstation {name}",
       "title": "Timeline",
       "behind": "The history may be incomplete.",
       "reload": "Reload",

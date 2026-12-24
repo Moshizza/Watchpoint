@@ -67,19 +67,3 @@ export function useAlarmSource(deviceId: string | null) {
   const path = location === undefined || tree === undefined ? [] : locationPathNames(location, tree, culture);
   return { name, path, locationId: device.data?.locationId ?? null };
 }
-
-interface UserDto {
-  id: string;
-  login?: string;
-  displayName?: string | null;
-}
-
-/** A user's display name (`GET /users/{id}`), or `undefined` while unknown or not readable. */
-export function useUserName(id: string | null | undefined): string | undefined {
-  const query = useApiQuery<UserDto>(
-    '/api/v1/users/{id}',
-    { path: { id } },
-    { enabled: id != null, retry: false, staleTime: 300_000 },
-  );
-  return query.data === undefined ? undefined : (query.data.displayName ?? query.data.login ?? undefined);
-}

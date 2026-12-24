@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -19,13 +20,15 @@ internal sealed class ApprovalsTopic : ILiveTopic
     private readonly CommandDirectory _directory;
     private readonly ICommandAuthorizer _authorizer;
     private readonly TimeProvider _time;
+    private readonly IUserNames _names;
     private readonly LiveFeed<Command> _feed;
 
-    public ApprovalsTopic(CommandDirectory directory, ICommandAuthorizer authorizer, TimeProvider time, ILogger<ApprovalsTopic>? logger = null)
+    public ApprovalsTopic(CommandDirectory directory, ICommandAuthorizer authorizer, IUserNames names, TimeProvider time, ILogger<ApprovalsTopic>? logger = null)
     {
         _directory = directory;
         _authorizer = authorizer;
         _time = time;
+        _names = names;
         _feed = new LiveFeed<Command>(Name, logger);
 
         // For the life of the node: the changes of one command come in order, from its partition.
@@ -64,7 +67,7 @@ internal sealed class ApprovalsTopic : ILiveTopic
                 .OrderBy(c => c.RequestedAt).Take(LiveFilters.MaxSnapshot).ToList();
             _sent.Clear();
             _sent.UnionWith(pending.Select(c => c.Id));
-            return ValueTask.FromResult<IReadOnlyList<object>>([.. pending.Select(c => (object)CommandLiveItem.Of(c))]);
+            return ValueTask.FromResult<IReadOnlyList<object>>([.. pending.Select(c => (object)CommandLiveItem.Of(c, topic._names))]);
         }
 
         protected override ValueTask DeliverAsync(long sequence, Command change, CancellationToken ct)
@@ -77,7 +80,7 @@ internal sealed class ApprovalsTopic : ILiveTopic
 
             if (pending || _sent.Remove(change.Id))
             {
-                Sink.Delta(sequence, CommandLiveItem.Of(change), null);
+                Sink.Delta(sequence, CommandLiveItem.Of(change, topic._names), null);
             }
 
             return ValueTask.CompletedTask;

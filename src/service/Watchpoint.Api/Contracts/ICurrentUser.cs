@@ -18,6 +18,9 @@ public interface ICurrentUser
     /// <summary>Gets the client kind of the token (<see cref="ClientKind.Api"/> when anonymous).</summary>
     ClientKind ClientKind { get; }
 
+    /// <summary>Gets the workstation the session was signed in from (token claim <c>wks</c>), <see langword="null"/> when it named none.</summary>
+    string? WorkstationId => null;
+
     /// <summary>Gets a value indicating whether the user is an administrator (token claim <c>adm</c>).</summary>
     bool IsAdministrator { get; }
 

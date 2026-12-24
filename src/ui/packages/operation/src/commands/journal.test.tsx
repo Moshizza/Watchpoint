@@ -183,8 +183,9 @@ describe('command journal', () => {
       ),
     );
     await waitFor(() => expect(screen.getByText('Door 1')).toBeTruthy());
-    // A device the caller cannot read keeps its id.
-    expect(screen.getByText('dev-gone')).toBeTruthy();
+    // A device the caller cannot read has no name, and its id says nothing to them.
+    expect(screen.getByText('Unknown device')).toBeTruthy();
+    expect(screen.queryByText('dev-gone')).toBeNull();
     fireEvent.change(screen.getByTestId('journal-filter-text'), { target: { value: 'door 1' } });
     expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
   });
@@ -209,21 +210,36 @@ describe('command journal', () => {
     expect(asked()).toEqual([100, 100, 50, 1]);
   });
 
+  it('UIO-U-113 a command without a known issuer or device shows a neutral text, never the id', async () => {
+    const server = fakeServer();
+    server.on('GET /api/v1/devices', () => json({ items: [], nextCursor: null }));
+    const view = await renderOperation(<CommandJournal canViewAll={false} />, { server });
+    act(() => view.live.emitSnapshot('commands', [commandItem({ deviceId: 'dev-gone', issuerUser: 'u-gone' })], 1));
+    const row = await screen.findByTestId('journal-row');
+    expect(row.textContent).toContain('Unknown device');
+    expect(row.textContent).toContain('Unknown user');
+    expect(row.textContent).not.toMatch(/dev-gone|u-gone/);
+    expect(server.requests.filter((r) => r.url.pathname.startsWith('/api/v1/users'))).toEqual([]);
+  });
+
   it('UIO-U-085 command journal all commands with permission', async () => {
-    const view = await renderOperation(<CommandJournal canViewAll userName={(id) => `User ${id}`} />);
+    const view = await renderOperation(<CommandJournal canViewAll />);
     act(() => view.live.emitSnapshot('commands', [commandItem({ id: 'own' })], 1));
     fireEvent.click(screen.getByTestId('journal-view-all'));
     await waitFor(() => expect(view.live.subscriptions.get('commands')?.filter).toEqual({ all: true }));
     act(() =>
       view.live.emitSnapshot(
         'commands',
-        [commandItem({ id: 'other', issuerUser: 'u-9' }), commandItem({ id: 'own2', issuerUser: 'user-1' })],
+        [
+          commandItem({ id: 'other', issuerUser: 'u-9', issuerUserName: 'Sara' }),
+          commandItem({ id: 'own2', issuerUser: 'user-1' }),
+        ],
         1,
       ),
     );
     await waitFor(() => expect(screen.getAllByTestId('journal-row')).toHaveLength(2));
     expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toContain('other');
-    expect(screen.getByText('User u-9')).toBeTruthy();
+    expect(screen.getByText('Sara')).toBeTruthy();
   });
 
   it('UIO-U-085 the all-commands view is gated by the caller permissions', async () => {

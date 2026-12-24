@@ -9,6 +9,7 @@ using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -26,8 +27,9 @@ public sealed class LiveTests : AlarmRig
     private static readonly UserGroupId _operators = UserGroupId.From(Guid.Parse("00000000-0000-0000-0000-0000000000c1"));
     private static readonly UserId _member = UserId.From(Guid.Parse("00000000-0000-0000-0000-0000000000f1"));
     private readonly Internal.Actions.AlarmPopupChannel _popups = new();
+    private readonly FakeUserNames _names = new();
 
-    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers());
+    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers(), names: _names);
 
     internal AlarmRuntime Runtime => _runtime;
 
@@ -128,6 +130,38 @@ public sealed class LiveTests : AlarmRig
         sink.Deltas.Select(d => (d.Id, d.State)).ShouldBe([(added.Id.Value, "active"), (added.Id.Value, "acknowledged")]);
         sink.Deltas[0].Band.ShouldBe("medium");
         _topic.Coalescable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ALM_U_185_An_alarm_carries_the_names_of_who_acknowledged_and_owns_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _names.Set(_op.User!.Value, "Olga Operator");
+        _names.Set(_member, "Mona Member");
+        var alarm = Raise(Load(), Ids.D1);
+        var (subscription, sink) = await Subscribe("{}");
+        (sink.Snapshot_.Single().AcknowledgedByName, sink.Snapshot_.Single().OwnerUserName).ShouldBe((null, null));
+
+        (await _service.AcknowledgeAsync(alarm.Id, _op, ct)).IsSuccess.ShouldBeTrue();
+        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(_member, null), null, ct)).IsSuccess.ShouldBeTrue();
+        await subscription.SettledAsync();
+        (sink.Deltas[^1].AcknowledgedByName, sink.Deltas[^1].OwnerUser, sink.Deltas[^1].OwnerUserName).ShouldBe(("Olga Operator", _member.Value, "Mona Member"));
+
+        // Renamed or deleted: the next answer says it as it is now; the id of a deleted user has no name.
+        _names.Set(_op.User!.Value, "Olga Renamed");
+        _names.Set(_member, null);
+        var again = _topic.Dto(_query.Get(alarm.Id).Value);
+        (again.AcknowledgedByName, again.OwnerUser, again.OwnerUserName).ShouldBe(("Olga Renamed", _member.Value, null));
+    }
+
+    [Fact]
+    public void ALM_U_186_The_record_of_a_transition_holds_the_workstation_of_the_session()
+    {
+        var alarm = Raise(Load(), Ids.D1);
+        AlarmTransition By(AlarmActor actor) => new("alarm.acknowledged", alarm, actor, _t0, null);
+
+        AlarmRecordCodec.Body(By(_op with { WorkstationId = "WKS-7" })).Actor!.Workstation.ShouldBe("WKS-7");
+        AlarmRecordCodec.Body(By(_op)).Actor!.Workstation.ShouldBeNull();
     }
 
     [Fact]

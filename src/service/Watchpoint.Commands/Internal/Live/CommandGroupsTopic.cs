@@ -4,6 +4,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal.Groups;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -18,11 +19,13 @@ namespace Watchpoint.Commands.Internal.Live;
 internal sealed class CommandGroupsTopic : ILiveTopic
 {
     private readonly GroupCommandCoordinator _groups;
+    private readonly IUserNames _names;
     private readonly LiveFeed<CommandId> _feed;
 
-    public CommandGroupsTopic(GroupCommandCoordinator groups, ILogger<CommandGroupsTopic>? logger = null)
+    public CommandGroupsTopic(GroupCommandCoordinator groups, IUserNames names, ILogger<CommandGroupsTopic>? logger = null)
     {
         _groups = groups;
+        _names = names;
         _feed = new LiveFeed<CommandId>(Name, logger);
 
         // For the life of the node.
@@ -79,14 +82,14 @@ internal sealed class CommandGroupsTopic : ILiveTopic
         {
             var viewAll = await ViewsAllAsync(ct).ConfigureAwait(false);
             return [.. _ids.Select(id => topic._groups.View(CommandId.From(id))).OfType<CommandGroup>().Where(g => viewAll || IsOwn(g))
-                .Select(g => (object)CommandGroupLiveItem.Of(g))];
+                .Select(g => (object)CommandGroupLiveItem.Of(g, topic._names))];
         }
 
         protected override async ValueTask DeliverAsync(long sequence, CommandId change, CancellationToken ct)
         {
             if (_ids.Contains(change.Value) && topic._groups.View(change) is { } group && (IsOwn(group) || await ViewsAllAsync(ct).ConfigureAwait(false)))
             {
-                Sink.Delta(sequence, CommandGroupLiveItem.Of(group), change.Value.ToString("N"));
+                Sink.Delta(sequence, CommandGroupLiveItem.Of(group, topic._names), change.Value.ToString("N"));
             }
         }
 

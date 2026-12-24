@@ -40,7 +40,7 @@ export interface CommandFailure {
   vendorCode: string | null;
 }
 
-/** A command as the live topics carry it (`CommandLiveItem`, positional keys 0–21). */
+/** A command as the live topics carry it (`CommandLiveItem`, positional keys 0–23). */
 export interface CommandItem {
   id: string;
   clientCommandId: string | null;
@@ -63,6 +63,9 @@ export interface CommandItem {
   expiresAt: string;
   approvalExpiresAt: string | null;
   approvedBy: string | null;
+  /** Display names, as the server knows them now; null for nobody, and for an unknown or deleted user. */
+  issuerUserName: string | null;
+  approvedByName: string | null;
   attempt: number;
   failure: CommandFailure | null;
 }
@@ -174,6 +177,8 @@ export function decodeCommandItem(raw: Raw): CommandItem {
     approvedBy: maybeText(raw[19]),
     attempt: num(raw[20]),
     failure: json<CommandFailure | null>(raw[21], null),
+    issuerUserName: maybeText(raw[22]),
+    approvedByName: maybeText(raw[23]),
   };
 }
 
