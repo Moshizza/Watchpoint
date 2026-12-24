@@ -2668,7 +2668,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/health/items/{id}/history": {
+    "/api/v1/health/history": {
         parameters: {
             query?: never;
             header?: never;
@@ -4175,6 +4175,7 @@ export interface components {
             error: null | number;
             /** Format: int32 */
             sustainSeconds: number;
+            unit?: null | string;
         };
         ThresholdsBody: {
             rules: null | components["schemas"]["ThresholdDto"][];
@@ -16848,14 +16849,13 @@ export interface operations {
     };
     Health_ItemHistory: {
         parameters: {
-            query?: {
+            query: {
                 from?: unknown;
+                item: string;
                 to?: unknown;
             };
             header?: never;
-            path: {
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
