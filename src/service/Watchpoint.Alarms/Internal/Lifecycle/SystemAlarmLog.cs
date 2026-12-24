@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Lifecycle;
@@ -9,8 +12,9 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 internal interface ISystemAlarmLog
 {
     /// <summary>Queues a record for the system stream (written in order, retried until it is durable).</summary>
+    /// <param name="partition">The partition of the alarm: when this node loses it before the record is written, the record is dropped.</param>
     /// <param name="record">The record.</param>
-    void Append(LogEnvelope record);
+    void Append(int partition, LogEnvelope record);
 
     /// <summary>Whether this process wrote the record (its state is already applied).</summary>
     /// <param name="id">The record id.</param>
@@ -18,18 +22,23 @@ internal interface ISystemAlarmLog
     bool WroteHere(Guid id);
 }
 
-/// <summary><see cref="ISystemAlarmLog"/> over the event log writer: records are queued in order and written by a background drain that retries until the write succeeds.</summary>
+/// <summary><see cref="ISystemAlarmLog"/> over the event log writer: records are queued in order and written by a background drain that retries until the write succeeds.
+/// In a cluster a record is written only under the lease of its partition it was made under: the next owner has handled the event itself, and a late record would undo what it did since.</summary>
 /// <param name="writer">The writer.</param>
-internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer) : BackgroundService, ISystemAlarmLog
+/// <param name="ownership">The partitions of this node; every one without a cluster.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnership? ownership = null, ILogger<GlobalSystemAlarmLog>? logger = null) : BackgroundService, ISystemAlarmLog
 {
     private const int Remembered = 10_000;
 
     private readonly ConcurrentDictionary<Guid, bool> _written = new();
     private readonly ConcurrentQueue<Guid> _order = new();
-    private readonly Channel<LogEnvelope> _queue = Channel.CreateUnbounded<LogEnvelope>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly IWorkOwnership _ownership = ownership ?? new SingleNodeWorkOwnership();
+    private readonly ILogger _logger = logger ?? NullLogger<GlobalSystemAlarmLog>.Instance;
+    private readonly Channel<(int Partition, ulong? Fence, LogEnvelope Record)> _queue = Channel.CreateUnbounded<(int, ulong?, LogEnvelope)>(new UnboundedChannelOptions { SingleReader = true });
 
     /// <inheritdoc />
-    public void Append(LogEnvelope record)
+    public void Append(int partition, LogEnvelope record)
     {
         ArgumentNullException.ThrowIfNull(record);
         _written[record.Id] = true;
@@ -39,7 +48,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer) : BackgroundS
             _written.TryRemove(old, out _);
         }
 
-        _queue.Writer.TryWrite(record);
+        _queue.Writer.TryWrite((partition, _ownership.PartitionFence(partition), record));
     }
 
     /// <inheritdoc />
@@ -50,10 +59,18 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer) : BackgroundS
     {
         try
         {
-            await foreach (var record in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            await foreach (var (partition, fence, record) in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
                 while (true)
                 {
+                    if (!_ownership.OwnsPartition(partition) || _ownership.PartitionFence(partition) != fence)
+                    {
+                        // Not written here after all: a replay must apply the record of the next owner, which has the same id.
+                        _written.TryRemove(record.Id, out _);
+                        AlarmsLog.SystemRecordDropped(_logger, record.Id, record.Kind, partition);
+                        break;
+                    }
+
                     try
                     {
                         await writer.AppendGlobalAsync(LogStream.Sys, record, stoppingToken).ConfigureAwait(false);

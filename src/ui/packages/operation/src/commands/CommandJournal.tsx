@@ -5,6 +5,7 @@ import { useLiveCommands } from './hooks.ts';
 import { summarizeArguments, type CommandItem, type CommandState } from './model.ts';
 import { useMyCommands } from './MyCommands.tsx';
 import { useOperationText } from './text.ts';
+import { useDeviceNames } from '../shared/queries.ts';
 
 const states: readonly CommandState[] = [
   'awaitingApproval',
@@ -38,7 +39,7 @@ const stateKeys: Record<CommandState, string> = {
 export interface CommandJournalProps {
   /** The caller holds `commands.viewAll` (supervisors see all commands, UIO §10.2). */
   canViewAll: boolean;
-  /** Display names; ids are shown when absent. */
+  /** Display names. Devices are read from the registry when absent; an unknown name shows the id. */
   deviceName?: (deviceId: string) => string | undefined;
   userName?: (userId: string) => string | undefined;
 }
@@ -60,7 +61,7 @@ function durationOf(item: CommandItem): string | undefined {
  * The command journal panel (UIO §10.2): the caller's commands live, or all commands with `commands.viewAll`; filters
  * on text and status. Columns: time, device, command, arguments, issuer, status, reason, duration.
  */
-export function CommandJournal({ canViewAll, deviceName, userName }: CommandJournalProps) {
+export function CommandJournal({ canViewAll, deviceName: givenName, userName }: CommandJournalProps) {
   const { t, commandName } = useOperationText();
   const { culture } = useCulture();
   const textId = useId();
@@ -71,6 +72,8 @@ export function CommandJournal({ canViewAll, deviceName, userName }: CommandJour
   const mine = useMyCommands();
   const all = useLiveCommands(view === 'all' && canViewAll ? { all: true } : undefined);
   const source = view === 'all' && canViewAll ? all.items : mine.items;
+  const readName = useDeviceNames(givenName === undefined ? source.map((item) => item.deviceId) : []);
+  const deviceName = givenName ?? readName;
 
   const rows = useMemo(() => {
     const needle = text.trim().toLocaleLowerCase(culture);
@@ -84,7 +87,7 @@ export function CommandJournal({ canViewAll, deviceName, userName }: CommandJour
       const haystack = [
         commandName(item.command),
         item.command,
-        deviceName?.(item.deviceId) ?? item.deviceId,
+        deviceName(item.deviceId) ?? item.deviceId,
         item.reason ?? '',
         summarizeArguments(item.arguments),
       ]
@@ -165,7 +168,7 @@ export function CommandJournal({ canViewAll, deviceName, userName }: CommandJour
                 <td>
                   <time dateTime={item.requestedAt}>{new Date(item.requestedAt).toLocaleTimeString(culture)}</time>
                 </td>
-                <td>{deviceName?.(item.deviceId) ?? item.deviceId}</td>
+                <td>{deviceName(item.deviceId) ?? item.deviceId}</td>
                 <td>{commandName(item.command)}</td>
                 <td>{summarizeArguments(item.arguments)}</td>
                 <td>{userName?.(item.issuerUser) ?? item.issuerUser}</td>

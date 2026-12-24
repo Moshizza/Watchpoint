@@ -277,7 +277,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_156_The_provider_of_the_last_administrator_is_neither_disabled_nor_deleted()
+    public async Task IDN_U_180_The_provider_of_the_last_administrator_is_neither_disabled_nor_deleted()
     {
         var confidential = Oidc() with { Oidc = Oidc().Oidc! with { ConfidentialClient = true } };
         var provider = (await _h.Providers.CreateAsync(confidential, "in-use", _system, Ct)).Value;
@@ -302,7 +302,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_157_A_direct_change_of_a_user_counts_only_administrators_who_can_sign_in()
+    public async Task IDN_U_181_A_direct_change_of_a_user_counts_only_administrators_who_can_sign_in()
     {
         var provider = (await _h.Providers.CreateAsync(Oidc(), null, _system, Ct)).Value;
         var admin = await AdminAsync("admin");

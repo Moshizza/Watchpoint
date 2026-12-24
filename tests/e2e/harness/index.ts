@@ -23,7 +23,6 @@ export {
   toneFrequencies,
   tonesSince,
   reportFailure,
-  unexpectedM2Errors,
   type Tone,
 } from './m2.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';

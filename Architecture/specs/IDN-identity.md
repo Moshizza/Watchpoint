@@ -355,7 +355,7 @@ public interface ISessionManagement
 public interface ISessionRegistry
 {
     IReadOnlyList<Session> ListActive(SessionQuery query);
-    Result<Session> Get(SessionId id);
+    Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct); // memory, else database (another node’s)
     Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct);
     Task<int> RevokeAllAsync(UserId user, string reason, UserId? actor, CancellationToken ct);
     Task<int> RevokeWhereAsync(Func<Session, bool> predicate, string reason, CancellationToken ct);   // MNT, rights changes
@@ -371,6 +371,11 @@ from the database asynchronously when the node starts (retried every second, log
 asynchronous method used first loads them itself), so `IsRevoked` and `ListActive` never open a
 connection (#272), and so `ListActive`, `RevokeWhereAsync` and the concurrent-session
 limit also see sessions created before a restart; sessions ended for more than a day leave memory.
+
+`GetAsync` answers a known session from memory, without a database read. A session the node does not know (created
+by another node) is read asynchronously and kept (#385); callers check `RevokedAt`, `ExpiresAt` and `IsRevoked` on
+what it returns. An unknown id is `identity.session.not_found` and is not remembered; a failed read fails the
+request and nothing is remembered. Before the load `GetAsync` is refused like `IsRevoked`.
 
 Automatic revocations: password changed/reset (all sessions of the user except the current one
 on self-change), user disabled/deleted/expired, administrator flag removed, kind changed to
@@ -971,8 +976,12 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-152 | U | Values, logins and versions of published accounts |
 | IDN-U-153 | U | Sessions end after the commit, direct changes wait for a publish, a rollback leaves nothing |
 | IDN-U-154 | U | Provider secrets: kept, exchanged at the commit, removed; never in an audit record; disabling the provider of the last administrator refused |
-| IDN-U-156 | U | U3 for providers: disabling or deleting the one the last administrator signs in through is refused, nothing changes, the secret stays; allowed with another administrator who can sign in, and for changes that keep it enabled |
-| IDN-U-157 | U | U3 for direct changes of users: only administrators who can sign in count (password, enabled provider, valid today); the last one is not moved to a source it cannot sign in with; a site that has none already can be repaired |
+| IDN-U-155 | U | A session of another node is read without a synchronous open (no free pooled connection): `/auth/me` answers; the next read comes from memory (T1.10d) |
+| IDN-U-156 | U | The same for step-up, passkey step-up, session revocation and refresh (T1.10d) |
+| IDN-U-157 | U | A revoked, expired or unknown session of another node is refused (T1.10d) |
+| IDN-U-158 | U | A failed read lets nobody in and is not remembered (T1.10d) |
+| IDN-U-180 | U | U3 for providers: disabling or deleting the one the last administrator signs in through is refused, nothing changes, the secret stays; allowed with another administrator who can sign in, and for changes that keep it enabled |
+| IDN-U-181 | U | U3 for direct changes of users: only administrators who can sign in count (password, enabled provider, valid today); the last one is not moved to a source it cannot sign in with; a site that has none already can be repaired |
 
 ## 16. Tasks
 
@@ -987,6 +996,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
 | T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |
 | T3.14 | §3 U8–U9, §7.2 user administration and session endpoints used by the configuration UI | IDN-U-143…IDN-U-145 |
+| T1.10d | §6.3 (a session of another node) | IDN-U-155…IDN-U-158 |
 | T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146…IDN-U-148 |
 | T3.02e | §4.1 | IDN-U-149…IDN-U-154, CFG-I-014, CFG-I-015 |
-| T3.02g | §4 U3 | IDN-U-156, IDN-U-157 |
+| T3.02g | §4 U3 | IDN-U-180, IDN-U-181 |

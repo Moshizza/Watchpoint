@@ -44,6 +44,21 @@ export const journalsExtension: OperationExtension = {
     { path: 'events', element: <EventsPage /> },
     { path: 'commands', element: <CommandsPage /> },
   ],
+  journals: [
+    {
+      id: 'events',
+      labelKey: 'navigator.events',
+      path: '/events',
+      permitted: (codes) => codes.includes(operationPermissions.eventsView),
+    },
+    {
+      id: 'commands',
+      labelKey: 'navigator.commands',
+      path: '/commands',
+      // The caller's own commands need only the right to run one; all commands need `commands.viewAll`.
+      permitted: (codes) => codes.some((code) => code.startsWith('commands.')),
+    },
+  ],
   deviceTabs: [
     { id: 'commands', labelKey: 'commands.title', render: ({ deviceId }) => <DeviceCommandsTab deviceId={deviceId} /> },
     { id: 'events', labelKey: 'eventJournal.tab', render: ({ deviceId }) => <EventsPage device={deviceId} /> },

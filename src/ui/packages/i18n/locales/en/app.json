@@ -737,7 +737,10 @@
     "servers": "Servers",
     "favourites": "Favourites",
     "connection": "Connection",
-    "noFavourites": "No favourites yet"
+    "noFavourites": "No favourites yet",
+    "journals": "Journals",
+    "events": "Events",
+    "commands": "Commands"
   },
   "deviceList": {
     "title": "Devices",
@@ -1060,6 +1063,8 @@
     },
     "timeline": {
       "title": "Timeline",
+      "behind": "The history may be incomplete.",
+      "reload": "Reload",
       "empty": "Nothing yet",
       "by": "by {name}",
       "kinds": {
@@ -1178,6 +1183,7 @@
       "none": "You have no configuration permission."
     },
     "notYet": "This editor is not available yet.",
+    "accessEnded": "Your access to this page has ended.",
     "forbidden": "You are not allowed to open this page.",
     "drafts": {
       "active": "Active draft",
@@ -2761,7 +2767,7 @@
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
-      "failedSignIns": "Failed sign-ins",
+      "failedSignIns": "Failed sign-ins on {node}",
       "fileCategory": "Files: {category}",
       "fileIntegrity": "File integrity",
       "gateway": "Video gateway {name}",

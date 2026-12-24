@@ -2,7 +2,8 @@
 """Result of the required check "ci-ok" from the `needs` context (JSON in the variable NEEDS).
 
 Every job must have succeeded. A skipped job is accepted only when the job "changes" succeeded and its output for
-that job says that the pull request does not need it.
+that job says that the pull request does not need it. So a draft, which runs the quick jobs only, is red until the
+full run (unless it needs none of the other jobs, like a pull request with documentation only).
 """
 
 import json
@@ -21,16 +22,26 @@ CONDITIONS = {
     "specs": "specs",
 }
 
+# Jobs that a draft pull request does not run (the output "quick" of "changes").
+FULL_ONLY = ("integration", "contract", "dotnet-windows", "e2e")
+
 
 def problems(needs):
     changes = needs["changes"]
     found = []
+    waiting = []
     for job, state in sorted(needs.items()):
         result = state["result"]
         wanted = changes.get("outputs", {}).get(CONDITIONS.get(job, ""))
         if result == "success" or (result == "skipped" and changes["result"] == "success" and wanted == "false"):
             continue
-        found.append(f"{job}: {result}")
+        if result == "skipped" and job in FULL_ONLY and changes.get("outputs", {}).get("quick") == "true":
+            waiting.append(job)
+        else:
+            found.append(f"{job}: {result}")
+    if waiting:
+        found.append(f"Draft: only the quick jobs ran, not {', '.join(waiting)}. Mark the pull request ready for review to get the full run, "
+                     "or start this workflow by hand on the branch.")
     return found
 
 

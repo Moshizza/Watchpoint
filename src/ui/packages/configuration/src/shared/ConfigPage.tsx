@@ -29,6 +29,8 @@ export function ConfigPage(props: {
   path: string;
   title: string;
   error?: unknown;
+  /** The right to see the page's live data was lost while it was open (API §8.6): the page shows that instead. */
+  accessEnded?: boolean;
   toolbar?: ReactNode;
   children?: ReactNode;
 }) {
@@ -45,6 +47,10 @@ export function ConfigPage(props: {
       {denied ? (
         <p role="alert" data-testid="config-forbidden">
           {t('config.forbidden')}
+        </p>
+      ) : props.accessEnded === true ? (
+        <p role="alert" data-testid="config-access-ended" className="text-wp-state-alarm-fg">
+          {t('config.accessEnded')}
         </p>
       ) : props.error !== undefined && props.error !== null ? (
         <PageError error={props.error} />

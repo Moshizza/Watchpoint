@@ -16,11 +16,14 @@ internal sealed class FakeStateStore : IStateStore
     /// <summary>Gets or sets the number of next writes that fail.</summary>
     public int FailNext { get; set; }
 
+    /// <summary>Gets or sets what happens once, just before the next write (another node meanwhile).</summary>
+    public Func<Task>? BeforeWrite { get; set; }
+
     public IReadOnlyCollection<StateItem> Items => [.. _items.Values];
 
     public long? CheckpointOf(string consumer, int partition) => _checkpoints.TryGetValue((consumer, partition), out var value) ? value : null;
 
-    public Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
+    public async Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
     {
         StateStoreRules.Validate(batch);
         if (FailNext > 0)
@@ -29,8 +32,20 @@ internal sealed class FakeStateStore : IStateStore
             throw new InvalidOperationException("Simulated snapshot write failure.");
         }
 
+        if (BeforeWrite is { } before)
+        {
+            BeforeWrite = null;
+            await before();
+        }
+
         lock (Batches)
         {
+            var stored = _checkpoints.GetValueOrDefault((batch.Consumer, batch.Partition));
+            if (stored > batch.CollectedAt)
+            {
+                return false;
+            }
+
             foreach (var item in batch.Upserts)
             {
                 _items[(item.Kind, item.Key)] = item;
@@ -41,11 +56,11 @@ internal sealed class FakeStateStore : IStateStore
                 _items.TryRemove((key.Kind, key.Key), out _);
             }
 
-            _checkpoints[(batch.Consumer, batch.Partition)] = batch.Sequence;
+            _checkpoints[(batch.Consumer, batch.Partition)] = Math.Max(stored, batch.Sequence);
             Batches.Add(batch);
         }
 
-        return Task.CompletedTask;
+        return true;
     }
 
     public async IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions, [EnumeratorCancellation] CancellationToken ct)

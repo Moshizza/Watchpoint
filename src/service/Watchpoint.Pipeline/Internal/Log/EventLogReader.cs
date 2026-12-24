@@ -46,71 +46,9 @@ internal sealed class EventLogReader(
     {
         var streamName = _naming.StreamName(stream);
         var end = (await StateAsync(stream, ct).ConfigureAwait(false)).LastSequence;
-        var next = Math.Max(fromSequence, 1);
-        var delay = options.RetryDelayMin;
-        var failingSince = (long?)null;
-        var lastLog = long.MinValue;
-        while (next <= end)
+        await foreach (var record in LogReplay.ReadAsync(broker, streamName, filters, fromSequence, end, options, timeProvider, logger, ct).ConfigureAwait(false))
         {
-            var enumerator = broker.ReadAsync(streamName, filters, next, end, ct).GetAsyncEnumerator(ct);
-            var completed = false;
-            try
-            {
-                while (true)
-                {
-                    BrokerDelivery delivery;
-                    try
-                    {
-                        if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
-                        {
-                            completed = true;
-                            break;
-                        }
-
-                        delivery = enumerator.Current;
-                    }
-                    catch (BrokerUnavailableException ex)
-                    {
-                        failingSince ??= timeProvider.GetTimestamp();
-                        if (timeProvider.GetElapsedTime(failingSince.Value) >= options.AppendTimeout)
-                        {
-                            throw new PipelineException(PipelineErrors.LogUnavailable(ex.Message), ex);
-                        }
-
-                        BrokerRetry.LogThrottled(logger, timeProvider, ref lastLog, ex.Message);
-                        break;
-                    }
-
-                    if (delivery.Sequence < next)
-                    {
-                        continue;
-                    }
-
-                    next = delivery.Sequence + 1;
-                    failingSince = null;
-                    delay = options.RetryDelayMin;
-                    if (LogMessageCodec.Decode(delivery, out var reason) is { } record)
-                    {
-                        yield return record;
-                    }
-                    else
-                    {
-                        PipelineLog.RecordUndecodable(logger, delivery.Sequence, streamName, reason!);
-                    }
-                }
-            }
-            finally
-            {
-                await enumerator.DisposeAsync().ConfigureAwait(false);
-            }
-
-            if (completed)
-            {
-                yield break;
-            }
-
-            await Task.Delay(delay, timeProvider, ct).ConfigureAwait(false);
-            delay = BrokerRetry.Next(delay, options);
+            yield return record;
         }
     }
 }

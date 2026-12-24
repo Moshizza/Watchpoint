@@ -737,7 +737,10 @@
     "servers": "Serveurs",
     "favourites": "Favoris",
     "connection": "Connexion",
-    "noFavourites": "Aucun favori"
+    "noFavourites": "Aucun favori",
+    "journals": "Journaux",
+    "events": "Événements",
+    "commands": "Commandes"
   },
   "deviceList": {
     "title": "Équipements",
@@ -1060,6 +1063,8 @@
     },
     "timeline": {
       "title": "Chronologie",
+      "behind": "L’historique est peut-être incomplet.",
+      "reload": "Recharger",
       "empty": "Rien pour l'instant",
       "by": "par {name}",
       "kinds": {
@@ -1178,6 +1183,7 @@
       "none": "Vous n'avez aucune permission de configuration."
     },
     "notYet": "Cet éditeur n'est pas encore disponible.",
+    "accessEnded": "Votre accès à cette page a pris fin.",
     "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page.",
     "drafts": {
       "active": "Brouillon actif",
@@ -2761,7 +2767,7 @@
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
-      "failedSignIns": "Connexions échouées",
+      "failedSignIns": "Connexions échouées sur {node}",
       "fileCategory": "Fichiers : {category}",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",

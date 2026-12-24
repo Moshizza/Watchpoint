@@ -18,7 +18,6 @@ import {
   type Desktop,
   type RunningNode,
   reportFailure,
-  unexpectedM2Errors,
 } from '../../harness/index.ts';
 
 let node: RunningNode;
@@ -32,7 +31,7 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await reportFailure(desktop, node);
   await desktop?.close();
-  const errors = node ? await unexpectedM2Errors(node) : [];
+  const errors = (await node?.unexpectedErrors()) ?? [];
   await node?.dispose();
   expect(errors, 'node logged unexpected errors').toEqual([]);
 });
@@ -130,8 +129,7 @@ test('E-016 event journal', async () => {
   await desktop.addSite(node.url);
   await desktop.signIn(operatorLogin, operatorPassword);
   await expect(page.getByRole('tree')).toBeVisible({ timeout: 30_000 });
-  // The shell has no menu entry for the journals yet: opened as a notification would.
-  await desktop.navigate('/events');
+  await page.getByRole('group', { name: 'Journals' }).getByRole('button', { name: 'Events' }).click();
   const journalView = page.getByTestId('event-journal');
   await expect(journalView).toBeVisible();
 

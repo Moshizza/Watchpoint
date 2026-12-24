@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
-import { useLiveSubscription } from '@watchpoint/live';
+import { decodeJsonItem, useLiveSubscription } from '@watchpoint/live';
 import { useOperation } from '@watchpoint/operation';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { configApi, type ConfigApi, type Draft, type DraftSummary, type ObjectRef } from '../shared/configApi.ts';
@@ -141,6 +141,8 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
     }
   };
   useLiveSubscription<DraftSummary, DraftSummary>('drafts', draftId === undefined ? undefined : { ids: [draftId] }, {
+    decodeSnapshotItem: (raw) => decodeJsonItem<DraftSummary>(raw),
+    decodeDeltaItem: (raw) => decodeJsonItem<DraftSummary>(raw),
     onSnapshot: (items) => {
       items.forEach(take);
     },

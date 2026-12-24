@@ -326,21 +326,24 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
 
 ## 9. Verification (T2.03)
 
-- When `command.succeeded` is applied and the command has `Verification`
-  (`expectedEffect`), the subscriber registers a watcher `(device, property, expected, deadline =
-  succeededAt + within)`.
-- On each `property` record of that device/property: value matches (`equals` / `in`) → append
-  `command.verified` (via `PartitionContext.Emit`), remove watcher.
-- On `OnTick` past deadline → `command.unverified`.
-- The current state is also checked immediately at success time (the effect may already be
+- When `command.dispatched` is applied and the command has `Verification` (`expectedEffect`), the subscriber registers a watcher
+  `(device, property, expected)`. That record is applied before the connector is called, so no effect of the command is missed.
+  A new attempt starts a new watcher.
+- On each `property` record of that device/property whose value matches (`equals` / `in`): before the result the watcher only
+  notes the value; after `command.succeeded` → append `command.verified` (via `PartitionContext.Emit`), remove watcher.
+- `command.succeeded` sets the deadline = succeededAt + `within`. On `OnTick` past deadline → `command.unverified`. Any other
+  outcome removes the watcher.
+- At success time the command is verified at once when the current state matches or a matching value was noted since the dispatch:
+  a door that opened and closed again before a slow system answered did open (the effect is often
   visible before the result arrives: always so for a connector in an isolated host, whose reports made during the call
   reach the node before its reply, IHO §5.2; verification therefore needs STA in the node).
 - Verification failures can raise alarms through ALM rules on `command.unverified` records.
 - Details (T2.03): an expected effect without `within` uses 10 s. The value is compared whatever its quality. The current
   value comes from STA's live store (`IStateReader`; STA applies a batch before the commands subscriber, order 100 < 200).
-  Bodies: `observed` = the matching value (verified) or the current value (unverified), `afterMs` = time since success.
-  While a partition replays nothing is emitted (watchers are registered, from records and from the restored snapshot);
-  `OnRecoveryCompleted` checks every watcher against the current state, then the deadline tick applies as usual.
+  Bodies: `observed` = the matching value (verified) or the current value (unverified), `afterMs` = time since success (0 when the effect came before the result).
+  While a partition replays nothing is emitted (watchers are registered, from records and from the restored snapshot, and note
+  matching values; a value noted before the snapshot is not in it);
+  `OnRecoveryCompleted` checks every watcher of a succeeded command against the current state and the noted value, then the deadline tick applies as usual.
 
 ## 10. Group commands (T2.03)
 
@@ -422,6 +425,9 @@ Live topics (per-node sequence, no resume: a reconnecting client gets a new snap
 
 `CommandLiveItem` carries the fields of the command DTO with enumerations as camelCase text and the issuer, arguments
 and failure as JSON text (`issuerJson`, `argumentsJson`, `failureJson`), because live items are MessagePack.
+
+A recovery (stored snapshot, replay) publishes every command it sets like a live transition, so a list that is open
+meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 
 ## 12. Settings
 
@@ -531,6 +537,10 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-052 | U | Property record matching → Verified |
 | CMD-U-053 | U | Already in expected state at success → Verified immediately |
 | CMD-U-054 | U | Deadline via tick → Unverified |
+| CMD-U-067 | U | Effect reported after the dispatch and gone before the result → Verified at success, `observed` = the effect, `afterMs` 0 |
+| CMD-U-068 | U | Effect from before the dispatch, or of an earlier attempt, does not verify |
+| CMD-U-069 | U | No verification deadline before the result; a command that fails is watched no longer |
+| CMD-U-070 | U | Effect seen only during a replay → Verified when the recovery ends |
 | CMD-U-055 | U | `in` expectation |
 | CMD-U-056 | U | No expected effect → Succeeded terminal |
 | CMD-U-057 | U | Group from ids and from selector (with visible scope) |
@@ -543,6 +553,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-064 | U | Group completed record |
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
 | CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
+| CMD-U-067 | U | A recovery with the lists open: commands of the stored snapshot and of the replay reach `commands` and `approvals`, a replayed child moves its group in `commandGroups` (T1.25g) |
 | CMD-I-001 | I | End-to-end open door on simulator → Succeeded → Verified records in the log |
 | CMD-I-002 | I | Simulator refusal → Failed with package message key resolvable in en/fr/ar |
 | CMD-I-003 | I | Simulator timeout mode → TimedOut at deadline |
@@ -566,6 +577,8 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.01 | §4–§6 | CMD-U-001…CMD-U-030 |
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
+| T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
+| T1.25g | §11 (recovery) | CMD-U-067 |
 
 CMD-I-007 (pending store snapshot) is tested with T1.12, which wires `PendingCommandSnapshot` (§6).

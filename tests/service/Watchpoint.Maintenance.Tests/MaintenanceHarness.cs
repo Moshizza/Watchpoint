@@ -246,7 +246,8 @@ internal sealed class FakeSessionRegistry : ISessionRegistry
     public IReadOnlyList<Session> ListActive(SessionQuery query) =>
         [.. _sessions.Values.Where(s => (query.UserId is null || s.UserId == query.UserId) && (query.ClientKind is null || s.ClientKind == query.ClientKind))];
 
-    public Result<Session> Get(SessionId id) => _sessions.TryGetValue(id, out var s) ? s : Error.NotFound("identity.session.not_found", ("id", id));
+    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) =>
+        Task.FromResult<Result<Session>>(_sessions.TryGetValue(id, out var s) ? s : Error.NotFound("identity.session.not_found", ("id", id)));
 
     public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct)
     {

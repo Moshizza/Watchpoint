@@ -14,6 +14,9 @@ internal sealed class FakeStateSummaryEvaluator : IStateSummaryEvaluator
 {
     private static readonly Dictionary<PropertyPath, Severity> _emptySeverities = [];
 
+    /// <summary>Gets or sets a value indicating whether stale values determine no state, as with MOD's evaluator.</summary>
+    public bool StaleIsUnknown { get; set; }
+
     public StateSummary Evaluate(
         DeviceTypeDefinition type,
         IDeviceStateView view,
@@ -25,7 +28,7 @@ internal sealed class FakeStateSummaryEvaluator : IStateSummaryEvaluator
         ArgumentNullException.ThrowIfNull(view);
 
         // Nothing observed yet (no default seeded a value either): state cannot be determined.
-        var anyKnown = type.Properties.Keys.Any(path => view.TryGet(path, out var v) && v.Value is not null);
+        var anyKnown = type.Properties.Keys.Any(path => view.TryGet(path, out var v) && v.Value is not null && !(StaleIsUnknown && v.Quality == Quality.Stale));
         OverallState underlying;
         PropertyPath? cause = null;
         if (!anyKnown)

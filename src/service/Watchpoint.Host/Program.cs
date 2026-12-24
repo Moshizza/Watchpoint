@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting.Systemd;
@@ -27,6 +28,9 @@ public static class Program
 {
     /// <summary>Exit code for invalid configuration settings (EX_CONFIG).</summary>
     public const int ExitCodeConfig = 78;
+
+    /// <summary>Exit code for a start that can succeed later: an address in use (EX_TEMPFAIL).</summary>
+    public const int ExitCodeTemporary = 75;
 
     /// <summary>Exit code for elevated execution refusal in production (EX_CONFIG).</summary>
     public const int ExitCodeElevated = 78;
@@ -73,12 +77,20 @@ public static class Program
         var polling = System.Environment.GetEnvironmentVariable("DOTNET_USE_POLLING_FILE_WATCHER");
         if (polling is "1" || string.Equals(polling, "true", StringComparison.OrdinalIgnoreCase))
         {
-            configBuilder.AddJsonFile(path, optional: true, reloadOnChange: true);
+            var polled = new NodeConfigurationSource { Path = path, Optional = true, ReloadOnChange = true };
+            polled.ResolveFileProvider();
+            configBuilder.Add(polled);
             return;
         }
 
         var file = Path.GetFullPath(path);
-        configBuilder.AddJsonFile(new ConfigFileProvider(Path.GetDirectoryName(file)!), Path.GetFileName(file), optional: true, reloadOnChange: true);
+        configBuilder.Add(new NodeConfigurationSource
+        {
+            FileProvider = new ConfigFileProvider(Path.GetDirectoryName(file)!),
+            Path = Path.GetFileName(file),
+            Optional = true,
+            ReloadOnChange = true,
+        });
     }
 
     /// <summary>Main entry point.</summary>
@@ -133,6 +145,7 @@ public static class Program
             // Node and site ID persistence (spec HST §4, HST-U-004, HST-U-046)
             EnsureNodeId(settings, watchpointJsonPath, bootstrap);
             EnsureSiteId(settings, watchpointJsonPath, bootstrap);
+            WarnDefaultDatabase(builder.Configuration, watchpointJsonPath, bootstrap);
         }
 
         // Resolve paths and ensure directories
@@ -343,6 +356,12 @@ public static class Program
 
         var app = builder.Build();
 
+        // Changes of watchpoint.json that cannot be read are logged (spec HST §4).
+        foreach (var source in ((IConfigurationBuilder)builder.Configuration).Sources.OfType<NodeConfigurationSource>())
+        {
+            source.UseLogger(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Host"));
+        }
+
         // Non-health endpoint traffic barrier before Edge (spec HST §6.1):
         // Until Edge phase is reached, non-health endpoints return 503 Service Unavailable
         app.Use(async (context, next) =>
@@ -396,16 +415,65 @@ public static class Program
         // Every /api endpoint declares its guard and operation id (spec API §5.1, API-U-030)
         ApiConventions.Validate(app);
 
-        try
+        return await RunAsync(app, logger);
+    }
+
+    /// <summary>
+    /// Runs the node until it is told to stop. A start that fails ends with an exit code (HST §6.1), not with an unhandled exception,
+    /// and stops what had already started: disposing running services without a stop makes each of them report a failure of its own.
+    /// </summary>
+    private static async Task<int> RunAsync(WebApplication app, Microsoft.Extensions.Logging.ILogger logger)
+    {
+        await using (app)
         {
-            await app.RunAsync();
-        }
-        catch (Exception) when (System.Environment.ExitCode != 0)
-        {
+            try
+            {
+                await app.StartAsync();
+            }
+#pragma warning disable CA1031 // Whatever made the start fail, the process ends with an exit code. The host has logged the exception.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (System.Environment.ExitCode == 0)
+                {
+                    System.Environment.ExitCode = StartupOrchestrator.ExitCodeStartupFailure;
+                }
+
+                if (ex is IOException { InnerException: AddressInUseException })
+                {
+                    // Another process has the port: temporary, the service manager tries again.
+                    HostingLog.LogAddressInUse(logger, ex.Message);
+                    System.Environment.ExitCode = ExitCodeTemporary;
+                }
+
+                await StopAfterFailedStartAsync(app);
+                return System.Environment.ExitCode;
+            }
+
+            try
+            {
+                await app.WaitForShutdownAsync();
+            }
+            catch (Exception) when (System.Environment.ExitCode != 0)
+            {
+                return System.Environment.ExitCode;
+            }
+
             return System.Environment.ExitCode;
         }
+    }
 
-        return System.Environment.ExitCode;
+    private static async Task StopAfterFailedStartAsync(WebApplication app)
+    {
+        try
+        {
+            await app.StopAsync();
+        }
+#pragma warning disable CA1031 // The host has logged it; the failed start is what the exit code tells.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
     }
 
     private static void MapHostEndpoints(WebApplication app, HashSet<int> managementPorts)
@@ -687,6 +755,23 @@ public static class Program
     }
 
     /// <summary>
+    /// Logs <c>HST1107</c> when no database is configured: the node then uses the default one (spec HST §4, STO §8), which
+    /// must not go unnoticed when the settings were expected to name another.
+    /// </summary>
+    /// <param name="configuration">The configuration of the node.</param>
+    /// <param name="watchpointJsonPath">The <c>watchpoint.json</c> path.</param>
+    /// <param name="logger">The logger.</param>
+    public static void WarnDefaultDatabase(IConfiguration configuration, string watchpointJsonPath, Microsoft.Extensions.Logging.ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(logger);
+        if (!configuration.GetSection("Database:Databases").GetChildren().Any())
+        {
+            HostingLog.LogDefaultDatabase(logger, watchpointJsonPath);
+        }
+    }
+
+    /// <summary>
     /// Readiness response (spec HST §6.2): 200 when start-up passed <c>Edge</c>, the node is not draining and every
     /// <c>ready</c> check is healthy; else 503 with the reasons (<c>storage</c> check → <c>database</c>, start-up →
     /// <c>startup</c>, other checks by name).
@@ -747,7 +832,46 @@ public static class Program
 
         sectionObj["Id"] = id.ToString();
 
-        File.WriteAllText(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
+        ReplaceText(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
+    }
+
+    /// <summary>
+    /// Writes the whole file beside the old one, then puts it in its place in one step: a reader never sees an empty or
+    /// partial file (spec HST §4). The access rights stay, a link stays a link. Where the folder does not allow it (a single
+    /// mounted file, a folder that is read-only) the file is written in place.
+    /// </summary>
+    private static void ReplaceText(string path, string content)
+    {
+        var target = File.Exists(path) ? File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path : path;
+        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows() && File.Exists(target))
+            {
+                options.UnixCreateMode = File.GetUnixFileMode(target); // it can hold secrets
+            }
+
+            using (var stream = new FileStream(temp, options))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(content));
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(target))
+            {
+                File.Replace(temp, target, destinationBackupFileName: null);
+            }
+            else
+            {
+                File.Move(temp, target);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            File.Delete(temp);
+            File.WriteAllText(target, content);
+        }
     }
 
     private static bool IsPrivilegedProcess()

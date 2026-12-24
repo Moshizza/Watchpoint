@@ -737,7 +737,10 @@
     "servers": "الخوادم",
     "favourites": "المفضلة",
     "connection": "اتصال",
-    "noFavourites": "لا توجد مفضلات بعد"
+    "noFavourites": "لا توجد مفضلات بعد",
+    "journals": "السجلات",
+    "events": "الأحداث",
+    "commands": "الأوامر"
   },
   "deviceList": {
     "title": "الأجهزة",
@@ -1060,6 +1063,8 @@
     },
     "timeline": {
       "title": "التسلسل الزمني",
+      "behind": "قد يكون السجل غير مكتمل.",
+      "reload": "إعادة التحميل",
       "empty": "لا شيء بعد",
       "by": "بواسطة {name}",
       "kinds": {
@@ -1178,6 +1183,7 @@
       "none": "ليس لديك أي صلاحية إعداد."
     },
     "notYet": "هذا المحرر غير متاح بعد.",
+    "accessEnded": "انتهى حقك في الوصول إلى هذه الصفحة.",
     "forbidden": "غير مسموح لك بفتح هذه الصفحة.",
     "drafts": {
       "active": "المسودة النشطة",
@@ -2761,7 +2767,7 @@
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
-      "failedSignIns": "محاولات تسجيل الدخول الفاشلة",
+      "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
       "fileCategory": "الملفات: {category}",
       "fileIntegrity": "سلامة الملفات",
       "gateway": "بوابة الفيديو {name}",

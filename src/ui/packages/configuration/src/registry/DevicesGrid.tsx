@@ -1,7 +1,6 @@
-import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid } from '@watchpoint/ui';
+import { DataGrid, type DataGridColumn, type SortingState } from '@watchpoint/ui';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
@@ -84,7 +83,7 @@ export function DevicesTable(props: {
   );
   const tagNames = useMemo(() => new Map((tags ?? []).map((tag) => [tag.id, tag.key])), [tags]);
   const flag = (value: boolean): ReactNode => (value ? t('config.registry.filters.yes') : '');
-  const columns = useMemo<ColumnDef<DeviceRecord, unknown>[]>(
+  const columns = useMemo<DataGridColumn<DeviceRecord>[]>(
     () => [
       {
         id: 'select',

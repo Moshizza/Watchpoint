@@ -206,7 +206,9 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
 - The inform Response echoes the request's msgID, request id, contextEngineID and contextName
   (net-snmp puts its own engine id in contextEngineID and drops a reply that does not echo it).
 - Duplicate informs (retransmissions, same request id within 30 s) are acknowledged again but not
-  re-reported.
+  re-reported. At most 10,000 informs are remembered per connection; beyond that the oldest is forgotten (its retransmission
+  would be reported again), counted in the diagnostic `informsForgotten` and logged at most once a minute (5423). One whose
+  event the sink still holds is never forgotten.
 
 ### 6.4 Commands
 
@@ -253,8 +255,11 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
 | 5421 | Warning | Trap from unknown source {Source} |
 | 5422 | Warning | Traps from more than {Count} unknown sources: further ones are not logged for now |
+| 5423 | Warning | More than {Count} informs within the duplicate window: the oldest are forgotten |
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
+
+**Protocol trace** (INT §10): requests, responses, engine discovery, traps, informs and their responses, with peer, request id, datagram size and up to 256 characters of variable bindings. Never the datagram bytes (they carry the community); communities and v3 passwords are masked in what a peer echoes.
 
 ## 10. Tests
 
@@ -285,12 +290,15 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-023 | U | Lost datagram → sent again after the timeout; odd answers (empty, garbage, cut off, echo, other request id, version, engine, user or port, v1/v2c trap, random bytes) → timeout, and the client goes on working; dropped datagrams reported at most every 10 min |
 | SNMP-U-024 | U | Stopping ends although a refresh polled before the connection was up; refreshes during a poll share one more poll |
 | SNMP-U-025 | U | A poll that read before a command does not replace the value read back | Poll held right before it reports, SET and read-back run, poll goes on → the read-back value comes last (INT §6.1) |
+| SNMP-U-026 | U | Remembered informs are bounded by number, the oldest going first (T1.16h) |
 | SNMP-I-001 | I | net-snmp `snmpd` container: v2c and v3 authPriv polling of IF-MIB ports and HOST-RESOURCES |
 | SNMP-I-002 | I | `snmptrap` linkDown/linkUp → events on the right port devices |
 | SNMP-I-003 | I | Informs v2c/v3 acknowledged |
 | SNMP-I-004 | I | SET ifAdminStatus via command with verification (writable test agent) |
 | SNMP-I-005 | I | Import a vendor-style MIB file with dependencies; profile using it works |
 | SNMP-I-006 | I | Load: 1,000 agents × 50 OIDs at 60 s — no backlog (in-process test agents, benchmark) |
+| SNMP-U-027 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
+| SNMP-U-028 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
 | SNMP-C | C | Conformance suite with `TestAgent` as `IVendorSimulator` |
 
 ## 11. Tasks

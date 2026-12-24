@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Kernel.Ids;
@@ -11,13 +11,22 @@ namespace Watchpoint.Api.Internal.Live.Topics;
 /// The <c>jobs</c> topic (spec API §8.5): filter <c>{ "ids": [...] }</c>; the user's own jobs (an administrator sees every job);
 /// deltas on every progress or status change. Per-node sequence: no resume.
 /// </summary>
-internal sealed class JobsTopic(IJobRegistry registry) : ILiveTopic
+internal sealed class JobsTopic : ILiveTopic, IDisposable
 {
-    private readonly IJobRegistry _jobs = registry;
-
     public const int MaxIds = 200;
 
-    private long _sequence;
+    private readonly IJobRegistry _jobs;
+    private readonly LiveFeed<Guid> _feed;
+    private readonly IDisposable _observation;
+
+    public JobsTopic(IJobRegistry registry, ILogger<JobsTopic>? logger = null)
+    {
+        _jobs = registry;
+        _feed = new LiveFeed<Guid>(Name, logger);
+        _observation = registry.Observe(job => _feed.Publish(job.Id));
+    }
+
+    public void Dispose() => _observation.Dispose();
 
     public string Name => "jobs";
 
@@ -26,6 +35,8 @@ internal sealed class JobsTopic(IJobRegistry registry) : ILiveTopic
     public bool Coalescable => true;
 
     public int? MaxPerConnection => null;
+
+    public IReadOnlyList<Type> ItemTypes => [typeof(JobStatusDto)];
 
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
@@ -62,66 +73,39 @@ internal sealed class JobsTopic(IJobRegistry registry) : ILiveTopic
         return null;
     }
 
-    private sealed class Subscription(JobsTopic topic, ICurrentUser user, HashSet<Guid> initial, ILiveSink sink) : ILiveSubscription
+    /// <summary>
+    /// A change names the job, and its state is read when the delta is sent: the registry announces a change after leaving the
+    /// lock of the job, so the last announcement may hold an older state than the job.
+    /// </summary>
+    private sealed class Subscription(JobsTopic topic, ICurrentUser user, HashSet<Guid> initial, ILiveSink sink) : LiveSubscription<Guid>(topic._feed, sink)
     {
-        private readonly ConcurrentDictionary<Guid, byte> _ids = new(initial.Select(i => new KeyValuePair<Guid, byte>(i, 0)));
-        private IDisposable? _observation;
+        private HashSet<Guid> _ids = initial;
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
-        {
-            _observation = topic._jobs.Observe(OnChange);
-            var sequence = SendSnapshot();
-            return ValueTask.FromResult(new SubscribeOutcome(false, sequence));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
+        public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
             var ids = ParseIds(filter, out var error);
             if (error is not null)
             {
-                return ValueTask.FromResult<Result>(error);
+                return error;
             }
 
-            _ids.Clear();
-            foreach (var id in ids!)
+            await RestartAsync("filterInvalidated", () => _ids = ids!, ct).ConfigureAwait(false);
+            return Result.Success();
+        }
+
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<object>>([.. _ids.Select(topic._jobs.Find).OfType<JobInfo>().Where(Visible).Select(j => (object)ToDto(j))]);
+
+        protected override ValueTask DeliverAsync(long sequence, Guid change, CancellationToken ct)
+        {
+            if (_ids.Contains(change) && topic._jobs.Find(change) is { } job && Visible(job))
             {
-                _ids[id] = 0;
+                Sink.Delta(sequence, ToDto(job), job.Id.ToString("N"));
             }
 
-            sink.Resync("filterInvalidated");
-            SendSnapshot();
-            return ValueTask.FromResult(Result.Success());
-        }
-
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
             return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            _observation?.Dispose();
-            return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var sequence = Interlocked.Read(ref topic._sequence);
-            var items = _ids.Keys.Select(topic._jobs.Find).OfType<JobInfo>().Where(Visible).Select(j => (object)ToDto(j)).ToList();
-            sink.SendSnapshot(sequence, items);
-            return sequence;
         }
 
         private bool Visible(JobInfo job) => user.IsAdministrator || job.Owner == user.UserId;
-
-        private void OnChange(JobInfo job)
-        {
-            if (_ids.ContainsKey(job.Id) && Visible(job))
-            {
-                sink.Delta(Interlocked.Increment(ref topic._sequence), ToDto(job), job.Id.ToString("N"));
-            }
-        }
     }
 }

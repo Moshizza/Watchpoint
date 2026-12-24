@@ -227,6 +227,8 @@ and docs in en/fr/ar (key coverage test PING-U-020).
 Connector metrics: `checks` and `check_duration` both via `CountRequest("check.<kind>", success,
 duration)`, `targets_down` (gauge), `rounds_skipped` (gauge).
 
+**Protocol trace** (INT §10): each check and its result (target, size sent, time, status). HTTP: the URL without user information and query, never a header; with `contentMatch` up to 256 characters of the body, header values and the secret masked.
+
 ## 11. Tests
 
 | Id | Layer | Test |
@@ -255,6 +257,8 @@ duration)`, `targets_down` (gauge), `rounds_skipped` (gauge).
 | PING-I-002 | I | TCP against a listener started by the test and a closed port |
 | PING-I-003 | I | HTTP against Kestrel test server: status ranges, content match, self-signed with pin and custom CA |
 | PING-I-004 | I | 1,000 targets at 30 s interval with 64 concurrency: no skipped rounds, CPU < 5 % of a core (benchmark: real TCP checks to a loopback listener, virtual clock stepped across 3 rounds, process CPU time < 5 % of the simulated time) |
+| PING-U-030 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
+| PING-U-031 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
 | PING-C | C | Conformance suite INT-C-001…040 (applicable cases; no credentials, no commands except refresh) passes in-process and isolated. `IVendorSimulator` = `PingTargetSimulator`: TCP and HTTP listeners on loopback that can be stopped, slowed or made to fail; ICMP cases use 127.0.0.1 (up) and 192.0.2.1 (down). The isolated run waits for the isolated host (T4.01) |
 
 ## 12. Tasks

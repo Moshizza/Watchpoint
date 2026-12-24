@@ -57,6 +57,17 @@ public interface IPartitionSubscriber
     {
     }
 
+    /// <summary>
+    /// Called once when every partition recovered together is complete, after the last <see cref="OnRecoveryCompleted"/> and
+    /// before their workers start: at the start of the node (also when it owns no partition yet), and each time a cluster node
+    /// gains partitions (spec PIP §7.4). For what concerns the node and not one partition, such as a fresh snapshot of the open
+    /// live lists. Unlike the other members it does not belong to a partition: the workers of other partitions may be running.
+    /// </summary>
+    /// <param name="partitions">The partitions recovered together.</param>
+    void OnPartitionsRecovered(IReadOnlyCollection<int> partitions)
+    {
+    }
+
     /// <summary>Called every <c>Ingest:TickInterval</c> while the worker is not processing a batch.</summary>
     /// <param name="context">The partition context of this call.</param>
     void OnTick(PartitionContext context)
