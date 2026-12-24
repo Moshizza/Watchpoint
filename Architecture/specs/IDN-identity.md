@@ -998,18 +998,6 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-156 | U | The same for step-up, passkey step-up, session revocation and refresh (T1.10d) |
 | IDN-U-157 | U | A revoked, expired or unknown session of another node is refused (T1.10d) |
 | IDN-U-158 | U | A failed read lets nobody in and is not remembered (T1.10d) |
-| IDN-U-160 | U | Two nodes: a session created and revoked on one is known and refused on the other with its next read (T9.02f) |
-| IDN-U-161 | U | Reads that failed for hours: the first successful one brings the revocations made meanwhile |
-| IDN-U-162 | U | Node clocks hours behind the database, or moving: nothing is missed |
-| IDN-U-163 | U | `RevokeWhereAsync` reaches sessions just created on another node and knows their side |
-| IDN-U-164 | U | 60 s without a read: unconfirmed until the next read; logs 2751, 2752, 2753 once each |
-| IDN-U-165 | U | A single node reads once and is never unconfirmed |
-| IDN-U-166 | U | The reading loop picks up a revocation of another node by itself |
-| IDN-U-167 | U | Unconfirmed: marked reads (also with POST), anonymous reads and sign-out work; everything else, refresh included, is 503 with the banner header |
-| IDN-U-168 | U | Unconfirmed: open subscriptions go on until the token ends; new or changed ones only on the operation side |
-| IDN-U-169 | U | The endpoints and live topics of the operation side are exactly the listed ones |
-| IDN-U-170 | api-client | A refresh answered 503 or 500 keeps the session; a refusal ends it |
-| IDN-U-171 | U | A refresh on another node is refused before that node has read the revocation |
 
 ## 16. Tasks
 
@@ -1027,4 +1015,3 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.10d | §6.3 (a session of another node) | IDN-U-155…IDN-U-158 |
 | T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146…IDN-U-148 |
 | T3.02e | §4.1 | IDN-U-149…IDN-U-154, CFG-I-014, CFG-I-015 |
-| T9.02f | §6.2 (revocations of other nodes), §6.3 | IDN-U-160…IDN-U-171, IDN-I-003 |
