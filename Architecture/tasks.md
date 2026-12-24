@@ -137,6 +137,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-nashira` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-zaurak` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
+| `claude-caph` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -247,6 +248,7 @@ spec that must exist and pass.
 | T1.25d | Priority (fix) — E-003/E-004: values not shown as stale after a lost connection, device page empty after a restart (fails now and then in CI, on `main` too) | STA §4, §6.1, §6.5; API §8.4–§8.6; tests/e2e-scenarios §2 (E-003, E-004) | T1.25 | STA-U-057, API-U-061…API-U-063, UIC-U-063, UIO-U-097…UIO-U-099, E-003, E-004 | [#285](https://github.com/Moshizza/Watchpoint/issues/285) | claude-merak/T1.25d-stale-after-connection-loss | done |
 | T1.25e | Priority (fix) — live alarms and other topics can lose an update: `alarms`, `connections`, `hosts`, `jobs` and `system` take the sequence of a delta first and queue it afterwards, so a delta can be overtaken and ignored by the client (found by claude-merak in T1.25d, by reading). `alarms` also sends the "removed" deltas of a filter change under the current sequence. Number and queue in one step, as `LiveSequence` of the Commands module does (move it next to `ILiveTopic` to share it) | API §8.4, §8.5 | T1.25d | per topic: concurrent changes reach the client in sequence order | [#361](https://github.com/Moshizza/Watchpoint/issues/361) | claude-kochab/T1.25e-live-topics-order | done |
 | T1.25f | Priority (fix) — #379: the device list, context panel and alarm details do not mark values stale while the live connection is lost; #380: locations, servers, device links, device list and last events stay on screen after a refetch is refused. Also: alarm details re-read the alarm after every render | UIO §5, §6.1 | T1.25d | UIO-U-100…UIO-U-103 | [#379](https://github.com/Moshizza/Watchpoint/issues/379), [#380](https://github.com/Moshizza/Watchpoint/issues/380) | claude-gienah/T1.25f-stale-and-refused-data | done |
+| T1.25h | Priority (fix) — alarm details miss the last timeline entry: the history is written after the live state changes, and the details read it only once (E-010 fails now and then) | UIO §8, ALM §11 | T1.25f | UIO-U-104…UIO-U-106, E-010 | — | claude-caph/T1.25h-alarm-timeline | in progress |
 
 ### M2 — Act and react
 
