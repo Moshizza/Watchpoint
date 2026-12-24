@@ -118,7 +118,9 @@ ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template":
 decorator of EVT's `ISystemEventPublisher`: `maintenance.started/reminder/ended` go to the period's
 `NotifyGroup` (reminders also to the initiator); other kinds follow the rules of setting
 `Notifications:SystemEvents:Rules` (`kinds` with `*` suffix, `minSeverity`, `groups`, `contacts`,
-`channels`), deduplicated per kind and entity.
+`channels`), deduplicated per kind, related entity and subject: the values of the payload fields that the event
+declares as its subject (EVT §6 `SubjectFields`, e.g. item and metric of `health.error`; stored as a hash). Two disks
+in error are two notifications, the same disk twice in the window is one (T5.04c).
 
 ### 4.1 Subscriptions
 
@@ -457,6 +459,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-060 | Quota reached system event once per hour |
 | NOT-U-061…070 | Subscriptions API for self and for others, permission checks, filters UI contract (JSON schema), time-zone edge cases for quiet hours (DST), delayed delivery at end of quiet period |
 | NOT-U-071 | Quiet hours need a calendar that exists and report it, for subscriptions and user settings, without deleted accounts; the user is told when it is gone (T3.02f) |
+| NOT-U-075 | System events: once per kind and subject in the window; another item is notified; without a declared subject once per kind and entity (T5.04c) |
 | NOT-I-001 | SMTP to a MailHog-compatible test server (Mailpit container, MIT): alarm e-mail content, attachments, RTL |
 | NOT-I-002 | Webhook to a test receiver: signature verified, retries on 503 |
 | NOT-I-003 | Node restart with queued messages: delivered once after restart |
@@ -471,3 +474,4 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | T5.04 | §4–§8, §12–§14 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 |
 | T5.05 | §9–§11 | NOT-U-041…NOT-U-070 |
 | T3.02f | §4.2 (calendars of quiet hours) | NOT-U-071 |
+| T5.04c | §4 (deduplication of system events) | NOT-U-075, EVT-U-032 |

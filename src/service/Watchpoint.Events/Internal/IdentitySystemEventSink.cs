@@ -45,7 +45,10 @@ internal sealed class IdentitySystemEventSink(ISystemEventCatalogue catalogue, I
                 IdentitySystemEventSeverity.Warning => Severity.Warning,
                 _ => Severity.Normal,
             };
-            catalogue.Register(new SystemEventDefinition(e.Kind, severity, schema, $"events.{e.Kind}.title", [.. all.Intersect(_personalKeys, StringComparer.Ordinal)], DeviceBound: false));
+            catalogue.Register(new SystemEventDefinition(e.Kind, severity, schema, $"events.{e.Kind}.title", [.. all.Intersect(_personalKeys, StringComparer.Ordinal)], DeviceBound: false)
+            {
+                SubjectFields = catalogue.Find(e.Kind)?.SubjectFields ?? [],
+            });
         }
     }
 
