@@ -235,7 +235,7 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters);
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
-    long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms);
+    long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack);
 
 public interface IConnectionManager
 {
@@ -434,6 +434,25 @@ connector never delays the others:
   connection is owned here and the token equals `IWorkOwnership.ConnectionFence`; otherwise every command answers
   `Failed(ConnectionDown)` with message `cluster.fence.stale_token` and log 1870. A single node is never fenced.
 
+### 7.6 Changes made on other nodes (cluster, T9.02l)
+
+A connection is created, changed, enabled or deleted on the node that gets the request, and every node must follow: its lease
+can be on any of them, now or after a failover. The table `connections` is the only source; nothing goes over NATS.
+
+- **Every 2 s** each node compares the ids and versions of the rows with its own list and reads the rows that differ. So a read
+  covers all that was missed, however long the node could not read (log 1871, once per outage).
+- **Before it starts a connection it gained**, a node reads that row: a connection disabled or deleted elsewhere does not start,
+  a changed one starts with its current settings. Without an answer within 5 s it starts as this node knows it (log 1872),
+  because its devices are unsupervised until then; the list is then at most 2 s older than the outage. A lease lost during the
+  read wins.
+- **Before a change** (update, start, stop, delete, trace, configuration publish) the row is read too, so that the change
+  starts from the current version.
+- A running connector stops when its connection was disabled or deleted, and restarts when its settings, secrets, host mode or
+  host changed. Another change (name, location, import) applies without a restart. The declared connections follow (§7.5).
+- The node where the change was made and the owner record the transitions (`connection_events`, `connection.state`). A node that
+  only follows records nothing (log 1873), else each change would be there once per node.
+- Not covered: a restart by hand, discovery and diagnostics act on the node that gets the request.
+
 ## 8. Connector context implementation
 
 | Service | Implementation notes |
@@ -468,6 +487,13 @@ connector never delays the others:
 - It is **cleared** when a trace starts after the last one ended (prolonging a running trace keeps it), one hour after the
   trace ended (watchdog and every download), when the connection is deleted and when the node stops. Stopping a trace keeps
   it for the download.
+
+### 8.2 Source times that go back (T4.05j)
+
+The sink compares the source time of each property value with that of the value reported before it for the same property. An older
+one is counted (`ConnectionCounters.SourceTimesBack`, in the diagnostics of the connection) and logged with the
+property and both times (1899), at most once an hour per connection. The value is kept (INT §6.1). A count
+that grows means a connector that reports out of order, or a source whose clock jumps. Values without a source time are not compared.
 
 ## 9. Settings
 
@@ -605,6 +631,9 @@ Live stream topic `connections` (API §8): status changes.
 | 1863–1864 (T1.16) | Warning/Error | Flooding changed; watchdog check failed |
 | 1870 (T9.01) | Warning | Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current} |
 | 1880 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} rolled back: {Reason} |
+| 1871 (T9.02l) | Warning | What other nodes changed on {What} could not be read; trying again (§7.6, IHO §9; once per outage) |
+| 1872 (T9.02l) | Warning | Connection {ConnectionId} taken over as this node knows it: its stored settings could not be read (§7.6) |
+| 1873 (T9.02l) | Information | Connection {ConnectionId} {Action} on another node (§7.6) |
 | 1890 (T4.01c) | Information | Host {HostId} restarted by {Actor} (host registry, IHO §7) |
 | 1891 (T4.01c) | Information | Host {HostId} {Change} by {Actor} (enabled, disabled, renamed) |
 | 1892 (T4.01c) | Warning | Host registry: storing what host {HostId} reported failed |
@@ -614,6 +643,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1896 (T4.02) | Information | Remote host {HostId} deleted by {Actor}; {Count} certificate(s) revoked |
 | 1897 (T4.02) | Information | Remote host {HostId} certificate renewed, valid until {NotAfter} |
 | 1898 (T4.02) | Information | Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince} |
+| 1899 (T4.05j) | Warning | Connection {ConnectionId}: the source time of {Count} property values went back, last {Property} from {Previous} to {SourceTime}; the value that arrives last is kept |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`
@@ -712,6 +742,13 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-078 | U | Connection test returns the system's identity (T3.11) | Model and version given, serial null; a connector that reports none → `identity: null` |
 | IRT-U-079 | U | Discovery job progress and parents (T3.11) | 1 of 4 → 25 %; unknown total keeps the percentage; the end of the count is 99 %; `parentNativeId` in the result |
 | IRT-U-080 | U | Restarting reports the root server available again | Stop marks the root server Unknown; the next connect ingests Online for it |
+| IRT-U-085 | U | Two nodes: created on one, the other declares it and runs it after a takeover | Also when it is gained before the next read (T9.02l) |
+| IRT-U-086 | U | Two nodes: settings changed on one | The other takes over with them; running, it restarts with new settings, not for a new name |
+| IRT-U-087 | U | Two nodes: disabled or deleted on one | The other stops it, does not start it when gained, no longer declares it |
+| IRT-U-088 | U | A node that only follows a change records nothing | No `connection_events` row, no `connection.state` |
+| IRT-U-089 | U | A change on a node that has not seen the last ones | Starts from the current row; a deleted connection is not found |
+| IRT-U-090 | U | Database down | A known connection is taken over, log 1871 once; what was missed is read afterwards |
+| IRT-U-091 | U | Database hangs | The takeover waits 5 s at most; a lease lost meanwhile does not start |
 | IRT-U-081 | U | A flush for devices waits for their held reports only (T1.16f) | Completes when the device is imported and its reports are durable, or when the hold ends (unknown); other devices do not wait; the first rebuild keeps the wait of what it does not contain; closing the sink cancels it |
 | IRT-U-082 | U | A held report keeps its time and id (T1.16f) | Without a source time it gets the time of the report; one given an id by a host keeps it |
 | IRT-U-083 | U | Package folder watcher error (T0.25) | Error reported, folder watched again, a throwing subscriber does not leave the handler |
@@ -724,6 +761,7 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-I-006 | I | Secrets stored encrypted and readable by connector | |
 | IRT-I-007 | I | Restart node: connections restarted, cursors kept | Test connector: events numbered from its stored cursor, flushed before the cursor is saved → after a node restart, events 1…10 each once in the log |
 | IRT-I-008 | I | Connection store survives restart | |
+| IRT-I-015 | I | Rows changed by another node on PostgreSQL (T9.02l) | Disabled → stops; inserted → known and declared; deleted → gone |
 | IRT-I-009 | I | Command through channel reaches simulator | |
 | IRT-I-010 | I | Stop connection → devices stale | Stop through the API → `disabled`; root server health `unknown` in the log (STA marks the devices stale; the state API comes with T1.11/T1.19) |
 | IRT-I-011 | I | Inbound webhook end-to-end | Test connector registers a webhook authenticated by its secret → POST with the wrong header 401; with the secret header 204 → event in log (the simulator has no webhook mode) |
@@ -744,4 +782,5 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | T1.16b | §3 (gate, silence, inbound permission) | IRT-U-064…IRT-U-066 (with INT-U-041, MOD-U-036, MOD-U-037) |
 | T1.16d | §7.4, §8 dynamic device created after connect never loses its first report | IRT-U-070, IRT-I-013 |
 | T1.16e | §8.1, §10 protocol trace of a running connection and its download, declared diagnostic actions | IRT-U-071…IRT-U-075, IRT-I-014 (with SCM-U-041, SCM-U-042) |
+| T9.02l | §7.6 changes made on other nodes | IRT-U-085…IRT-U-091, IRT-I-015 |
 | T3.11 | §10 diagnostics, test identity, discovery progress | IRT-U-076…IRT-U-079 |

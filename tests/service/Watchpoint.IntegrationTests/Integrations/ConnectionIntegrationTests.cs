@@ -8,8 +8,10 @@ using Watchpoint.Host.Modules;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
@@ -254,6 +256,44 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             return kinds.Contains(RecordKinds.Event) && kinds.Contains(RecordKinds.Health);
         }, _wait, "the first event and health reports are logged", Ct);
         node.Connections.GetStatus(id).Counters.UnknownDevices.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IRT_I_015_Rows_changed_by_another_node_are_followed_on_PostgreSQL()
+    {
+        var ownership = new TestWorkOwnership();
+        for (var partition = 0; partition < Partitioning.PartitionCount; partition++)
+        {
+            ownership.Gain(partition, 1);
+        }
+
+        var options = new NodeOptions([], new Dictionary<string, string?>(), services => services.AddSingleton<IWorkOwnership>(ownership));
+        await using var node = await ConnectionNode.StartAsync(postgres, "i015", options, Ct);
+        await Diagnosed(node, async () =>
+        {
+            var id = (await node.Connections.CreateAsync(Relay(node, "Relay-Pa55word-2026"), Context, Ct)).Value;
+            ownership.Gain(id, 2);
+            await StateAsync(id, ConnectionState.Connected);
+
+            // Another node writes its rows directly: the first connection is disabled, a second one appears and is taken over.
+            var other = ConnectionId.New();
+            await SqlAsync("UPDATE wp_integrations.connections SET enabled = false, row_version = row_version + 1 WHERE id = @id", id);
+            await StateAsync(id, ConnectionState.Disabled);
+            await node.ScalarAsync<object>("""
+                INSERT INTO wp_integrations.connections SELECT (jsonb_populate_record(c, jsonb_build_object('id', @other, 'enabled', true, 'row_version', 1))).*
+                FROM wp_integrations.connections c WHERE id = @id
+                """, Ct, ("id", id.Value), ("other", other.Value));
+            await Eventually.UntilAsync(() => ownership.Declared.SequenceEqual([other]), _wait, "the new connection is declared", ct: Ct);
+            node.Connections.Get(other).Value.Settings.GetRawText().ShouldBe(node.Connections.Get(id).Value.Settings.GetRawText());
+
+            await SqlAsync("DELETE FROM wp_integrations.connections WHERE id = @id", id);
+            await Eventually.UntilAsync(() => !node.Connections.Get(id).IsSuccess, _wait, "the deleted connection is gone", ct: Ct);
+        });
+
+        Task SqlAsync(string sql, ConnectionId id) => node.ScalarAsync<object>(sql, Ct, ("id", id.Value));
+
+        Task StateAsync(ConnectionId id, ConnectionState state) =>
+            Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == state, _wait, state.ToString(), ct: Ct);
     }
 
     [Fact]

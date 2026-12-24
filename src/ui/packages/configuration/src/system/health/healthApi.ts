@@ -125,6 +125,8 @@ export interface ThresholdRule {
   warning?: number | null;
   error?: number | null;
   sustainSeconds: number;
+  /** The unit of the thresholds; null or absent for a count. */
+  unit?: string | null;
 }
 
 /** The site's overrides and the defaults they replace, with the version to save against. */
@@ -178,7 +180,7 @@ export function healthApi(api: ApiClient) {
   return {
     snapshot: () => get<HealthSnapshot>('/api/v1/health'),
     history: (item: string, from: string, to: string) =>
-      get<ItemHistory>(`/api/v1/health/items/${enc(item)}/history?from=${enc(from)}&to=${enc(to)}`),
+      get<ItemHistory>(`/api/v1/health/history?item=${enc(item)}&from=${enc(from)}&to=${enc(to)}`),
     events: (from: string, to: string) =>
       get<{ items: JournalEventDto[] }>(
         `/api/v1/events?from=${enc(from)}&to=${enc(to)}&category=system&kind=health.error,health.warning,health.recovered&limit=200`,

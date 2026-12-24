@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,8 +48,9 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
     private readonly ILoggerFactory _loggerFactory;
 
     public CommandsHarness(Action<CommandsOptions>? configure = null, ICommandAuthorizer? authorizer = null, bool dispatch = false,
-        IWorkOwnership? ownership = null)
+        IWorkOwnership? ownership = null, FakeSys? sys = null)
     {
+        Sys = sys ?? new FakeSys();
         configure?.Invoke(Options);
         _loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         Registry.Servers[Server] = new Server(Server, new TypeRef(TypeId.FromTrusted("generic.server"), new SemVersion(1, 0, 0)), Connection, null,
@@ -70,7 +72,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         Validator = new CommandValidator(Registry, Types, _shared.Value.Values, rights, StepUpGuard, Connections, Options);
         Groups = new GroupCommandCoordinator(Sys, _shared.Value.Records, Time, _loggerFactory.CreateLogger<GroupCommandCoordinator>());
         Service = new CommandService(Validator, Processor, Directory, Partitions, Codec, Registry, Types, _shared.Value.Values, rights, StepUpGuard, Time, Metrics,
-            Groups);
+            Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time));
         if (dispatch)
         {
             var services = new DispatchServices(Processor, Partitions, Codec, Channel, Connections, Registry, Types, Options, Time,
@@ -83,7 +85,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
     public FakeState State { get; } = new();
 
     /// <summary>The group records appended to <c>WP_SYS</c>.</summary>
-    public FakeSys Sys { get; } = new();
+    public FakeSys Sys { get; }
 
     public GroupCommandCoordinator Groups { get; }
 
@@ -372,10 +374,38 @@ internal sealed class FakeSys : ICommandSysRecords
 
         lock (_records)
         {
+            Appending?.Invoke(record);
             _records.Add(record);
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Runs just before a record is stored (another node that is faster).</summary>
+    public Action<LogEnvelope>? Appending { get; set; }
+
+    /// <summary>The log does not answer.</summary>
+    public bool Unavailable { get; set; }
+
+    public void Store(LogEnvelope record)
+    {
+        lock (_records)
+        {
+            _records.Add(record);
+        }
+    }
+
+    public async IAsyncEnumerable<LogFollowerBatch> ReadRequestedAsync(long fromSequence, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        if (Unavailable)
+        {
+            throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+        }
+
+        var all = Records;
+        yield return new LogFollowerBatch(
+            [.. all.Select((r, i) => new LogRecord(i + 1, r)).Skip(Math.Max(0, (int)fromSequence - 1)).Where(r => r.Envelope.Kind == CommandGroupRecordKinds.Requested)], all.Count);
     }
 }
 

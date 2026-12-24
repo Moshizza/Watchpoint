@@ -127,11 +127,23 @@ internal sealed class CommandProcessor
         GroupSink?.Prune(now - CommandsOptions.ReadCacheRetention);
     }
 
-    /// <summary>Loads the commands of a snapshot (recovery, before the replay).</summary>
+    /// <summary>Replaces the commands of a partition by the ones of a snapshot (recovery, before the replay).</summary>
     public void Restore(int partition, IEnumerable<Command> commands, DateTimeOffset now)
     {
         var store = _stores[partition];
-        foreach (var command in commands)
+        var restored = commands.ToList();
+        foreach (var held in store.Commands.ToList())
+        {
+            store.Remove(held.Id);
+            Verifier.Remove(partition, held.Id, held.Target);
+            if (!restored.Exists(c => c.Id == held.Id))
+            {
+                // Finished on another node: what this one knew of it is outdated.
+                _directory.Forget(held.Id);
+            }
+        }
+
+        foreach (var command in restored)
         {
             store.Put(command, command.VerifiedAt ?? command.CompletedAt ?? now);
             _directory.Publish(command);
