@@ -27,3 +27,5 @@
 *.wpkg    binary
 *.zip     binary
 *.woff2   binary
+
+Architecture/specs/*.md merge=union
