@@ -20,7 +20,10 @@ internal sealed class PdfValidator : IFileValidator
 
     private static readonly (string Name, string Check)[] _forbidden =
     [
-        ("JavaScript", "javascript"), ("JS", "javascript"), ("Launch", "launch"), ("XFA", "xfa"), ("Encrypt", "encrypted"),
+        // A script needs an action (/S /JavaScript or /Rendition; RichMediaExecute runs Flash code) or a 3D stream's
+        // OnInstantiate. Not /JS: three bytes turn up by chance in image data.
+        ("JavaScript", "javascript"), ("Rendition", "javascript"), ("RichMediaExecute", "javascript"), ("OnInstantiate", "javascript"),
+        ("Launch", "launch"), ("XFA", "xfa"), ("Encrypt", "encrypted"),
 
         // Encodings that could spell any of these out of sight.
         ("LZWDecode", "filter"), ("ASCII85Decode", "filter"), ("ASCIIHexDecode", "filter"), ("RunLengthDecode", "filter"), ("Crypt", "filter"),
@@ -147,7 +150,7 @@ internal sealed class PdfValidator : IFileValidator
     // Every name in the bytes, with its #xx escapes undone.
     private static string? FindForbidden(ReadOnlySpan<byte> bytes)
     {
-        Span<char> name = stackalloc char[16];
+        Span<char> name = stackalloc char[20];
         for (var at = bytes.IndexOf((byte)'/'); at >= 0; at = Next(bytes, at))
         {
             var length = ReadName(bytes[(at + 1)..], name, out _);

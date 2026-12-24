@@ -218,7 +218,8 @@ The sanitised SVG is what is stored (original discarded); metadata `sanitised=tr
 No PDF library: a strict check that refuses what it cannot read, so some legitimate PDFs are refused.
 
 - At most 64 MB (`size`), with `%%EOF` and `startxref` (`structure`).
-- Names `JavaScript`, `JS`, `Launch`, `XFA`, `Encrypt` (`#xx` escapes undone) anywhere in the file or in any stream that
+- Names `JavaScript`, `Rendition`, `RichMediaExecute`, `OnInstantiate` (every way to a script; not `JS`, which turns up by
+  chance in image data), `Launch`, `XFA`, `Encrypt` (`#xx` escapes undone) anywhere in the file or in any stream that
   inflates (`javascript`, `launch`, `xfa`, `encrypted`); so are the encodings `LZW`, `ASCII85`, `ASCIIHex`, `RunLength`,
   `Crypt` (`filter`).
 - `/Filter` is Flate, one image codec, or Flate then an image codec, never indirect; object streams take no `DecodeParms`

@@ -132,6 +132,75 @@ public sealed class ContentSafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task FIL_U_006_Both_hrefs_of_an_editor_become_one()
+    {
+        const string Ns = "xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
+
+        var both = await SanitiseAsync($"<svg {Ns}><g id=\"a\"/><g id=\"b\"/><use xlink:href=\"#b\" href=\"#a\"/></svg>");
+        var bad = await SanitiseAsync($"<svg {Ns}><g id=\"b\"/><use href=\"http://evil/x#a\" xlink:href=\"#b\"/></svg>");
+
+        both.ShouldContain("href=\"#a\"");
+        both.ShouldNotContain("#b\" href", Case.Sensitive);
+        System.Text.RegularExpressions.Regex.Count(both, "href=").ShouldBe(1);
+        bad.ShouldContain("href=\"#b\"");
+        bad.ShouldNotContain("evil");
+    }
+
+    [Theory]
+    [InlineData("<svg xml:space=\"keep\"><g xml:space=\"\"/></svg>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><svg/>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><svg/>")]
+    [InlineData("<?xml version=\"1.1\"?><svg/>")]
+    [InlineData("<svg><text>&#x1;</text></svg>")]
+    [InlineData("<svg><text>&#xD800;</text></svg>")]
+    [InlineData("<svg><text><![CDATA[a]]>]]&gt;</text><style><![CDATA[.a{}]]></style></svg>")]
+    [InlineData("<svg xmlns:a=\"urn:a\" xmlns:b=\"urn:a\" a:x=\"1\"><a:g/></svg>")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:s=\"http://www.w3.org/2000/svg\" s:id=\"x\" id=\"y\"/>")]
+    [InlineData("<s:svg xmlns:s=\"http://www.w3.org/2000/svg\"><s:rect s:width=\"1\" width=\"2\"/></s:svg>")]
+    [InlineData("<svg xml:id=\"1\" id=\"1\" xml:base=\"http://evil/\" xml:lang=\"??\"/>")]
+    [InlineData("<svg><use href=\"#\"/><use href=\"#missing\"/><image/></svg>")]
+    [InlineData("<svg xmlns=\"\" \u00e9=\"1\"><\u00e9l/></svg>")]
+    public async Task FIL_U_006_Odd_files_end_as_a_file_or_a_refusal(string svg)
+    {
+        using var h = new FilesHarness(max: 1_000_000);
+
+        var result = await h.Store.PutAsync(NewPng("a.svg") with { ContentType = "image/svg+xml" }, new MemoryStream(Encoding.UTF8.GetBytes(svg)), Ct);
+
+        if (!result.IsSuccess)
+        {
+            result.Error.Code.Value.ShouldBe(FileErrors.ContentInvalid);
+        }
+    }
+
+    [Theory]
+    [InlineData("<< /S /Rendition /OP 0 /JS (app.alert(1)) >>")]
+    [InlineData("<< /Subtype /U3D /OnInstantiate 3 0 R >>")]
+    [InlineData("<< /S /RichMediaExecute >>")]
+    public async Task FIL_U_007_Other_ways_to_a_script_are_refused(string dictionary)
+    {
+        (await RefusedAsync(Pdf(dictionary), "application/pdf")).ShouldBe("javascript");
+    }
+
+    [Fact]
+    public async Task FIL_U_007_Image_data_that_happens_to_spell_JS_is_accepted()
+    {
+        var random = new byte[4 * 1024 * 1024];
+        new Random(12).NextBytes(random);
+        for (var i = 1000; i < random.Length - 4; i += 100_000)
+        {
+            "/JS "u8.CopyTo(random.AsSpan(i));
+        }
+
+        var image = (byte[])[.. Encoding.Latin1.GetBytes($"<< /Subtype /Image /Filter /DCTDecode /Length {random.Length} >>\nstream\n"), .. random, .. "\nendstream"u8];
+        var compressed = Stream(Encoding.Latin1.GetString(random), flate: true, type: "/Subtype /Image");
+        using var h = new FilesHarness(max: 20_000_000);
+        h.Disk.Free = 100_000_000;
+
+        await h.PutAsync(Pdf("<< >>", image), PdfFile());
+        await h.PutAsync(Pdf("<< >>", compressed), PdfFile());
+    }
+
+    [Fact]
     public async Task FIL_U_007_A_plain_pdf_is_kept()
     {
         var info = await _h.PutAsync(Pdf("<< /Type /Catalog /Pages 2 0 R >>", Stream("BT (hello) Tj ET", flate: true)), PdfFile());

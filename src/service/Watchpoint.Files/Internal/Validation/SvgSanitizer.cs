@@ -52,7 +52,8 @@ internal sealed partial class SvgSanitizer : IFileValidator
 
     public async ValueTask<Result<ValidatedFile>> ValidateAsync(Stream content, NewFile file, CancellationToken ct)
     {
-        XDocument source;
+        var removed = 0;
+        var output = new MemoryStream();
         try
         {
             // First without building anything: a deeply nested or huge document must not reach the tree.
@@ -63,32 +64,31 @@ internal sealed partial class SvgSanitizer : IFileValidator
 
             content.Position = 0;
             using var reader = Reader(content);
-            source = await XDocument.LoadAsync(reader, LoadOptions.PreserveWhitespace, ct).ConfigureAwait(false);
+            var source = await XDocument.LoadAsync(reader, LoadOptions.PreserveWhitespace, ct).ConfigureAwait(false);
+            var root = source.Root!;
+            if (root.Name.LocalName != "svg" || (root.Name.Namespace != _svg && root.Name.Namespace != XNamespace.None))
+            {
+                return ContentRefused.By("root");
+            }
+
+            var clean = Copy(root, ref removed)!;
+            if (!Expands(clean))
+            {
+                return ContentRefused.By("expansion");
+            }
+
+            var settings = new XmlWriterSettings { Async = true, OmitXmlDeclaration = true, Encoding = new UTF8Encoding(false) };
+            var writer = XmlWriter.Create(output, settings);
+            await using (writer.ConfigureAwait(false))
+            {
+                await clean.WriteToAsync(writer, ct).ConfigureAwait(false);
+            }
         }
-        catch (XmlException)
+
+        // What the XML reader, tree and writer throw for input they cannot take: a refusal, never a failed request.
+        catch (Exception ex) when (ex is XmlException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             return ContentRefused.By("xml");
-        }
-
-        var root = source.Root!;
-        if (root.Name.LocalName != "svg" || (root.Name.Namespace != _svg && root.Name.Namespace != XNamespace.None))
-        {
-            return ContentRefused.By("root");
-        }
-
-        var removed = 0;
-        var clean = Copy(root, ref removed)!;
-        if (!Expands(clean))
-        {
-            return ContentRefused.By("expansion");
-        }
-
-        var output = new MemoryStream();
-        var settings = new XmlWriterSettings { Async = true, OmitXmlDeclaration = true, Encoding = new UTF8Encoding(false) };
-        var writer = XmlWriter.Create(output, settings);
-        await using (writer.ConfigureAwait(false))
-        {
-            await clean.WriteToAsync(writer, ct).ConfigureAwait(false);
         }
 
         output.Position = 0;
@@ -131,13 +131,22 @@ internal sealed partial class SvgSanitizer : IFileValidator
         var copy = new XElement(_svg + name);
         foreach (var attribute in element.Attributes().Where(a => !a.IsNamespaceDeclaration))
         {
-            if (Allowed(name, attribute) is { } kept)
+            if (Allowed(name, attribute) is not { } kept)
+            {
+                removed++;
+            }
+            else if (copy.Attribute(kept.Name) is not { } earlier)
             {
                 copy.Add(kept);
             }
             else
             {
+                // href and xlink:href both become href; the plain one wins, as in browsers.
                 removed++;
+                if (attribute.Name.Namespace == XNamespace.None)
+                {
+                    earlier.Value = kept.Value;
+                }
             }
         }
 
