@@ -1,4 +1,5 @@
 using Shouldly;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Log;
@@ -189,6 +190,78 @@ public sealed class ClusterFencingTests
         ownership.Lose(gained[0]);
         await harness.Router.OwnershipChangesApplied();
         subscriber.RecoveredTogether.Count.ShouldBe(count);
+    }
+
+    [Fact]
+    public async Task PIP_U_069_A_partition_gained_between_the_recovery_and_the_start_is_recovered_before_it_runs()
+    {
+        var ownership = new TestWorkOwnership();
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        var p = Partitioning.Of(harness.Door);
+        var q = (p + 1) % Partitioning.PartitionCount;
+        var doorQ = harness.AddDoor(2, q);
+        ownership.Gain(p, 7);
+        subscriber.Checkpoints[p] = 0;
+        subscriber.Checkpoints[q] = 0;
+        await harness.Router.RecoverAsync(Ct);
+        await AppendElsewhereAsync(harness, q, doorQ, 1);
+
+        ownership.Gain(q, 9);
+        await harness.Router.OwnershipChangesApplied();
+        await harness.StartAsync();
+        var accepted = await harness.IngestAsync(harness.PositionOf(doorQ, "closed"));
+        await harness.Router.OwnershipChangesApplied();
+
+        // First what the other node wrote, then what arrives here.
+        accepted.Accepted.ShouldBe(1);
+        await Eventually.UntilAsync(() => subscriber.Records.Count(r => r.Envelope.P == q) == 2, ct: Ct);
+        subscriber.Records.Where(r => r.Envelope.P == q).Select(r => r.Sequence).ShouldBeInOrder();
+        subscriber.Recovered.Count(r => r.Partition == q).ShouldBe(1);
+        subscriber.RecoveredTogether.Select(c => c.Partitions).ShouldBe([[p], [q]]);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "forced"))).Accepted.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PIP_U_070_A_partition_lost_between_the_recovery_and_the_start_runs_only_after_a_new_recovery()
+    {
+        var ownership = new TestWorkOwnership();
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        var p = Partitioning.Of(harness.Door);
+        var q = (p + 1) % Partitioning.PartitionCount;
+        var doorQ = harness.AddDoor(2, q);
+        ownership.Gain(p, 7);
+        ownership.Gain(q, 7);
+        subscriber.Checkpoints[p] = 0;
+        subscriber.Checkpoints[q] = 0;
+        await harness.Router.RecoverAsync(Ct);
+        var waiting = harness.IngestAsync(harness.PositionOf(doorQ, "forced"));
+
+        // p comes back after another node wrote to it, q does not.
+        ownership.Lose(p);
+        ownership.Lose(q);
+        await AppendElsewhereAsync(harness, p, harness.Door, 2);
+        ownership.Gain(p, 11);
+        await harness.Router.OwnershipChangesApplied();
+        await harness.StartAsync();
+        await harness.Router.OwnershipChangesApplied();
+
+        subscriber.Records.Count(r => r.Envelope.P == p).ShouldBe(2);
+        subscriber.Recovered.Count(r => r.Partition == p).ShouldBe(2);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
+
+        // What waited for q is answered, not kept for ever.
+        (await waiting.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Accepted.ShouldBe(0);
+        subscriber.Recovered.Count(r => r.Partition == q).ShouldBe(1);
+    }
+
+    private static async Task AppendElsewhereAsync(IngestHarness harness, int partition, DeviceId device, int count)
+    {
+        var otherNode = new TestWorkOwnership();
+        otherNode.Gain(partition, 8);
+        using var other = harness.Log.OtherWriter(otherNode);
+        await other.AppendAsync([.. Enumerable.Range(1, count).Select(i => harness.Log.Envelope(i, device))], Ct);
     }
 
     [Fact]

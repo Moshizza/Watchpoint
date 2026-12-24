@@ -659,6 +659,9 @@ not done.
    snapshot of the open live lists, not 64); workers start consuming new input. In a cluster the same steps run for the
    partitions a node gains, while its other partitions work. At the start of a node the call also comes when it owns no
    partition: the modules restored their stored snapshots. It does not come for a recovery that failed.
+6. In a cluster the partitions of the node can change between `RecoverAsync` and `StartAsync`. `StartAsync` starts only
+   the partitions that were recovered and stayed here since. One gained in between, or lost and gained back, is recovered
+   first (another node may have written to it), as in step 5; for one that is lost, the observations that wait are rejected.
 
 During the replay `PartitionContext.IsRecovering` is true:
 
@@ -930,6 +933,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
 | PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
+| PIP-U-069 | U | Partition gained between recovery and start (T9.02i) | Another node wrote to it → its records are replayed, once, before the first new observation is processed |
+| PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -968,3 +973,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.25g | §7.3, §7.4 (`OnPartitionsRecovered`) | PIP-U-068 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
+| T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |
