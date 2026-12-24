@@ -259,6 +259,11 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
   {title}", state, "/alarms/{id}")`; a visible tab opens the details.
 - **Autoplay.** On web, nothing plays until the first `pointerdown`/`keydown`; the banner button also unlocks.
+- **Controls (T2.13b).** While the sounds play, "Mute 5 min" is in the top bar (icon only on a narrow window). While
+  they are muted or blocked, a warning strip across the window, under the top bar, holds the state and its buttons: it
+  is in the layout, so it covers nothing, and outside the scrolling content, so it cannot leave the screen (also on the
+  configuration side). A panel window has no top bar: the strip holds all of them. Extension slot:
+  `OperationExtension.banner`.
 - **Sound leader.** When the platform provides `soundLeadership` (desktop: the shell's main process, most recently
   focused visible window, DSK §9.1), it decides. Otherwise windows elect over
   `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`): `hello`/`alive` messages carry the
@@ -462,6 +467,8 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-104 | History behind a live change → details read again until the entry is there, then stop (T1.25h) |
 | UIO-U-105 | History still behind at the bound → said so, *Reload* reads again; nothing asked once closed (T1.25h) |
 | UIO-U-106 | Own comment missing from the history → read again until it is there (T1.25h) |
+| UIO-U-107 | "Mute 5 min" in the top bar; muted or blocked sounds → a strip outside the scrolling content (T2.13b) |
+| UIO-U-108 | Sound controls in a panel window; axe on the top bar and the strip (T2.13b) |
 
 ## 13. Tasks
 
@@ -473,3 +480,4 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | T1.25 | §6 (measurement unit) | UIO-U-096 |
 | T1.25d | §6.1 (data kept when a refetch fails, repeat on reconnect) | UIO-U-097…UIO-U-099 |
 | T1.25h | §8 (timeline follows the history) | UIO-U-104…UIO-U-106 |
+| T2.13b | §9.1 (sound controls in the shell) | UIO-U-107, UIO-U-108 |

@@ -4,6 +4,8 @@ import { cn } from '../utils.ts';
 
 export interface AppShellProps {
   header?: ReactNode;
+  /** Strips under the header, across the whole width; they take space only while they show something. */
+  banner?: ReactNode;
   navigator?: ReactNode;
   children: ReactNode;
   contextPanel?: ReactNode;
@@ -11,7 +13,7 @@ export interface AppShellProps {
   className?: string;
 }
 
-export function AppShell({ header, navigator, children, contextPanel, bottomPanel, className }: AppShellProps) {
+export function AppShell({ header, banner, navigator, children, contextPanel, bottomPanel, className }: AppShellProps) {
   const { dir } = useCulture();
   const t = useT('app');
 
@@ -29,6 +31,8 @@ export function AppShell({ header, navigator, children, contextPanel, bottomPane
           {header}
         </header>
       )}
+
+      {banner}
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {navigator && (

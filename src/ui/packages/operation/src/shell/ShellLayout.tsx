@@ -40,6 +40,13 @@ function Header() {
   );
 }
 
+function ExtensionBanners() {
+  const { extensions } = useOperation();
+  return extensions.map((extension) =>
+    extension.banner === undefined ? null : <Fragment key={extension.id}>{extension.banner}</Fragment>,
+  );
+}
+
 function Banner() {
   const { status, lastUpdateAt } = useLiveStatus();
   return (
@@ -76,6 +83,7 @@ function ExternalNavigation() {
 function PanelFrame() {
   return (
     <div className="flex h-screen flex-col bg-wp-surface text-wp-text" data-testid="panel-frame">
+      <ExtensionBanners />
       <Banner />
       <div className="min-h-0 flex-1 overflow-auto">
         <TabView />
@@ -104,6 +112,7 @@ function SideFrame() {
       header={<Header />}
       navigator={navigator ?? <Navigator />}
       contextPanel={<ContextPanel />}
+      banner={<ExtensionBanners />}
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
       <Banner />
