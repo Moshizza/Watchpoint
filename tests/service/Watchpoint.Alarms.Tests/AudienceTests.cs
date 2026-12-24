@@ -1,9 +1,13 @@
-using Watchpoint.History.Contracts;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Audience;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts;
+using Watchpoint.History.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Xunit;
 
@@ -69,6 +73,43 @@ public sealed class AudienceTests : AlarmRig
     }
 
     [Fact]
+    public void ALM_U_187_The_workstation_of_a_reader_is_the_one_of_the_session()
+    {
+        var other = WorkstationId.New().Value;
+        var filter = JsonDocument.Parse($$"""{"workstation":"{{other}}"}""").RootElement;
+        var http = new DefaultHttpContext();
+        http.Request.Headers["X-Workstation"] = other.ToString();
+
+        foreach (var (session, expected) in new (string?, WorkstationId?)[] { (_desk.Value.ToString(), _desk), (null, null), ("not an id", null) })
+        {
+            var user = new Reader(session);
+            AlarmsTopic.Parse(filter, user).Value.Workstation.ShouldBe(expected);
+            AlarmEndpoints.Bind(http, user).Value.Workstation.ShouldBe(expected);
+        }
+    }
+
+    private sealed class Reader(string? workstation) : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public UserId UserId { get; } = UserId.New();
+
+        public SessionId SessionId { get; } = SessionId.New();
+
+        public ClientKind ClientKind => ClientKind.Desktop;
+
+        public string? WorkstationId => workstation;
+
+        public bool IsAdministrator => false;
+
+        public string Language => "en";
+
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
+    }
+
+    [Fact]
     public void ALM_U_095_An_alarm_with_a_workstation_audience_is_visible_on_that_workstation()
     {
         var alarm = Raise(Load(), Ids.D1) with { Audience = new AlarmAudience([_guards], [_desk]) };
@@ -128,7 +169,7 @@ public sealed class AudienceTests : AlarmRig
     }
 
     [Fact]
-    public void ALM_U_187_The_history_of_alarms_is_searched_within_what_the_viewer_may_see()
+    public void ALM_U_189_The_history_of_alarms_is_searched_within_what_the_viewer_may_see()
     {
         AlarmRule Rule(AlarmAudience audience) => Load() with { Id = AlarmRuleId.New(), Audience = audience };
         var open = Rule(AlarmAudience.Everyone);

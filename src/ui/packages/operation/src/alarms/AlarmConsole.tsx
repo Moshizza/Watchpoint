@@ -173,7 +173,7 @@ function Filters(props: { value: AlarmFilters; onApply(filters: AlarmFilters): v
           <option value="">{t('alarms.filters.anyCategory')}</option>
           {['device', 'health', 'system', 'operator'].map((c) => (
             <option key={c} value={c}>
-              {t(`eventJournal.categories.${c}`)}
+              {t(`eventJournal.category.${c}`)}
             </option>
           ))}
         </select>

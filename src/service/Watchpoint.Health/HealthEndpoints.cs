@@ -32,9 +32,10 @@ public static class HealthEndpoints
         endpoints.MapGet("/api/v1/health", ([FromServices] HealthService service) => ApiResults.Ok(service.Snapshot()))
             .WithTags("Health").RequirePermission(HealthPermissions.View).WithName("Health_Get").WithSummary("Current cluster snapshot");
 
-        api.MapGet("/items/{id}/history", async (string id, DateTimeOffset? from, DateTimeOffset? to, HttpContext http, [FromServices] HealthService service) =>
-            HttpResults.From(await service.HistoryAsync(id, from, to, http.RequestAborted).ConfigureAwait(false),
-                rows => ApiResults.Ok(new { item = id, bucketMinutes = (int)HealthHistory.Bucket.TotalMinutes, points = rows.Select(HistoryPointDto.Of) })))
+        // The item id is a query parameter: ids hold paths and names with "/", which a route segment cannot carry.
+        api.MapGet("/history", async (string item, DateTimeOffset? from, DateTimeOffset? to, HttpContext http, [FromServices] HealthService service) =>
+            HttpResults.From(await service.HistoryAsync(item, from, to, http.RequestAborted).ConfigureAwait(false),
+                rows => ApiResults.Ok(new { item, bucketMinutes = (int)HealthHistory.Bucket.TotalMinutes, points = rows.Select(HistoryPointDto.Of) })))
             .RequirePermission(HealthPermissions.View).WithName("Health_ItemHistory").WithSummary("Five-minute series of an item");
 
         api.MapGet("/recommendations", ([FromServices] HealthService service) => ApiResults.Ok(new { items = service.Recommendations }))
@@ -112,10 +113,12 @@ public static class HealthEndpoints
     /// <param name="Warning">The warning threshold.</param>
     /// <param name="Error">The error threshold.</param>
     /// <param name="SustainSeconds">How long a breach lasts before it counts (0: immediate).</param>
-    internal sealed record ThresholdDto(string Metric, string Direction, decimal? Warning, decimal? Error, int SustainSeconds)
+    /// <param name="Unit">The unit of the thresholds, null for a count; only answered, ignored when written.</param>
+    internal sealed record ThresholdDto(string Metric, string Direction, decimal? Warning, decimal? Error, int SustainSeconds, string? Unit = null)
     {
         internal static ThresholdDto Of(ThresholdRule rule) =>
-            new(rule.Metric, rule.Direction == ThresholdDirection.Above ? "above" : "below", rule.Warning, rule.Error, (int)rule.Sustain.TotalSeconds);
+            new(rule.Metric, rule.Direction == ThresholdDirection.Above ? "above" : "below", rule.Warning, rule.Error, (int)rule.Sustain.TotalSeconds,
+                DefaultThresholds.Units.GetValueOrDefault(rule.Metric));
     }
 
     /// <summary>The thresholds document: the site's overrides and the defaults they replace.</summary>
