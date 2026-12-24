@@ -36,6 +36,24 @@ describe('object editor', () => {
     expect(paths(quick).some((path) => path.includes('/objects/'))).toBe(false);
   });
 
+  it('UIF-U-133 nothing can be typed or saved before the document is loaded', async () => {
+    let answer: (document: unknown) => void = () => undefined;
+    const document = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: { 'GET /api/v1/locations/{id}': () => document },
+    });
+    const group = (await editor()).querySelector('fieldset');
+    expect(group?.disabled).toBe(true);
+    expect((save() as HTMLButtonElement).disabled).toBe(true);
+
+    answer({ content: { name: 'Lobby', kind: 'room' }, version: 3 });
+    await nameInput();
+    expect(group?.disabled).toBe(false);
+  });
+
   it('UIF-U-007 saving with a draft puts the entry; its problems show inline', async () => {
     const user = userEvent.setup();
     const puts: { body: unknown; ifMatch: string | null }[] = [];
@@ -278,7 +296,7 @@ describe('object editor', () => {
     expect(within(details).getByLabelText('Capacity')).toBeTruthy();
   });
 
-  it('UIF-U-023 client validation (Ajv) messages are translated', async () => {
+  it('UIF-U-023 client validation messages are translated', async () => {
     const user = userEvent.setup();
     for (const culture of ['en', 'fr'] as const) {
       const h = await renderConfig({ initialEntries: ['/config/locations/l1'], culture });

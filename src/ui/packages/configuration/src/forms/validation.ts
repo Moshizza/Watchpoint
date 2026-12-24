@@ -1,4 +1,3 @@
-import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import type { Problem } from '../shared/configApi.ts';
 import type { ObjectSchema } from '../shared/objectTypes.ts';
 
@@ -9,39 +8,107 @@ export interface ClientProblem {
   args: Record<string, unknown>;
 }
 
-const ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
-const compiled = new WeakMap<ObjectSchema, ValidateFunction>();
+/** The keywords of the schemas of our documents and of the settings of packages (SCM §4); other keywords are left to the server. */
+interface Rules {
+  type?: string | string[];
+  enum?: unknown[];
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minItems?: number;
+  maxItems?: number;
+  items?: Rules;
+  required?: string[];
+  properties?: Record<string, Rules>;
+}
 
-const keywords = new Set(['required', 'type', 'minimum', 'maximum', 'minLength', 'maxLength', 'enum', 'pattern']);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function pathOf(error: ErrorObject): string {
-  if (error.keyword === 'required') {
-    return `${error.instancePath}/${String((error.params as { missingProperty: string }).missingProperty)}`;
+const hasType = (value: unknown, type: string): boolean => {
+  switch (type) {
+    case 'object':
+      return isRecord(value);
+    case 'array':
+      return Array.isArray(value);
+    case 'null':
+      return value === null;
+    case 'integer':
+      return Number.isInteger(value);
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value);
+    default:
+      return typeof value === type;
   }
-  return error.instancePath;
+};
+
+const token = (name: string) => name.replaceAll('~', '~0').replaceAll('/', '~1');
+
+function* problemsOf(rules: Rules, value: unknown, path: string): Generator<ClientProblem> {
+  const problem = (keyword: string, args: Record<string, unknown> = {}, at = path): ClientProblem => ({
+    path: at,
+    key: `config.validation.${keyword}`,
+    args,
+  });
+  const types = rules.type === undefined ? [] : [rules.type].flat();
+  if (types.length > 0 && !types.some((type) => hasType(value, type))) {
+    yield problem('type', { type: types.join(', ') });
+    return;
+  }
+  if (rules.enum?.some((allowed) => JSON.stringify(allowed) === JSON.stringify(value)) === false) {
+    yield problem('enum');
+  }
+  if (typeof value === 'number') {
+    if (rules.minimum !== undefined && value < rules.minimum) {
+      yield problem('minimum', { limit: rules.minimum });
+    }
+    if (rules.maximum !== undefined && value > rules.maximum) {
+      yield problem('maximum', { limit: rules.maximum });
+    }
+  } else if (typeof value === 'string') {
+    // Characters as people count them, not UTF-16 units.
+    const length = [...value].length;
+    if (rules.minLength !== undefined && length < rules.minLength) {
+      yield problem('minLength', { limit: rules.minLength });
+    }
+    if (rules.maxLength !== undefined && length > rules.maxLength) {
+      yield problem('maxLength', { limit: rules.maxLength });
+    }
+    if (rules.pattern !== undefined && !new RegExp(rules.pattern, 'u').test(value)) {
+      yield problem('pattern');
+    }
+  } else if (Array.isArray(value)) {
+    if (value.length < (rules.minItems ?? 0) || value.length > (rules.maxItems ?? Infinity)) {
+      yield problem('invalid');
+    }
+    if (rules.items !== undefined) {
+      for (const [index, item] of value.entries()) {
+        yield* problemsOf(rules.items, item, `${path}/${index}`);
+      }
+    }
+  } else if (isRecord(value)) {
+    for (const name of rules.required ?? []) {
+      if (value[name] === undefined) {
+        yield problem('required', {}, `${path}/${token(name)}`);
+      }
+    }
+    for (const [name, child] of Object.entries(rules.properties ?? {})) {
+      if (value[name] !== undefined) {
+        yield* problemsOf(child, value[name], `${path}/${token(name)}`);
+      }
+    }
+  }
 }
 
 /**
- * Validates a document with Ajv against the type's JSON Schema (UIF §6): immediate feedback in the form, translated
- * through `config.validation.<keyword>`; the server's problems stay the authority.
+ * Validates a document against the type's JSON Schema (UIF §6): immediate feedback in the form, translated through
+ * `config.validation.<keyword>`; the server's problems stay the authority. The schema is interpreted, not compiled: the
+ * page's Content-Security-Policy allows no generated code (`script-src 'self'`, DSK §8), which rules out Ajv.
  */
 export function validateClient(schema: ObjectSchema | undefined, value: Record<string, unknown>): ClientProblem[] {
-  if (schema === undefined) {
-    return [];
-  }
-  let validate = compiled.get(schema);
-  if (validate === undefined) {
-    validate = ajv.compile(schema);
-    compiled.set(schema, validate);
-  }
-  if (validate(value)) {
-    return [];
-  }
-  return (validate.errors ?? []).map((error) => ({
-    path: pathOf(error),
-    key: `config.validation.${keywords.has(error.keyword) ? error.keyword : 'invalid'}`,
-    args: { ...(error.params as Record<string, unknown>) },
-  }));
+  return schema === undefined ? [] : [...problemsOf(schema as Rules, value, '')];
 }
 
 /**
