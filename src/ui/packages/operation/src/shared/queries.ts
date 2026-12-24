@@ -1,4 +1,10 @@
-import { useInfiniteQuery, useQueries, type InfiniteData, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQueries,
+  useQueryClient,
+  type InfiniteData,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type { ApiClient, ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
@@ -130,25 +136,81 @@ export function useDevice(id: string) {
   );
 }
 
+/** The most ids one `GET /devices?id=` takes (REG §11). */
+const MAX_DEVICE_IDS = 100;
+
+/** One device read waiting for its block; `null` when the caller cannot read the device. */
+interface DeviceRead {
+  promise: Promise<DeviceRow | null>;
+  resolve(device: DeviceRow | null): void;
+  reject(error: unknown): void;
+}
+
+function deviceRead(): DeviceRead {
+  let resolve!: DeviceRead['resolve'];
+  let reject!: DeviceRead['reject'];
+  const promise = new Promise<DeviceRow | null>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Device reads of one tick, gathered into blocks. Per client, so two sites never share a block. */
+const waiting = new WeakMap<ApiClient, Map<string, DeviceRead>>();
+
+function readDevice(api: ApiClient, id: string): Promise<DeviceRow | null> {
+  let batch = waiting.get(api);
+  if (batch === undefined) {
+    const gathered = new Map<string, DeviceRead>();
+    waiting.set(api, (batch = gathered));
+    queueMicrotask(() => {
+      waiting.delete(api);
+      const entries = [...gathered];
+      for (let start = 0; start < entries.length; start += MAX_DEVICE_IDS) {
+        void readBlock(api, entries.slice(start, start + MAX_DEVICE_IDS));
+      }
+    });
+  }
+  const pending = batch.get(id) ?? deviceRead();
+  batch.set(id, pending);
+  return pending.promise;
+}
+
+async function readBlock(api: ApiClient, block: [string, DeviceRead][]) {
+  try {
+    const get = api.GET as unknown as (p: string, init: unknown) => Promise<{ data: unknown }>;
+    const query = { id: block.map(([id]) => id), limit: MAX_DEVICE_IDS };
+    const page = (await get('/api/v1/devices', { params: { query } })).data as Page<DeviceRow>;
+    const found = new Map(page.items.map((device) => [device.id, device]));
+    for (const [id, pending] of block) {
+      pending.resolve(found.get(id) ?? null);
+    }
+  } catch (error) {
+    for (const [, pending] of block) {
+      pending.reject(error);
+    }
+  }
+}
+
 /**
- * Display names of the devices with these ids, one `GET /devices/{id}` each (shared with {@link useDevice}); undefined
- * while loading and for a device the caller cannot read.
+ * Display names of the devices with these ids; undefined while loading and for a device the caller cannot read. Read in
+ * blocks, only for ids not in the query cache yet (also not as a device page's own read).
  */
 export function useDeviceNames(ids: readonly string[]): (id: string) => string | undefined {
   const api = useApiClient();
+  const client = useQueryClient();
   const { culture } = useCulture();
   const combine = useCallback(
-    (results: UseQueryResult<DeviceDetail>[]) =>
-      new Map(results.flatMap(({ data }) => (data === undefined ? [] : [[data.id, data] as const]))),
+    (results: UseQueryResult<DeviceRow | null>[]) =>
+      new Map(results.flatMap(({ data }) => (data ? [[data.id, data] as const] : []))),
     [],
   );
   const devices = useQueries({
     queries: [...new Set(ids)].sort().map((id) => ({
-      queryKey: ['/api/v1/devices/{id}', { path: { id } }],
-      queryFn: async () => {
-        const get = api.GET as unknown as (p: string, init: unknown) => Promise<{ data: unknown }>;
-        return (await get('/api/v1/devices/{id}', { params: { path: { id } } })).data as DeviceDetail;
-      },
+      queryKey: ['deviceName', id],
+      queryFn: () => readDevice(api, id),
+      initialData: () => client.getQueryData<DeviceRow>(['/api/v1/devices/{id}', { path: { id } }]),
       retry: false,
       staleTime: 300_000,
     })),

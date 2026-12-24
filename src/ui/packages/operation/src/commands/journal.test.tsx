@@ -6,7 +6,7 @@ import { commonBatchableCommands } from './hooks.ts';
 import type { CommandGroupItem, CommandState } from './model.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { device } from '../test-support/fixtures.ts';
-import { available, commandItem, fakeServer, json, problem, renderOperation } from './test-utils.tsx';
+import { available, commandItem, fakeServer, json, renderOperation } from './test-utils.tsx';
 
 afterEach(cleanup);
 
@@ -173,9 +173,7 @@ describe('command journal', () => {
 
   it('UIO-U-110 command journal shows devices by name', async () => {
     const server = fakeServer();
-    server.on('GET /api/v1/devices/:id', ({ path }) =>
-      path.endsWith('/dev-1') ? json(device('dev-1', 'Door 1')) : problem(404, 'common.not_found'),
-    );
+    server.on('GET /api/v1/devices', () => json({ items: [device('dev-1', 'Door 1')], nextCursor: null }));
     const view = await renderOperation(<CommandJournal canViewAll={false} />, { server });
     act(() =>
       view.live.emitSnapshot(
@@ -189,6 +187,26 @@ describe('command journal', () => {
     expect(screen.getByText('dev-gone')).toBeTruthy();
     fireEvent.change(screen.getByTestId('journal-filter-text'), { target: { value: 'door 1' } });
     expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
+  });
+
+  it('UIO-U-111 device names are read in blocks, only for devices not known yet', async () => {
+    const server = fakeServer();
+    server.on('GET /api/v1/devices', ({ url }) =>
+      json({ items: url.searchParams.getAll('id').map((id) => device(id, `Name of ${id}`)), nextCursor: null }),
+    );
+    const view = await renderOperation(<CommandJournal canViewAll={false} />, { server });
+    const commands = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) =>
+        commandItem({ id: `c${String(from + i)}`, deviceId: `dev-${String(from + i)}` }),
+      );
+    act(() => view.live.emitSnapshot('commands', commands(0, 250), 1));
+    await waitFor(() => expect(screen.getByText('Name of dev-249')).toBeTruthy());
+    const asked = () => server.calls('GET', '/api/v1/devices').map((r) => r.url.searchParams.getAll('id').length);
+    expect(asked()).toEqual([100, 100, 50]);
+
+    act(() => view.live.emitDelta('commands', commandItem({ id: 'new', deviceId: 'dev-250' }), 2));
+    await waitFor(() => expect(screen.getByText('Name of dev-250')).toBeTruthy());
+    expect(asked()).toEqual([100, 100, 50, 1]);
   });
 
   it('UIO-U-085 command journal all commands with permission', async () => {
