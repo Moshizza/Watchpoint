@@ -216,6 +216,10 @@ public sealed class ConnectionRuntimeTests
         for (var i = 0; i < expected.Length; i++)
         {
             var faultedAt = (await h.WaitForAsync(id, ConnectionState.Faulted, i + 1)).Since;
+
+            // Faulted is published before the instance is torn down, and StopTimeout runs on the same clock: a jump of
+            // the clock during the teardown would abandon the instance (IRT §7.3).
+            await Eventually.UntilAsync(() => h.Host.Released == i + 1, because: $"crashed instance {i + 1} is torn down", ct: Ct);
             h.Clock.AdvanceTo(faultedAt + expected[i] - TimeSpan.FromTicks(1));
             h.Host.Created.Count.ShouldBe(i + 1, $"restart {i + 1} not before {expected[i]}");
             h.Clock.Advance(TimeSpan.FromTicks(1));
@@ -225,6 +229,31 @@ public sealed class ConnectionRuntimeTests
         h.Manager.GetStatus(id).RestartCount.ShouldBe(expected.Length);
         h.Host.Created.Take(expected.Length).ShouldAllBe(c => c.Disposed, "every crashed instance is disposed");
         h.Logs.WithEventId(1850).Count().ShouldBeGreaterThanOrEqualTo(expected.Length);
+    }
+
+    [Fact]
+    public async Task IRT_U_096_A_restart_waits_until_the_crashed_instance_is_disposed()
+    {
+        await using var h = new ConnectionHarness();
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Host.Configure = c =>
+        {
+            c.OnStart = (_, _) => throw new InvalidOperationException("connector crash");
+            c.OnStop = (_, _) => new ValueTask(stopped.Task);
+        };
+        var id = await h.StartedAsync(ConnectionState.Faulted);
+        var first = h.Host.Created.Single();
+
+        // The back-off (1 s) is over while the crashed instance is still stopping.
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await Eventually.UntilAsync(() => h.Manager.GetStatus(id).RestartCount == 1, because: "the restart is due", ct: Ct);
+        await h.Manager.Runtime(id)!.RecordedAsync();
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Faulted, "no new instance beside the old one");
+        h.Host.Created.Count.ShouldBe(1);
+
+        stopped.SetResult();
+        await h.WaitForAsync(id, ConnectionState.Starting, occurrence: 2);
+        first.Disposed.ShouldBeTrue("disposed before the next start");
     }
 
     [Fact]
