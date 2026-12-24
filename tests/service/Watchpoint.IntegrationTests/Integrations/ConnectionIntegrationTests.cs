@@ -63,9 +63,13 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         var ids = devices.Select(d => d.Id).ToHashSet();
         await PollAsync(async () => (await node.ReadLogAsync(Ct)).Any(r => r.Envelope.Kind == RecordKinds.Property && r.Envelope.Dev is { } d && ids.Contains(d)),
             _wait, "properties are ingested", Ct);
-        var api = JsonNode.Parse(await http.GetStringAsync($"api/v1/connections/{id.Value:D}", Ct))!;
+        // The ingest has the records in the log before it returns, and the counter is added to after that.
+        var api = await PollAsync(async () =>
+        {
+            var answer = JsonNode.Parse(await http.GetStringAsync($"api/v1/connections/{id.Value:D}", Ct))!;
+            return answer["status"]!["counters"]!["observationsAccepted"]!.GetValue<long>() > 0 ? answer : null;
+        }, _wait, "observations are counted", Ct);
         api["status"]!["state"]!.GetValue<string>().ShouldBe("connected");
-        api["status"]!["counters"]!["observationsAccepted"]!.GetValue<long>().ShouldBeGreaterThan(0);
 
         // Changes need a desktop token with the configuration permission (IRT §10, API §5.2–§5.3).
         using var anonymous = new HttpClient { BaseAddress = node.BaseAddress };
