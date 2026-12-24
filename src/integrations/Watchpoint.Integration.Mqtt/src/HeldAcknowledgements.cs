@@ -30,6 +30,18 @@ internal sealed class HeldAcknowledgements
         }
     }
 
+    /// <summary>Gets the messages of an earlier link that are settled: acknowledged at once when the broker sends them again.</summary>
+    public int SettledForRedelivery
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _messages.Count(m => m.Link is null && m.Settled);
+            }
+        }
+    }
+
     /// <summary>Acknowledges a message once <paramref name="settled"/> completes; <see langword="false"/> when no more may wait.</summary>
     /// <param name="message">The message, as received.</param>
     /// <param name="settled">Completes when its reports are durable or refused; fails when they are lost.</param>

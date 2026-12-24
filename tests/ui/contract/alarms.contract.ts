@@ -5,7 +5,6 @@ import {
   ApiDriver,
   deadline,
   startNode,
-  unexpectedM2Errors,
   type RunningNode,
 } from '../../e2e/harness/index.ts';
 
@@ -26,7 +25,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   try {
     await browser?.close();
-    expect(node ? await unexpectedM2Errors(node) : [], 'node logged unexpected errors').toEqual([]);
+    expect((await node?.unexpectedErrors()) ?? [], 'node logged unexpected errors').toEqual([]);
   } finally {
     await node?.dispose();
   }

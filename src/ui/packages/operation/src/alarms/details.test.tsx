@@ -1,6 +1,6 @@
 import axe from 'axe-core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
 import { alarmsExtension } from './extension.tsx';
@@ -60,6 +60,28 @@ async function openDetails(setup: Setup = {}) {
   return { h, item, details };
 }
 
+/** A timeline entry as the server writes it: the alarm's state, priority and count after the transition. */
+const entry = (n: number, kind: string, state: string, detail: object | null = null): TimelineEntry => ({
+  time: `2026-12-09T10:00:0${n}Z`,
+  recordId: `r${n}`,
+  kind,
+  actorUser: null,
+  body: { state, priority: 150, count: 1, detail },
+});
+
+/** A server whose history is behind: `GET /alarms/al-1` answers with what `history.entries` holds at that moment. */
+function lateHistory() {
+  const history = { entries: [entry(0, 'alarm.raised', 'active')], reads: 0 };
+  const item = alarm({ id: 'al-1' });
+  const route: Handler = () => {
+    history.reads += 1;
+    return { alarm: item, timeline: [...history.entries] };
+  };
+  return { history, item, routes: { 'GET /api/v1/alarms/{id}': route } };
+}
+
+const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
 const posts = (h: Awaited<ReturnType<typeof openDetails>>['h'], prefix = '/api/v1/alarms') =>
   h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname.startsWith(prefix));
 
@@ -87,7 +109,7 @@ describe('alarm details', () => {
   });
 
   it('UIO-U-103 details are read once, not again after every render', async () => {
-    const { h } = await openDetails();
+    const { h } = await openDetails({ timeline: [entry(0, 'alarm.raised', 'active')] });
     const reads = () => h.server.requests.filter((r) => r.url.pathname === '/api/v1/alarms/al-1').length;
     await screen.findByTestId('details-location');
     const before = reads();
@@ -516,5 +538,68 @@ describe('alarm details', () => {
         .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
       expect(serious).toEqual([]);
     }
+  });
+
+  it('UIO-U-104 the history lags behind a live change: read again until the entry is there', async () => {
+    const { history, item, routes } = lateHistory();
+    const { h } = await openDetails({ item, routes });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(1));
+    const before = history.reads;
+    act(() => h.live.emitDelta('alarms', { ...item, state: 'acknowledged' }, 2));
+    // The first answer after the change does not hold the entry yet.
+    await waitFor(() => expect(history.reads).toBeGreaterThan(before));
+    expect(screen.getAllByTestId('timeline-entry')).toHaveLength(1);
+    history.entries.push(entry(1, 'alarm.acknowledged', 'acknowledged'));
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2), { timeout: 3000 });
+    const settled = history.reads;
+    await sleep(1200);
+    expect(history.reads).toBe(settled);
+    expect(screen.queryByTestId('timeline-behind')).toBeNull();
+  });
+
+  it('UIO-U-105 history still behind at the bound: said so, read again on request, not for a closed panel', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { history, item, routes } = lateHistory();
+      const { h } = await openDetails({ item, routes });
+      await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(1));
+      act(() => h.live.emitDelta('alarms', { ...item, state: 'acknowledged' }, 2));
+      // Step by step: each read has to be answered before the next pause starts.
+      const pass = async (seconds: number) => {
+        for (let i = 0; i < seconds * 4; i += 1) {
+          await act(() => vi.advanceTimersByTimeAsync(250));
+        }
+      };
+      await pass(15);
+      expect(screen.getByTestId('timeline-behind').textContent).toContain('The history may be incomplete.');
+      const atBound = history.reads;
+      await pass(30);
+      expect(history.reads).toBe(atBound);
+      history.entries.push(entry(1, 'alarm.acknowledged', 'acknowledged'));
+      fireEvent.click(screen.getByTestId('timeline-reload'));
+      await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2));
+      expect(screen.queryByTestId('timeline-behind')).toBeNull();
+      // Behind again, then the panel is closed: nothing more is asked.
+      act(() => h.live.emitDelta('alarms', { ...item, state: 'shelved' }, 3));
+      fireEvent.click(screen.getByTestId('details-dismiss'));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      const closed = history.reads;
+      await pass(30);
+      expect(history.reads).toBe(closed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('UIO-U-106 own comment: read again until it is in the history', async () => {
+    const { history, item, routes } = lateHistory();
+    await openDetails({ item, routes });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(1));
+    const before = history.reads;
+    fireEvent.change(screen.getByTestId('comment-text'), { target: { value: 'Guard sent' } });
+    fireEvent.click(screen.getByTestId('comment-send'));
+    await waitFor(() => expect(history.reads).toBeGreaterThan(before));
+    history.entries.push(entry(1, 'alarm.commented', 'active', { text: 'Guard sent' }));
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2), { timeout: 3000 });
   });
 });

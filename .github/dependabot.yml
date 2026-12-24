@@ -21,6 +21,11 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # The types describe the Node the project runs on (.nvmrc: 24). A newer major would let code use an API
+      # that this Node does not have; raise it together with .nvmrc.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     commit-message: { prefix: "build(deps)" }
 
   - package-ecosystem: github-actions

@@ -213,6 +213,19 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
             batches.Sizes.Sum().ShouldBe(1_000, "every child went in a batch");
             batches.Sizes.ShouldAllBe(n => n <= 100, "chunks of Commands:BatchSize");
 
+            // A command is verified by an effect that came at any time since the dispatch, so the group alone no longer tells whether the
+            // refresh of the new connection put an older state back (INT §6.1): no door is closed again right after it opened.
+            foreach (var door in (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Property)
+                .Select(r => (r.Envelope, Body: r.BodyAs<PropertyRecordBody>(node.Services.GetRequiredService<ILogRecordTypeRegistry>())))
+                .Where(r => r.Body.Path == "doorPosition.position").GroupBy(r => r.Envelope.Dev))
+            {
+                foreach (var (opened, next) in door.Zip(door.Skip(1)).Where(p => p.First.Body.Value == WpValue.Enum("open")))
+                {
+                    (next.Envelope.Src!.Value - opened.Envelope.Src!.Value).ShouldBeGreaterThan(TimeSpan.FromSeconds(1),
+                        $"door {door.Key} was {next.Body.Value} right after it opened");
+                }
+            }
+
             // WP_SYS: requested, then progress records (throttled), then completed.
             var sys = await ReadSysAsync(node, group.Id);
             sys[0].Envelope.Kind.ShouldBe(CommandGroupRecordKinds.Requested);

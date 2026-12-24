@@ -22,6 +22,12 @@ public static partial class HostingLog
     /// <summary>1105: The generated node id could not be written to <c>watchpoint.json</c>.</summary>
     public static readonly EventId NodeIdPersistFailed = new(1105, nameof(NodeIdPersistFailed));
 
+    /// <summary>1106: A change of <c>watchpoint.json</c> could not be read; the last good settings stay.</summary>
+    public static readonly EventId SettingsReloadFailed = new(1106, nameof(SettingsReloadFailed));
+
+    /// <summary>1107: No database is configured; the default one is used.</summary>
+    public static readonly EventId DefaultDatabase = new(1107, nameof(DefaultDatabase));
+
     /// <summary>1110: Startup task starting.</summary>
     public static readonly EventId StartupTaskStarting = new(1110, nameof(StartupTaskStarting));
 
@@ -30,6 +36,9 @@ public static partial class HostingLog
 
     /// <summary>1112: Startup task failed.</summary>
     public static readonly EventId StartupTaskFailed = new(1112, nameof(StartupTaskFailed));
+
+    /// <summary>1113: the host could not listen, the address is in use.</summary>
+    public static readonly EventId AddressInUse = new(1113, nameof(AddressInUse));
 
     /// <summary>1120: Node ready.</summary>
     public static readonly EventId NodeReady = new(1120, nameof(NodeReady));
@@ -97,6 +106,12 @@ public static partial class HostingLog
     [LoggerMessage(EventId = 1105, Level = LogLevel.Warning, Message = "Could not persist Node:Id to {Path}")]
     public static partial void LogNodeIdPersistFailed(ILogger logger, string path, Exception exception);
 
+    [LoggerMessage(EventId = 1106, Level = LogLevel.Warning, Message = "The changed {Path} cannot be read, the last good settings stay in use: {Reason}")]
+    public static partial void LogSettingsReloadFailed(ILogger logger, string path, string reason);
+
+    [LoggerMessage(EventId = 1107, Level = LogLevel.Warning, Message = "No database is configured (Database:Databases in {Path} or the environment): the node uses the default localhost:5432/watchpoint")]
+    public static partial void LogDefaultDatabase(ILogger logger, string path);
+
     [LoggerMessage(EventId = 1110, Level = LogLevel.Information, Message = "Startup task {Task} (phase {Phase}) starting")]
     public static partial void LogStartupTaskStarting(ILogger logger, string task, StartupPhase phase);
 
@@ -105,6 +120,9 @@ public static partial class HostingLog
 
     [LoggerMessage(EventId = 1112, Level = LogLevel.Critical, Message = "Startup task {Task} failed")]
     public static partial void LogStartupTaskFailed(ILogger logger, string task, Exception exception);
+
+    [LoggerMessage(EventId = 1113, Level = LogLevel.Critical, Message = "The node cannot listen, it stops: {Reason}")]
+    public static partial void LogAddressInUse(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 1120, Level = LogLevel.Information, Message = "Node ready in {DurationMs} ms")]
     public static partial void LogNodeReady(ILogger logger, long durationMs);

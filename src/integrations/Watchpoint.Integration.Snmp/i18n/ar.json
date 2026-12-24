@@ -139,6 +139,7 @@
             "pollsSkipped": "الاستطلاعات المتخطاة",
             "trapPort": "منفذ التنبيهات",
             "trapsReceived": "التنبيهات المستلمة",
+            "informsForgotten": "إشعارات inform منسية (عدد كبير دفعة واحدة)",
             "trapsUnknownSource": "تنبيهات من مصادر غير معروفة",
             "actions": {
               "get": "قراءة كائنات",

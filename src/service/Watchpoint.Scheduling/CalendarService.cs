@@ -19,6 +19,9 @@ public sealed class CalendarService : ICalendarService
     private readonly ConcurrentDictionary<HolidaySetId, HolidaySet> _holidaySets = new();
     private readonly HashSet<string> _loggedUnknownKeys = [];
     private readonly Lock _loggedKeysGate = new();
+
+    /// <summary>Held by every writer: the two maps of the calendars change together. Readers need no lock, and events are raised outside it.</summary>
+    private readonly Lock _writing = new();
     private string? _siteTimeZone;
 
     /// <summary>Creates a CalendarService.</summary>
@@ -58,11 +61,17 @@ public sealed class CalendarService : ICalendarService
     {
         var keptSets = holidaySets.Select(h => h.Id).ToHashSet();
         var kept = calendars.Select(c => c.Id).ToHashSet();
-        ApplyCommitted(new SchedulingWrite(
-            [.. holidaySets.Where(h => FindHolidaySet(h.Id)?.Version != h.Version)],
-            [.. _holidaySets.Keys.Where(id => !keptSets.Contains(id))],
-            [.. calendars.Where(c => Find(c.Id)?.Version != c.Version)],
-            [.. _calendarsById.Keys.Where(id => !kept.Contains(id))]));
+        Dictionary<string, CalendarId> changed;
+        lock (_writing)
+        {
+            changed = Write(new SchedulingWrite(
+                [.. holidaySets.Where(h => FindHolidaySet(h.Id)?.Version != h.Version)],
+                [.. _holidaySets.Keys.Where(id => !keptSets.Contains(id))],
+                [.. calendars.Where(c => Find(c.Id)?.Version != c.Version)],
+                [.. _calendarsById.Keys.Where(id => !kept.Contains(id))]));
+        }
+
+        Announce(changed);
     }
 
     /// <summary>
@@ -73,6 +82,19 @@ public sealed class CalendarService : ICalendarService
     internal void ApplyCommitted(SchedulingWrite write)
     {
         ArgumentNullException.ThrowIfNull(write);
+        Dictionary<string, CalendarId> changed;
+        lock (_writing)
+        {
+            changed = Write(write);
+        }
+
+        Announce(changed);
+    }
+
+    /// <summary>Changes the maps, under the lock of the writers.</summary>
+    /// <returns>The calendars to announce, by key.</returns>
+    private Dictionary<string, CalendarId> Write(SchedulingWrite write)
+    {
         var changed = new Dictionary<string, CalendarId>(StringComparer.Ordinal);
         foreach (var set in write.HolidaySets)
         {
@@ -112,6 +134,11 @@ public sealed class CalendarService : ICalendarService
             changed[calendar.Key] = calendar.Id;
         }
 
+        return changed;
+    }
+
+    private void Announce(Dictionary<string, CalendarId> changed)
+    {
         foreach (var (key, id) in changed)
         {
             Changed?.Invoke(this, new CalendarChangedEventArgs(key, id));
@@ -129,18 +156,21 @@ public sealed class CalendarService : ICalendarService
             return val;
         }
 
-        if (_calendarsByKey.TryGetValue(calendar.Key, out var existing) && existing.Id != calendar.Id)
+        lock (_writing)
         {
-            return SchedulingErrors.CalendarKeyTaken(calendar.Key);
-        }
+            if (_calendarsByKey.TryGetValue(calendar.Key, out var existing) && existing.Id != calendar.Id)
+            {
+                return SchedulingErrors.CalendarKeyTaken(calendar.Key);
+            }
 
-        if (_calendarsById.TryGetValue(calendar.Id, out var previous) && previous.Key != calendar.Key)
-        {
-            _calendarsByKey.TryRemove(previous.Key, out _);
-        }
+            if (_calendarsById.TryGetValue(calendar.Id, out var previous) && previous.Key != calendar.Key)
+            {
+                _calendarsByKey.TryRemove(previous.Key, out _);
+            }
 
-        _calendarsByKey[calendar.Key] = calendar;
-        _calendarsById[calendar.Id] = calendar;
+            _calendarsByKey[calendar.Key] = calendar;
+            _calendarsById[calendar.Id] = calendar;
+        }
 
         Changed?.Invoke(this, new CalendarChangedEventArgs(calendar.Key, calendar.Id));
         return true;
@@ -150,7 +180,10 @@ public sealed class CalendarService : ICalendarService
     public void UpsertHolidaySet(HolidaySet holidaySet)
     {
         ArgumentNullException.ThrowIfNull(holidaySet);
-        _holidaySets[holidaySet.Id] = holidaySet;
+        lock (_writing)
+        {
+            _holidaySets[holidaySet.Id] = holidaySet;
+        }
     }
 
     /// <inheritdoc/>

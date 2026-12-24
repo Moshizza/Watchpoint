@@ -140,6 +140,14 @@ public interface IHistoryStore
     Task EnsureAggregatesSchemaAsync(CancellationToken ct);
 
     /// <summary>
+    /// Reads the run statistics of the TimescaleDB policy jobs of the history tables (spec HLT §5) with one query on the job
+    /// views, which takes no lock on a history table. Error messages are not read: they can carry row values.
+    /// </summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The jobs, or null without TimescaleDB. Throws when the statistics cannot be read.</returns>
+    Task<IReadOnlyList<HistoryJob>?> GetPolicyJobsAsync(CancellationToken ct);
+
+    /// <summary>
     /// Advances the fallback aggregate jobs by one tick (without TimescaleDB only: continuous aggregates refresh themselves and
     /// this is a no-op). Recomputes each aggregate's watermark window and upserts its buckets.
     /// </summary>

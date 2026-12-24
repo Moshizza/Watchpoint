@@ -42,8 +42,7 @@ export function AlarmsProvider(props: { children: ReactNode }) {
   );
   return (
     <AlarmsContext.Provider value={value}>
-      {props.children}
-      <AlarmAlerts />
+      <AlarmAlerts>{props.children}</AlarmAlerts>
       <Toaster />
     </AlarmsContext.Provider>
   );

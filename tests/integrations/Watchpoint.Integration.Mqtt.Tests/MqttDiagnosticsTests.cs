@@ -1,6 +1,8 @@
+using Watchpoint.Integration.Sdk.Logging;
+using Watchpoint.Integration.Testing.Logging;
+using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using MQTTnet;
@@ -14,6 +16,7 @@ using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.Integration.Mqtt.Tests;
@@ -265,7 +268,7 @@ public sealed class MqttDiagnosticsTests
         ((string)message.Args["lastError"]!).ShouldStartWith("r1: ");
 
         var items = await ((IDiagnostics)connector).GetDiagnosticsAsync(Ct);
-        items.Select(i => i.Id).ShouldBe(["connected", "received", "decodeErrors", "coalesced", "dropped", "devicesCreated", "waitingAcknowledgements", "lastError"]);
+        items.Select(i => i.Id).ShouldBe(["connected", "received", "decodeErrors", "coalesced", "dropped", "queueDropped", "oversized", "devicesCreated", "waitingAcknowledgements", "lastError"]);
     }
 
     [Fact]
@@ -383,13 +386,14 @@ public sealed class MqttDiagnosticsTests
     }
 
     private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(int port, int maxMessagesPerSecond = 5000,
-        string? username = null, string? password = null)
+        string? username = null, string? password = null, TestLogCollector? logs = null)
     {
         var settings = JsonSerializer.SerializeToElement(new
         {
             host = "127.0.0.1",
             port,
             allowPlain = true,
+            tls = new { enabled = false },
             maxMessagesPerSecond,
             auth = new { username },
             mappings = new object[]
@@ -398,10 +402,72 @@ public sealed class MqttDiagnosticsTests
             },
         });
         var secrets = password is null ? null : new Dictionary<string, string> { ["password"] = password };
-        var context = new TestConnectorContext(settings, TestTime.CreateProvider(), secrets);
+        var context = new TestConnectorContext(settings, TestTime.CreateProvider(), secrets, logs is null ? null : new TestLoggerFactory(logs));
         var connector = new MqttConnector();
         (await connector.InitializeAsync(context, Ct)).IsSuccess.ShouldBeTrue();
         return (connector, context);
+    }
+
+    [Fact]
+    public async Task MQTT_U_037_The_protocol_trace_shows_packets_both_ways_and_never_the_password()
+    {
+        const string secret = "s3cr3t-trace-pa55word";
+        await using var broker = await Broker.StartAsync("user-1", secret);
+        var logs = new TestLogCollector();
+        var (connector, context) = await ConnectorAsync(broker.Port, username: "user-1", password: secret, logs: logs);
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await Eventually.UntilAsync(() => Trace().Any(l => l.Contains("SUBACK", StringComparison.Ordinal)), because: "subscribed", ct: Ct);
+
+            // Devices and brokers echo what they were given; one echo sits across the cut of the excerpt.
+            await broker.PublishAsync("sensors/s1/temp", "echo " + secret);
+            await broker.PublishAsync("sensors/s1/temp", new string('x', RedactionExtensions.MaxExcerpt - 5) + secret);
+            await Eventually.UntilAsync(() => Trace().Count(l => l.Contains("PUBLISH sensors/s1/temp", StringComparison.Ordinal)) == 2, because: "both traced", ct: Ct);
+            (await connector.RunActionAsync(MqttConnector.PublishAction,
+                JsonSerializer.SerializeToElement(new { topic = "out/1", payload = "say " + secret }), Ct)).IsSuccess.ShouldBeTrue();
+            await connector.StopAsync(Ct);
+        }
+
+        var lines = Trace();
+        foreach (var expected in new[] { "CONNECT 127.0.0.1", "CONNACK", "SUBSCRIBE sensors/+/temp", "echo ***", "PUBLISH out/1", "say ***", "PUBLISH result", "DISCONNECT" })
+        {
+            lines.ShouldContain(l => l.Contains(expected, StringComparison.Ordinal), expected);
+        }
+
+        lines.ShouldAllBe(l => !l.Contains("s3cr3t", StringComparison.Ordinal) && !l.Contains("user-1", StringComparison.Ordinal));
+        var leaks = new TestSecretLeakDetector();
+        leaks.Register(secret);
+        leaks.AssertNoLeak(logs);
+
+        List<string> Trace() => [.. logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage)];
+    }
+
+    [Fact]
+    public async Task MQTT_U_038_Stopping_disconnects_from_the_broker_although_a_message_is_still_being_processed()
+    {
+        await using var broker = await Broker.StartAsync();
+        var (connector, _) = await ConnectorAsync(broker.Port);
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await Eventually.UntilAsync(() => broker.Connections.Count == 1, because: "connected", ct: Ct);
+
+            // A message whose acknowledgement never ends.
+            var processing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var message = new MqttApplicationMessageBuilder().WithTopic("sensors/s1/temp").WithPayload("1")
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce).Build();
+            await connector.ReceiveAsync(new MqttApplicationMessageReceivedEventArgs("c", message, new MQTTnet.Packets.MqttPublishPacket(), (_, _) =>
+            {
+                processing.TrySetResult();
+                return new TaskCompletionSource().Task;
+            }));
+            await processing.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+            await connector.StopAsync(new CancellationToken(canceled: true));
+
+            await Eventually.UntilAsync(() => broker.Disconnections.Count == 1, because: "the client left the broker", ct: Ct);
+        }
     }
 
     /// <summary>An in-process broker that records who connects, what they subscribe to and what they publish.</summary>
@@ -432,10 +498,7 @@ public sealed class MqttDiagnosticsTests
 
         public static async Task<Broker> StartAsync(string? username = null, string? password = null)
         {
-            using var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
+            var port = TestPorts.Free();
             var server = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
                 .WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback)
                 .WithDefaultEndpointBoundIPV6Address(IPAddress.None).WithDefaultEndpointPort(port).WithMaxPendingMessagesPerClient(5000).Build());

@@ -233,7 +233,46 @@ public sealed class SchedulingConfigTests : IDisposable
                 return true;
             }, Ct);
 
-            (await use && await delete).ShouldBeFalse("round " + round);
+            // Both are awaited, so that no deletion runs on into the next round.
+            var succeeded = await Task.WhenAll(use, delete);
+            succeeded.Count(s => s).ShouldBe(1, "round " + round);
+        }
+    }
+
+    [Fact]
+    public async Task SCH_U_032_A_calendar_stays_closed_until_the_last_of_two_deletions_lets_go()
+    {
+        // A publish gives up after the next one has prepared: its abort must not open the calendar that the next one deletes.
+        _calendars.Upsert(Office()).IsSuccess.ShouldBeTrue();
+        var first = (await _uses.CloseAsync(["office"], [], Ct)).Value;
+        var second = (await _uses.CloseAsync(["office"], [], Ct)).Value;
+
+        first.Dispose();
+        first.Dispose();
+        ((ICalendarUsage)_uses).Begin(["office"], []).IsSuccess.ShouldBeFalse();
+
+        second.Dispose();
+        ((ICalendarUsage)_uses).Begin(["office"], []).Value.Dispose();
+    }
+
+    [Fact]
+    public async Task SCH_U_035_Writers_at_once_never_leave_half_a_calendar()
+    {
+        for (var round = 0; round < 5_000; round++)
+        {
+            _calendars.Upsert(Office()).IsSuccess.ShouldBeTrue();
+            using var start = new Barrier(2);
+            void Together(Action write)
+            {
+                start.SignalAndWait(Ct);
+                write();
+            }
+
+            await Task.WhenAll(
+                Task.Run(() => Together(() => _calendars.ApplyCommitted(new SchedulingWrite([], [], [], [_office]))), Ct),
+                Task.Run(() => Together(() => _calendars.Upsert(Office())), Ct));
+
+            _calendars.Get("office").IsSuccess.ShouldBe(_calendars.Find(_office) is not null, "round " + round);
         }
     }
 

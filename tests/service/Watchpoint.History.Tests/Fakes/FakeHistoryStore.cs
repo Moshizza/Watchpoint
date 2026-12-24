@@ -134,6 +134,13 @@ internal sealed class FakeHistoryStore : IHistoryStore
         return Task.FromResult(RetentionResult?.Invoke(retentionByTable, now) ?? new HistoryRetentionResult(new Dictionary<string, int>(StringComparer.Ordinal)));
     }
 
+    public IReadOnlyList<HistoryJob>? PolicyJobs { get; set; }
+
+    public Exception? PolicyJobsError { get; set; }
+
+    public Task<IReadOnlyList<HistoryJob>?> GetPolicyJobsAsync(CancellationToken ct) =>
+        PolicyJobsError is null ? Task.FromResult(PolicyJobs) : Task.FromException<IReadOnlyList<HistoryJob>?>(PolicyJobsError);
+
     public Task ApplyCompressionAsync(CancellationToken ct)
     {
         CompressionCalls++;

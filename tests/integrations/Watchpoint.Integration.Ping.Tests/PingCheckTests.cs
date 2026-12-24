@@ -106,6 +106,32 @@ public sealed class PingCheckTests
     }
 
     [Fact]
+    public async Task PING_U_030_An_http_body_is_traced_with_headers_and_secret_masked_and_only_while_tracing()
+    {
+        const string secret = "s3cr3t-header-value";
+        var http = new RecordingHttp(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("healthy, you sent Bearer " + secret + " and literal-key-123") });
+        var secrets = new TestSecretAccessor(new Dictionary<string, string> { [HttpCheck.SecretField] = secret });
+        var tracing = false;
+        var check = new HttpCheck(http, secrets, new FixedProbe(null), TestTime.CreateProvider()) { Tracing = () => tracing };
+        var target = Target(CheckKind.Http, "http://service.test/health", null) with
+        {
+            Http = HttpOptions.Default with
+            {
+                Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer {{secret}}", ["X-Key"] = "literal-key-123" },
+                ContentMatch = "healthy",
+                ContentRegex = new Regex("healthy", RegexOptions.None, TimeSpan.FromMilliseconds(100)),
+            },
+        };
+
+        (await check.RunAsync(target, CancellationToken.None)).Excerpt.ShouldBeNull();
+        tracing = true;
+        var excerpt = (await check.RunAsync(target, CancellationToken.None)).Excerpt.ShouldNotBeNull();
+
+        excerpt.ShouldContain("healthy, you sent *** and ***");
+        excerpt.ShouldNotContain("s3cr3t");
+    }
+
+    [Fact]
     public async Task PING_U_010_Http_content_match_on_first_64KB_with_regex_timeout()
     {
         var body = new string('x', HttpCheck.MaxBody) + "MARKER";

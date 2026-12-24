@@ -6,7 +6,8 @@ tools/ci/test-timings.json. A test class or scenario file without a measured tim
 one always lands in a shard. After the run, "verify" compares the reports of all jobs with the list of all tests.
 
   shards.py classes   --tests tests.json --shards 4 --shard 0     xunit filter options of one .NET shard
-  shards.py scenarios --list DIR --shards 3 --shard 0       scenario files of one E2E shard
+  shards.py scenarios --list DIR --shards 3 --shard 0       scenario files of one E2E shard;
+                                                                  fails for a scenario file that is in no project
   shards.py verify-dotnet --lists DIR --reports DIR               every .NET test ran exactly once
   shards.py verify-e2e --reports DIR                              every E2E scenario ran exactly once
   shards.py timings --reports DIR [--e2e DIR] [--write]           new times from the reports of a run
@@ -23,6 +24,7 @@ import sys
 import xml.etree.ElementTree as ElementTree
 
 TIMINGS = pathlib.Path(__file__).with_name("test-timings.json")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 SHARDED = {"Watchpoint.IntegrationTests": "integration", "Watchpoint.ContractTests": "contract"}  # Assembly → key in the timings.
 
 
@@ -112,8 +114,25 @@ def e2e_files(folder, kind):
     return counts
 
 
+def in_no_project(root, listed):
+    """Scenario and contract files on disk that `playwright test --list` does not name: no job would ever run them.
+
+    scenarios/ holds nothing but scenarios, so every .ts file there counts, whatever its name; the contract tests share
+    their folder with helpers.
+    """
+    root = pathlib.Path(root)
+    contract = root / "tests/ui/contract"
+    files = {path.relative_to(root / "tests/e2e/scenarios").as_posix() for path in (root / "tests/e2e/scenarios").rglob("*.ts")}
+    files |= {f"{CONTRACT}/{path.name}" for kind in ("contract", "spec", "test") for path in contract.glob(f"*.{kind}.ts")}
+    return sorted(files - set(listed))
+
+
 def scenarios(args):
     files = e2e_files(args.list, "list")
+    problems = [f"::error::{file} is in no Playwright project (testMatch in playwright.config.ts) or holds no test: it would never run."
+                for file in in_no_project(ROOT, files)]
+    if problems:
+        raise SystemExit("\n".join(problems))  # To stderr: stdout is the list of files.
     print("\n".join(select({CONTRACT if f.startswith(CONTRACT + "/") else f for f in files}, "e2e", args)))
 
 
