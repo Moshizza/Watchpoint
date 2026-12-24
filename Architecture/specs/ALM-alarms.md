@@ -408,15 +408,14 @@ API:
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
 | `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
 
-The session's workstation comes from the `X-Workstation` header (REST) or the `workstation` member of the
-filter (live) — see §13. That is for the audience only: who acted, and from which workstation, comes from the session (token
-claims), never from a header.
+The workstation of a reader and of an actor is the one of the session (token claim `wks`, IDN §12), in REST and live — see §13.
 
-**Names of users** (T2.16c). Whoever may read an alarm may read the display name of who acted on it: the alarm DTO (REST and
+**Names** (T2.16c). Whoever may read an alarm may read the names of who acted on it and of who owns it: the alarm DTO (REST and
 live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the reader's language) next to the ids, a timeline entry
-`actorUserName` and `actorWorkstationName`. The server reads them from
-memory (`IUserNames`, IDN §4; groups through `IAlarmViewerDirectory`; workstations from their store, one query per answer) when it answers, so a rename shows with the next answer or change of the alarm; `null` for an unknown or
-deleted one. Records hold no names. The body of a timeline entry holds the id of the `workstation` when the session of the actor has one.
+`actorUserName` and `actorWorkstationName`. The server reads them when it answers: users (`IUserNames`, IDN §4) and groups
+(`IAlarmViewerDirectory`) from memory, workstations from their store with one query. So a rename shows with the next answer or
+change of the alarm; `null` for an unknown or deleted one. Records hold no names. The body of a timeline entry holds the id of the
+`workstation` when the session of the actor has one.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =

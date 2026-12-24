@@ -279,7 +279,7 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        if (!visibility.Matches(alarm, AlarmFilter.All with { ForUser = user.UserId, Workstation = Workstation(http) }, scope))
+        if (!visibility.Matches(alarm, AlarmFilter.All with { ForUser = user.UserId, Workstation = Workstation(user) }, scope))
         {
             return HttpResults.Problem(Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString())));
         }
@@ -294,11 +294,11 @@ public static class AlarmEndpoints
             ApiJson.Options);
     }
 
-    /// <summary>The session's workstation (header <c>X-Workstation</c>, as for operator actions), for the audience check (ALM §13).</summary>
-    /// <param name="http">The request.</param>
+    /// <summary>The session's workstation, for the audience check (ALM §13).</summary>
+    /// <param name="user">The reader.</param>
     /// <returns>The workstation, or <see langword="null"/>.</returns>
-    internal static WorkstationId? Workstation(HttpContext http) =>
-        Guid.TryParse(http.Request.Headers["X-Workstation"].FirstOrDefault(), out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
+    internal static WorkstationId? Workstation(ICurrentUser user) =>
+        Guid.TryParse(user.WorkstationId, out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
 
     internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)
     {
@@ -348,7 +348,7 @@ public static class AlarmEndpoints
         var rules = Many("rule", t => Guid.TryParse(t, out var g) ? AlarmRuleId.From(g) : (AlarmRuleId?)null);
         var filter = new AlarmFilter(
             Int("minPriority"), Int("maxPriority"), states.Count > 0 ? states : null, locations.Count > 0 ? locations : null, categories.Count > 0 ? categories : null,
-            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null, Workstation(http));
+            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null, Workstation(user));
         return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : filter;
     }
 }
