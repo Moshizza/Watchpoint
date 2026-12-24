@@ -249,6 +249,12 @@ test('E-016 event journal', async () => {
     csvRows.every((cells) => /holderName=•+/.test(cells.join(','))),
     'holder masked in every row',
   ).toBe(true);
+  expect(
+    csvRows.every(
+      (cells) => cells[at('Title')]!.startsWith('Access denied') && cells[at('Title key')]!.endsWith('.title'),
+    ),
+    'title translated, key beside it',
+  ).toBe(true);
   const key = (time: string, source: string) => `${new Date(time).toISOString()} ${source}`;
   expect(csvRows.map((cells) => key(cells[at('Time (UTC)')]!, cells[at('Source')]!)).sort()).toEqual(
     deniedForOperator.map((event) => key(event.receivedTime, event.source!.displayName)).sort(),

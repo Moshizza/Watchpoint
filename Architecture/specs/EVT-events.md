@@ -250,6 +250,7 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-031 | U | An event keeps the record id its publisher chose |
 | EVT-U-032 | U | An event declares its subject fields, which exist in its payload; the built-in events have one and the identity sink keeps it (T5.04c) |
 | EVT-U-040 | U | The `events` topic reads rights again for every snapshot and event | A right ends without a resync → its events are not sent; a resync shows the rights of that moment |
+| EVT-U-041 | U | Export titles in the language of the exporting user, with their arguments; the key in a column of its own (T1.25i) |
 | X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |
@@ -282,10 +283,14 @@ Where the implementation refines this spec (`docs-mismatch`):
   `admin.systemEvents.view`, masking `operate.personalData.view`. Hub subscriptions are **not resumable** (each gets its own sequence; device
   records and WP_SYS records have separate sequences): a reconnect gets a fresh snapshot, which the client merges by event id.
 - Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
-  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes.
+  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes. The *Title* column is the title
+  in the exporting user's language (English when it lacks a text): device events from the type translations, system events from
+  the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value.
+  *Title key* holds the translation key.
 
 ## 12. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
 | T2.05 | All | EVT-U-001…EVT-U-020, EVT-I-001…EVT-I-008 |
+| T1.25i | §9 (export titles) | EVT-U-041 |
