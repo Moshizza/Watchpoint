@@ -22,5 +22,5 @@ public sealed class EventsModule : IWatchpointModule
     }
 
     /// <inheritdoc />
-    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapEventsEndpoints();
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapEventsEndpoints().MapPrivacyEndpoints();
 }

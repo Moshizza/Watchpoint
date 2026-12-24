@@ -158,7 +158,9 @@
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
         "personalDataPurged": "تطهير البيانات الشخصية من السجل",
+        "subjectSearched": "البحث عن بيانات شخص",
         "subjectExported": "تصدير بيانات شخص",
+        "subjectEraseRequested": "طلب محو بيانات شخص",
         "subjectErased": "محو بيانات شخص",
         "eventsExported": "تصدير الأحداث"
       },

@@ -15,6 +15,7 @@ using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Model;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -42,6 +43,8 @@ public sealed class HistoryPrivacyTests(PostgresContainerFixture postgres) : IAs
     private IHistoryStore _store = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static DateTimeOffset PeopleDay => Today.AddDays(-40).AddHours(9);
 
     private static DateTimeOffset Today => new(TimeProvider.System.GetUtcNow().UtcDateTime.Date, TimeSpan.Zero);
 
@@ -239,6 +242,172 @@ public sealed class HistoryPrivacyTests(PostgresContainerFixture postgres) : IAs
         await _store.WriteEventsAsync([Event(TimeProvider.System.GetUtcNow(), null, "accessEvents.granted", Payload, Personal, [Holder])], Ct);
         (await ScalarAsync<long>("SELECT count(*) FROM wp_history.late_days")).ShouldBe(0);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HIS_I_032_An_erase_removes_one_person_from_young_and_old_rows_and_nobody_else(bool timescale)
+    {
+        await StartAsync(timescale);
+        var now = TimeProvider.System.GetUtcNow();
+        await WritePeopleAsync(now);
+        if (timescale)
+        {
+            await ExecuteAsync("SELECT compress_chunk(c) FROM unnest(ARRAY['events', 'property_changes', 'alarm_timeline']) t, show_chunks('wp_history.' || t, older_than => INTERVAL '10 days') c");
+        }
+
+        var privacy = Privacy();
+        var found = await privacy.FindSubjectAsync(Holder, Ct);
+        found.Rows.ShouldBe(new Dictionary<string, long> { ["events"] = 3, ["alarm_timeline"] = 1, ["property_changes"] = 1 }, ignoreOrder: true);
+        found.AlarmTitlesByName.ShouldBe(1);
+        found.RelatedReferences.ShouldBe([Card]);
+        found.First.ShouldBe(PeopleDay);
+        found.Last!.Value.ShouldBe(now, TimeSpan.FromMilliseconds(1));
+        found.Sample.Count.ShouldBe(3);
+        found.Sample[0].Time.ShouldBe(now, TimeSpan.FromMilliseconds(1));
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.personal_fields")).ShouldBe(0, "a search leaves something behind");
+
+        var rows = new List<HistorySubjectRow>();
+        await foreach (var row in privacy.ReadSubjectAsync(Holder, Ct))
+        {
+            rows.Add(row);
+        }
+
+        rows.Select(r => r.Table).ShouldBe(["events", "events", "events", "alarm_timeline", "property_changes"]);
+        rows.ShouldAllBe(r => r.Json.Contains(Holder) && !r.Json.Contains("Bob"));
+        rows.Count(r => r.Json.Contains(Name)).ShouldBe(4);
+
+        var others = await OthersAsync();
+        var erased = await privacy.EraseSubjectAsync(Holder, (_, _) => { }, Ct);
+
+        erased.Rows.ShouldBe(new Dictionary<string, long> { ["events"] = 3, ["alarm_timeline"] = 2, ["property_changes"] = 1 }, ignoreOrder: true);
+        foreach (var table in new[] { "events", "alarm_timeline", "property_changes" })
+        {
+            (await ScalarAsync<long>($"SELECT count(*) FROM wp_history.{table} t WHERE t::text ~ '{Name}|{Holder}|{Card}' AND t::text NOT LIKE '%Bob%'")).ShouldBe(0, table);
+        }
+
+        (await OthersAsync()).ShouldBe(others);
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.events WHERE payload->'direction'->>'v' = 'in'")).ShouldBe(4);
+        (await ScalarAsync<string>("SELECT string_agg(body->'detail'->>'titleArg.door', ',' ORDER BY time) FROM wp_history.alarm_timeline")).ShouldBe("Main,Main,Main,Main");
+
+        // No key is left to undo it, and nothing is left to find.
+        _vault.Names.ShouldBeEmpty();
+        (await ScalarAsync<long>("SELECT count(DISTINCT payload->'holderRef'->>'v') FROM wp_history.events WHERE payload->'holderRef'->>'v' LIKE 'pseudonym:%'")).ShouldBeGreaterThan(1);
+        (await privacy.FindSubjectAsync(Holder, Ct)).Rows.Values.Sum().ShouldBe(0);
+        (await privacy.EraseSubjectAsync(Holder, (_, _) => { }, Ct)).Days.ShouldBe(0);
+        if (timescale)
+        {
+            (await ScalarAsync<long>("SELECT count(*) FROM timescaledb_information.chunks WHERE is_compressed AND hypertable_schema = 'wp_history'")).ShouldBeGreaterThanOrEqualTo(3);
+            (await ScalarAsync<long>("SELECT count(*) FROM _timescaledb_catalog.chunk WHERE status > 1")).ShouldBe(0, "a chunk is only partly compressed");
+        }
+
+        Task<string> OthersAsync() => ScalarAsync<string>(
+            """
+            SELECT string_agg(x, '|' ORDER BY x) FROM (
+              SELECT t::text AS x FROM wp_history.events t WHERE t::text LIKE '%Bob%' UNION ALL SELECT t::text FROM wp_history.alarm_timeline t WHERE t::text LIKE '%Bob%'
+              UNION ALL SELECT t::text FROM wp_history.property_changes t WHERE t::text LIKE '%Bob%') y
+            """);
+    }
+
+    [Fact]
+    public async Task HIS_I_033_An_erase_that_was_cut_is_finished_by_the_next_one_also_beside_a_purge()
+    {
+        await StartAsync(timescale: true);
+        var now = TimeProvider.System.GetUtcNow();
+        await WritePeopleAsync(now);
+
+        await using (var cut = await _store.Privacy.BeginEraseAsync(Holder, [], Ct))
+        {
+            // The titles by name are found through the events: these come last.
+            cut.Days.Select(d => d.Table).Distinct().ShouldBe(["alarm_timeline", "property_changes", "events"]);
+            await cut.EraseDayAsync(cut.Days[0], (r, _) => ValueTask.FromResult<IReadOnlyDictionary<string, string>>(r.ToDictionary(x => x, _ => "pseudonym:0000000000000000")), Ct);
+        }
+
+        // Another transaction is at a day of the purge: the erase waits for that day, not for the purge.
+        await using var purge = (await _store.Privacy.TryBeginPurgeAsync(Ct)).ShouldNotBeNull();
+        var inDay = new TaskCompletionSource();
+        var leave = new TaskCompletionSource();
+        var purging = purge.PurgeDayAsync(
+            new HistoryPurgeDay("events", DateOnly.FromDateTime(PeopleDay.UtcDateTime)),
+            async (references, _) =>
+            {
+                inDay.SetResult();
+                await leave.Task;
+                return references.ToDictionary(r => r, _ => "pseudonym:1111111111111111");
+            },
+            Ct);
+        await inDay.Task.WaitAsync(Ct);
+        var erasing = Privacy().EraseSubjectAsync(Holder, (_, _) => { }, Ct);
+        await Eventually.UntilAsync(
+            async () => await ScalarAsync<long>("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") > 0, TestTimeouts.Container, "the erase waits", ct: Ct);
+        erasing.IsCompleted.ShouldBeFalse();
+
+        leave.SetResult();
+        (await purging).ShouldBe(3);
+        await erasing;
+
+        foreach (var table in new[] { "events", "alarm_timeline", "property_changes" })
+        {
+            (await ScalarAsync<long>($"SELECT count(*) FROM wp_history.{table} t WHERE t::text ~ '{Name}|{Holder}|{Card}' AND t::text NOT LIKE '%Bob%'")).ShouldBe(0, table);
+        }
+    }
+
+    [Fact]
+    public async Task HIS_I_035_A_pass_forgets_the_days_that_retention_has_dropped()
+    {
+        await StartAsync(timescale: false);
+        var old = Today.AddDays(-100).AddHours(9);
+        await _store.WriteEventsAsync([Event(old, null, "accessEvents.granted", Payload, null, [Holder]), Event(old.AddDays(2), null, "accessEvents.granted", Payload, null, [Holder])], Ct);
+        (await Purger().TickAsync(Ct)).ShouldBeTrue();
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.purged_days WHERE table_name = 'events'")).ShouldBe(10);
+        await _store.WriteEventsAsync([Event(old.AddMinutes(1), null, "accessEvents.granted", Payload, null, [Holder])], Ct);
+        await ExecuteAsync("DELETE FROM wp_history.events WHERE time < now() - INTERVAL '99 days'");
+
+        (await Purger().TickAsync(Ct)).ShouldBeTrue();
+
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.purged_days WHERE table_name = 'events'")).ShouldBe(8);
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.late_days")).ShouldBe(0);
+    }
+
+    /// <summary>The person of the tests, a namesake and another person, 40 days ago and today.</summary>
+    private async Task WritePeopleAsync(DateTimeOffset now)
+    {
+        const string Personal = """{"holderName":{"k":"str","v":"Ann Example"}}""";
+        var door = Guid.CreateVersion7();
+        var old = PeopleDay;
+        await _store.WriteEventsAsync(
+            [
+                Event(old, door, "accessEvents.granted", Payload, Personal, [Holder, Card]),
+                Event(old.AddSeconds(1), null, "accessEvents.granted", Payload[..^1] + ""","holderName":{"k":"str","v":"Ann Example"}}""", null, [Holder, Card]),
+                Event(old.AddSeconds(2), door, "accessEvents.granted", Payload.Replace(Holder, "holder-Bob").Replace(Card, "card-Bob"), """{"holderName":{"k":"str","v":"Bob"}}""", ["holder-Bob", "card-Bob"]),
+                Event(now, door, "accessEvents.granted", Payload, Personal, [Holder, Card]),
+            ],
+            Ct);
+        await _store.WriteAlarmsAsync(
+            [],
+            [
+                Title(old, """{"titleArg.holderName":"Ann Example","titleArg.holderRef":"holder-4711","titleArg.door":"Main"}"""),
+                Title(old.AddSeconds(1), """{"titleArg.holderName":"Ann Example","titleArg.door":"Main"}"""),
+                Title(old.AddSeconds(2), """{"titleArg.holderName":"Bob","titleArg.door":"Main"}"""),
+
+                // The same name, but the title says that it is somebody else.
+                Title(old.AddSeconds(3), """{"titleArg.holderName":"Ann Example","titleArg.holderRef":"holder-Bob-Ann","titleArg.door":"Main"}"""),
+            ],
+            Ct);
+        await _store.WritePropertyChangesAsync(
+            [
+                Property(old, door, "accessEvents.lastAccess", """{"k":"obj","v":{"holderRef":"holder-4711","result":"granted"}}"""),
+                Property(old, door, "accessEvents.lastAccess", """{"k":"obj","v":{"holderRef":"holder-Bob","result":"granted"}}"""),
+            ],
+            Ct);
+
+        static HistoryAlarmTimelineRow Title(DateTimeOffset time, string detail) =>
+            new(time, Guid.CreateVersion7(), Guid.CreateVersion7(), "alarm.raised", null, null, null, $$"""{"state":"active","priority":1,"count":1,"detail":{{detail}}}""");
+    }
+
+    private HistoryPrivacy Privacy() => new(
+        _store, new PersonalFields(_model.GetRequiredService<ITypeCatalog>()), Purger(), new HistorySettings { PrivacyRestMax = TimeSpan.Zero }, TimeProvider.System,
+        NullLogger<HistoryPrivacy>.Instance);
 
     private static HistoryEventRow Event(DateTimeOffset time, Guid? entity, string kind, string payload, string? personal, string[]? references) => new(
         time, Guid.CreateVersion7(), 0, kind, 0, 0, null, entity, entity is null ? null : (short)0, null, null, null, null, null, 0, null, payload, personal, references,
