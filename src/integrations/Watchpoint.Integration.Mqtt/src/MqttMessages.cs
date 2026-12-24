@@ -20,6 +20,8 @@ internal static class MqttMessages
     public const string ItemDecodeErrors = "diagnostics.decodeErrors";
     public const string ItemCoalesced = "diagnostics.coalesced";
     public const string ItemDropped = "diagnostics.dropped";
+    public const string ItemQueueDropped = "diagnostics.queueDropped";
+    public const string ItemOversized = "diagnostics.oversized";
     public const string ItemDevicesCreated = "diagnostics.devicesCreated";
     public const string ItemWaitingAcknowledgements = "diagnostics.waitingAcknowledgements";
     public const string ItemLastError = "diagnostics.lastError";
@@ -28,6 +30,6 @@ internal static class MqttMessages
     public static IReadOnlyList<string> All { get; } =
     [
         AuthenticationFailed, TlsFailed, Unreachable, ClientCertificateMissing, ConnectFailed, SniffResult, SniffLost, TestMappingResult, TestNoMatch, TestDecodeError, PublishResult, StatsResult, ItemConnected, ItemReceived,
-        ItemDecodeErrors, ItemCoalesced, ItemDropped, ItemDevicesCreated, ItemWaitingAcknowledgements, ItemLastError,
+        ItemDecodeErrors, ItemCoalesced, ItemDropped, ItemQueueDropped, ItemOversized, ItemDevicesCreated, ItemWaitingAcknowledgements, ItemLastError,
     ];
 }

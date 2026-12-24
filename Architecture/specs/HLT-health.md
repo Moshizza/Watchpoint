@@ -290,6 +290,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-048 | A connection that is faulted on the next node too raises no second event |
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
 | HLT-U-063 | A log that does not answer holds no snapshot back; the waiting events leave once, in order, when it does |
 | HLT-U-064 | A stopping node publishes what waits, or logs how many it could not |
 | HLT-U-065 | An event waiting when the `site-health` lease is lost is published once, by the next node |

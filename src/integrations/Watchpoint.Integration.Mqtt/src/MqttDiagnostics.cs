@@ -59,6 +59,8 @@ public sealed partial class MqttConnector
             new("decodeErrors", ConnectorMessage.Of(MqttMessages.ItemDecodeErrors), WpValue.Int(_counters.DecodeErrors), Warning(_counters.DecodeErrors)),
             new("coalesced", ConnectorMessage.Of(MqttMessages.ItemCoalesced), WpValue.Int(_counters.Coalesced), Warning(_counters.Coalesced)),
             new("dropped", ConnectorMessage.Of(MqttMessages.ItemDropped), WpValue.Int(_counters.Dropped), Warning(_counters.Dropped)),
+            new("queueDropped", ConnectorMessage.Of(MqttMessages.ItemQueueDropped), WpValue.Int(_counters.QueueDropped), Warning(_counters.QueueDropped)),
+            new("oversized", ConnectorMessage.Of(MqttMessages.ItemOversized), WpValue.Int(_counters.Oversized), Warning(_counters.Oversized)),
             new("devicesCreated", ConnectorMessage.Of(MqttMessages.ItemDevicesCreated), WpValue.Int(_counters.DevicesCreated)),
             new("waitingAcknowledgements", ConnectorMessage.Of(MqttMessages.ItemWaitingAcknowledgements), WpValue.Int(WaitingAcknowledgements)),
             new("lastError", ConnectorMessage.Of(MqttMessages.ItemLastError), WpValue.String(error),

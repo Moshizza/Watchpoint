@@ -78,6 +78,11 @@ Request body default 10 MB (endpoint-specific overrides: package upload 500 MB, 
 50 MB), JSON max depth 32, header size 32 KB, URL length 8 KB, request timeout 60 s for normal
 endpoints (long operations return `202` + job id, §6.6).
 
+Without sign-in — an endpoint marked `AllowAnonymous`, or any request that carries no valid token (bodies are read before
+permissions are checked) — the body limit is 64 KiB (`ApiConventions.MaxUnauthenticatedBodyBytes`), whatever the endpoint
+allows a signed-in user. Only connectors' callbacks, which authenticate themselves, declare more (1 MiB, IRT §8). A
+refusal answers 413 `api.request.too_large`, is logged at most once a minute (2003) and counts in the request metrics.
+
 ### 4.2 Rate limits
 
 | Policy | Partition key | Limit |
@@ -274,7 +279,7 @@ public interface ILiveHubClient
 
 public sealed record SnapshotMessage(string SubscriptionId, long Sequence, int Chunk, int ChunkCount, ReadOnlyMemory<byte> ItemsMsgPack);
 public sealed record DeltaMessage(string SubscriptionId, long Sequence, ReadOnlyMemory<byte> ItemsMsgPack);
-public sealed record ResyncMessage(string SubscriptionId, string Reason /* overflow | rightsChanged | filterInvalidated | sequenceGap */);
+public sealed record ResyncMessage(string SubscriptionId, string Reason /* overflow | rightsChanged | filterInvalidated | sequenceGap | common.forbidden */);
 public sealed record NoticeMessage(string Code, IReadOnlyDictionary<string, object?> Args, string Severity);
 public sealed record ClosingMessage(string Reason /* sessionRevoked | tokenExpired | maintenance | overloaded | shutdown */);
 ```
@@ -358,6 +363,7 @@ public interface ILiveTopic
     PermissionCode Permission { get; }
     ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct);
     bool Coalescable { get; }            // true: deltas keyed by item id can replace pending ones
+    bool FiltersByRights { get; }        // false (default): the hub ends the subscription when Permission is lost
 }
 public interface ILiveSubscription : IAsyncDisposable
 {
@@ -384,6 +390,12 @@ public interface ILiveSink
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`.
+- **Permission lost** (topics with a `Permission` that do not filter by rights: `connections`, `hosts`, `health`): a
+  user who no longer holds it gets `Resync("common.forbidden")`, the code a new `Subscribe` is refused with, and the
+  subscription is over: nothing follows, and `UpdateSubscription` answers `api.live.subscription_unknown`. Checked on
+  `rights.changed` and every second, as a grant that ends by its schedule announces nothing. The client drops its state,
+  shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
+  topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
 - **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
 - **Maintenance** (MNT, M3) → `Closing("maintenance")` for operation-side sessions.
 - Shutdown → `Closing("shutdown")`.
@@ -436,6 +448,7 @@ public interface ILiveSink
 | EventId | Level | Message |
 |---|---|---|
 | 2001 | Error | Unhandled exception for {Method} {Route} trace {TraceId} |
+| 2003 | Warning | A request without sign-in had a body over the limit and was refused (at most once a minute) |
 | 2002 | Information/Debug | {Method} {Route} → {Status} in {DurationMs} ms (user {UserId}) |
 | 2010 | Information | Live connection {ConnectionId} opened for session {SessionId} ({ClientKind}) |
 | 2011 | Information | Live connection {ConnectionId} closed: {Reason} |
@@ -500,6 +513,10 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-028 | U | Compression for large JSON responses |
 | API-U-029 | U | Operation ids unique and follow naming rule |
 | API-U-030 | U | Every endpoint has RequirePermission or AllowAnonymous (reflection over endpoint metadata) |
+| API-U-075 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
+| API-U-076 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
+| API-U-031 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
+| API-U-032 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
 | API-U-031 | U | Hub refuses unsupported protocol version |
 | API-U-032 | U | Hub connection bound to session; 5th connection for same session refused |
 | API-U-033 | U | RenewToken extends connection; expiry without renewal → Closing("tokenExpired") after grace (TestClock) |
@@ -539,6 +556,11 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-067 | U | Shared subscription | A delivery that fails (also by a cancellation that is not the subscription's own), or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; a snapshot that fails is asked again after 1, 2, 4… 60 s without any change; nothing after dispose, closing the subscription or its connection ends its task at once; producers never wait for a subscriber |
 | API-U-068 | U | Rights at delivery (`commands`) | `commands.viewAll` taken away while a command of another user is queued → not sent; the resync drops the others' commands (`alarms`: ALM-U-157) |
 | API-U-069 | U | Changes made together all reach the client (`alarms`, `connections`, `hosts`, `jobs`, `system`, `health`) | A second change while the first is on its way (alarms: 8 threads, 4 subscribers) → every delta applied, none ignored; a job announced with an older state is shown as it is now |
+| API-U-070 | U | A removed grant ends the subscription (`connections`, `hosts`, `health`) | Grant removed, rights changed → `Resync("common.forbidden")`, nothing more |
+| API-U-071 | U | A grant ended by its schedule ends the subscription (same topics) | The schedule ends without `rights.changed` → the same within a second |
+| API-U-072 | U | A right gained back can be subscribed again | Refused with `common.forbidden` while lost, then snapshot and deltas |
+| API-U-073 | U | A rights change that keeps the right resyncs | `Resync("rightsChanged")` and a new snapshot |
+| API-U-074 | A | Every live topic states how it follows a lost right | A topic in none of the groups fails the test |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -570,7 +592,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 
 | Task | Sections | Tests |
 |---|---|---|
-| T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-I-001…API-I-015, REG-I-008, REG-I-010 |
+| T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-U-075, API-U-076, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
 | T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-060, API-U-064 |
