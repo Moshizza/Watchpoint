@@ -890,7 +890,9 @@
     "content": {
       "type_not_allowed": "Ce type de fichier n'est pas accepté ici.",
       "type_mismatch": "Le contenu du fichier ne correspond pas à son type ({type}).",
-      "range_invalid": "La partie demandée est en dehors du fichier."
+      "range_invalid": "La partie demandée est en dehors du fichier.",
+      "invalid": "Le fichier a été refusé par le contrôle du contenu ({check}).",
+      "infected": "Une menace a été détectée dans le fichier ; il n'a pas été enregistré."
     },
     "quota": {
       "exceeded": "L'espace de stockage de ce type de fichier est plein (limite : {limit} octets)."
@@ -901,6 +903,9 @@
     "blob": {
       "missing": "Le contenu du fichier manque sur le serveur.",
       "elsewhere": "Le contenu du fichier se trouve sur un autre nœud ({node})."
+    },
+    "scanner": {
+      "unavailable": "Le fichier ne peut pas être analysé pour le moment ; réessayez plus tard."
     }
   }
 }
