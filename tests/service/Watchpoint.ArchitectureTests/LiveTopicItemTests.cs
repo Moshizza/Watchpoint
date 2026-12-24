@@ -16,7 +16,7 @@ namespace Watchpoint.ArchitectureTests;
 public sealed class LiveTopicItemTests
 {
     [Fact]
-    public void API_U_083_Every_type_a_live_topic_sends_can_be_serialized()
+    public void API_U_090_Every_type_a_live_topic_sends_can_be_serialized()
     {
         var topics = Topics().ToList();
         topics.Count.ShouldBeGreaterThan(10);
