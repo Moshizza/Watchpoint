@@ -40,7 +40,7 @@ public sealed class RecoveryReplayTests : AlarmRig
         {
             _test = test;
             var registry = test._runtime.Registry;
-            Runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(registry), registry, procedures: test._procedures);
+            Runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(registry), registry, procedures: test._procedures, time: Time);
             var evaluators = new AlarmEvaluators(test._h.NewEvaluator);
             _subscriber = new AlarmSubscriber(evaluators, registry, new RuntimeSink(Runtime));
             _alarms = new AlarmSnapshot(Runtime, evaluators);
@@ -54,6 +54,9 @@ public sealed class RecoveryReplayTests : AlarmRig
 
         /// <summary>The transitions the live lists got.</summary>
         public List<string> Announced { get; } = [];
+
+        /// <summary>The clock of the node; it stands still unless a test moves it.</summary>
+        public Microsoft.Extensions.Time.Testing.FakeTimeProvider Time { get; } = new();
 
         /// <summary>The alarms for which this node may show a popup.</summary>
         public List<AlarmId> Popups { get; } = [];
@@ -257,6 +260,62 @@ public sealed class RecoveryReplayTests : AlarmRig
         owner.Open.Select(o => o.RuleKey).ShouldNotContain("other");
         owner.Refreshed.ShouldBe(1);
         owner.Popups.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALM_U_199_A_popup_does_not_wait_longer_than_two_seconds_for_the_log_and_comes_once()
+    {
+        Rule(ForcedUntilClosed);
+        var a = new Node(this);
+        var b = new Node(this);
+
+        // The log takes the record late.
+        _stopsAfterAppend = true;
+        a.Input(Forced(1));
+        _stopsAfterAppend = false;
+        a.Time.Advance(TimeSpan.FromSeconds(1.9));
+        a.Popups.ShouldBeEmpty();
+        a.Time.Advance(TimeSpan.FromSeconds(0.1));
+        var first = a.Open.Single().Id;
+        a.Popups.ShouldBe([first]);
+        a.Follow();
+        a.Time.Advance(TimeSpan.FromMinutes(1));
+        a.Popups.ShouldBe([first], "the record that comes later shows none");
+
+        // The next owner raises an alarm that A has shown already.
+        b.Follow();
+        a.Input(Event("doorPosition.closedAgain", 2));
+        a.Operator(l => l.Acknowledge(first, _op, _t0.AddSeconds(3)).Value);
+        b.Follow();
+        _loseFollowUps = true;
+        a.Input(Forced(4));
+        _loseFollowUps = false;
+        a.Time.Advance(TimeSpan.FromSeconds(2));
+        var second = a.Open.Single().Id;
+        a.Popups.ShouldBe([first, second]);
+        a.Follow();
+        a.Open.ShouldNotContain(o => o.Id == second && o.State == AlarmState.Active, "it is not in the log");
+        b.Regain(500);
+        b.Tick(5);
+        a.Follow();
+        a.Time.Advance(TimeSpan.FromMinutes(1));
+        a.Popups.ShouldBe([first, second]);
+        b.Popups.ShouldBe([first, second]);
+    }
+
+    [Fact]
+    public void ALM_U_200_Only_the_live_lists_listen_to_the_transitions()
+    {
+        // They come from partitions of other nodes too, whose owner acts on them (spec ALM §9.1).
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(root!.FullName, "src", "service")))
+        {
+            root = root.Parent;
+        }
+
+        Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "service"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => File.ReadLines(f).Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"\bTransitioned\s*\+=")))
+            .Select(f => Path.GetFileName(f)).ShouldBe(["AlarmsTopic.cs"]);
     }
 
     /// <summary>The records of the alarms reach the log, but not the node that made them any more.</summary>

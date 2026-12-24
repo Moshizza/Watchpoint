@@ -189,7 +189,7 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PIP_U_093_Time_passes_for_the_followed_partitions_only()
+    public async Task PIP_U_099_Time_passes_for_the_followed_partitions_only()
     {
         await StartAsync();
         _ownsA.Lose(_q);
@@ -204,7 +204,7 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PIP_U_094_What_a_follower_shows_and_what_a_recovery_replays_can_be_different_positions()
+    public async Task PIP_U_100_What_a_follower_shows_and_what_a_recovery_replays_can_be_different_positions()
     {
         await StartAsync();
         _state.RecoversFrom = 0; // a part of its state is not kept up to date while it follows

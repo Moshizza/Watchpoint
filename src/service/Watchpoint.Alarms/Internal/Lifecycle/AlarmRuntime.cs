@@ -15,9 +15,10 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="procedures">The procedures (version on raise, answers, close checks); <see langword="null"/> without procedures.</param>
 /// <param name="devices">The registry facts (alarms of deleted devices are closed); <see langword="null"/> treats every device as present.</param>
 /// <param name="actions">The action runner (ALM §14); <see langword="null"/> runs no actions.</param>
+/// <param name="time">The clock; the system's by default.</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
     IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null, Rules.IDeviceFactsSource? devices = null,
-    Actions.AlarmActionRunner? actions = null) : Actions.IAlarmActionRecorder
+    Actions.AlarmActionRunner? actions = null, TimeProvider? time = null) : Actions.IAlarmActionRecorder, IDisposable
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -26,6 +27,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public static readonly TimeSpan ClosedCache = TimeSpan.FromHours(24);
 
     private readonly ConcurrentDictionary<int, AlarmLifecycle> _partitions = new();
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private RaisedAlarms? _raised;
 
     /// <summary>
     /// Raised after every transition, with the alarm after it, on the partition worker; also for the transitions of partitions that run on other
@@ -40,8 +43,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public event Action? Recovered;
 
     /// <summary>
-    /// Raised when the <c>alarm.raised</c> record of an alarm is in the log, with the alarm after it: once on every node. Before that, the node
-    /// may lose the partition, and the next one raises the alarm itself.
+    /// Raised once on every node for each alarm: when its <c>alarm.raised</c> record is in the log, because before that the node may lose the
+    /// partition and the next one raises the alarm itself, or after <see cref="RaisedAlarms.Patience"/> when the log is slow. Any thread.
     /// </summary>
     public event Action<Alarm>? Raised;
 
@@ -104,6 +107,10 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             }
 
             Transitioned?.Invoke(transitions[i]);
+            if (transitions[i].Kind == "alarm.raised")
+            {
+                RaisedOnce.Raised(transitions[i].Alarm);
+            }
 
             // Not while the partition replays its log: the actions ran the first time (at most once, ALM §14).
             if (actions is not null && !context.IsRecovering && !replayed)
@@ -223,6 +230,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         if (!ours && lifecycle.Unlogged.TryDrop(id, out var logged))
         {
             lifecycle.Reset(id, logged);
+            RaisedOnce.TakenBack(id);
         }
 
         lifecycle.Replay(body, rule, record.Envelope.Kind, record.Envelope.Ts);
@@ -230,7 +238,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         Transitioned?.Invoke(new AlarmTransition(record.Envelope.Kind, alarm, AlarmActor.System, record.Envelope.Ts));
         if (record.Envelope.Kind == "alarm.raised")
         {
-            Raised?.Invoke(alarm);
+            RaisedOnce.Logged(alarm);
         }
 
         // Written here just before the partition went: the popup was shown.
@@ -248,7 +256,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         ArgumentNullException.ThrowIfNull(record);
         if (Partition(partition).Unlogged.TryTake(record.Id, out var alarm) && record.Kind == "alarm.raised")
         {
-            Raised?.Invoke(alarm);
+            RaisedOnce.Logged(alarm);
         }
     }
 
@@ -267,6 +275,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             if (lifecycle.Unlogged.TryDrop(id, out var logged))
             {
                 lifecycle.Reset(id, logged);
+                RaisedOnce.TakenBack(id);
                 changed = true;
             }
         }
@@ -276,6 +285,11 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             OnRecovered();
         }
     }
+
+    /// <inheritdoc />
+    public void Dispose() => _raised?.Dispose();
+
+    private RaisedAlarms RaisedOnce => LazyInitializer.EnsureInitialized(ref _raised, () => new RaisedAlarms(alarm => Raised?.Invoke(alarm), _time));
 
     private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)
     {

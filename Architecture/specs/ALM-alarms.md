@@ -490,8 +490,10 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   position of the alarms shown (`GetFollowedPosition`) goes on. A node that gains the partition loads the stored snapshot (STA §8.3); without
   the database it replays from its own older position, so running delays and counts are rebuilt either way.
 - **One popup per alarm and node.** The popup of a rule's display goes out when the `alarm.raised` record is in the log, not when the alarm is
-  raised: until then the node may lose the partition, and the next one raises the alarm again. On one node this is the same moment but for the
-  time of the append; while the log is not reachable, the lists show the alarm and the popup waits.
+  raised: until then the node may lose the partition, and the next one raises the alarm again. It waits 2 s at most (`RaisedAlarms`): when the
+  log is slower, the popup comes without it, and the record that comes later shows none.
+- **Only what is shown listens to the transitions.** `AlarmRuntime.Transitioned` also tells those of other nodes; what acts on an alarm must
+  not listen (ALM-U-200).
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
