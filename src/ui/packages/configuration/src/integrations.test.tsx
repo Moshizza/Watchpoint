@@ -779,6 +779,19 @@ describe('connection wizard', () => {
 });
 
 describe('connection details', () => {
+  it('UIF-U-124 an open connection says that access ended', async () => {
+    const h = await renderIntegrations({ initialEntries: [connectionPage] });
+    await screen.findByTestId('connection-status');
+
+    act(() => {
+      h.live.emitError('connections', 'common.forbidden');
+    });
+
+    expect((await screen.findByTestId('config-access-ended')).textContent).toBe('Your access to this page has ended.');
+    expect(screen.queryByTestId('connection-status')).toBeNull();
+    expectNoUntranslatedText(document.body);
+  });
+
   it('UIF-U-044 connection details live status updates', async () => {
     const h = await renderIntegrations({ initialEntries: [connectionPage] });
     expect((await screen.findByTestId('connection-state')).textContent).toBe('Connected');

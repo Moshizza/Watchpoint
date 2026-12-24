@@ -150,8 +150,9 @@ reach raises none; the dashboard shows it on that node.
     disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
     another node only at its next start. While a member is silent, the fault stays.
   - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
-- A snapshot is not sent while the NATS connection is not open: the client would wait for the reconnection and stop the
-  node's health loop for the whole outage.
+- Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
+  no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is
+  kept for the next, and the node's own subscribers get every one at once. While the connection is not open nothing is sent.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -272,6 +273,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-041 | The report survives the JSON of the snapshot channel; the site-wide collectors |
 | HLT-I-001 | On a real cluster (lease, core NATS, `WP_SYS` R3) the events are in the log once, across the isolation and the return of the reporting node |
 | HLT-I-002 | A snapshot does not wait for a lost NATS connection |
+| HLT-U-052 | A send that waits holds no snapshot back; the latest one is sent after it, also when it failed |
 | HLT-U-045 | Objects whose calendar does not exist (T3.02f) |
 | HLT-U-042 | History jobs: thresholds on consecutive failures and missed runs |
 | HLT-U-043 | History jobs: the item shows its worst job, against that job's own schedule |
@@ -281,6 +283,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-048 | A connection that is faulted on the next node too raises no second event |
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks

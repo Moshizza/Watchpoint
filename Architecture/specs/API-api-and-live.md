@@ -279,7 +279,7 @@ public interface ILiveHubClient
 
 public sealed record SnapshotMessage(string SubscriptionId, long Sequence, int Chunk, int ChunkCount, ReadOnlyMemory<byte> ItemsMsgPack);
 public sealed record DeltaMessage(string SubscriptionId, long Sequence, ReadOnlyMemory<byte> ItemsMsgPack);
-public sealed record ResyncMessage(string SubscriptionId, string Reason /* overflow | rightsChanged | filterInvalidated | sequenceGap */);
+public sealed record ResyncMessage(string SubscriptionId, string Reason /* overflow | rightsChanged | filterInvalidated | sequenceGap | common.forbidden */);
 public sealed record NoticeMessage(string Code, IReadOnlyDictionary<string, object?> Args, string Severity);
 public sealed record ClosingMessage(string Reason /* sessionRevoked | tokenExpired | maintenance | overloaded | shutdown */);
 ```
@@ -363,6 +363,7 @@ public interface ILiveTopic
     PermissionCode Permission { get; }
     ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct);
     bool Coalescable { get; }            // true: deltas keyed by item id can replace pending ones
+    bool FiltersByRights { get; }        // false (default): the hub ends the subscription when Permission is lost
 }
 public interface ILiveSubscription : IAsyncDisposable
 {
@@ -389,6 +390,12 @@ public interface ILiveSink
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`.
+- **Permission lost** (topics with a `Permission` that do not filter by rights: `connections`, `hosts`, `health`): a
+  user who no longer holds it gets `Resync("common.forbidden")`, the code a new `Subscribe` is refused with, and the
+  subscription is over: nothing follows, and `UpdateSubscription` answers `api.live.subscription_unknown`. Checked on
+  `rights.changed` and every second, as a grant that ends by its schedule announces nothing. The client drops its state,
+  shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
+  topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
 - **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
 - **Maintenance** (MNT, M3) → `Closing("maintenance")` for operation-side sessions.
 - Shutdown → `Closing("shutdown")`.
@@ -549,6 +556,11 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-067 | U | Shared subscription | A delivery that fails (also by a cancellation that is not the subscription's own), or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; a snapshot that fails is asked again after 1, 2, 4… 60 s without any change; nothing after dispose, closing the subscription or its connection ends its task at once; producers never wait for a subscriber |
 | API-U-068 | U | Rights at delivery (`commands`) | `commands.viewAll` taken away while a command of another user is queued → not sent; the resync drops the others' commands (`alarms`: ALM-U-157) |
 | API-U-069 | U | Changes made together all reach the client (`alarms`, `connections`, `hosts`, `jobs`, `system`, `health`) | A second change while the first is on its way (alarms: 8 threads, 4 subscribers) → every delta applied, none ignored; a job announced with an older state is shown as it is now |
+| API-U-070 | U | A removed grant ends the subscription (`connections`, `hosts`, `health`) | Grant removed, rights changed → `Resync("common.forbidden")`, nothing more |
+| API-U-071 | U | A grant ended by its schedule ends the subscription (same topics) | The schedule ends without `rights.changed` → the same within a second |
+| API-U-072 | U | A right gained back can be subscribed again | Refused with `common.forbidden` while lost, then snapshot and deltas |
+| API-U-073 | U | A rights change that keeps the right resyncs | `Resync("rightsChanged")` and a new snapshot |
+| API-U-074 | A | Every live topic states how it follows a lost right | A topic in none of the groups fails the test |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
