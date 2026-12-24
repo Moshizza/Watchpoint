@@ -83,7 +83,11 @@ public static class CommandsEndpoints
 
     /// <summary>A command a caller may run on a device.</summary>
     internal sealed record AvailableDto(string Command, JsonElement Parameters, Risk EffectiveRisk, bool RequiresReason, bool RequiresStepUp,
-        bool RequiresApproval, bool Batchable);
+        bool RequiresApproval, bool Batchable, IReadOnlyList<ArgumentRequirement> ByArgument)
+    {
+        public static AvailableDto Of(AvailableCommand a) =>
+            new(a.Path.Value, a.Parameters.RawElement, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable, a.ByArgument);
+    }
 
     /// <summary>A group with its counters and children.</summary>
     internal sealed record GroupDto(Guid Id, string Command, CommandIssuer Issuer, DateTimeOffset RequestedAt, CommandGroupCounters Counters,
@@ -402,7 +406,7 @@ public static class CommandsEndpoints
 
     private static IResult Available(Guid id, HttpContext http, [FromServices] ICommandService commands) =>
         ApiResults.Ok(commands.GetAvailable(DeviceId.From(id), IssuerOf(http.CurrentUser()))
-            .Select(a => new AvailableDto(a.Path.Value, a.Parameters.RawElement, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable))
+            .Select(AvailableDto.Of)
             .ToList());
 
     private static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)

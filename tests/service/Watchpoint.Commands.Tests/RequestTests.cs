@@ -431,6 +431,8 @@ public sealed class RequestTests : IDisposable
         var raised = unlock.ByArgument.ShouldHaveSingleItem();
         (raised.Argument, raised.Value, raised.EffectiveRisk, raised.RequiresReason, raised.RequiresStepUp)
             .ShouldBe(("mode", "emergency", Risk.Critical, true, true));
+        // The REST answer carries it too.
+        CommandsEndpoints.AvailableDto.Of(unlock).ByArgument.ShouldBe(unlock.ByArgument);
     }
 
     [Fact]

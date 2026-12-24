@@ -186,6 +186,8 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var forAlice = await GetArrayAsync(alice, $"api/v1/devices/{doors[0].Value}/commands");
             forBob.ShouldContain("openable.open");
             forBob.ShouldContain("doorMode.setMode");
+            var setMode = forAlice.Single(c => c!["command"]!.GetValue<string>() == "doorMode.setMode")!;
+            setMode["byArgument"]!.AsArray().Select(r => r!["value"]!.GetValue<string>()).ShouldContain("lockedDown");
 
             // The door's definitions are normal or sensitive: an operator may run them all (critical comes only from
             // arguments). Each entry says what running it takes. Unknown users may run nothing.
