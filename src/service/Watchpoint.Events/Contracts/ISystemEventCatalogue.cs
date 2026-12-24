@@ -20,6 +20,23 @@ public sealed record SystemEventDefinition(
     IReadOnlyList<string> PersonalDataFields,
     bool DeviceBound)
 {
+    /// <summary>
+    /// Gets the payload fields that name what the event is about (the connection, the disk…): two events of a kind that differ in one of them are
+    /// about different things, and each is notified (NOT §4). Empty when only the related entity tells them apart.
+    /// </summary>
+    public IReadOnlyList<string> SubjectFields { get; init; } = [];
+
+    /// <summary>Returns the definition with the payload fields that name its subject.</summary>
+    /// <param name="fields">The fields; each is a field of the payload.</param>
+    /// <returns>The definition.</returns>
+    /// <exception cref="ArgumentException">The payload has no such field.</exception>
+    public SystemEventDefinition About(params string[] fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var unknown = fields.FirstOrDefault(f => !Payload.RawElement.TryGetProperty("properties", out var properties) || !properties.TryGetProperty(f, out _));
+        return unknown is null ? this with { SubjectFields = fields } : throw new ArgumentException($"The payload of '{Kind}' has no field '{unknown}'.", nameof(fields));
+    }
+
     /// <summary>Creates the definition of an event of the system stream, titled <c>events.&lt;kind&gt;.title</c> as the journal and HIS title it.</summary>
     /// <param name="kind">The kind.</param>
     /// <param name="severity">The severity.</param>

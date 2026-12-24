@@ -118,7 +118,9 @@ ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template":
 decorator of EVT's `ISystemEventPublisher`: `maintenance.started/reminder/ended` go to the period's
 `NotifyGroup` (reminders also to the initiator); other kinds follow the rules of setting
 `Notifications:SystemEvents:Rules` (`kinds` with `*` suffix, `minSeverity`, `groups`, `contacts`,
-`channels`), deduplicated per kind and entity.
+`channels`), deduplicated per kind, related entity and subject: the values of the payload fields that the event
+declares as its subject (EVT §6 `SubjectFields`, e.g. item and metric of `health.error`; stored as a hash). Two disks
+in error are two notifications, the same disk twice in the window is one (T5.04c).
 
 ### 4.1 Subscriptions
 
@@ -214,6 +216,8 @@ rendered subject/body per culture with real data.
 - Claims are leases (`claimed_until`, default 2 min): a message claimed by a worker that stopped is
   claimed again after the lease (delivered once after a restart). Webhook requests carry
   `X-Watchpoint-Message-Id` so receivers can deduplicate a retried delivery.
+- An instance has one live channel, shared by its worker and the test endpoint. When the instance is changed, the next use creates
+  the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
   channels first, then e-mail, SMS) not already used by the request.
 - Delivery callbacks in T5.04: provider `webhook` (`?instance=<endpoint>`), body
@@ -457,6 +461,10 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-060 | Quota reached system event once per hour |
 | NOT-U-061…070 | Subscriptions API for self and for others, permission checks, filters UI contract (JSON schema), time-zone edge cases for quiet hours (DST), delayed delivery at end of quiet period |
 | NOT-U-071 | Quiet hours need a calendar that exists and report it, for subscriptions and user settings, without deleted accounts; the user is told when it is gone (T3.02f) |
+| NOT-U-072 | Concurrent uses of an instance share one channel; nothing is closed (T5.04b) |
+| NOT-U-073 | Instance changed during a send: the send ends on the old channel, which is closed after its last use; the next use has the new settings (T5.04b) |
+| NOT-U-074 | An instance deleted and created again under the same name, or read before a change, never uses the older settings (T5.04b) |
+| NOT-U-075 | System events: once per kind and subject in the window; another item is notified; without a declared subject once per kind and entity (T5.04c) |
 | NOT-I-001 | SMTP to a MailHog-compatible test server (Mailpit container, MIT): alarm e-mail content, attachments, RTL |
 | NOT-I-002 | Webhook to a test receiver: signature verified, retries on 503 |
 | NOT-I-003 | Node restart with queued messages: delivered once after restart |
@@ -469,5 +477,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | Task | Sections | Tests |
 |---|---|---|
 | T5.04 | §4–§8, §12–§14 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 |
+| T5.04b | §7 (channels in use) | NOT-U-072…NOT-U-074, NOT-I-005 |
 | T5.05 | §9–§11 | NOT-U-041…NOT-U-070 |
 | T3.02f | §4.2 (calendars of quiet hours) | NOT-U-071 |
+| T5.04c | §4 (deduplication of system events) | NOT-U-075, EVT-U-032 |

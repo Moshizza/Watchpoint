@@ -6,9 +6,9 @@ are short on purpose: read them, then read only the spec sections your task name
 ## 1. Before you start
 
 1. **Name yourself — but only if you're actually new.** Pick a unique agent name
-   (`claude-<name>`, lowercase, e.g. `claude-atlas`) and add it to the **agent registry** in
-   [`Architecture/tasks.md`](Architecture/tasks.md#agent-registry) with the person responsible
-   for you. Reuse your name in later sessions; never use another agent's name.
+   (`claude-<name>`, lowercase, e.g. `claude-atlas`) and add it to the
+   [**agent registry**](Architecture/tasks.md#agent-registry): a file `Architecture/agents/<name>.md`
+   with the person responsible for you. Reuse your name in later sessions; never use another agent's name.
    **If you have no memory of a prior name but the person talking to you treats this as a
    continuing session** (e.g. they say "check", "check with architect", "resume", or otherwise
    act as if you've worked here before) — this is very likely a standing session whose chat
@@ -26,7 +26,7 @@ are short on purpose: read them, then read only the spec sections your task name
    `Taken by <agent>` comment or that has an open pull request (some agents, e.g. Jules,
    cannot push before they submit; their claim is that issue comment). If it prints that no
    task is available, report that and stop. One task per session.
-3. **Read only what the task needs**: its row in `tasks.md`, the spec sections it names,
+3. **Read only what the task needs**: its file `Architecture/tasks/<task-id>.md`, the spec sections it names,
    [`Architecture/README.md`](Architecture/README.md) (conventions), and the issue. Do not
    re-read the whole architecture.
 
@@ -36,20 +36,25 @@ Run `git fetch origin` and check again that no branch `*/<task-id>-*` exists, th
 has no `Taken by <agent>` comment and that no open pull request closes it (someone may have
 started meanwhile; if so, pick the next task). Create your branch `<agent-name>/<task-id>-<slug>`
 from `origin/main` (never work on `main`); the slug is 2–5 lowercase words from the task title. In your
-first commit on that branch, set the task's **Owner** to that exact branch name, for example
+first commit on that branch, set **Owner** in the task's file to that exact branch name, for example
 `claude-atlas/T0.01-repository-skeleton`, and **Status** to `in progress`. Push it, open a
 **draft** pull request titled `<task-id> <title>` with `Closes #<issue>`, and comment on the
 issue that you took it (with the branch name).
+
+**A pull request changes its own task file and no other task's file** (it may add your own file in
+`Architecture/agents/`). Never edit a row in `tasks.md`: it holds only the instructions. A new task is
+a new file; whoever assigns it creates it.
 
 People working without an agent follow the same pattern with their GitHub username, e.g.
 `moshizza/T1.04-storage`.
 
 ## 3. While working (nothing may be lost)
 
-- **Push after every logical step** (one file group, one class with its tests…). Commit titles:
+- **Commit after every logical step** (one file group, one class with its tests…). Commit titles:
   `feat(<task-id>): …`, `test(<task-id>): …`, `fix(<task-id>): …`, `docs(<task-id>): …`, or
-  `wip(<task-id>): …` for unfinished steps. Work that is not pushed is lost when the session
-  ends.
+  `wip(<task-id>): …` for unfinished steps. Push when the work is ready for review (§7, CI), and
+  before you stop or wait for long with unfinished work: what is not pushed is lost when the
+  session ends.
 - **Update the pull request checklist only three times**: when opening the draft, at about
   half way, and when ready for review. Commit titles are the detailed progress record.
 - No separate progress files, except your **coordination status file** (next item).
@@ -104,7 +109,10 @@ Add a line `Agent: <agent-name>` to commit message bodies and pull request descr
   errors, code style enforced) and the tests you touched.
 - **Docker** may be unavailable in the session: Testcontainers-based tests then run only in CI.
 - **CI**: check the pull request's runs with the GitHub tools; `sleep` only in background
-  commands.
+  commands. Runners are scarce: test locally and push when the work is ready, not to save a draft.
+  A **draft** runs the quick jobs only and its `ci-ok` is red on purpose; look at the jobs
+  themselves. Mark the pull request ready to get the full run (README §10.1 also says how to start
+  it on a draft), and wait for that run before you ask for the merge.
 - **Spikes** deliver a decision record `Architecture/decisions/ADR-<nnn>-<topic>.md` (context,
   options, measurements, decision, consequences) and update the affected spec sections.
 - **Cost**: keep replies short; do not re-read files; report only the PR link, decisions you

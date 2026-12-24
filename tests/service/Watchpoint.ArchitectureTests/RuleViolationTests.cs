@@ -44,6 +44,23 @@ public sealed class RuleViolationTests : IDisposable
     }
 
     [Fact]
+    public void TST_I_009_ARCH_14_detects_a_violation()
+    {
+        var offender = Compile("Watchpoint.FixtureLive", """
+            namespace Watchpoint.FixtureLive
+            {
+                public interface ILiveSubscription { }
+                public abstract class LiveSubscription : ILiveSubscription { }
+                public sealed class GoodTopic { private sealed class Subscription : LiveSubscription { } }
+                public sealed class BadTopic { private sealed class Subscription : ILiveSubscription { } }
+            }
+            """);
+
+        LiveOrderRule.Violations([ArchAssembly.Read(offender.Path)]).Where(v => v.Contains("Topic", StringComparison.Ordinal))
+            .ShouldHaveSingleItem().ShouldStartWith("Watchpoint.FixtureLive: BadTopic.Subscription implements ILiveSubscription itself");
+    }
+
+    [Fact]
     public void TST_I_009_ARCH_9_detects_a_violation()
     {
         var root = FixtureRepository("""

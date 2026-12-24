@@ -171,6 +171,23 @@ public sealed class ScenarioAndEventLogTests
     }
 
     [Fact]
+    public async Task SIM_U_041_Embedded_reports_before_the_import_name_the_server_of_their_device()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var site = new SimulatedSite(new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 101, Areas: 1));
+        Emit(site, "door-0101", "first");
+        var (connector, context) = await EmbeddedAsync(site);
+
+        await connector.RefreshAsync(RefreshScope.All, ct);
+        await connector.CatchUpAsync(ct);
+
+        context.Sink.Events.Single().Device.ShouldBe(new DeviceKey("sim-ctrl-02", "door-0101"));
+        var known = (await connector.DescribeAsync(ct)).Devices.Select(d => new DeviceKey(d.ServerNativeId, d.NativeId)).ToHashSet();
+        context.Sink.Properties.ShouldNotBeEmpty();
+        context.Sink.Properties.Select(r => r.Device).Distinct().ShouldBeSubsetOf(known);
+    }
+
+    [Fact]
     public async Task SIM_U_039_Events_held_when_the_connection_stops_are_caught_up_once_and_no_other()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -226,7 +243,7 @@ public sealed class ScenarioAndEventLogTests
         context.Sink.Events.Count.ShouldBe(1);
     }
 
-    private static readonly DeviceKey _newDoor = new("sim-root", "door-0001");
+    private static readonly DeviceKey _newDoor = new("sim-ctrl-01", "door-0001");
 
     private static ulong Emit(SimulatedSite site, string device, string name) =>
         site.EmitEvent(device, name, new Dictionary<string, object?>(), TestTime.CreateProvider().GetUtcNow());

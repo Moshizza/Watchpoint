@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
@@ -21,7 +22,7 @@ internal sealed class SynchronousPartitionWork : IPartitionWork
 /// <summary>Wires the state engine with fakes, for unit tests (spec STA §13).</summary>
 internal sealed class StateFixture
 {
-    public StateFixture(int ringCapacity = 10_000, StateFixture? previous = null, IReadOnlyList<ISnapshotParticipant>? participants = null)
+    public StateFixture(int ringCapacity = 10_000, StateFixture? previous = null, IReadOnlyList<ISnapshotParticipant>? participants = null, IWorkOwnership? ownership = null)
     {
         Time = previous?.Time ?? TestTime.CreateProvider();
         Registry = previous?.Registry ?? new FakeRegistryReader();
@@ -39,7 +40,7 @@ internal sealed class StateFixture
         Store = new StateStore(Types, Evaluator, Registry, RecordTypes, Aggregates, Ring, Fanout);
         Work = new SynchronousPartitionWork();
         Cascade = new ServerAvailabilityCascade(Registry, Work, Store, Time);
-        Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance);
+        Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance, ownership);
         Recovery = new StateRecovery(Store, Snapshotter, Persistence, Registry, Time, NullLogger<StateRecovery>.Instance);
         Subscriber = new StateSubscriber(Store, Cascade, Recovery);
         Tracker = new MembershipTracker(Registry, Store, Work, Time);
@@ -120,6 +121,27 @@ internal sealed class StateFixture
 
             Subscriber.OnRecoveryCompleted(p, 0);
         }
+
+        ((IPartitionSubscriber)Subscriber).OnPartitionsRecovered([.. Enumerable.Range(0, Partitioning.PartitionCount)]);
+    }
+
+    /// <summary>
+    /// A running node gains partitions (spec CLU §7, PIP §7.4): the records another node wrote are replayed, then the
+    /// partitions are complete. Nothing else is restored.
+    /// </summary>
+    public void Gain(IReadOnlyCollection<int> partitions, params LogRecord[] tail)
+    {
+        foreach (var group in tail.GroupBy(r => r.Envelope.P))
+        {
+            Store.ApplyRecords(group.Key, Time.GetUtcNow(), true, [.. group]);
+        }
+
+        foreach (var partition in partitions)
+        {
+            Subscriber.OnRecoveryCompleted(partition, 0);
+        }
+
+        ((IPartitionSubscriber)Subscriber).OnPartitionsRecovered(partitions);
     }
 
     public MembershipTracker Tracker { get; }

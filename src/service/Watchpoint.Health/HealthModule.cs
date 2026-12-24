@@ -52,13 +52,15 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new NodeResourcesCollector(Self(sp), sp.GetService<INodeResourceSource>(), sp.GetService<INodeLoadSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
         services.AddSingleton<IHealthCollector>(sp => new DatabaseCollector(sp.GetService<IDatabaseHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new HistoryJobsCollector(sp.GetService<IHistoryJobsHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new HistoryPassCollector(Self(sp), sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new EventLogCollector(sp.GetService<IEventLogHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PipelineCollector(Self(sp), sp.GetService<IPipelineHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ScriptsCollector(sp.GetService<IScriptHostHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FilesCollector(sp.GetService<IFilesHealthSource>()));
-        services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(sp.GetService<ISecurityHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(Self(sp), sp.GetService<ISecurityHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new LicenceCollector(sp.GetService<ILicenceHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(sp.GetService<ICalendarHealthSource>()));
@@ -69,7 +71,8 @@ public static class HealthModule
         services.TryAddSingleton(sp => new HealthHistory(sp.GetRequiredService<IHealthHistoryStore>()));
         services.AddSingleton<IHealthSnapshotObserver>(sp => sp.GetRequiredService<HealthHistory>());
         services.AddSystemEvents(HealthEventKinds.Definitions);
-        services.AddSingleton<IHealthTransitionSink, SystemEventTransitionSink>();
+        services.AddSingleton<IHealthTransitionSink>(sp => new SystemEventTransitionSink(sp.GetRequiredService<ISystemEventPublisher>(),
+            sp.GetRequiredService<ILogger<SystemEventTransitionSink>>(), sp.GetRequiredService<TimeProvider>()));
         // One node of a cluster reports the site-wide items; without a cluster every lease is held.
         services.TryAddSingleton(sp => new SiteHealthReporter(Self(sp), sp.GetService<ILeaseGate>() ?? new AlwaysHeldLeaseGate(),
             sp.GetRequiredService<IHealthSnapshotChannel>(), () => sp.GetRequiredService<IHealthEnvironment>().Members, sp.GetRequiredService<ThresholdEvaluator>(),

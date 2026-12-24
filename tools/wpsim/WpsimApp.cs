@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Watchpoint.Integration.Simulator.Engine;
 
 namespace Watchpoint.Wpsim;
@@ -25,7 +26,7 @@ public static class WpsimApp
         var settings = initialSettings ?? new SimulatorSettings();
         var site = new SimulatedSite(settings);
 
-        var activeSockets = new ConcurrentDictionary<Guid, WebSocket>();
+        var activeSockets = new ConcurrentDictionary<Guid, Session>();
         bool isPaused = false;
         int simulatedLatencyMs = 0;
         var requestCounts = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
@@ -97,7 +98,8 @@ public static class WpsimApp
 
             using var ws = await context.WebSockets.AcceptWebSocketAsync();
             var socketId = Guid.NewGuid();
-            activeSockets[socketId] = ws;
+            await using var session = new Session(ws);
+            activeSockets[socketId] = session;
 
             var buffer = new byte[64 * 1024];
             var ms = new MemoryStream();
@@ -121,7 +123,7 @@ public static class WpsimApp
                     while (!result.EndOfMessage);
 
                     var text = Encoding.UTF8.GetString(ms.ToArray());
-                    await HandleClientMessageAsync(ws, text, site, isPaused, simulatedLatencyMs, requestCounts, context.RequestAborted);
+                    await HandleClientMessageAsync(session, text, site, isPaused, simulatedLatencyMs, requestCounts, context.RequestAborted);
                 }
             }
             finally
@@ -132,8 +134,9 @@ public static class WpsimApp
 
         app.MapPost("/control/drop", async () =>
         {
-            foreach (var (_, ws) in activeSockets)
+            foreach (var (_, session) in activeSockets)
             {
+                var ws = session.Socket;
                 try
                 {
                     if (ws.State == WebSocketState.Open)
@@ -236,7 +239,7 @@ public static class WpsimApp
     }
 
     private static async Task HandleClientMessageAsync(
-        WebSocket ws,
+        Session session,
         string text,
         SimulatedSite site,
         bool isPaused,
@@ -274,7 +277,7 @@ public static class WpsimApp
                         },
                         ["lastSeq"] = site.LastSeq,
                     };
-                    await SendJsonAsync(ws, welcome, ct);
+                    session.Send(welcome);
                     break;
                 }
 
@@ -286,7 +289,7 @@ public static class WpsimApp
                         ["servers"] = site.Inventory.Servers,
                         ["devices"] = site.Inventory.Devices,
                     };
-                    await SendJsonAsync(ws, invMsg, ct);
+                    session.Send(invMsg);
                     break;
                 }
 
@@ -297,34 +300,36 @@ public static class WpsimApp
                     {
                         requested = devEl.EnumerateArray().Select(d => d.GetString()!).ToList();
                     }
-                    var snapshot = site.GetSnapshot(requested);
-                    var snapMsg = new Dictionary<string, object?>
+
+                    // Queued while no value can change: a change comes before the snapshot that has it, or after it.
+                    site.ReadSnapshot(requested, snapshot => session.Send(new Dictionary<string, object?>
                     {
                         ["t"] = "snapshot",
                         ["devices"] = snapshot,
-                    };
-                    await SendJsonAsync(ws, snapMsg, ct);
+                    }));
                     break;
                 }
 
             case "catchUp":
                 {
                     ulong afterSeq = root.GetProperty("afterSeq").GetUInt64();
-                    var events = site.GetEventsAfter(afterSeq);
-                    foreach (var ev in events)
+                    site.ReadEventsAfter(afterSeq, events =>
                     {
-                        var evMsg = new Dictionary<string, object?>
+                        foreach (var ev in events)
                         {
-                            ["t"] = "event",
-                            ["seq"] = ev.Seq,
-                            ["device"] = ev.Device,
-                            ["event"] = ev.Event,
-                            ["payload"] = ev.Payload,
-                            ["at"] = ev.At.ToString("O"),
-                        };
-                        await SendJsonAsync(ws, evMsg, ct);
-                    }
-                    await SendJsonAsync(ws, new Dictionary<string, object?> { ["t"] = "catchUpDone" }, ct);
+                            session.Send(new Dictionary<string, object?>
+                            {
+                                ["t"] = "event",
+                                ["seq"] = ev.Seq,
+                                ["device"] = ev.Device,
+                                ["event"] = ev.Event,
+                                ["payload"] = ev.Payload,
+                                ["at"] = ev.At.ToString("O"),
+                            });
+                        }
+
+                        session.Send(new Dictionary<string, object?> { ["t"] = "catchUpDone" });
+                    });
                     break;
                 }
 
@@ -355,7 +360,7 @@ public static class WpsimApp
                         cmdResult["message"] = res.MessageKey ?? "errors.refused";
                         cmdResult["args"] = res.MessageArgs;
                     }
-                    await SendJsonAsync(ws, cmdResult, ct);
+                    session.Send(cmdResult);
                     break;
                 }
 
@@ -364,33 +369,58 @@ public static class WpsimApp
         }
     }
 
-    private static void Broadcast(ConcurrentDictionary<Guid, WebSocket> sockets, object message)
+    private static void Broadcast(ConcurrentDictionary<Guid, Session> sessions, object message)
     {
-        string json = JsonSerializer.Serialize(message);
-        var bytes = Encoding.UTF8.GetBytes(json);
-        foreach (var (_, ws) in sockets)
+        foreach (var (_, session) in sessions)
         {
-            if (ws.State == WebSocketState.Open)
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
-                    }
-                    catch
-                    {
-                    }
-                });
-            }
+            session.Send(message);
         }
     }
 
-    private static async Task SendJsonAsync(WebSocket ws, object message, CancellationToken ct)
+    /// <summary>
+    /// A connected client. Messages leave in the order they were queued: a change never overtakes an earlier one or the snapshot,
+    /// and a command's result comes after what the command changed.
+    /// </summary>
+    private sealed class Session : IAsyncDisposable
     {
-        if (ws.State != WebSocketState.Open) return;
-        string json = JsonSerializer.Serialize(message);
-        var bytes = Encoding.UTF8.GetBytes(json);
-        await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+        private readonly Channel<byte[]> _outgoing = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Task _sending;
+
+        public Session(WebSocket socket)
+        {
+            Socket = socket;
+            _sending = Task.Run(SendAsync);
+        }
+
+        public WebSocket Socket { get; }
+
+        public void Send(object message) => _outgoing.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(message));
+
+        public async ValueTask DisposeAsync()
+        {
+            _outgoing.Writer.TryComplete();
+            await _stop.CancelAsync();
+            await _sending;
+            _stop.Dispose();
+        }
+
+        private async Task SendAsync()
+        {
+            try
+            {
+                await foreach (var message in _outgoing.Reader.ReadAllAsync(_stop.Token))
+                {
+                    if (Socket.State == WebSocketState.Open)
+                    {
+                        await Socket.SendAsync(message, WebSocketMessageType.Text, true, _stop.Token);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or ObjectDisposedException or InvalidOperationException or IOException)
+            {
+                // The client is gone.
+            }
+        }
     }
 }

@@ -4,6 +4,8 @@ import { cn } from '../utils.ts';
 
 export interface AppShellProps {
   header?: ReactNode;
+  /** Strips under the header, across the whole width; they take space only while they show something. */
+  banner?: ReactNode;
   navigator?: ReactNode;
   children: ReactNode;
   contextPanel?: ReactNode;
@@ -11,7 +13,7 @@ export interface AppShellProps {
   className?: string;
 }
 
-export function AppShell({ header, navigator, children, contextPanel, bottomPanel, className }: AppShellProps) {
+export function AppShell({ header, banner, navigator, children, contextPanel, bottomPanel, className }: AppShellProps) {
   const { dir } = useCulture();
   const t = useT('app');
 
@@ -30,6 +32,8 @@ export function AppShell({ header, navigator, children, contextPanel, bottomPane
         </header>
       )}
 
+      {banner}
+
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {navigator && (
           <aside
@@ -41,12 +45,15 @@ export function AppShell({ header, navigator, children, contextPanel, bottomPane
           </aside>
         )}
 
-        <main data-testid="app-shell-main" className="flex-1 flex flex-col min-w-0 overflow-y-auto bg-wp-bg">
-          <div className="flex-1 p-4">{children}</div>
+        <main data-testid="app-shell-main" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-wp-bg">
+          {/* The content scrolls on its own, so a long list never pushes the docked bottom panel out of view. */}
+          <div data-testid="app-shell-content" className="min-h-0 flex-1 overflow-y-auto p-4">
+            {children}
+          </div>
           {bottomPanel && (
             <div
               data-testid="app-shell-bottom-panel"
-              className="border-t border-wp-border bg-wp-surface min-h-[160px] p-2 shrink-0"
+              className="border-t border-wp-border bg-wp-surface h-2/5 min-h-[160px] overflow-y-auto p-2 shrink-0"
             >
               {bottomPanel}
             </div>

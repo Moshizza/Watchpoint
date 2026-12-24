@@ -29,6 +29,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<int, bool> _pending = [];
     private Task _changes = Task.CompletedTask;
+    private IReadOnlyCollection<int> _recoveredAtStart = [];
     private bool _recovered;
     private bool _stopped;
     private volatile bool _running;
@@ -67,6 +68,9 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     }
 
     public bool Running => _running;
+
+    /// <summary>Observations waiting in the most loaded partition.</summary>
+    internal int MaxQueued => _workers.Max(w => w.Queued);
 
     internal PartitionWorker Worker(int partition) => _workers[partition];
 
@@ -164,16 +168,25 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             ObjectDisposedException.ThrowIf(_stopped, this);
             await RecoverCoreAsync(ct).ConfigureAwait(false);
             _sideEffects.Start();
-            for (var p = 0; p < _workers.Length; p++)
+            lock (_pendingGate)
             {
-                if (_ownership.OwnsPartition(p))
+                // Only what was recovered and stayed here since: another node may have written to a partition that was
+                // gained, or lost and gained back, after the recovery. Those changes waited and are applied next.
+                foreach (var p in _recoveredAtStart)
                 {
-                    _workers[p].Start();
-                    _started[p] = true;
+                    if (!_pending.ContainsKey(p) && _ownership.OwnsPartition(p))
+                    {
+                        _workers[p].Start();
+                        _started[p] = true;
+                    }
+                }
+
+                _running = true;
+                if (_pending.Count > 0)
+                {
+                    ScheduleOwnershipChanges();
                 }
             }
-
-            _running = true;
         }
         finally
         {
@@ -262,9 +275,38 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             return;
         }
 
+        // The changes received so far are in what is read now; the ones that follow wait for the start.
+        lock (_pendingGate)
+        {
+            _pending.Clear();
+        }
+
         var owned = new HashSet<int>(Enumerable.Range(0, _workers.Length).Where(_ownership.OwnsPartition));
         await RecoverPartitionsAsync(owned, ct).ConfigureAwait(false);
+        _recoveredAtStart = owned;
         _recovered = true;
+
+        // Also without partitions: the modules restored their stored snapshots, whoever owns the partitions.
+        TellRecovered(owned);
+    }
+
+    /// <summary>One call per subscriber for all the partitions recovered together (spec PIP §7.4).</summary>
+    private void TellRecovered(HashSet<int> partitions)
+    {
+        foreach (var subscriber in _services.Subscribers)
+        {
+            try
+            {
+                subscriber.OnPartitionsRecovered(partitions);
+            }
+#pragma warning disable CA1031 // One faulty module must not stop supervision (spec PIP §7.3).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                PipelineLog.SubscriberFailed(_services.Logger, ex, subscriber.Name, Guid.Empty);
+                _services.Metrics.SubscriberFailed(subscriber.Name);
+            }
+        }
     }
 
     /// <summary>The recovery handshake for some partitions: at start, or when a cluster node gains partitions.</summary>
@@ -385,9 +427,13 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         lock (_pendingGate)
         {
             _pending[change.Work.Partition] = change.Gained;
-            _changes = _changes.ContinueWith(_ => ApplyOwnershipChangesAsync(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            ScheduleOwnershipChanges();
         }
     }
+
+    /// <summary>Applies the pending changes after the ones being applied (called under <see cref="_pendingGate"/>).</summary>
+    private void ScheduleOwnershipChanges() =>
+        _changes = _changes.ContinueWith(_ => ApplyOwnershipChangesAsync(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
 
     /// <summary>Waits until the ownership changes received so far are applied (tests).</summary>
     internal Task OwnershipChangesApplied()
@@ -400,24 +446,20 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
     private async Task ApplyOwnershipChangesAsync()
     {
-        Dictionary<int, bool> pending;
-        lock (_pendingGate)
+        await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
         {
-            if (_pending.Count == 0)
+            // Not started yet: the changes stay pending, StartAsync applies them.
+            if (!_running || _stopped)
             {
                 return;
             }
 
-            pending = new Dictionary<int, bool>(_pending);
-            _pending.Clear();
-        }
-
-        await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-        try
-        {
-            if (!_running || _stopped)
+            Dictionary<int, bool> pending;
+            lock (_pendingGate)
             {
-                return;
+                pending = new Dictionary<int, bool>(_pending);
+                _pending.Clear();
             }
 
             foreach (var (p, gained) in pending)
@@ -445,6 +487,11 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 return;
             }
 
+            if (gaining.Count > 0)
+            {
+                TellRecovered(gaining);
+            }
+
             foreach (var p in gaining)
             {
                 _workers[p].Start();
@@ -462,6 +509,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     {
         if (!_started[p])
         {
+            // Observations may have waited here for the start.
+            _workers[p].RejectBacklog();
             return;
         }
 

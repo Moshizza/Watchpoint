@@ -4,7 +4,7 @@ using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Commands.Internal.Live;
 
-/// <summary>Filter parsing and the per-topic sequence shared by the command topics (spec CMD §11).</summary>
+/// <summary>Filter parsing shared by the command topics (spec CMD §11).</summary>
 internal static class LiveFilters
 {
     /// <summary>The most ids a <c>deviceIds</c> or <c>ids</c> filter may hold.</summary>
@@ -46,31 +46,4 @@ internal static class LiveFilters
     /// <summary>Whether <paramref name="filter"/> has <c>"<paramref name="name"/>": true</c>.</summary>
     public static bool Flag(JsonElement filter, string name) =>
         filter.ValueKind == JsonValueKind.Object && filter.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
-}
-
-/// <summary>A per-node sequence whose deltas reach every sink in sequence order (no resume: the topics resend a snapshot).</summary>
-internal sealed class LiveSequence
-{
-    private readonly Lock _gate = new();
-    private long _value;
-
-    public long Current
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _value;
-            }
-        }
-    }
-
-    /// <summary>Takes the next sequence and runs <paramref name="send"/> with it, so that concurrent deltas stay ordered.</summary>
-    public void Next(Action<long> send)
-    {
-        lock (_gate)
-        {
-            send(++_value);
-        }
-    }
 }

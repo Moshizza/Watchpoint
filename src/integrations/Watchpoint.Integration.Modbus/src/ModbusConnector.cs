@@ -318,6 +318,9 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         return PollAllUnitsAsync(ct);
     }
 
+    // A refresh and the regular poll can run at the same time.
+    private readonly ReadOrder _readOrder = new();
+
     private async ValueTask PollAllUnitsAsync(CancellationToken cancellationToken)
     {
         var effectiveTime = _customTimeProvider ?? Context.Time;
@@ -335,6 +338,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             {
                 var reqPdu = CreateReadPdu(block.Table, block.StartingAddress, block.Quantity);
                 ModbusPdu respPdu;
+                var read = _readOrder.Begin();
                 try
                 {
                     respPdu = await _transport!.SendAsync(unit.UnitId, reqPdu, cancellationToken);
@@ -406,7 +410,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                         foreach (var kvp in props)
                         {
                             var wpVal = ToWpValue(kvp.Value);
-                            Context.Sink.ReportProperty(key, kvp.Key, wpVal, Quality.Good, effectiveTime.GetUtcNow());
+                            _readOrder.Report(Context.Sink, read, key, kvp.Key, wpVal, effectiveTime.GetUtcNow());
                         }
                     }
                 }

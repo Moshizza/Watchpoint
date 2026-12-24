@@ -47,7 +47,9 @@ public sealed class SimIrtContractTests(PostgresContainerFixture postgres)
                 && s.Value.Properties.TryGetValue(PropertyPath.FromTrusted("doorPosition.position"), out var p) && p.Value is not null),
             TestTimeouts.Container, "every door has a position in STA", ct: Ct);
         doors.ShouldAllBe(d => !states.Get(d.Id.Value).Value.ServerUnavailable);
-        manager.GetStatus(connection.Id).Counters.ObservationsAccepted.ShouldBeGreaterThan(0);
+
+        // Counted once the ingest has returned: the states can be visible a moment before.
+        await Eventually.UntilAsync(() => manager.GetStatus(connection.Id).Counters.ObservationsAccepted > 0, because: "accepted observations are counted", ct: Ct);
     }
 
     [Fact]

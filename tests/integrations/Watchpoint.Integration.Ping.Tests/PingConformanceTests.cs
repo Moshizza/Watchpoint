@@ -6,6 +6,7 @@ using Shouldly;
 using Watchpoint.Integration.Testing;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Net;
 
 namespace Watchpoint.Integration.Ping.Tests;
 
@@ -21,15 +22,7 @@ public sealed class PingTargetSimulator : IVendorSimulator
     private Task? _accepting;
     private long _requests;
 
-    public PingTargetSimulator()
-    {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        Port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-    }
-
-    public int Port { get; }
+    public int Port { get; } = TestPorts.Free();
 
     public TimeSpan Delay { get; set; }
 

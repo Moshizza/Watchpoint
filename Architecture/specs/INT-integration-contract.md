@@ -194,6 +194,20 @@ The runtime never calls `ExecuteAsync` for a command the device type does not de
 connector returns `NotSupported` for commands its devices lack (e.g. model without remote
 opening).
 
+### 6.1 Order of reported values
+
+**A connector never reports an older value of a property after a newer one.** The platform keeps the value that arrives
+last, so an old one would stay until the property changes again: an unlocked door would show as locked, and a command
+that worked as not verified (T4.05g, #413). It happens when a value is read, something else reports a newer one, and
+the value read first is reported after that:
+
+- a refresh reads all devices and reports them one by one while changes come in: report the snapshot under the lock
+  that also orders the changes, or queue both in one order (C-SIM §7);
+- two reads overlap (refresh and poll, poll and the read-back of a command): `ReadOrder` (§10) leaves out the value of
+  the read that began earlier.
+
+A value that is left out is not lost: the later read has reported the property.
+
 ## 7. Connector context
 
 ```csharp
@@ -424,6 +438,7 @@ Behaviour guaranteed by the base class:
 | Helper | Purpose | Key rules |
 |---|---|---|
 | `PollingLoop` | Used by the scheduler implementation and by connectors needing custom loops | Interval + jitter; error back-off doubling to `MaxBackoff`; `await Sink.FlushAsync` after each iteration; never overlaps iterations |
+| `ReadOrder` | Keeps an older value from replacing a newer one when reads overlap (§6.1) | `Begin()` right before asking the system; `Report(sink, read, …)` leaves a value out when a read that began later has reported the property; reports under its lock |
 | `BoundedPager<T>` | "Read pages until done" with safety | `MaxPages` (default 10,000), delay on empty page (1 s), stop when a page is shorter than page size or a cursor repeats; throws `PagingLoopDetectedException` on repeated cursor |
 | `EnumMap<TVendor>` | Map vendor codes to Watchpoint enum codes | Unknown vendor codes → mapped to a declared fallback (`unknown`) and counted (metric + debug log), never exceptions |
 | `ValueConverters` | Scaling, byte order, BCD, bit extraction (for Modbus/BACnet) | Pure functions, unit-tested |
@@ -503,6 +518,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-C-038 | Exceptions inside polling callbacks do not stop the polling loop |
 | INT-C-039 | CPU idle: connected and idle for 60 s → < 2 % of one core average |
 | INT-C-040 | Memory steady: 10 minutes of normal simulated activity → no growth trend above 10 % |
+| INT-C-041 | A refresh never reports an older value after a newer one (§6.1): a refresh is held right before it reports a property, the simulator changes it, a second refresh runs, the first goes on → the newer value comes last. Skipped when the connector has no refreshed property its simulator can change |
 
 ## 13. Tests (contract and SDK)
 
@@ -554,6 +570,8 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-U-042 | `ConnectorBase`: devices added to the map while connected are refreshed (T1.25) | Connected; map `Changed` with one added → `RefreshAsync` with exactly that device, no servers; nothing added → no refresh; unsubscribed at stop |
 | INT-U-043 | `ConnectorBase`: `RunConnectedAsync` returning without stop reports `Disconnected` (T1.25) | Session ended by the peer → Connecting, Connected, Disconnected (`connection.closed`), then reconnects; a stop adds no Disconnected |
 | INT-U-044 | `ConnectorBase`: root server `Unknown` (`connectionLost`) when lost, `Online` when reconnected after it, for `RootServerNativeId` (T1.25) | First connect reports nothing; overridden id used for both reports; Unknown then Online |
+| INT-U-045 | `ReadOrder`: a value of an earlier read is left out once a later read has reported the property | Poll begins, read-back begins and reports, poll reports → only the read-back; other properties and devices are not affected |
+| INT-U-046 | Every setting a connector reads is declared in its settings schema (T4.06c) | All packages under `src/integrations`; known gaps listed in the test |
 
 ## 14. Tasks
 
@@ -563,4 +581,6 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | T1.14 | §9, §10 | INT-U-011…INT-U-040 |
 | T1.16b | §10 (gate) | INT-U-041 |
 | T1.25 | §9 (refresh of added devices; Disconnected when the session ends; root server health) | INT-U-042…INT-U-044 |
+| T4.06c | §12 | INT-U-046 |
 | T4.03 | §12 | INT-C-001…INT-C-040 (run against C-SIM first) |
+| T4.05g | §6.1, §10 (`ReadOrder`), §12 | INT-C-041, INT-U-045 |

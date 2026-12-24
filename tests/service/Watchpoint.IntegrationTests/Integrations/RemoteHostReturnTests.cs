@@ -6,6 +6,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 using HostState = Watchpoint.Integrations.Hosting.Contracts.HostState;
 
@@ -23,7 +24,7 @@ public sealed class RemoteHostReturnTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task IHO_I_015_A_connection_waiting_for_its_host_starts_when_the_host_is_back()
     {
-        var port = ToxiproxyFixture.FreePort();
+        var port = TestPorts.Free();
 
         // The first retry is 5 minutes away, far longer than the test waits: only the host's return can start the connection.
         var settings = new Dictionary<string, string?>

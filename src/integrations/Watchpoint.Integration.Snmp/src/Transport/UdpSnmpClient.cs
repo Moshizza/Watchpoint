@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -82,7 +83,14 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
         var rediscovered = false;
         for (var attempt = 0; attempt <= session.Agent.Retries; attempt++)
         {
-            var reply = await ExchangeAsync(session, endpoint, Build(session, request), ct).ConfigureAwait(false);
+            var message = Build(session, request);
+            if (session.Trace is { Enabled: true } trace)
+            {
+                trace.Write("SENT", string.Create(CultureInfo.InvariantCulture, $"{endpoint} {request.Kind} request {message.RequestId()}"),
+                    message.ToBytes().Length, request.Varbinds);
+            }
+
+            var reply = await ExchangeAsync(session, endpoint, message, ct).ConfigureAwait(false);
             if (reply is null)
             {
                 continue;
@@ -250,6 +258,11 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
         {
             var messageId = Messenger.NextMessageId;
             var discovery = new Discovery(messageId, Messenger.NextRequestId, Messenger.MaxMessageSize);
+            if (session.Trace is { Enabled: true } trace)
+            {
+                trace.Write("SENT", endpoint + " engine discovery", discovery.ToBytes().Length);
+            }
+
             var reply = await ExchangeAsync(session, endpoint, discovery.ToBytes(), messageId, null, ct).ConfigureAwait(false);
             if (reply is ReportMessage report)
             {
@@ -331,6 +344,14 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
             {
                 foreach (var message in MessageFactory.ParseMessages(buffer, 0, received.ReceivedBytes, session.Registry))
                 {
+                    if (session.Trace is { Enabled: true } trace)
+                    {
+                        var pdu = message.Pdu();
+                        trace.Write("RECEIVED", string.Create(CultureInfo.InvariantCulture,
+                            $"{received.RemoteEndPoint} {message.TypeCode()} request {message.RequestId()}, error status {pdu.ErrorStatus.ToInt32()}"),
+                            received.ReceivedBytes, pdu.Variables.Select(SnmpCodec.Varbind));
+                    }
+
                     Dispatch(key, session, message);
                 }
             }

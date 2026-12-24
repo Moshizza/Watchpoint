@@ -392,6 +392,9 @@ internal sealed class FakePackages : IPackageCatalog
 
     public IReadOnlyList<ConnectorDiagnosticAction> Actions { get; set; } = [];
 
+    /// <summary>Gets or sets the settings schema of a real connector run by the harness; <see langword="null"/>: <see cref="Schema"/>.</summary>
+    public ConnectionSettingsSchema? SettingsSchema { get; set; }
+
     public event EventHandler<PackageChangedEventArgs>? Changed;
 
     public PackageInfo Info => new(ConnectionHarness.Package, ConnectionHarness.Version, State, "Acme", "generic", PackageInfo.UserSource, null,
@@ -424,7 +427,7 @@ internal sealed class FakePackages : IPackageCatalog
     public Task<Result> SetEnabledAsync(PackageId id, SemVersion version, bool enabled, UserId actor, CancellationToken ct) => throw new NotSupportedException();
 
     public Result<ConnectionSettingsSchema> GetSettingsSchema(PackageId id, SemVersion version, string serverType) =>
-        serverType == ConnectionHarness.ServerType ? Schema : IntegrationErrors.NotFound(id, version.ToString());
+        serverType == ConnectionHarness.ServerType ? SettingsSchema ?? Schema : IntegrationErrors.NotFound(id, version.ToString());
 
     public void RaiseChanged(PackageState? previous) => Changed?.Invoke(this, new PackageChangedEventArgs(Info, previous));
 }
