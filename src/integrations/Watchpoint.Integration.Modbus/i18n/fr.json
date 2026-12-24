@@ -33,6 +33,38 @@
             "units": {
               "label": "Unit\u00e9s",
               "description": "Unit\u00e9s esclaves Modbus configur\u00e9es sur ce connecteur."
+            },
+            "unitId": {
+              "label": "ID d\u2019unit\u00e9",
+              "description": "Adresse Modbus de l\u2019unit\u00e9 esclave."
+            },
+            "template": {
+              "label": "Mod\u00e8le",
+              "description": "Fichier qui d\u00e9crit les registres de l\u2019unit\u00e9."
+            },
+            "offset": {
+              "label": "D\u00e9calage d\u2019adresse",
+              "description": "Ajout\u00e9 \u00e0 chaque adresse de registre du mod\u00e8le."
+            },
+            "prefix": {
+              "label": "Pr\u00e9fixe des noms",
+              "description": "Plac\u00e9 devant les noms des appareils de cette unit\u00e9."
+            },
+            "maxGap": {
+              "label": "\u00c9cart maximal",
+              "description": "Registres inutilis\u00e9s qu\u2019une m\u00eame requ\u00eate de lecture peut inclure."
+            },
+            "maxRegisters": {
+              "label": "Registres par requ\u00eate",
+              "description": "Nombre maximal de registres demand\u00e9s par requ\u00eate de lecture."
+            },
+            "customNames": {
+              "label": "Noms personnalis\u00e9s",
+              "description": "Noms qui remplacent ceux du mod\u00e8le, par appareil."
+            },
+            "exclude": {
+              "label": "Appareils exclus",
+              "description": "Appareils du mod\u00e8le laiss\u00e9s de c\u00f4t\u00e9."
             }
           },
           "errors": {
