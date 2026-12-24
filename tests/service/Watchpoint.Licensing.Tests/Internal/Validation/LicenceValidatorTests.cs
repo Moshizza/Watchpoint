@@ -29,7 +29,8 @@ public class LicenceValidatorTests : IDisposable
         _releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
     }
 
-    private LicenceValidator BuildValidator(Result<Watchpoint.Licensing.Format.Footprint>? footprint = null, DateOnly? releaseDate = null)
+    private LicenceValidator BuildValidator(Result<Watchpoint.Licensing.Format.Footprint>? footprint = null, DateOnly? releaseDate = null, Guid siteId = default,
+        string? legacyIdPath = null)
     {
         if (releaseDate is { } rd)
         {
@@ -41,7 +42,7 @@ public class LicenceValidatorTests : IDisposable
         var registry = new FakeRegistryReader();
         var usage = new UsageCalculator(registry, new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
             new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
-        var installationId = new InstallationIdProvider(_installationIdPath);
+        var installationId = new InstallationIdProvider(siteId, legacyIdPath ?? _installationIdPath);
         return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
     }
 
@@ -93,6 +94,35 @@ public class LicenceValidatorTests : IDisposable
 
         var status = await validator.ValidateAsync(CancellationToken.None);
         status.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.FootprintMismatch);
+    }
+
+    [Fact]
+    public async Task LIC_U_087_The_installation_id_is_the_site_id_that_every_node_shares()
+    {
+        var site = Guid.CreateVersion7();
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(type: "onlineValidated", installationId: site.ToString().ToUpperInvariant()));
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
+        var absent = _installationIdPath + ".absent";
+        var validator = BuildValidator(siteId: site, legacyIdPath: absent);
+
+        var status = await validator.ValidateAsync(TestContext.Current.CancellationToken);
+
+        status.Issues.ShouldNotContain(i => i.Kind == LicenceIssueKind.FootprintMismatch);
+        File.Exists(absent).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_088_A_licence_accepted_under_the_old_node_id_stays_valid_on_every_node_after_the_upgrade()
+    {
+        var site = Guid.CreateVersion7();
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(type: "onlineValidated", installationId: "install-1"));
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
+
+        var upgraded = await BuildValidator(siteId: site).ValidateAsync(TestContext.Current.CancellationToken);
+        var otherNode = await BuildValidator(siteId: site, legacyIdPath: _installationIdPath + ".absent").ValidateAsync(TestContext.Current.CancellationToken);
+
+        upgraded.Issues.ShouldNotContain(i => i.Kind == LicenceIssueKind.FootprintMismatch);
+        otherNode.Issues.ShouldNotContain(i => i.Kind == LicenceIssueKind.FootprintMismatch);
     }
 
     [Fact]
@@ -165,7 +195,7 @@ public class LicenceValidatorTests : IDisposable
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: fullType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: fullType));
         var usage = new UsageCalculator(registry, classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
-        var validator = new LicenceValidator(_dbFactory, collector, clockGuard, usage, new InstallationIdProvider(_installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+        var validator = new LicenceValidator(_dbFactory, collector, clockGuard, usage, new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
 
         var status = await validator.ValidateAsync(CancellationToken.None);
         status.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.TemporaryOveruse);

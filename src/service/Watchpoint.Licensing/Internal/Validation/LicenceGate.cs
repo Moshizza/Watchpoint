@@ -13,7 +13,7 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     private bool _subscribed;
 
     /// <inheritdoc />
-    public LicenceStatus Status => validator.Cached ?? BootstrapStatus();
+    public LicenceStatus Status => validator.Cached ?? validator.LastKnown ?? BootstrapStatus();
 
     /// <inheritdoc />
     public event Action<LicenceStatus>? Changed
@@ -37,7 +37,7 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     public bool IsAllowed(string feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        return validator.CachedFeatures.Contains(feature);
+        return Status.State == LicenceState.Unknown || validator.CachedFeatures.Contains(feature);
     }
 
     /// <inheritdoc />
@@ -63,7 +63,7 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     private LicenceStatus BootstrapStatus()
     {
         var now = time.GetUtcNow();
-        return new LicenceStatus(LicenceState.Unlicensed, [], null, Usage.Empty(now), now);
+        return new LicenceStatus(LicenceState.Unknown, [], null, Usage.Empty(now), now);
     }
 
     private decimal QuotaUsed(QuotaName quota)
@@ -86,7 +86,8 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
         var quotas = validator.CachedQuotas;
         if (quotas is null)
         {
-            return 0m;
+            // Without a licence nothing may grow; while the state is unknown nothing is refused.
+            return Status.State == LicenceState.Unknown ? null : 0m;
         }
 
         return quota switch
