@@ -13,6 +13,7 @@ using Watchpoint.Hosting;
 using Watchpoint.Hosting.Supervision;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Host;
@@ -39,7 +40,7 @@ public sealed class SupervisorIntegrationTests
         try
         {
             await NatsServerBinary.InstallAsync(Path.Combine(data, "bin"), Ct);
-            var settings = new NodeSettings { Node = { Id = Guid.CreateVersion7() }, Nats = { Port = HostProcess.GetFreePort() } };
+            var settings = new NodeSettings { Node = { Id = Guid.CreateVersion7() }, Nats = { Port = TestPorts.Free() } };
             var paths = new NodePaths(data, Path.Combine(data, "logs"), Path.Combine(data, "integrations"), Path.Combine(data, "bin"));
             var factory = new NatsProcessSpecFactory(settings, paths);
             (await factory.ReadVersionAsync(TimeProvider.System, Ct)).ShouldBe(Version.Parse(NatsServerBinary.Version));
@@ -133,7 +134,7 @@ public sealed class SupervisorIntegrationTests
         try
         {
             await NatsServerBinary.InstallAsync(Path.Combine(data, "bin"), Ct);
-            var natsPort = HostProcess.GetFreePort();
+            var natsPort = TestPorts.Free();
             await using var host = HostProcess.Start("i006", BundledSections(natsPort), dataDirectory: data);
             var natsPid = await WaitForBundledNatsAsync(host, natsPort);
 
@@ -160,7 +161,7 @@ public sealed class SupervisorIntegrationTests
         try
         {
             await NatsServerBinary.InstallAsync(Path.Combine(data, "bin"), Ct);
-            var natsPort = HostProcess.GetFreePort();
+            var natsPort = TestPorts.Free();
             var pidFile = Path.Combine(data, "run", "nats.pid");
             int leftover;
             await using (var crashed = HostProcess.Start("i007", BundledSections(natsPort), dataDirectory: data))
@@ -341,7 +342,7 @@ public sealed class SupervisorIntegrationTests
         // Nothing listens on the database port: the host starts NATS (Infrastructure, before the database wait)
         // and then waits for the database, which is all these tests need. No container involved.
         ["Database"] = HostProcess.DatabaseSection(
-            $"Host=127.0.0.1;Port={HostProcess.GetFreePort()};Database=wp;Username=wp;Password=wp", startupWait: "PT2M"),
+            $"Host=127.0.0.1;Port={TestPorts.Free()};Database=wp;Username=wp;Password=wp", startupWait: "PT2M"),
         ["Nats"] = new JsonObject { ["Mode"] = "Bundled", ["Port"] = natsPort },
     };
 

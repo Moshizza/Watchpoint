@@ -5,6 +5,7 @@ using Shouldly;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Api;
@@ -20,7 +21,7 @@ public sealed class ApiHttpsTests(PostgresContainerFixture postgres)
     public async Task API_I_011_HTTPS_with_the_site_certificate()
     {
         await using var db = await postgres.CreateDatabaseAsync(nameof(ApiHttpsTests), Ct);
-        var port = HostProcess.GetFreePort();
+        var port = TestPorts.Free();
         await using var host = await HostProcess.StartWithNatsAsync("https", new Dictionary<string, JsonNode>
         {
             ["Database"] = HostProcess.DatabaseSection(db.ConnectionString),

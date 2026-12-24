@@ -133,8 +133,17 @@ test('E-014 delayed alarm and escalation', async () => {
   const [escalated] = await ours();
   expect(escalated).toMatchObject({ band: 'critical', escalationLevel: 1, louderSound: true });
   expect(escalated!.acknowledgedAt).toBeNull();
-  const { timeline: history } = await admin.alarm(escalated!.id);
-  expect(history.map((entry) => entry.kind)).toContain('alarm.escalated');
+  // The alarm is read from the live state, its timeline from the history, which is written a moment later, record by record.
+  let history: Awaited<ReturnType<typeof admin.alarm>>['timeline'] = [];
+  await expect
+    .poll(
+      async () => {
+        history = (await admin.alarm(escalated!.id)).timeline;
+        return history.map((entry) => entry.kind);
+      },
+      { timeout: 10_000 },
+    )
+    .toContain('alarm.escalated');
   const escalation = history.find((entry) => entry.kind === 'alarm.escalated')!;
   expect(
     Date.parse(escalation.time) - Date.parse(raised!.raisedAt),

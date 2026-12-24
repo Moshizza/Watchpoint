@@ -4,7 +4,48 @@
       "integration": {
         "mqtt": {
           "name": "موصل MQTT",
-          "description": "موصل MQTT 5.0 و 3.1.1"
+          "description": "موصل MQTT 5.0 و 3.1.1",
+          "messages": {
+            "diagnostics": {
+              "sniff": "{count} رسالة على {filter} ({omitted} غير معروضة):\n{samples}",
+              "sniffLost": "أغلق الوسيط اتصال الاستماع بعد {count} رسالة على {filter} ({omitted} غير معروضة):\n{samples}",
+              "testMapping": "الجهاز {deviceId} ({type}، {name}): {target} = {value} (الوقت {time}). لم يُنشر أي شيء ولم يُبلَّغ عنه.",
+              "testNoMatch": "الموضوع {topic} لا يطابق القاعدة (الاشتراك {filter}).",
+              "testDecodeError": "لا تستطيع القاعدة فك ترميز الحمولة: {error}",
+              "publish": "نُشر {bytes} بايت على {topic} (QoS {qos}، الاحتفاظ {retain}).",
+              "stats": "{received} رسالة طابقت قاعدة؛ أخطاء فك الترميز {decodeErrors}، المدمجة {coalesced}، المهملة {dropped}، الأجهزة المنشأة {devicesCreated}.\n{rules}\nآخر خطأ: {lastError}"
+            }
+          },
+          "diagnostics": {
+            "connected": "متصل بالوسيط",
+            "received": "الرسائل المطابقة لقاعدة",
+            "decodeErrors": "أخطاء فك الترميز",
+            "coalesced": "الرسائل المدمجة",
+            "dropped": "الرسائل المهملة",
+            "devicesCreated": "الأجهزة المنشأة",
+            "waitingAcknowledgements": "رسائل تنتظر تأكيد الاستلام",
+            "lastError": "آخر خطأ في فك الترميز",
+            "actions": {
+              "sniff": "الاستماع إلى المواضيع",
+              "testMapping": "اختبار قاعدة ربط",
+              "publish": "نشر رسالة",
+              "stats": "الإحصاءات"
+            }
+          },
+          "errors": {
+            "mqtt": {
+              "diagnostics": {
+                "unknown_action": "إجراء تشخيص غير معروف: {actionId}.",
+                "invalid_filter": "مرشح مواضيع غير صالح (الاشتراكات المشتركة غير مسموح بها).",
+                "invalid_topic": "موضوع النشر لا يحتوي على أحرف بدل.",
+                "command_rule": "قاعدة الأمر لا تفك ترميز أي رسالة.",
+                "sniff_failed": "تعذر الاستماع إلى الوسيط: {reason}",
+                "not_connected": "الموصل غير متصل بالوسيط.",
+                "publish_refused": "رفض الوسيط الرسالة ({reason}).",
+                "publish_failed": "تعذر النشر: {reason}"
+              }
+            }
+          }
         }
       }
     }

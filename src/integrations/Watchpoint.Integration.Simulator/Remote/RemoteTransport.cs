@@ -19,6 +19,9 @@ public sealed class RemoteTransport : IAsyncDisposable
     private readonly EventCursor _cursor;
     private TaskCompletionSource<JsonElement>? _pendingInventory;
 
+    /// <summary>The server of each device as the last inventory said: known before the platform has imported the devices.</summary>
+    private volatile Dictionary<string, string> _serverOf = new(StringComparer.Ordinal);
+
     /// <summary>Whether the session is open (the server answered <c>welcome</c> and the socket is still connected).</summary>
     public bool IsConnected => _webSocket?.State == WebSocketState.Open;
 
@@ -51,7 +54,9 @@ public sealed class RemoteTransport : IAsyncDisposable
         await SendMessageAsync(helloMsg, ct);
 
         // The session exists only once the server answered: a server that accepts sockets but does not answer
-        // (wpsim paused) is not connected (C-SIM §7).
+        // (wpsim paused) is not connected (C-SIM §7). It then tells its inventory, before anything is reported: a report names
+        // the device's server, and the first ones come before the platform has imported the devices. What the server sends in
+        // between is not lost: the refresh and the catch-up after connecting ask for it.
         using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
         handshake.CancelAfter(HandshakeTimeout);
         try
@@ -59,17 +64,23 @@ public sealed class RemoteTransport : IAsyncDisposable
             while (true)
             {
                 var message = await ReceiveTextAsync(handshake.Token)
-                    ?? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "Closed before welcome");
+                    ?? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "Closed before the session was open");
                 using var doc = JsonDocument.Parse(message);
-                if (doc.RootElement.TryGetProperty("t", out var t) && t.GetString() == "welcome")
+                var type = doc.RootElement.TryGetProperty("t", out var t) ? t.GetString() : null;
+                if (type == "welcome")
                 {
+                    await SendMessageAsync(new Dictionary<string, object?> { ["t"] = "inventory" }, handshake.Token);
+                }
+                else if (type == "inventory")
+                {
+                    RememberServers(doc.RootElement);
                     break;
                 }
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"No welcome within {HandshakeTimeout.TotalSeconds:0} s");
+            throw new TimeoutException($"No welcome and inventory within {HandshakeTimeout.TotalSeconds:0} s");
         }
 
         await _cursor.LoadAsync(ct);
@@ -230,6 +241,7 @@ public sealed class RemoteTransport : IAsyncDisposable
 
             case "inventory":
                 {
+                    RememberServers(root);
                     TaskCompletionSource<JsonElement>? pending;
                     lock (_sync)
                     {
@@ -308,7 +320,16 @@ public sealed class RemoteTransport : IAsyncDisposable
                 return d.Key;
             }
         }
-        return new DeviceKey("sim-root", nativeId);
+
+        return new DeviceKey(_serverOf.GetValueOrDefault(nativeId, "sim-root"), nativeId);
+    }
+
+    private void RememberServers(JsonElement inventory)
+    {
+        if (inventory.TryGetProperty("devices", out var devices))
+        {
+            _serverOf = (devices.Deserialize<List<SimDevice>>() ?? []).ToDictionary(d => d.NativeId, d => d.ServerNativeId, StringComparer.Ordinal);
+        }
     }
 
     public async ValueTask DisconnectAsync(CancellationToken ct)

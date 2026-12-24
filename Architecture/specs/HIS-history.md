@@ -340,8 +340,8 @@ node at a time do it, so a start waits about 2 s per busy table at most and reco
 keep the old ones and stay readable. An existing policy keeps its age (7 or 30 days): a version that
 changes the age must replace the policy itself. Nothing may run a policy job by hand (`run_job`) while the TimescaleDB
 scheduler is active: both runs pick the same chunk and the slower one fails (`22000: columnstore policy
-failure`). Policy jobs that keep failing are not reported yet: they show only in the PostgreSQL log and
-in `timescaledb_information.job_stats` / `job_errors`. Without TimescaleDB: no
+failure`). Policy jobs that keep failing are reported by the health items of HLT §5, as are the passes of the
+node itself (retention, compression, aggregates; event 3211). Without TimescaleDB: no
 compression (warning shown in *System → Storage*).
 
 ## 10. Aggregates (T5.01)
@@ -474,6 +474,9 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-022 | I | A node start does not wait for a running compression job, also when the parameters changed; writes go on |
 | HIS-I-023 | I | A node that starts with changed compression parameters records while a compression job runs, and applies them afterwards |
 | HIS-I-024 | I | A node starts and records while another node holds the locks of the compression and retention passes, and applies both afterwards |
+| HIS-I-025 | I | A retention job that really fails is reported by the health item; unreadable job statistics are unknown, not an error |
+| HIS-I-026 | I | A job is not late before it is due, nor for the time the database server was off |
+| HIS-U-057 | U | Failing passes are counted; unreadable job statistics are part of the status |
 | HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
 | HIS-U-049…055 | U | Privacy: purge after retention, HMAC pseudonymisation stable per site, subject search/export/erase, audit hooks |
 | HIS-U-056 | U | A failed retention pass is retried with back-off |

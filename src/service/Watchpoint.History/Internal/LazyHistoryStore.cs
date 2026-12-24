@@ -60,6 +60,8 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
 
     public Task ApplyCompressionAsync(CancellationToken ct) => Inner.ApplyCompressionAsync(ct);
 
+    public Task<IReadOnlyList<HistoryJob>?> GetPolicyJobsAsync(CancellationToken ct) => Inner.GetPolicyJobsAsync(ct);
+
     public Task EnsureAggregatesSchemaAsync(CancellationToken ct) => Inner.EnsureAggregatesSchemaAsync(ct);
 
     public Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct) => Inner.RefreshAggregatesAsync(now, ct);
