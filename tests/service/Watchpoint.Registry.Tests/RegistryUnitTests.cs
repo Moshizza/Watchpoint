@@ -475,7 +475,7 @@ public sealed partial class RegistryUnitTests : IDisposable
     public async Task REG_U_015_Custom_field_definitions_and_values()
     {
         var cfId = CustomFieldId.New();
-        var cf = new CustomFieldDefinition(cfId, CustomFieldTarget.Device, "asset_tag", new LocalizedName("Asset Tag", new Dictionary<string, string>()), WpValueKind.String, false, null, 0);
+        var cf = new CustomFieldDefinition(cfId, CustomFieldTarget.Device, "asset_tag", new LocalizedName("Asset Tag", new Dictionary<string, string>()), CustomFieldKind.String, false, [], 0);
 
         var res = await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertCustomField(cf)]), _context, TestContext.Current.CancellationToken);
         res.IsSuccess.ShouldBeTrue();
@@ -758,8 +758,8 @@ public sealed partial class RegistryUnitTests : IDisposable
     [Fact]
     public async Task REG_U_028_Invariant_R8_custom_fields_validation()
     {
-        var cf1 = new CustomFieldDefinition(CustomFieldId.New(), CustomFieldTarget.Device, "same_key", new LocalizedName("A", new Dictionary<string, string>()), WpValueKind.String, false, null, 0);
-        var cf2 = new CustomFieldDefinition(CustomFieldId.New(), CustomFieldTarget.Device, "same_key", new LocalizedName("B", new Dictionary<string, string>()), WpValueKind.String, false, null, 0);
+        var cf1 = new CustomFieldDefinition(CustomFieldId.New(), CustomFieldTarget.Device, "same_key", new LocalizedName("A", new Dictionary<string, string>()), CustomFieldKind.String, false, [], 0);
+        var cf2 = new CustomFieldDefinition(CustomFieldId.New(), CustomFieldTarget.Device, "same_key", new LocalizedName("B", new Dictionary<string, string>()), CustomFieldKind.String, false, [], 0);
 
         var res = await _writer.ApplyAsync(new RegistryChangeBatch([
             new RegistryChange.UpsertCustomField(cf1),

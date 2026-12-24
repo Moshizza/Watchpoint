@@ -108,11 +108,19 @@ public sealed record Server(
     long Version);
 
 /// <summary>
-/// Geometric position and area of a device on a map or floorplan.
+/// Position of a device and what it looks at (REG §4): every member is optional, latitude and longitude only together.
 /// </summary>
+/// <param name="Latitude">Degrees north, −90 to 90.</param>
+/// <param name="Longitude">Degrees east, −180 to 180.</param>
+/// <param name="Azimuth">The direction it faces, degrees clockwise from north, 0 to below 360.</param>
+/// <param name="FieldOfView">The opening angle, degrees, above 0 to 360.</param>
+/// <param name="Range">How far it reaches, metres, above 0 to 10,000.</param>
 public sealed record DeviceGeometry(
-    string Type,
-    IReadOnlyList<double> Coordinates);
+    double? Latitude = null,
+    double? Longitude = null,
+    double? Azimuth = null,
+    double? FieldOfView = null,
+    double? Range = null);
 
 /// <summary>
 /// Device entity supervised in the system.
@@ -191,16 +199,44 @@ public enum CustomFieldTarget
 }
 
 /// <summary>
-/// Custom field definition.
+/// Kind of the values of a custom field (REG §4). The member names are stored.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "The names of WpValueKind")]
+public enum CustomFieldKind
+{
+    /// <summary>Text (<see cref="WpValueKind.String"/>), at most 1,000 characters.</summary>
+    String,
+    /// <summary>Whole number (<see cref="WpValueKind.Int"/>).</summary>
+    Int,
+    /// <summary>Decimal number (<see cref="WpValueKind.Decimal"/>).</summary>
+    Decimal,
+    /// <summary>Yes or no (<see cref="WpValueKind.Bool"/>).</summary>
+    Bool,
+    /// <summary>Calendar date without a time zone (<see cref="WpValueKind.String"/>, <c>yyyy-MM-dd</c>).</summary>
+    Date,
+    /// <summary>One of <see cref="CustomFieldDefinition.Options"/> (<see cref="WpValueKind.String"/>).</summary>
+    Enum
+}
+
+/// <summary>
+/// Definition of a custom field, for the whole site.
+/// </summary>
+/// <param name="Id">The definition id; the values of an object are stored under it.</param>
+/// <param name="Target">What carries the field.</param>
+/// <param name="Key">The key, unique per target; documents and the API name the field by it.</param>
+/// <param name="Label">The name people see.</param>
+/// <param name="Kind">The kind of the values.</param>
+/// <param name="Required">Whether people must enter a value (checked when a device document is published, never by the registry: discovery goes on).</param>
+/// <param name="Options">The choices of <see cref="CustomFieldKind.Enum"/>, in the order they are shown; empty for every other kind.</param>
+/// <param name="Version">The row version.</param>
 public sealed record CustomFieldDefinition(
     CustomFieldId Id,
     CustomFieldTarget Target,
     string Key,
     LocalizedName Label,
-    WpValueKind Kind,
+    CustomFieldKind Kind,
     bool Required,
-    WpValue? DefaultValue,
+    IReadOnlyList<string> Options,
     long Version);
 
 /// <summary>
@@ -281,6 +317,8 @@ public sealed record DeviceQuery(
 /// <param name="Enabled">New enabled flag.</param>
 /// <param name="Maintenance">New maintenance flag.</param>
 /// <param name="AttributesMerge">Attributes to set; a <see cref="WpValue.Null"/> value removes the attribute.</param>
+/// <param name="CustomFieldsMerge">Custom field values to set, by the key of the definition; a <see cref="WpValue.Null"/> value removes the value.</param>
+/// <param name="GeometryMerge">The members of the geometry to set; a <c>null</c> value clears the whole geometry.</param>
 public sealed record DevicePatch(
     Optional<LocalizedName?> Name = default,
     Optional<LocationId> Location = default,
@@ -289,7 +327,22 @@ public sealed record DevicePatch(
     IReadOnlyList<TagId>? TagsRemove = null,
     Optional<bool> Enabled = default,
     Optional<bool> Maintenance = default,
-    Optional<IReadOnlyDictionary<string, WpValue>> AttributesMerge = default);
+    Optional<IReadOnlyDictionary<string, WpValue>> AttributesMerge = default,
+    Optional<IReadOnlyDictionary<string, WpValue>> CustomFieldsMerge = default,
+    Optional<DeviceGeometryPatch?> GeometryMerge = default);
+
+/// <summary>Incremental edit of a <see cref="DeviceGeometry"/>: a member not specified is left alone, a <c>null</c> value clears it.</summary>
+/// <param name="Latitude">New latitude.</param>
+/// <param name="Longitude">New longitude.</param>
+/// <param name="Azimuth">New azimuth.</param>
+/// <param name="FieldOfView">New field of view.</param>
+/// <param name="Range">New range.</param>
+public sealed record DeviceGeometryPatch(
+    Optional<double?> Latitude = default,
+    Optional<double?> Longitude = default,
+    Optional<double?> Azimuth = default,
+    Optional<double?> FieldOfView = default,
+    Optional<double?> Range = default);
 
 /// <summary>
 /// Enrichment of a device for streaming pipelines (REG §5, §7.2): the slowly-changing fields a consumer needs per
@@ -378,7 +431,7 @@ public abstract record RegistryChange
 
     /// <summary>Upsert a custom field definition.</summary>
     public sealed record UpsertCustomField(CustomFieldDefinition Definition, long? ExpectedVersion = null) : RegistryChange;
-    /// <summary>Delete a custom field definition (additive to the spec sketch: no code references it yet).</summary>
+    /// <summary>Delete a custom field definition, and its values on every device in the same transaction.</summary>
     public sealed record DeleteCustomField(CustomFieldId Id, long? ExpectedVersion = null) : RegistryChange;
 }
 

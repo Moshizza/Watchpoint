@@ -113,8 +113,7 @@ public static class RegistryDocuments
                     Enum.Parse<LinkKind>(Text(c!, "kind")!, ignoreCase: true), DeviceId.From(Guid.Parse(Text(c!, "from")!)), DeviceId.From(Guid.Parse(Text(c!, "to")!)), 0)),
                 ("registry.link", EntryOperation.Delete) => new RegistryChange.DeleteLink(LinkId.From(id)),
                 ("registry.customField", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertCustomField(
-                    new CustomFieldDefinition(CustomFieldId.From(id), Enum.Parse<CustomFieldTarget>(Text(c!, "target")!, ignoreCase: true), Text(c!, "key")!, Name(c!)!,
-                        ValueKind(Text(c!, "valueType")!), Required: false, DefaultValue: null, 0),
+                    CustomFieldOf(registry, id, c!),
                     entry.Operation == EntryOperation.Create ? null : expected),
                 ("registry.customField", EntryOperation.Delete) => new RegistryChange.DeleteCustomField(CustomFieldId.From(id), expected),
                 _ => NotSupported(entry),
@@ -137,6 +136,15 @@ public static class RegistryDocuments
         var kind = Text(c, "kind") is { } k ? Enum.Parse<LocationKind>(k, ignoreCase: true) : existing?.Kind ?? LocationKind.Zone;
         return new Location(LocationId.From(id), parent, Name(c)!, kind, existing?.Path ?? string.Empty, existing?.Depth ?? 0, Text(c, "timeZone"),
             Text(c, "address"), existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0);
+    }
+
+    // Required and the options are not in the document yet (T3.12c): they stay as they are.
+    private static CustomFieldDefinition CustomFieldOf(IRegistryReader registry, Guid id, JsonObject c)
+    {
+        var existing = CustomFields(registry).FirstOrDefault(f => f.Id.Value == id);
+        var kind = ValueKind(Text(c, "valueType")!, existing);
+        return new CustomFieldDefinition(CustomFieldId.From(id), Enum.Parse<CustomFieldTarget>(Text(c, "target")!, ignoreCase: true), Text(c, "key")!, Name(c)!,
+            kind, existing?.Required ?? false, kind == CustomFieldKind.Enum ? existing?.Options ?? [] : [], 0);
     }
 
     private static Server ServerOf(IRegistryReader registry, Guid id, JsonObject c)
@@ -325,22 +333,23 @@ public static class RegistryDocuments
 
     private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
 
-    private static string ValueType(WpValueKind kind) => kind switch
+    private static string ValueType(CustomFieldKind kind) => kind switch
     {
-        WpValueKind.Int => "integer",
-        WpValueKind.Decimal => "decimal",
-        WpValueKind.Bool => "boolean",
-        WpValueKind.Enum => "enum",
+        CustomFieldKind.Int => "integer",
+        CustomFieldKind.Decimal => "decimal",
+        CustomFieldKind.Bool => "boolean",
+        CustomFieldKind.Enum => "enum",
         _ => "string",
     };
 
-    private static WpValueKind ValueKind(string type) => type switch
+    // A date is "string" in the document until T3.12c.
+    private static CustomFieldKind ValueKind(string type, CustomFieldDefinition? existing) => type switch
     {
-        "integer" => WpValueKind.Int,
-        "decimal" => WpValueKind.Decimal,
-        "boolean" => WpValueKind.Bool,
-        "enum" => WpValueKind.Enum,
-        _ => WpValueKind.String,
+        "integer" => CustomFieldKind.Int,
+        "decimal" => CustomFieldKind.Decimal,
+        "boolean" => CustomFieldKind.Bool,
+        "enum" => CustomFieldKind.Enum,
+        _ => existing?.Kind == CustomFieldKind.Date ? CustomFieldKind.Date : CustomFieldKind.String,
     };
 
     private static IEnumerable<Server> Servers(IRegistryReader registry) =>

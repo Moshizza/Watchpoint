@@ -16,6 +16,7 @@
       "too_large": "Trop de modifications à la fois ({max} au plus)."
     },
     "custom_field": {
+      "in_use": "{devices} appareils ont déjà une valeur du champ personnalisé {key} que la modification n'autoriserait plus. Effacez ou changez d'abord ces valeurs.",
       "not_found": "Le champ personnalisé {id} est introuvable."
     },
     "link": {

@@ -16,6 +16,7 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
+      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
       "not_found": "Custom field {id} was not found."
     },
     "link": {

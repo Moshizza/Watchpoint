@@ -20,9 +20,9 @@ public sealed class RegistryQuickEditRouter(IRegistryReader registry, IQuickEdit
     public async Task<RegistryQuickEditResult> PatchDeviceAsync(DeviceId id, DevicePatch patch, long? expectedVersion, UserId actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(patch);
-        if (patch.AttributesMerge.IsSpecified)
+        if (patch.AttributesMerge.IsSpecified || patch.CustomFieldsMerge.IsSpecified || patch.GeometryMerge.IsSpecified)
         {
-            return RegistryQuickEditResult.NotHandled; // attributes are not part of the configuration document
+            return RegistryQuickEditResult.NotHandled; // not merged into the configuration document (custom fields and geometry: T3.12c)
         }
 
         if (RegistryDocuments.Load(registry, DeviceType, id.Value) is not { } live)
