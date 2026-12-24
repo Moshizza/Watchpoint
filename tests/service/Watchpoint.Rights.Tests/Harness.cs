@@ -145,6 +145,14 @@ internal sealed class FakeUsers : IRightsUserLookup
 
     public event EventHandler<UserId>? UserChanged;
 
+    public void Disable(UserId id) => Set(id, _users[id] with { Enabled = false });
+
+    public void Delete(UserId id)
+    {
+        _users.Remove(id);
+        UserChanged?.Invoke(this, id);
+    }
+
     public void Set(UserId id, RightsUser user)
     {
         _users[id] = user;

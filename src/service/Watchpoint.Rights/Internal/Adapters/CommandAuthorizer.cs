@@ -6,14 +6,17 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Storage;
 
 namespace Watchpoint.Rights.Internal.Adapters;
 
 /// <summary>The CMD authorizer backed by the rights evaluator (spec RGT §6.1): scripts and automations are evaluated like users.</summary>
-internal sealed class CommandAuthorizer(IRightsEvaluator evaluator, TimeProvider time) : ICommandAuthorizer
+internal sealed class CommandAuthorizer(IRightsEvaluator evaluator, TimeProvider time, RightsSync? rights = null) : ICommandAuthorizer
 {
     private static readonly PermissionCode Approve = PermissionCode.FromTrusted("commands.approve");
     private static readonly PermissionCode Critical = PermissionCode.FromTrusted("commands.priority.critical");
+
+    public bool MayMissChanges => rights is { MayMissChanges: true };
 
     public CommandAuthorization Authorize(CommandIssuer issuer, Device device, CommandDefinition command, Risk effectiveRisk,
         IReadOnlyDictionary<string, WpValue> arguments, DateTimeOffset now)
