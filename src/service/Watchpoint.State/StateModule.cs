@@ -32,6 +32,11 @@ public static class StateModule
         return services.AddState(StateOptions.FromConfiguration(configuration));
     }
 
+    /// <summary>The configured <c>State:SnapshotInterval</c>, for the health of the event log (spec HLT §5).</summary>
+    /// <param name="configuration">The node configuration.</param>
+    /// <returns>The interval.</returns>
+    public static TimeSpan SnapshotInterval(IConfiguration configuration) => StateOptions.FromConfiguration(configuration).SnapshotInterval;
+
     internal static IServiceCollection AddState(this IServiceCollection services, StateOptions options)
     {
         services.AddLogging();

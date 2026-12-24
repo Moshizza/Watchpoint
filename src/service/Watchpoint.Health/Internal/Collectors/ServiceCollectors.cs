@@ -130,7 +130,7 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
 }
 
 /// <summary>Security (HLT §5): certificate expiry, audit chain status (a failure is an error), failed sign-ins.</summary>
-internal sealed class SecurityCollector(ISecurityHealthSource? source) : IHealthCollector
+internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? source) : IHealthCollector
 {
     public string Name => "Security";
 
@@ -146,12 +146,21 @@ internal sealed class SecurityCollector(ISecurityHealthSource? source) : IHealth
         }
 
         var s = await source.SampleAsync(ct).ConfigureAwait(false);
-        var readings = s.Certificates.Select(c => new HealthReading($"certificate.{c.Name}", Category, Texts.Item("certificate", ("name", c.Name), ("subject", c.Subject)),
-            [new MetricReading(CertificateDaysLeft, Math.Floor((decimal)(c.NotAfter - at).TotalDays), "days")], HelpKey: "health.security.certificate")).ToList();
+        var readings = s.Certificates.Select(c => new HealthReading(c.OfNode ? $"certificate.{c.Name}.{node.Id:N}" : $"certificate.{c.Name}", Category,
+            Texts.Item("certificate", ("name", c.OfNode ? $"{c.Title ?? c.Name} ({node.Name})" : c.Title ?? c.Name), ("subject", c.Subject)),
+            c.NotAfter is { } end ? [new MetricReading(CertificateDaysLeft, Math.Floor((decimal)(end - at).TotalDays), "days")] : [],
+            c.NotAfter is null ? HealthStatus.Unknown : null, HelpKey: "health.security.certificate",
+            Scope: c.OfNode ? HealthScope.Node : null)).ToList();
         readings.Add(new("security.audit", Category, Texts.Item("auditChain"), [],
             s.AuditChainValid switch { false => HealthStatus.Error, true => HealthStatus.Ok, null => HealthStatus.Unknown },
             s.AuditChainValid == false ? Texts.Says("auditChainBroken") : null, "health.security.audit"));
-        readings.Add(new("security.signIns", Category, Texts.Item("failedSignIns"), [new MetricReading(FailedSignIns, Math.Round((decimal)s.FailedSignInsPerHour, 1), "/h")]));
+        // Each node counts what it refused itself: its own item.
+        if (s.FailedSignInsPerHour is { } failed)
+        {
+            readings.Add(new($"security.signIns.{node.Id:N}", Category, Texts.Item("failedSignIns", ("node", node.Name)),
+                [new MetricReading(FailedSignIns, Math.Round((decimal)failed, 1), "/h")], Scope: HealthScope.Node));
+        }
+
         return readings;
     }
 }
