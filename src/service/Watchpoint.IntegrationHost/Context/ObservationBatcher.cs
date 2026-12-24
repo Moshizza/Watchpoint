@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.IntegrationHost.Remote;
 using Watchpoint.Integrations.HostProtocol;
@@ -14,8 +15,14 @@ namespace Watchpoint.IntegrationHost.Context;
 /// keep being written there and a flush completes once they are durable. Buffered observations of an earlier session are sent
 /// with the connection's current instance; those of connections without one wait.
 /// </para>
+/// <para>
+/// Items the node holds because their device is not imported yet (<see cref="ObservationAck.Held"/>) do not delay the next
+/// batch. Isolated hosts: a flush for their device waits until they are settled. Remote hosts: they stay in the durable buffer
+/// until then, and are sent again when the connection gets another instance or the node starts a new session.
+/// </para>
 /// </summary>
-internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchItems, int maxBuffered, ObservationDurability? durable = null, TimeProvider? time = null, int maxPerSecond = ObservationBatcher.ReplayRate) : IDisposable
+internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchItems, int maxBuffered, ObservationDurability? durable = null, TimeProvider? time = null, int maxPerSecond = ObservationBatcher.ReplayRate,
+    Func<string, bool>? serves = null) : IDisposable
 {
     private readonly Lock _lock = new();
     private readonly Queue<(long Ordinal, Observation Item)> _queue = new();
@@ -26,6 +33,9 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
     private ulong? _inFlight;
     private HostToNode? _inFlightMessage;
     private bool _closed;
+
+    // Held by the node, by batch and item index; the node's limits bound them (IRT §7.4).
+    private readonly Dictionary<(ulong Batch, uint Item), HeldItem> _heldItems = [];
 
     // Durable mode.
     private readonly List<(string Connection, Observation Item)> _unsaved = [];
@@ -81,6 +91,8 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
                     return;
                 }
 
+                // The same id on every resend: the event log drops a copy it already has (PIP §7).
+                item.Id = ByteString.CopyFrom(Guid.CreateVersion7(_time.GetUtcNow()).ToByteArray(bigEndian: true));
                 _unsaved.Add((connection, item));
                 ++_enqueued;
                 if (_unsaved.Count >= MaxBatchItems)
@@ -184,6 +196,85 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         }
     }
 
+    /// <summary>
+    /// Like <see cref="FlushAsync(string, CancellationToken)"/>, and also waits until the node holds none of the instance's items
+    /// about <paramref name="devices"/> any more. In durable mode the buffer keeps held items, so there is nothing to wait for.
+    /// </summary>
+    public async ValueTask<SinkFlushResult> FlushAsync(string instance, IReadOnlyCollection<Integration.Abstractions.Model.DeviceKey> devices, CancellationToken ct)
+    {
+        await WaitAcknowledgedAsync(ct).ConfigureAwait(false);
+        if (durable is null)
+        {
+            List<Task> held = [];
+            lock (_lock)
+            {
+                ObjectDisposedException.ThrowIf(_closed, this);
+                if (serves?.Invoke(instance) == false)
+                {
+                    throw new OperationCanceledException("The connector instance is stopped.");
+                }
+
+                if (_heldItems.Count > 0)
+                {
+                    var targets = devices.Select(d => ((string, string?))(d.ServerNativeId, d.NativeId)).ToHashSet();
+                    held.AddRange(_heldItems.Values.Where(h => h.Instance == instance && targets.Contains(h.Target)).Select(h => h.Settled.Task));
+                }
+            }
+
+            await Task.WhenAll(held).WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        return await FlushAsync(instance, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The instance is gone, and what the node held for it is lost: who waits for it must not acknowledge its source.</summary>
+    public void Forget(string instance)
+    {
+        List<HeldItem> held = [];
+        lock (_lock)
+        {
+            if (durable is not null)
+            {
+                // The rows stay and go to the connection's next instance (HeldByNode).
+                return;
+            }
+
+            foreach (var (key, item) in _heldItems.Where(h => h.Value.Instance == instance).ToList())
+            {
+                _heldItems.Remove(key);
+                held.Add(item);
+            }
+        }
+
+        held.ForEach(h => h.Settled.TrySetCanceled());
+    }
+
+    /// <summary>Held items are settled: durable, rejected or unknown for good. Unknown ones (of an earlier session) are ignored.</summary>
+    public void OnSettled(ObservationSettled settled)
+    {
+        List<HeldItem> held = [];
+        List<TaskCompletionSource> done = [];
+        lock (_lock)
+        {
+            foreach (var index in settled.Items)
+            {
+                if (_heldItems.Remove((settled.Batch, index), out var item))
+                {
+                    held.Add(item);
+                }
+            }
+
+            if (durable is not null && held.Count > 0)
+            {
+                durable.Buffer.Delete([.. held.Select(h => h.Seq)]);
+                CompleteWaiters(done);
+            }
+        }
+
+        held.ForEach(h => h.Settled.TrySetResult());
+        done.ForEach(d => d.TrySetResult());
+    }
+
     /// <summary>Completes when every observation enqueued before the call is acknowledged by the node or was dropped.</summary>
     /// <param name="ct">Stops waiting.</param>
     public Task WaitAcknowledgedAsync(CancellationToken ct)
@@ -221,11 +312,25 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
                 return;
             }
 
+            var items = _inFlightMessage?.Observations.Items;
+            var held = ack.Batch == inFlight && items is not null ? ack.Held.Where(i => i < items.Count).ToHashSet() : [];
+            foreach (var index in held)
+            {
+                if (durable is null && serves?.Invoke(items![(int)index].InstanceId) == false)
+                {
+                    // Stopped meanwhile: its node sink is closed or closing and may never settle it.
+                    continue;
+                }
+
+                _heldItems[(inFlight, index)] = new HeldItem(items![(int)index].InstanceId, items[(int)index].Target() ?? default,
+                    durable is null ? 0 : _inFlightSeqs[(int)index]);
+            }
+
             _inFlight = null;
             _inFlightMessage = null;
             if (durable is not null)
             {
-                durable.Buffer.Delete(_inFlightSeqs);
+                durable.Buffer.Delete(held.Count == 0 ? _inFlightSeqs : [.. _inFlightSeqs.Where((_, i) => !held.Contains((uint)i))]);
                 _inFlightSeqs = [];
             }
 
@@ -264,12 +369,15 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         List<TaskCompletionSource> waiters;
         lock (_lock)
         {
+            // Durable mode: their rows are sent again.
+            waiters = [.. _heldItems.Values.Select(h => h.Settled)];
+            _heldItems.Clear();
             _queue.Clear();
             _inFlightSeqs = [];
             _counts.Clear();
             _inFlight = null;
             _inFlightMessage = null;
-            waiters = [.. _waiters.Select(w => w.Done)];
+            waiters.AddRange(_waiters.Select(w => w.Done));
             _waiters.Clear();
         }
 
@@ -289,7 +397,8 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             }
 
             _closed = true;
-            waiters = [.. _waiters.Select(w => w.Done)];
+            waiters = [.. _waiters.Select(w => w.Done), .. _heldItems.Values.Select(h => h.Settled)];
+            _heldItems.Clear();
             _waiters.Clear();
         }
 
@@ -328,8 +437,29 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         }
 
         // Acknowledged (deleted) or dropped by the buffer's limits: nothing at or before it is left for connections served now.
-        var first = durable.Buffer.Read(0, 1, durable.ServedConnections());
+        var first = durable.Buffer.Read(0, 1, durable.ServedConnections(), HeldByNode());
         return first.Count == 0 || first[0].Seq > _seqBase + ordinal;
+    }
+
+    /// <summary>
+    /// Durable mode: the rows not to send because the node holds them for the instance they were sent with. Once that instance
+    /// is gone the node no longer holds them: their entries are dropped and they are sent with the connection's next instance.
+    /// </summary>
+    private IReadOnlyCollection<long>? HeldByNode()
+    {
+        if (_heldItems.Count == 0)
+        {
+            return null;
+        }
+
+        var current = _heldItems.Values.Select(h => h.Instance).Distinct()
+            .Where(i => durable!.ConnectionOf(i) is not null).ToHashSet(StringComparer.Ordinal);
+        foreach (var (key, _) in _heldItems.Where(h => !current.Contains(h.Value.Instance)).ToList())
+        {
+            _heldItems.Remove(key);
+        }
+
+        return [.. _heldItems.Values.Select(h => h.Seq)];
     }
 
     private HostToNode? NextBatch()
@@ -378,7 +508,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
 
         // Write before send.
         Persist();
-        var rows = durable!.Buffer.Read(0, Math.Min(MaxBatchItems, budget), durable.ServedConnections());
+        var rows = durable!.Buffer.Read(0, Math.Min(MaxBatchItems, budget), durable.ServedConnections(), HeldByNode());
         if (rows.Count == 0)
         {
             return null;
@@ -420,6 +550,16 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             send(batch);
         }
     }
+}
+
+/// <summary>An acknowledged item the node still holds.</summary>
+/// <param name="Instance">The instance it was sent with.</param>
+/// <param name="Target">The server and device it is about.</param>
+/// <param name="Seq">Its row in the durable buffer (0: none).</param>
+internal sealed record HeldItem(string Instance, (string Server, string? Device) Target, long Seq)
+{
+    /// <summary>Completes when the node settled it; cancelled when it is lost.</summary>
+    public TaskCompletionSource Settled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
 /// <summary>The durable buffer of a remote host and how its instances map to connections (IHO §10).</summary>

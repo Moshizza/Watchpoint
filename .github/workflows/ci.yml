@@ -22,10 +22,34 @@ env:
   SOLUTION: src/service/Watchpoint.slnx
 
 jobs:
-  dotnet:
-    name: .NET build and tests
+  # What this run needs (tools/ci/changes.py): a pull request that touches only documentation skips the heavy jobs.
+  changes:
+    name: Changes
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.decide.outputs.code }}
+      specs: ${{ steps.decide.outputs.specs }}
+      e2e: ${{ steps.decide.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Tests of the CI helpers
+        run: python3 tools/ci/test_ci.py
+
+      - name: Decide
+        id: decide
+        run: python3 tools/ci/changes.py "$GITHUB_EVENT_NAME" | tee -a "$GITHUB_OUTPUT"
+
+  # One build for every .NET and E2E job. Later jobs unpack its bin/Release folders at the same paths.
+  build:
+    name: .NET build
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -47,23 +71,110 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build "$SOLUTION" --no-restore --configuration Release
 
-      # Unit, integration (Testcontainers; Docker is available on the Linux runner) and architecture
-      # tests. WATCHPOINT_REQUIRE_CONTAINERS=1 turns "Docker not available" skips into failures
-      # (TST §5.4). The .NET 10 test runner fails on a solution without projects, so the step is
-      # skipped until the first project is added (T0.03). The contract tests run in the next step,
-      # not in parallel with the integration tests: their containers and large fixtures share the
-      # runner and pushed the timed integration tests (HIS-I-007) past their CI limit.
+      # Every test of every test assembly: the input of the shard plan and of the completeness check in ci-ok.
+      - name: List tests
+        run: |
+          mkdir -p ci-output/tests
+          find tests -path '*/bin/Release/net10.0/*Tests.dll' > ci-output/test-assemblies
+          for project in $(git ls-files 'tests/*.csproj' | xargs grep -l 'Include="xunit.v3"' | xargs grep -l '<OutputType>Exe'); do
+            grep -q "/$(basename "$project" .csproj)\.dll$" ci-output/test-assemblies || { echo "::error::$project has no test assembly named *Tests.dll."; exit 1; }
+          done
+          xargs -P 4 -I{} sh -c 'dotnet "$1" -list full/json > "ci-output/tests/$(basename "$1" .dll).json"' _ {} < ci-output/test-assemblies
+
+      - name: Upload test list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-list
+          path: ci-output/tests
+          retention-days: 7
+
+      - name: Cache nats-server
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/nats
+          key: nats-server-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      - name: Pinned nats-server
+        run: tools/ci/fetch-nats-server.sh linux-amd64.tar.gz ci-output/nats
+
+      # The test projects hold many copies of the same assemblies: a long compression window stores each once.
+      - name: Pack
+        run: |
+          { find src tests tools -type d -path '*/bin/Release' -prune; echo ci-output; } |
+            tar -cf - -T - | zstd -T0 -3 --long=30 -o "$RUNNER_TEMP/output.tar.zst"
+
+      - name: Upload output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-output
+          path: ${{ runner.temp }}/output.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # Unit and architecture tests, and the connectors' tests: every test assembly except the two that have their own jobs.
+  # WATCHPOINT_REQUIRE_CONTAINERS=1 turns "Docker not available" skips into failures (TST §5.4).
+  unit:
+    name: .NET unit tests
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/dotnet-output
+
       - name: Test
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
-          WP_SKIP_CONTRACT_TESTS: "true"
+        # No common results folder: a report is named after its start time, and two of the 41 programs can start in the same
+        # microsecond. Each writes to TestResults next to its assembly. Two assemblies at a time instead of four: the connector
+        # tests exchange UDP and TCP messages and miss them on a full runner, and this job still ends long before the shards.
         run: |
-          if ! grep -q '<Project ' "$SOLUTION"; then
-            echo "No projects in $SOLUTION yet; nothing to test."
-            exit 0
-          fi
-          # The test runner prints no name until a test has ended: name the integration tests that run longer than
-          # 2 minutes (xunit.runner.json) while they run, so a hang can be traced.
+          modules=$(grep -vE '/Watchpoint\.(Integration|Contract)Tests\.dll$' ci-output/test-assemblies | paste -sd ';')
+          dotnet test --test-modules "$modules" --report-xunit-xml --max-parallel-test-modules 2
+
+      # Standard type library (SCM §8); package folders are added here when the first package exists.
+      - name: Validate type library
+        if: ${{ !cancelled() }}
+        run: dotnet tools/wptypes/bin/Release/net10.0/wptypes.dll validate types --strict-i18n
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-unit
+          path: tests/**/TestResults/*.xunit.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Integration tests, split by class with the measured times in tools/ci/test-timings.json (TST §8.1).
+  integration:
+    name: Integration tests (${{ matrix.shard }})
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/dotnet-output
+
+      - name: Test
+        env:
+          WATCHPOINT_REQUIRE_CONTAINERS: "1"
+        run: |
+          python3 tools/ci/shards.py classes --tests ci-output/tests/Watchpoint.IntegrationTests.json \
+            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/filter
+          mapfile -t filter < ci-output/filter
+          printf '%s\n' "${filter[@]}" | grep -v '^--'
+          # The test runner prints no name until a test has ended: name the tests that run longer than 2 minutes
+          # (xunit.runner.json) while they run, so a hang can be traced.
           diagnostics="$GITHUB_WORKSPACE/TestResults/diagnostics"
           mkdir -p "$diagnostics"
           (
@@ -75,34 +186,83 @@ jobs:
             done
           ) &
           trap "kill $!" EXIT
-          dotnet test --solution "$SOLUTION" --no-build --configuration Release \
+          dotnet test --test-modules tests/service/Watchpoint.IntegrationTests/bin/Release/net10.0/Watchpoint.IntegrationTests.dll \
             --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$diagnostics" \
-            --results-directory "$GITHUB_WORKSPACE/TestResults"
-
-      # Contract tests between modules and processes (Architecture/tests/integration-matrix.md).
-      - name: Contract tests
-        if: ${{ !cancelled() }}
-        env:
-          WATCHPOINT_REQUIRE_CONTAINERS: "1"
-        run: |
-          dotnet test --project tests/service/Watchpoint.ContractTests --no-build --configuration Release \
-            --results-directory "$GITHUB_WORKSPACE/TestResults"
-
-      # Standard type library (SCM §8); package folders are added here when the first package exists.
-      - name: Validate type library
-        run: dotnet tools/wptypes/bin/Release/net10.0/wptypes.dll validate types --strict-i18n
+            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}"
 
       - name: Upload test results
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dotnet-test-results
+          name: reports-integration-${{ matrix.shard }}
           path: TestResults
           if-no-files-found: ignore
           retention-days: 7
 
+  # Contract tests between modules and processes (Architecture/tests/integration-matrix.md), split the same way.
+  contract:
+    name: Contract tests (${{ matrix.shard }})
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/dotnet-output
+
+      - name: Test
+        env:
+          WATCHPOINT_REQUIRE_CONTAINERS: "1"
+        run: |
+          python3 tools/ci/shards.py classes --tests ci-output/tests/Watchpoint.ContractTests.json \
+            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/filter
+          mapfile -t filter < ci-output/filter
+          printf '%s\n' "${filter[@]}" | grep -v '^--'
+          dotnet test --test-modules tests/service/Watchpoint.ContractTests/bin/Release/net10.0/Watchpoint.ContractTests.dll \
+            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}"
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-contract-${{ matrix.shard }}
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # A documentation-only change to a specification can still break the architecture tests that read it (ARCH-9 to ARCH-11).
+  specs:
+    name: Architecture tests (specifications only)
+    needs: changes
+    if: ${{ needs.changes.outputs.specs == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', 'Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Test
+        run: dotnet test --project tests/service/Watchpoint.ArchitectureTests --configuration Release
+
   ui:
     name: UI lint, type-check, tests, build
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -170,6 +330,8 @@ jobs:
   # CTRL_BREAK, bundled nats-server: HST-I-005, HST-I-006) and the host unit tests.
   dotnet-windows:
     name: Windows-only tests (secrets, supervisor)
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -179,83 +341,109 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Cache nats-server
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/nats
+          key: nats-server-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      - name: Pinned nats-server
+        shell: bash
+        run: |
+          tools/ci/fetch-nats-server.sh windows-amd64.zip ci-output/nats
+          mkdir -p "$(cygpath -u "$TEMP")/watchpoint-test-binaries"
+          cp ci-output/nats/*.zip "$(cygpath -u "$TEMP")/watchpoint-test-binaries/"
+
       - name: Test
         run: dotnet test --project tests/service/Watchpoint.Secrets.Tests --configuration Release
 
       - name: Host unit tests
         run: dotnet test --project tests/service/Watchpoint.Hosting.Tests --configuration Release
 
-      # Real processes, no container: the pinned nats-server release is downloaded and checked by the tests.
+      # Real processes, no container: the pinned nats-server release comes from the step above and is checked by the tests.
       - name: Supervisor integration tests
         run: dotnet test --project tests/service/Watchpoint.IntegrationTests --configuration Release -- --filter-class "*SupervisorIntegrationTests"
 
-  # End-to-end scenarios (Architecture/tests/e2e-scenarios.md §1): compose stack, node from source, desktop shell
-  # through Playwright for Electron on Xvfb (project desktop) and API-level scenarios (project api). Runs on pull requests touching the product or the harness, and on main.
-  # The job always runs so that ci-ok sees a result; without relevant changes it stops after the diff check.
+  # End-to-end scenarios (Architecture/tests/e2e-scenarios.md §1): compose stack, node of the job "build", desktop shell
+  # through Playwright for Electron on Xvfb (project desktop) and API-level scenarios (project api). Split by file with the
+  # measured times in tools/ci/test-timings.json; the UI contract tests (integration matrix §2.12, X-DSK-API-C-002) are
+  # one more part of that plan. Runs on pull requests touching the product or the harness, and on main.
   e2e:
-    name: E2E scenarios (desktop, api)
+    name: E2E scenarios (${{ matrix.shard }})
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      E2E_SKIP_BUILD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
-      - name: Relevant changes
-        id: changes
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '^(src/|tests/e2e/|tests/ui/|types/|tools/wpsim/)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No change under src/, tests/e2e/, tests/ui/, types/ or tools/wpsim/: E2E scenarios not needed."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: steps.changes.outputs.run == 'true'
-        with:
-          global-json-file: global.json
-
-      - name: Cache NuGet packages
-        if: steps.changes.outputs.run == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.NUGET_PACKAGES }}
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', 'Directory.Packages.props') }}
-          restore-keys: nuget-${{ runner.os }}-
+      - uses: ./.github/actions/dotnet-output
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.changes.outputs.run == 'true'
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.changes.outputs.run == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
-        if: steps.changes.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
-      # Global setup starts the compose stack, builds the node, wpsim, the staging tool and the desktop app.
-      - name: Scenarios
-        if: steps.changes.outputs.run == 'true'
-        run: xvfb-run -a pnpm --filter @watchpoint/e2e run e2e --project=desktop --project=api
+      # Electron's installer checks the archive against the checksums in its package, also when it comes from the cache.
+      - name: Electron version
+        id: electron
+        working-directory: src/ui/apps/desktop/node_modules/electron
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          checksum=$(node -p 'require("./checksums.json")[process.argv[1]]' "electron-v$version-linux-x64.zip")
+          echo "key=electron-$version-$checksum" | tee -a "$GITHUB_OUTPUT"
 
-      # Integration matrix §2.12 and X-DSK-API-C-002: the TypeScript client, live client and shell pinning against a node
-      # of the same harness (the builds above are reused). Runs even when a scenario failed.
-      - name: UI contract tests
-        if: ${{ !cancelled() && steps.changes.outputs.run == 'true' }}
+      - name: Cache Electron
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: ${{ steps.electron.outputs.key }}
+
+      - name: Build desktop UI and shell
+        run: |
+          pnpm --filter @watchpoint/desktop-ui run build
+          pnpm --filter @watchpoint/desktop run build
+
+      - name: Plan
+        id: plan
+        run: |
+          mkdir -p E2eResults
+          pnpm --filter @watchpoint/e2e exec playwright test --list --reporter=json > E2eResults/scenarios-list.json
+          pnpm --filter @watchpoint/ui-contract exec playwright test --list --reporter=json > E2eResults/contract-list.json
+          python3 tools/ci/shards.py scenarios --list E2eResults \
+            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} | tee ci-output/scenarios
+          if grep -qx ui-contract ci-output/scenarios; then echo "contract=true" >> "$GITHUB_OUTPUT"; fi
+          if grep -vqx ui-contract ci-output/scenarios; then echo "scenarios=true" >> "$GITHUB_OUTPUT"; fi
+
+      # Global setup starts the compose stack, stages the simulator package and installs the Electron binary.
+      - name: Scenarios
+        if: ${{ steps.plan.outputs.scenarios == 'true' }}
         env:
-          E2E_SKIP_BUILD: '1'
+          PLAYWRIGHT_RESULT_FILE: ${{ github.workspace }}/E2eResults/scenarios-result.json
+        run: |
+          mapfile -t files < <(grep -vx ui-contract ci-output/scenarios)
+          xvfb-run -a pnpm --filter @watchpoint/e2e run e2e "${files[@]}"
+
+      # Runs even when a scenario failed.
+      - name: UI contract tests
+        if: ${{ !cancelled() && steps.plan.outputs.contract == 'true' }}
+        env:
+          PLAYWRIGHT_RESULT_FILE: ${{ github.workspace }}/E2eResults/contract-result.json
         run: pnpm --filter @watchpoint/ui-contract run contract
 
       - name: Dump node logs on failure
-        if: failure() && steps.changes.outputs.run == 'true'
+        if: failure()
         run: |
           shopt -s nullglob
           for f in tests/e2e/.work/nodes/*/node.log; do
@@ -264,26 +452,85 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Upload report
-        if: failure() && steps.changes.outputs.run == 'true'
+      - name: Upload results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-report
+          name: e2e-results-${{ matrix.shard }}
+          path: E2eResults
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report-${{ matrix.shard }}
           path: |
             tests/e2e/reports
             tests/ui/contract/reports
             tests/e2e/.work/nodes/**/*.log
             tests/e2e/.work/wpsim
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 
+  # The one required check: every job succeeded (or was skipped because "changes" said so), and the jobs together ran
+  # every test exactly once.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [dotnet, dotnet-windows, ui, e2e, secret-scan, semgrep]
+    needs: [changes, build, unit, integration, contract, specs, dotnet-windows, ui, e2e, secret-scan, semgrep]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: All jobs succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 tools/ci/ci_ok.py
+
+      - name: Download test list
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-list
+          path: test-list
+
+      - name: Download reports
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: reports-*
+          path: reports
+
+      - name: Every .NET test ran once
+        if: ${{ needs.changes.outputs.code == 'true' }}
+        run: python3 tools/ci/shards.py verify-dotnet --lists test-list --reports reports
+
+      - name: Download E2E results
+        if: ${{ needs.changes.outputs.e2e == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-results-*
+          path: e2e-results
+
+      - name: Every E2E scenario ran once
+        if: ${{ needs.changes.outputs.e2e == 'true' }}
+        run: python3 tools/ci/shards.py verify-e2e --reports e2e-results
+
+      # The new contents of tools/ci/test-timings.json and the slowest tests, also when a test failed.
+      - name: Download results of a failed run
+        if: ${{ failure() && needs.changes.outputs.code == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{reports,e2e-results}-*"
+          path: reports
+
+      - name: Measured times
+        if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
         run: |
-          echo '${{ toJSON(needs) }}'
-          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"
+          mkdir -p reports e2e-results
+          if [ -n "$(ls e2e-results)" ]; then e2e=e2e-results; else e2e=reports; fi
+          python3 tools/ci/shards.py timings --reports reports --e2e "$e2e"

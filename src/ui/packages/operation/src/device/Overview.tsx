@@ -1,9 +1,11 @@
 import { useCulture, useT, formatDateTime } from '@watchpoint/i18n';
 import { formatWpValue, unitSymbol, type PropertyState, type WpValue } from '@watchpoint/model';
 import { useDeviceState } from '@watchpoint/live';
-import { PropertyValue } from '@watchpoint/ui';
+import { ErrorView, PropertyValue } from '@watchpoint/ui';
+import { useErrorText } from '../shared/errors.ts';
 import { splitPropertyPath, useTypesText } from '../shared/names.ts';
 import { useDevice, useDeviceRestState } from '../shared/queries.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 
 /** `measurement.value` takes its unit from the device attribute `unit` (SCM §6.1, e.g. `Cel` → °C). */
@@ -22,7 +24,9 @@ export function Overview(props: { deviceId: string }) {
   const rest = useDeviceRestState(props.deviceId);
   const device = useDevice(props.deviceId);
   // Not current while the live connection is lost, nor when the device itself could not be read again.
-  const outdated = useLiveStale() || device.outdated;
+  const liveStale = useLiveStale();
+  const outdated = liveStale || device.outdated;
+  const errorText = useErrorText();
   if (state === undefined) {
     return <p className="text-wp-text-muted">{t('device.noState')}</p>;
   }
@@ -110,7 +114,13 @@ export function Overview(props: { deviceId: string }) {
 
       <section aria-label={t('device.events.title')}>
         <h3 className="mb-1 font-semibold">{t('device.events.title')}</h3>
-        {events.length === 0 ? (
+        {(liveStale || rest.outdated) && events.length > 0 ? <StaleNote /> : null}
+        {rest.error !== null ? (
+          <ErrorView
+            title={errorText(rest.error).title}
+            {...(rest.error.traceId ? { traceId: rest.error.traceId } : {})}
+          />
+        ) : events.length === 0 ? (
           <p className="text-sm text-wp-text-muted">{t('device.events.none')}</p>
         ) : (
           <ul className="text-sm">

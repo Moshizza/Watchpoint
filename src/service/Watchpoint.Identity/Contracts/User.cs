@@ -180,7 +180,34 @@ public sealed record UserUpdate(
     IReadOnlyList<string>? AllowedWorkstations = null,
     SessionPolicy? SessionPolicy = null,
     MfaPolicy? Mfa = null,
-    string? Notes = null);
+    string? Notes = null,
+    UserClearFields Clear = UserClearFields.None);
+
+/// <summary>
+/// Optional fields a <see cref="UserUpdate"/> empties (a <see langword="null"/> field of the update keeps its value): the
+/// API's <c>PATCH /users/{id}</c> maps a JSON <c>null</c> to these.
+/// </summary>
+[Flags]
+public enum UserClearFields
+{
+    /// <summary>Nothing is cleared.</summary>
+    None = 0,
+
+    /// <summary>The e-mail address.</summary>
+    Email = 1,
+
+    /// <summary>The phone number.</summary>
+    Phone = 2,
+
+    /// <summary>The time zone (the site's applies).</summary>
+    TimeZone = 4,
+
+    /// <summary>The start of validity.</summary>
+    ValidFrom = 8,
+
+    /// <summary>The end of validity.</summary>
+    ValidUntil = 16,
+}
 
 /// <summary>Query filters for searching users.</summary>
 public sealed record UserQuery(

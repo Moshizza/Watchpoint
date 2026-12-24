@@ -54,7 +54,8 @@ public interface IConfigApplier
 /// <param name="ChangeSet">The change set.</param>
 /// <param name="Version">The configuration version being written.</param>
 /// <param name="Comment">The publish comment.</param>
-public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, long Version, string? Comment)
+/// <param name="Draft">The published draft: the owner entity of its secrets in the vault (spec CFG §6.3).</param>
+public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, long Version, string? Comment, DraftId Draft = default)
 {
     /// <summary>Gets the change origin, <c>publish:&lt;changeSetId&gt;</c> (CFG §5).</summary>
     public string Origin => "publish:" + ChangeSet.Value.ToString("D");

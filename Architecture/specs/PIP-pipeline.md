@@ -289,6 +289,13 @@ Durable consumer rules (at-least-once, **in stream order**):
   without it the consumer is re-created at floor + 1). Reading resumes right after the last
   acknowledged batch, in order. Records acknowledged by a lost ack may come again and are dropped by
   sequence.
+- **Records lost on the way**: a pull request the client gives up (no heartbeat for about a second) may
+  still have been answered, and JetStream then holds records nobody received until `AckWait`. The
+  consumer notices it by a gap in JetStream's delivery numbers, or on an idle poll by deliveries it
+  never saw; it is opened again (log 1617) and rewound as after a restart, once per loss: the count starts over with the
+  rewound consumer, so a record that has left the stream meanwhile is not waited for. Otherwise newer records
+  would be acknowledged first, and the late ones dropped by sequence. Nothing handled is handled again: a rewind
+  happens only while no batch is open, and records up to the last acknowledged one are dropped by sequence.
 - A NATS outage is retried with back-off (log 1602); the consumer resumes by itself.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
@@ -511,6 +518,8 @@ Notes (T1.10):
 - Health observation equal to current health → `Unchanged` (touch).
 - Events are never deduplicated by value (each is a fact), but by `Observation.Id`
   (JetStream duplicate window) in case of resend.
+- A copy the log already has (same `Observation.Id`, e.g. a remote host's resend, IHO §10) comes back with its old
+  sequence: it is accepted, but not dispatched again and does not move the partition's sequence back (T1.16f).
 - Equality is `WpValue` equality of the **normalised** value (after MOD: canonical unit, enum code)
   plus the quality. A value seen for the first time is always a change (`prev` = `null`).
 - **The cache holds what the log holds.** It is written only for records that are durable (or
@@ -780,6 +789,7 @@ contracts return values, not `Result`.
 | 1614 | Warning | Registry outbox database call failed: {Reason}; retrying in {Delay} |
 | 1615 | Information | Registry outbox publisher lost the lease {Lease}; publishing stops until it is held again |
 | 1616 | Warning | Waiting for the NATS cluster: stream {Stream} needs {Replicas} peers and cannot be placed yet ({Reason}); giving up in {Remaining} |
+| 1617 | Warning | Consumer {Consumer} did not receive all records the log delivered to it, up to sequence {Last}; it is rewound and reads again after sequence {Acknowledged} |
 | 1620 | Warning | Connection {ConnectionId} rejected {Count} observations with {Code} in the last minute; sample {Sample} |
 | 1630 | Warning | Connection {ConnectionId} over quota; coalescing active |
 | 1631 | Error | Connection {ConnectionId} flooding: {Pending} pending events |
@@ -907,6 +917,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-063 | U | Placement refused while the cluster forms is retried | 10005 on creation (three times) and on update (once) → streams created / updated; log 1616 once per 5 s |
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
+| PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -928,6 +939,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-019 | I | Duplicate publish after a crash between publish and mark deduplicated | Revision 1 published; `sent_at` reset (crash before the mark); new node publishes again → `WP_CFG` holds one message, row sent |
 | PIP-I-020 | I | Start-up waits while the cluster is forming | Three `nats-server` processes, two back after a stop: provisioning with 3 replicas waits (log 1616); third server starts → streams ready |
 | PIP-I-021 | I | Lack of storage in a cluster | Two up, a size that fits not even at the floor → waits (log 1616); third up → `pipeline.stream.incompatible` (cannot reserve); with a floor that fits → size halved (log 1604), streams ready |
+| PIP-I-022 | I | A record lost between the server and a consumer comes again, in order | Relay holds the server's data until the client gives its request up, `AckWait` 10 min; with a newer record following and without → all received once, in order, and one 1617 per loss (both rewind modes) |
+| PIP-I-023 | I | A lost record that has left the stream does not hold the consumer up | As PIP-I-022, but retention removes the lost record before the connection is back → the records still in the stream arrive once, in order; one rewind |
 
 ## 15. Tasks
 
@@ -939,3 +952,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.09c | §5.5 (refused record as defence in depth; `RegistryRecordLimit`; `ILeaseGate` in the publisher, always held in M1), §12 (1615) | PIP-U-055 (adjusted), PIP-U-059, PIP-U-060 |
 | T1.10b | §7.2 (purge of deleted targets), §7.3 (subscriber budget), §10 (`Log:Retention` ≤ P30D, `Ingest:SubscriberBudget`), §12 (1646, 1647) | PIP-U-057, PIP-U-058, PIP-U-061 |
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
+| T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |

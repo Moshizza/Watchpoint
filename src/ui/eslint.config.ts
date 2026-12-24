@@ -36,6 +36,24 @@ export default defineConfig(
     },
   },
   {
+    // A page never tests `isError` before `data`; `keptQuery` decides what stays on screen (spec UIO §6.1).
+    files: ['packages/operation/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'MemberExpression[property.name=/^(isError|isRefetchError)$/]',
+          message: 'Use keptQuery (shared/keptQuery.ts) instead of testing isError before data (spec UIO §6.1).',
+        },
+        {
+          selector: 'ObjectPattern > Property[key.name=/^(isError|isRefetchError)$/]',
+          message: 'Use keptQuery (shared/keptQuery.ts) instead of testing isError before data (spec UIO §6.1).',
+        },
+      ],
+    },
+  },
+  {
     // The REST client is the only place allowed to call fetch().
     files: ['packages/api-client/**'],
     rules: { 'wp/no-direct-fetch': 'off' },

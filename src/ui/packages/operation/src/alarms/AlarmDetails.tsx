@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource, useUserName } from './AlarmsContext.tsx';
@@ -123,6 +124,7 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
   const text = useProcedureText();
   const { live, me } = useAlarms();
   const detail = useAlarmDetail(id);
+  const liveStale = useLiveStale();
   const invalidate = useInvalidateAlarm();
   const { acknowledge } = useAcknowledge();
   const take = useAlarmAction('take');
@@ -244,7 +246,7 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       )}
-      {detail.outdated ? <StaleNote /> : null}
+      {liveStale || detail.outdated ? <StaleNote /> : null}
       <Summary alarm={alarm} resolvedAt={resolvedAt} />
       {open ? (
         <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-1">

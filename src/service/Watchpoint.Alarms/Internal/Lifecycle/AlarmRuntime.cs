@@ -164,7 +164,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Replay(int partition, LogRecord record)
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
-        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind);
+        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
     }
 
     private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)

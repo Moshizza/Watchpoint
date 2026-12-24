@@ -4,12 +4,19 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.History.Contracts;
+using Watchpoint.History.Internal;
 using Watchpoint.IntegrationTests.Api;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -99,6 +106,23 @@ public class AlarmRecoveryFixture(PostgresContainerFixture postgres) : AlarmNode
     /// <summary>A timeline whose only step is a day away: nothing happens, also on the node restarted later (C-SIM §6.5).</summary>
     private const string Quiet = """{"steps":[{"at":"PT24H","device":"door-0001","set":{"doorPosition.position":"closed"}}]}""";
 
+    private Dictionary<string, JsonNode>? _sections;
+
+    /// <summary>Writes a system event to the event log of the node, as its modules do.</summary>
+    internal async Task PublishSystemEventAsync(string kind, CancellationToken ct)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new EventLogEndpoint(_sections!["Nats"]["Url"]!.GetValue<string>(), null));
+        services.AddWatchpointPipeline(new ConfigurationBuilder().Build());
+        await using var provider = services.BuildServiceProvider();
+        var registry = provider.GetRequiredService<ILogRecordTypeRegistry>();
+        HistoryJson.RegisterKinds(registry);
+        var body = registry.SerializeBody(HistoryRecordKinds.SysEvent, new SysEventBody(kind, new Dictionary<string, WpValue>()));
+        await provider.GetRequiredService<IEventLogWriter>().AppendGlobalAsync(LogStream.Sys,
+            new LogEnvelope(Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, DateTimeOffset.UtcNow, null, 0, null, null, RecordOrigin.System, RecordCorrelation.None, body), ct);
+    }
+
     internal static Task SetQuietAsync(HttpClient admin, CancellationToken ct) => SetScenarioAsync(admin, Quiet, ct);
 
     internal static Task SetLoopAsync(HttpClient admin, CancellationToken ct) => SetScenarioAsync(admin, Scenario, ct);
@@ -106,6 +130,7 @@ public class AlarmRecoveryFixture(PostgresContainerFixture postgres) : AlarmNode
     protected override void Configure(Dictionary<string, JsonNode> sections)
     {
         base.Configure(sections);
+        _sections = sections;
         sections["State"] = new JsonObject { ["SnapshotInterval"] = "PT5M" };
     }
 
@@ -138,7 +163,9 @@ public sealed class AlarmRecoveryIntegrationTests(AlarmRecoveryFixture node) : I
     [Fact]
     public async Task ALM_I_002_Open_alarms_are_identical_after_a_crash_and_recovery()
     {
-        var before = (await UntilOpenAsync(a => a.RuleKey == "it.door.forced")).Single(a => a.RuleKey == "it.door.forced" && a.Device is not null);
+        // Two doors of the scenario are forced: the second one has its alarm too when another test ran before on this node.
+        var before = (await UntilOpenAsync(a => a.RuleKey == "it.door.forced")).Where(a => a.RuleKey == "it.door.forced").MinBy(a => a.RaisedAt)!;
+        before.Device.ShouldNotBeNull();
 
         await node.RestartHostAsync(Ct);
 
@@ -211,5 +238,67 @@ public sealed class AlarmRecoveryIntegrationTests(AlarmRecoveryFixture node) : I
             using var admin = node.Client(await node.SignInAsync("desktop", Ct));
             await AlarmRecoveryFixture.SetLoopAsync(admin, Ct);
         }
+    }
+
+    [Fact]
+    public async Task ALM_I_021_An_alarm_shelved_before_a_crash_comes_back_at_its_time()
+    {
+        var alarm = (await UntilOpenAsync(a => a.RuleKey == "it.forced.nogrant" && a.State != "shelved")).First(a => a.RuleKey == "it.forced.nogrant" && a.State != "shelved");
+        DateTimeOffset until;
+        using (var admin = node.Client(await node.SignInAsync("desktop", Ct)))
+        {
+            using var shelve = await admin.PostAsJsonAsync($"api/v1/alarms/{alarm.Id}/shelve", new { durationSeconds = 60, reason = "works" }, Ct);
+            shelve.IsSuccessStatusCode.ShouldBeTrue(await shelve.Content.ReadAsStringAsync(Ct));
+            until = (await UntilOpenAsync(a => a.Id == alarm.Id && a.State == "shelved")).Single(a => a.Id == alarm.Id).ShelvedUntil!.Value;
+        }
+
+        // No snapshot holds the shelving: it is restored from the log.
+        await node.RestartHostAsync(Ct);
+
+        var restored = (await UntilOpenAsync(a => a.Id == alarm.Id)).Single(a => a.Id == alarm.Id);
+        if (DateTimeOffset.UtcNow < until - TimeSpan.FromSeconds(5))
+        {
+            restored.State.ShouldBe("shelved");
+            restored.ShelvedUntil!.Value.ShouldBe(until, TimeSpan.FromMilliseconds(1));
+        }
+
+        await UntilOpenAsync(a => a.Id == alarm.Id && a.State != "shelved");
+        DateTimeOffset.UtcNow.ShouldBeGreaterThan(until - TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task ALM_I_022_A_system_alarm_survives_a_crash_and_counts_its_event_once()
+    {
+        using (var admin = node.Client(await node.SignInAsync("desktop", Ct)))
+        {
+            await AlarmNodeFixture.CreateRuleAsync(admin, new AlarmRule
+            {
+                Id = AlarmRuleId.New(),
+                Key = "it.system.locked",
+                Name = LocalizedName.Of("Account locked"),
+                Scope = new RuleScope { System = true },
+                Trigger = new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Manual()),
+                Priority = 600,
+                Lifecycle = new LifecyclePolicy(),
+            }, Ct);
+        }
+
+        await node.PublishSystemEventAsync("identity.accountLocked", Ct);
+        var before = (await UntilOpenAsync(a => a.RuleKey == "it.system.locked")).Single(a => a.RuleKey == "it.system.locked");
+        before.Count.ShouldBe(1);
+
+        await node.RestartHostAsync(Ct);
+
+        var after = (await UntilOpenAsync(a => a.RuleKey == "it.system.locked")).Single(a => a.RuleKey == "it.system.locked");
+        after.Id.ShouldBe(before.Id);
+        after.RaisedAt.ShouldBe(before.RaisedAt);
+
+        // The durable consumer may deliver the event again: the count stays 1 for 5 s.
+        var since = DateTimeOffset.UtcNow;
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            (await OpenAsync()).Single(a => a.RuleKey == "it.system.locked").Count.ShouldBe(1);
+            return DateTimeOffset.UtcNow - since > TimeSpan.FromSeconds(5);
+        }, TimeSpan.FromSeconds(30), "the alarm keeps its count", Ct);
     }
 }

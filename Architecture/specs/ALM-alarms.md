@@ -234,7 +234,7 @@ pairs currently PendingStart/Active/PendingEnd and for rules flagged Time — bo
 at most `Alarms:TickBudget` evaluations, default 5,000, continuing next tick), composite window
 expiry (`Absent` steps), escalation timers (§11), shelving expiry.
 
-System-scope rules (no device) are evaluated by a small dedicated worker consuming `WP_SYS`
+System-scope rules (no device) are evaluated by a small dedicated worker (§9 for its restart) consuming `WP_SYS`
 `sysevent` records; their alarms live in partition `Partitioning.Of(rule.Id)` (records posted
 through `IPartitionDispatcher`).
 
@@ -424,6 +424,18 @@ Closed alarms are removed from snapshots. Recovery restores the alarms before th
   records). It is applied once, by the first call of the partition after the replay, without actions (§14). Requests are matched with
   the recorded transitions by rule, source and time; those that depend on the device state by rule and source only, because the state
   seen while replaying is the one after the replayed batch.
+- Every `alarm.*` record carries the state, the counts, the owner and the procedure with its version. The rest is rebuilt from the
+  detail of the record that changed it: the end, author and reason of a shelving from `alarm.shelved` (its end is its time plus its
+  duration), an answer from `alarm.procedureAnswered` (T2.10f). A shelved alarm without an end is unshelved at the next tick: an alarm
+  never stays hidden for ever.
+- A rule ignores replayed **events** older than itself (it did not exist when they came): the creation time is the one in its UUIDv7
+  id. State and health rules are evaluated on the replayed state whatever its age.
+
+**System alarms** (T2.10f). `alarm-eval` also keeps the last `WP_SYS` sequence applied to the partition. When the rules are loaded and
+the partition workers run, `SystemAlarmWorker` replays `WP_SYS` after the oldest of these sequences with the same rules, then the
+durable consumer `alarms-sys` goes on; a record at or below the sequence of the partition is skipped, so a system event delivered again
+is not counted again. Unlike device events, a system event that left no alarm record may have come while the node was down or starting:
+it is applied after the replay **with** its actions. A partition taken over from another node (CLU) needs the same replay.
 
 ## 10. Delays and composite details (T2.11)
 
@@ -743,10 +755,17 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-146 | A transition the log lost is applied exactly once after the replay (T2.10d) |
 | ALM-U-147 | Alarms restored from the log are in the next snapshot: a second kill keeps them (T2.10d) |
 | ALM-U-148 | A transition applied after the replay runs no actions (T2.10d) |
-| ALM-U-149 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
-| ALM-U-150 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
-| ALM-U-151 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
-| ALM-U-152 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
+| ALM-U-149 | A shelved alarm replayed after a kill keeps its end, author, reason and condition, and comes back at its time (T2.10f) |
+| ALM-U-150 | A shelving without an end is over at the next tick (T2.10f) |
+| ALM-U-151 | The procedure, its version and the answers are restored from the log (T2.10f) |
+| ALM-U-152 | System events replayed or delivered again count once, count windows included, with or without a snapshot (T2.10f) |
+| ALM-U-153 | A system alarm raised after the last snapshot is restored from `WP_SYS`, with its later transitions (T2.10f) |
+| ALM-U-154 | A system event nobody handled raises its alarm once after the replay (T2.10f) |
+| ALM-U-155 | A rule does not raise for, or count, replayed events older than itself (T2.10f) |
+| ALM-U-156 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
+| ALM-U-157 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
+| ALM-U-158 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
+| ALM-U-159 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -767,6 +786,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-I-018 | REST: rule validation reports diagnostics without saving (T2.10c) |
 | ALM-I-019 | REST: creating a rule with an empty scope → 400 with diagnostics (T2.10c) |
 | ALM-I-020 | REST: alarm endpoints require authentication (T2.10c) |
+| ALM-I-021 | Alarm shelved, node killed: still shelved with the same end, then back at its time (T2.10f) |
+| ALM-I-022 | System alarm raised, node killed: same alarm, count 1 (T2.10f) |
 
 ## 19. Tasks
 
@@ -779,3 +800,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10b | §3, §4, §8 | ALM-U-127…134 (persistence, rule service, templates, REST), ALM-I-001…ALM-I-010 |
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
+| T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |

@@ -76,7 +76,7 @@ export function DevicePage() {
     !data.enabled && 'disabled',
     data.orphaned && 'orphaned',
     state?.serverUnavailable === true && 'serverUnavailable',
-    device.outdated && 'outdated',
+    (device.outdated || locations.outdated || servers.outdated) && 'outdated',
   ].filter((flag): flag is string => flag !== false);
   const tabs = [
     { id: 'overview', label: t('device.tabs.overview'), render: () => <Overview deviceId={id} /> },

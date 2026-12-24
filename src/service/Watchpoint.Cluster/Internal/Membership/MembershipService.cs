@@ -40,6 +40,9 @@ internal sealed class MembershipService : IClusterMembership
     private NodeState _state = NodeState.Joining;
     private string? _blockedReason;
     private long _lastFailureLog = long.MinValue;
+    private ulong _firstHeartbeat;
+    private ulong _ownWatched;
+    private DateTimeOffset? _membersReadAt;
 
     public MembershipService(
         IClusterKv kv,
@@ -85,6 +88,21 @@ internal sealed class MembershipService : IClusterMembership
     /// <summary>Gets the reason the node does not join, if any (readiness reason, e.g. <c>siteId</c>).</summary>
     public string? BlockedReason => Volatile.Read(ref _blockedReason);
 
+    /// <summary>
+    /// Gets when this node had joined and read the members, or null before. The watch of <c>wp_members</c> delivers the entries
+    /// in the order they were stored, so once it delivers this node's first heartbeat, every member stored before is known.
+    /// </summary>
+    public DateTimeOffset? MembersReadAt
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _membersReadAt;
+            }
+        }
+    }
+
     public IReadOnlyList<NodeInfo> Members
     {
         get
@@ -93,6 +111,16 @@ internal sealed class MembershipService : IClusterMembership
             {
                 return [.. _members.Values.Select(m => m.View).OrderBy(n => n.Id.Value)];
             }
+        }
+    }
+
+    /// <summary>Gets when a member appeared here: first seen, or seen joining again after a restart. Null when it is not known.</summary>
+    /// <param name="node">The member.</param>
+    public DateTimeOffset? AppearedAt(NodeId node)
+    {
+        lock (_gate)
+        {
+            return _members.TryGetValue(node.Value, out var member) ? member.AppearedAt : null;
         }
     }
 
@@ -126,9 +154,10 @@ internal sealed class MembershipService : IClusterMembership
         // quorum-loss timeout (at least one interval) leaves a slow but working store several tries before quorum is lost.
         using var attempt = new CancellationTokenSource(HeartbeatTimeout(_settings), _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, attempt.Token);
+        ulong revision;
         try
         {
-            await _kv.PutAsync(Key(_self.Id), Encode(info), linked.Token).ConfigureAwait(false);
+            revision = await _kv.PutAsync(Key(_self.Id), Encode(info), linked.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is KvUnavailableException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -145,6 +174,12 @@ internal sealed class MembershipService : IClusterMembership
         _quorum.ReportSuccess();
         lock (_gate)
         {
+            if (_firstHeartbeat == 0)
+            {
+                _firstHeartbeat = revision;
+                CheckMembersRead();
+            }
+
             if (_state == NodeState.Joining)
             {
                 _state = NodeState.Active;
@@ -185,8 +220,19 @@ internal sealed class MembershipService : IClusterMembership
     public void Apply(KvEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (!Guid.TryParse(entry.Key, out var id) || id == Guid.Empty || id == _self.Id.Value)
+        if (!Guid.TryParse(entry.Key, out var id) || id == Guid.Empty)
         {
+            return;
+        }
+
+        if (id == _self.Id.Value)
+        {
+            lock (_gate)
+            {
+                _ownWatched = Math.Max(_ownWatched, entry.Revision);
+                CheckMembersRead();
+            }
+
             return;
         }
 
@@ -351,6 +397,11 @@ internal sealed class MembershipService : IClusterMembership
                 var changed = member.Unreachable || member.Info.State != info.State || !member.Info.Roles.SetEquals(info.Roles)
                     || member.Info.Name != info.Name || member.Info.Version != info.Version;
                 kind = !changed ? null : info.State == NodeState.Left ? MembershipChangeKind.Left : MembershipChangeKind.Updated;
+                if (info.State == NodeState.Joining && member.Info.State != NodeState.Joining)
+                {
+                    member.AppearedAt = now;
+                }
+
                 member.Info = info;
                 member.SeenAt = now;
                 member.Unreachable = false;
@@ -371,6 +422,15 @@ internal sealed class MembershipService : IClusterMembership
             }
 
             Changed?.Invoke(new MembershipChange(view, k));
+        }
+    }
+
+    /// <summary>Called with the gate held: an entry of an earlier run of this node (lower revision) does not count.</summary>
+    private void CheckMembersRead()
+    {
+        if (_membersReadAt is null && _firstHeartbeat != 0 && _ownWatched >= _firstHeartbeat)
+        {
+            _membersReadAt = _time.GetUtcNow();
         }
     }
 
@@ -402,6 +462,8 @@ internal sealed class MembershipService : IClusterMembership
         public NodeInfo Info { get; set; } = info;
 
         public DateTimeOffset SeenAt { get; set; } = seenAt;
+
+        public DateTimeOffset AppearedAt { get; set; } = seenAt;
 
         public bool Unreachable { get; set; }
 

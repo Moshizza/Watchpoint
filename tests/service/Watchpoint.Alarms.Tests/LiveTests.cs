@@ -214,7 +214,7 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_149_Each_popup_goes_out_once_when_a_subscriber_falls_behind_or_resyncs()
+    public async Task ALM_U_156_Each_popup_goes_out_once_when_a_subscriber_falls_behind_or_resyncs()
     {
         const int Alarms = 11_000; // More than a subscription may be behind (API §8.4): it gets a fresh snapshot instead of the deltas.
         var ct = TestContext.Current.CancellationToken;
@@ -250,7 +250,7 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_151_A_session_that_fails_does_not_keep_the_popup_from_the_others()
+    public async Task ALM_U_158_A_session_that_fails_does_not_keep_the_popup_from_the_others()
     {
         var ct = TestContext.Current.CancellationToken;
         var popup = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: "popup") with { Display = new AlarmDisplay(Popup: true) };
@@ -274,7 +274,7 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_150_A_right_taken_away_stops_the_changes_already_queued()
+    public async Task ALM_U_157_A_right_taken_away_stops_the_changes_already_queued()
     {
         var ct = TestContext.Current.CancellationToken;
         var rule = Load();

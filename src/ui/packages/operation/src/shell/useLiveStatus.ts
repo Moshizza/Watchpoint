@@ -10,5 +10,7 @@ export function useLiveStatus(): LiveStatusSnapshot {
 
 /** True while live values cannot be trusted (not connected): values show a stale marker. */
 export function useLiveStale(): boolean {
-  return useLiveStatus().status !== 'connected';
+  const { liveStatus } = useOperation();
+  // Only the flag: the last update time changes with every message and must not re-render the callers.
+  return useSyncExternalStore(liveStatus.subscribe, () => liveStatus.get().status !== 'connected');
 }

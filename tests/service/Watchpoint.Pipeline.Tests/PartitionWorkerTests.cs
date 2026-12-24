@@ -37,6 +37,27 @@ public sealed class PartitionWorkerTests
     }
 
     [Fact]
+    public async Task PIP_U_066_An_observation_sent_again_with_its_id_is_dispatched_once_and_does_not_move_the_partition_back()
+    {
+        var alarms = new RecordingSubscriber("alarms", 300);
+        await using var harness = new IngestHarness(null, alarms);
+        await harness.StartAsync();
+        var forced = harness.Event(harness.Door);
+        await harness.IngestAsync(forced);
+        await harness.IngestAsync(harness.PositionOf(harness.Door, "open"));
+        var worker = harness.Router.Worker(Partitioning.Of(harness.Door));
+
+        // A remote host's resend: alone, then in one batch with a new observation behind it.
+        (await harness.IngestAsync(forced)).Rejected.ShouldBeEmpty();
+        worker.Sequence.ShouldBe(2);
+        await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"), forced);
+
+        worker.Sequence.ShouldBe(3);
+        harness.Records().Count.ShouldBe(3);
+        alarms.Records.Select(r => r.Sequence).ShouldBe([1, 2, 3], "no second alarm for the same event");
+    }
+
+    [Fact]
     public async Task PIP_U_035_Follow_up_records_appended_before_new_input()
     {
         using var entered = new SemaphoreSlim(0);

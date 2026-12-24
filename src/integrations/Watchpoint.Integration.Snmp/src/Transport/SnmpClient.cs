@@ -172,13 +172,14 @@ internal static class AgentSessions
         }
 
         var phrase = new OctetString(privPhrase ?? throw new SnmpRequestException(SnmpFailure.Authentication, "The privacy key is not set."));
-        return priv switch
+        IPrivacyProvider library = priv switch
         {
             PrivProtocol.Des => new DESPrivacyProvider(phrase, authentication),
             PrivProtocol.Aes128 => new AESPrivacyProvider(phrase, authentication),
             PrivProtocol.Aes192 => new AES192PrivacyProvider(phrase, authentication),
             _ => new AES256PrivacyProvider(phrase, authentication),
         };
+        return new CheckedPrivacyProvider(library, priv, phrase);
     }
 #pragma warning restore CS0618
 }

@@ -16,6 +16,12 @@ internal sealed class TrapStats
     /// <summary>The number of recent traps kept.</summary>
     public const int RecentCapacity = 200;
 
+    /// <summary>The number of sources counted apart; traps of further ones are counted together.</summary>
+    public const int MaxSources = 1000;
+
+    /// <summary>The key of the sources counted together.</summary>
+    public const string OtherSources = "other sources";
+
     private readonly ConcurrentQueue<TrapRecord> _recent = new();
 
     public long Received;
@@ -34,7 +40,9 @@ internal sealed class TrapStats
 
     public void Record(TrapRecord record)
     {
-        BySource.AddOrUpdate(record.Source, 1, (_, n) => n + 1);
+        // Source addresses can be forged: the map must not grow with them.
+        var source = BySource.ContainsKey(record.Source) || BySource.Count < MaxSources ? record.Source : OtherSources;
+        BySource.AddOrUpdate(source, 1, (_, n) => n + 1);
         _recent.Enqueue(record);
         while (_recent.Count > RecentCapacity && _recent.TryDequeue(out _))
         {

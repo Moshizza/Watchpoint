@@ -134,6 +134,7 @@ public static class Eventually
     public static Task UntilAsync(Func<bool> condition, TimeSpan? timeout = null,
                                   string? because = null, TimeSpan? pollInterval = null,
                                   CancellationToken ct = default);
+    public static Task UntilAsync(Func<Task<bool>> condition, TimeSpan? timeout = null, ...);   // awaits the condition
     public static Task<T> UntilAsync<T>(Func<T?> probe, TimeSpan? timeout = null, ...) where T : class;
 }
 ```
@@ -286,9 +287,27 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
   Exception: `Watchpoint.ContractTests` uses `MaxThreads = 4`: each of its tests runs a whole
   node (all modules, its own NATS container), and unbounded it starves the other suites that CI
   runs at the same time.
+- A class that measures throughput or latency runs alone, in a collection with `DisableParallelization` (`SerialTiming`,
+  `SerialLoad`).
 - Traits: `[Trait("layer", "U|I|C|E|P|S")]`, `[Trait("spec", "REG")]` — CI filters by layer.
 - Builders for a module's types live in that module's test project (`Builders/`); builders
   used across modules live in `Watchpoint.IntegrationTests/Builders`.
+
+### 8.1 Test shards in CI
+
+CI runs `Watchpoint.IntegrationTests`, `Watchpoint.ContractTests` and the E2E scenarios in several jobs, each on its own runner
+([README §10.1](../README.md#101-how-ciyml-is-split)). `tools/ci/shards.py` plans them:
+
+- The unit of a shard is a **test class** (E2E: a scenario file; the UI contract tests count as one file). Classes go, longest first, to the shard with
+  the least measured time (`tools/ci/test-timings.json`). Every shard computes the same plan from the list of tests that the build
+  job wrote.
+- Classes that only prove something when they run **at the same time** (`TOGETHER` in `shards.py`: the eight of TST-I-010) stay in one shard.
+- A **new or renamed class** needs no change: without a measured time it is planned with the average, and it always lands in a shard.
+- `ci-ok` compares the reports with the list of all tests of all test assemblies: a test that ran in no job or in two jobs, or a
+  theory with missing cases, fails CI.
+- When the shards drift apart, download the artifacts `reports-*` and `e2e-results-*` of a green run and write the new
+  times: `python3 tools/ci/shards.py timings --reports <folder> --write`. The step "Measured times" of `ci-ok` prints the same content.
+- One class cannot be split, so keep a class well under the length of a shard (about 3 minutes); split a longer one by topic.
 
 ## 9. Observability, security
 
@@ -313,6 +332,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-U-013 | U | WP0005 reports `Thread.Sleep` in a test project | diagnostic |
 | TST-U-014 | U | `TimingLimits` picks the strict limit except on shared CI | `CI` unset/`false` → strict; `CI=true` → ceiling; `CI=true` + `WATCHPOINT_STRICT_TIMING=1` → strict; ceiling below strict → `ArgumentOutOfRangeException` |
 | TST-U-015 | U | WP0006 reports synchronous database access | `SaveChanges`, `Find`, `Migrate`, `ToList`/`FirstOrDefault`/`foreach` on a query, `Open`, `ExecuteReader` → diagnostic; async calls, expression trees, in-memory LINQ, SQLite and test projects → none |
+| TST-U-016 | U | `Eventually` awaits an asynchronous condition | `async () => …` true after 3 polls → completes then, not at once; a probe returning a plain task → `ArgumentException` |
 | TST-I-001 | I | PostgreSQL container starts with TimescaleDB | `SELECT extname FROM pg_extension` contains `timescaledb` |
 | TST-I-002 | I | Per-class databases are isolated | Two databases; table created in one not visible in the other |
 | TST-I-003 | I | Database creation from template under 500 ms | One warm-up creation, then measure 20 creations → p95 < 500 ms on a developer machine or with `WATCHPOINT_STRICT_TIMING=1` (benchmark run); on shared CI runners (`CI=true`) p95 < 2 s (§4.7), and the measured p95 is written to the test output. Shared-runner disk I/O noise alone exceeds 500 ms (seen 557 ms); 2 s still catches a broken template copy |
@@ -323,6 +343,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21, ARCH-13 from T1.25e) | Architecture tests green |
 | TST-I-009 | I | ARCH-3 detects a violation | A test-only fixture assembly referencing another module's `Internal` type → rule fails |
 | TST-I-010 | I | Parallel test classes do not interfere | 8 classes in parallel each create/drop DB and NATS scope → all pass |
+| TST-I-011 | I | The output of a test host keeps its first and last lines | 262 lines → the first 60, "2 lines left out", the last 200 (a slow start shows when it began, not only how it ended) |
 
 ## 11. Tasks
 
@@ -331,5 +352,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.05 | §3–§8 | TST-U-001…TST-U-013, TST-I-001…TST-I-010 |
 | T0.13 | §4.7 | TST-U-014 |
 | T0.17 | §6 (ARCH-9, ARCH-10, ARCH-11) | ARCH-9…ARCH-11 |
+| T0.23 | §8.1 | `tools/ci/test_ci.py` |
 | T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
 | T1.10c | §7 (WP0006) | TST-U-015 |
+| T0.20f | §4.5 (asynchronous conditions) | TST-U-016, TST-I-011 |

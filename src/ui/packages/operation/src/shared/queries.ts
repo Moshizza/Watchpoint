@@ -1,5 +1,5 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-import type { ApiClient } from '@watchpoint/api-client';
+import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import type { ApiClient, ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
 import { keptQuery } from './keptQuery.ts';
@@ -24,16 +24,17 @@ export interface Page<T> {
 
 /** `GET /locations` (all pages are small enough to load at once; the explorer builds the tree client-side). */
 export function useLocations() {
-  return useApiQuery<Page<Location>>('/api/v1/locations', { query: { limit: 500 } });
+  return keptQuery(useApiQuery<Page<Location>>('/api/v1/locations', { query: { limit: 500 } }));
 }
 
 /** `GET /devices?text=` for the global search; disabled below two characters. */
 export function useDeviceSearch(text: string) {
-  return useApiQuery<Page<DeviceRow>>(
+  const query = useApiQuery<Page<DeviceRow>>(
     '/api/v1/devices',
     { query: { text, limit: 8 } },
     { enabled: text.trim().length >= 2 },
   );
+  return { ...keptQuery(query), isFetching: query.isFetching };
 }
 
 export interface ServerRow {
@@ -50,7 +51,7 @@ export interface ServerRow {
 
 /** `GET /servers`. */
 export function useServers() {
-  return useApiQuery<Page<ServerRow>>('/api/v1/servers', { query: { limit: 500 } });
+  return keptQuery(useApiQuery<Page<ServerRow>>('/api/v1/servers', { query: { limit: 500 } }));
 }
 
 export interface ConnectionRow {
@@ -60,7 +61,9 @@ export interface ConnectionRow {
 
 /** `GET /connections` (needs a configuration permission; operators without it see servers without connection names). */
 export function useConnections() {
-  return useApiQuery<Page<ConnectionRow>>('/api/v1/connections', { query: { limit: 500 } }, { retry: false });
+  return keptQuery(
+    useApiQuery<Page<ConnectionRow>>('/api/v1/connections', { query: { limit: 500 } }, { retry: false }),
+  );
 }
 
 export interface DeviceListQuery {
@@ -95,13 +98,21 @@ export function fetchDevices(api: ApiClient, query: DeviceListQuery, extra: Reco
 /** The device list with cursor paging; filters map to API query parameters. */
 export function useDeviceList(query: DeviceListQuery, pageSize = 100) {
   const api = useApiClient();
-  return useInfiniteQuery({
+  const list = useInfiniteQuery<Page<DeviceRow>, ApiError, InfiniteData<Page<DeviceRow>>, unknown[], string>({
     queryKey: ['/api/v1/devices', 'list', query, pageSize],
     initialPageParam: '',
     queryFn: ({ pageParam }) =>
       fetchDevices(api, query, { limit: String(pageSize), ...(pageParam ? { cursor: pageParam } : {}) }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
+  const kept = keptQuery<InfiniteData<Page<DeviceRow>>>(list);
+  return {
+    ...kept,
+    isFetching: list.isFetching,
+    // A list that was taken off the screen has no next page to offer.
+    hasNextPage: kept.data !== undefined && list.hasNextPage,
+    fetchNextPage: list.fetchNextPage,
+  };
 }
 
 /** Full device record from `GET /devices/{id}` (404 → registry.device.not_found). */
@@ -124,10 +135,12 @@ export interface LastEvent {
 
 /** REST state of a device; the live stream carries everything but `lastEvents`. */
 export function useDeviceRestState(id: string) {
-  return useApiQuery<{ lastEvents?: Record<string, LastEvent> }>(
-    '/api/v1/devices/{id}/state',
-    { path: { id } },
-    { retry: false },
+  return keptQuery(
+    useApiQuery<{ lastEvents?: Record<string, LastEvent> }>(
+      '/api/v1/devices/{id}/state',
+      { path: { id } },
+      { retry: false },
+    ),
   );
 }
 
@@ -139,5 +152,5 @@ export interface DeviceLink {
 }
 
 export function useDeviceLinks(id: string) {
-  return useApiQuery<Page<DeviceLink>>('/api/v1/devices/{id}/links', { path: { id } }, { retry: false });
+  return keptQuery(useApiQuery<Page<DeviceLink>>('/api/v1/devices/{id}/links', { path: { id } }, { retry: false }));
 }

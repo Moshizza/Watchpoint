@@ -34,11 +34,21 @@ public sealed class LimitTests : IDisposable
         (await _host.DeployAsync("big", 1, Handlers, limits)).Ok.ShouldBeTrue();
         (await _host.DeployAsync("other", 1, Handlers)).Ok.ShouldBeTrue();
 
+        // When the node hears of the fault, the pool has already let go of the isolate.
+        var activeAtFault = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        _host.Sending = m =>
+        {
+            if (m.BodyCase == HostMessage.BodyOneofCase.Fault)
+            {
+                activeAtFault.Enqueue(_host.Pool["big"]!.Active is not null);
+            }
+        };
         var result = await _host.InvokeAsync("big", "export:bomb");
 
         result.Ok.ShouldBeFalse();
         result.Error.Code.ShouldBe("scr.limit.heap");
         await PoolHarness.UntilAsync(() => _host.Faults.Any(f => f.ScriptId == "big" && f.Error.Code == "scr.limit.heap"));
+        activeAtFault.ShouldBe([false]);
         _host.Pool["big"]!.Active.ShouldBeNull();
         (await _host.InvokeAsync("other", "export:ok", "1")).Result.ShouldBe("{\"echo\":1}");
 

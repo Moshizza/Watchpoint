@@ -24,6 +24,12 @@ public sealed record ConfigListQuery(int? Take = null);
 /// <summary>What the draft looks like to a type's validator: the other entries of the draft and the live objects.</summary>
 public interface IDraftView
 {
+    /// <summary>Gets who the draft is checked for: its editor, or the publisher when it is published; <see langword="null"/> when nobody is known.</summary>
+    UserId? Actor => null;
+
+    /// <summary>Gets the entries of the draft.</summary>
+    IReadOnlyCollection<DraftEntry> Entries => [];
+
     /// <summary>Gets an object as the draft would leave it: the entry's content, or the live document.</summary>
     /// <param name="reference">The object.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -120,6 +126,15 @@ public interface IConfigurableObjectType
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The problems.</returns>
     ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct);
+
+    /// <summary>
+    /// Validates what only all the entries of the type's module decide together (a last administrator, a quota). Called once per module that
+    /// the draft touches, on one of its types, at every validation. The problems have no object: they are about the draft.
+    /// </summary>
+    /// <param name="draft">The draft view.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The problems.</returns>
+    ValueTask<IReadOnlyList<Problem>> ValidateDraftAsync(IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
 
     /// <summary>Returns the references a document makes to other configuration objects (for delete checks).</summary>
     /// <param name="content">The document.</param>

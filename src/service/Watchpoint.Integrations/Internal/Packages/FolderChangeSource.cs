@@ -9,7 +9,7 @@ internal interface IFolderChangeSource : IDisposable
     /// <summary>Events were lost (e.g. the operating system's buffer overflowed): the folder content is unknown.</summary>
     event Action<Exception?>? Overflowed;
 
-    /// <summary>Starts watching.</summary>
+    /// <summary>Starts watching; does nothing while already watching.</summary>
     void Start();
 }
 
@@ -23,9 +23,11 @@ internal interface IFolderChangeSourceFactory
 internal sealed class FileSystemFolderChangeSource : IFolderChangeSource
 {
     private readonly FileSystemWatcher _watcher;
+    private readonly string _folder;
 
     public FileSystemFolderChangeSource(string folder)
     {
+        _folder = folder;
         Directory.CreateDirectory(folder);
         _watcher = new FileSystemWatcher(folder)
         {
@@ -37,7 +39,7 @@ internal sealed class FileSystemFolderChangeSource : IFolderChangeSource
         _watcher.Changed += OnEvent;
         _watcher.Deleted += OnEvent;
         _watcher.Renamed += OnEvent;
-        _watcher.Error += (_, e) => Overflowed?.Invoke(e.GetException());
+        _watcher.Error += (_, e) => OnError(e.GetException());
     }
 
     public event Action? Changed;
@@ -48,6 +50,34 @@ internal sealed class FileSystemFolderChangeSource : IFolderChangeSource
 
     public void Dispose() => _watcher.Dispose();
 
+    /// <summary>
+    /// A watcher error: the watcher is started again (some errors stop it), then the folder is rescanned. Nothing may
+    /// leave this handler: it runs on a thread-pool thread, where an exception ends the process.
+    /// </summary>
+    internal void OnError(Exception? error)
+    {
+        try
+        {
+            _watcher.EnableRaisingEvents = false;
+            Directory.CreateDirectory(_folder);
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex)
+        {
+            // The folder cannot be watched now: PackageWatcher starts the source again at every periodic rescan.
+            error = ex;
+        }
+
+        try
+        {
+            Overflowed?.Invoke(error);
+        }
+        catch (Exception)
+        {
+            // A failing subscriber must not end the process; the periodic rescan still runs.
+        }
+    }
+
     private void OnEvent(object sender, FileSystemEventArgs e)
     {
         // The runtime's own folders inside the user folder (.cache, .staging) change while packages are verified.
@@ -57,7 +87,14 @@ internal sealed class FileSystemFolderChangeSource : IFolderChangeSource
             return;
         }
 
-        Changed?.Invoke();
+        try
+        {
+            Changed?.Invoke();
+        }
+        catch (Exception)
+        {
+            // As above; the periodic rescan covers the lost notification.
+        }
     }
 
     internal sealed class Factory : IFolderChangeSourceFactory
