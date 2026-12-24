@@ -118,7 +118,7 @@ internal static class AlarmHistoryEndpoints
     {
         var user = http.CurrentUser();
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), ct).ConfigureAwait(false);
-        return Restrict(query with { Reader = user.UserId }, scope, audience.For(user.UserId), AlarmEndpoints.Workstation(http), rules.List());
+        return Restrict(query with { Reader = user.UserId }, scope, audience.For(user.UserId), AlarmEndpoints.Workstation(user), rules.List());
     }
 
     /// <summary>The query within what a viewer may see.</summary>

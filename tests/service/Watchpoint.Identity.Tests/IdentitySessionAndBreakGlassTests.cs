@@ -182,6 +182,33 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_183_A_workstation_is_taken_only_from_its_certificate()
+    {
+        const string Desk = "0193F0A0-0000-7000-8000-000000000007";
+        var created = await _harness.UserDirectory.CreateAsync(new NewUser("desk.user", "Desk", AllowedWorkstations: [Desk]), Password, new ChangeContext(null, "test"), Ct);
+        created.IsSuccess.ShouldBeTrue();
+        await UserAsync("any.user");
+        var auth = _harness.CreateAuthService();
+        var named = _desktop with { WorkstationId = Desk.ToLowerInvariant() };
+        var proved = named with { WorkstationVerified = true };
+
+        // A user bound to workstations signs in from one of them, proved by its certificate.
+        (await auth.SignInLocalAsync(new SignInRequest("desk.user", Password, proved), Ct)).IsSuccess.ShouldBeTrue();
+        (await auth.SignInLocalAsync(new SignInRequest("desk.user", Password, named), Ct)).Error.Code.Value.ShouldBe("identity.signin.workstation_not_allowed");
+        (await auth.SignInLocalAsync(new SignInRequest("desk.user", Password, proved with { Kind = ClientKind.Mobile }), Ct)).Error.Code.Value.ShouldBe("identity.signin.workstation_not_allowed");
+
+        // A session has a workstation only when the certificate gave it, and so has the token.
+        var signed = (await auth.SignInLocalAsync(new SignInRequest("any.user", Password, named), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        (await _harness.SessionRegistry.GetAsync(signed.Tokens.Session, Ct)).Value.WorkstationId.ShouldBeNull();
+        (await _harness.TokenService.ValidateAccessTokenAsync(signed.Tokens.AccessToken)).Value.WorkstationId.ShouldBeNull();
+
+        // Also the token of a session stored before this rule.
+        var older = (await _harness.SessionRegistry.GetAsync(signed.Tokens.Session, Ct)).Value with { WorkstationId = Desk };
+        var user = _harness.UserDirectory.Get(older.UserId).Value;
+        (await _harness.TokenService.ValidateAccessTokenAsync(_harness.TokenService.IssueAccessToken(older, user).Token)).Value.WorkstationId.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task IDN_U_067_Enrolled_workstation_required_for_configuration_sessions_when_enabled()
     {
         var admin = await UserAsync("cfg.admin", administrator: true);

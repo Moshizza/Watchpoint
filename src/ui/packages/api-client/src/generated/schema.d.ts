@@ -231,7 +231,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whole tree, flat, ordered by path */
+        /** The visible tree (view=configuration: the whole tree), flat, ordered by path */
         get: operations["Locations_ListLocations"];
         put?: never;
         post?: never;
@@ -2719,7 +2719,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/health/items/{id}/history": {
+    "/api/v1/health/history": {
         parameters: {
             query?: never;
             header?: never;
@@ -4226,6 +4226,7 @@ export interface components {
             error: null | number;
             /** Format: int32 */
             sustainSeconds: number;
+            unit?: null | string;
         };
         ThresholdsBody: {
             rules: null | components["schemas"]["ThresholdDto"][];
@@ -5011,7 +5012,9 @@ export interface operations {
     };
     Locations_ListLocations: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5044,15 +5047,6 @@ export interface operations {
                 };
             };
             /** @description Problem details (RFC 9457) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -5074,7 +5068,9 @@ export interface operations {
     };
     Locations_GetLocation: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -5109,15 +5105,6 @@ export interface operations {
                 };
             };
             /** @description Problem details (RFC 9457) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -5139,7 +5126,9 @@ export interface operations {
     };
     Tags_ListTags: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5164,15 +5153,6 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5202,7 +5182,9 @@ export interface operations {
     };
     Tags_ListTagFamilies: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5227,15 +5209,6 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5269,6 +5242,7 @@ export interface operations {
                 connection?: string;
                 location?: string;
                 text?: string;
+                view?: string;
             };
             header?: never;
             path?: never;
@@ -5302,15 +5276,6 @@ export interface operations {
                 };
             };
             /** @description Problem details (RFC 9457) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -5332,7 +5297,9 @@ export interface operations {
     };
     Servers_GetServer: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -5359,15 +5326,6 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5608,7 +5566,9 @@ export interface operations {
     };
     Devices_ListChildren: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -5635,15 +5595,6 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5673,7 +5624,9 @@ export interface operations {
     };
     Devices_ListLinks: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -5700,15 +5653,6 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": unknown;
-                };
-            };
-            /** @description Problem details (RFC 9457) */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17081,14 +17025,13 @@ export interface operations {
     };
     Health_ItemHistory: {
         parameters: {
-            query?: {
+            query: {
                 from?: unknown;
+                item: string;
                 to?: unknown;
             };
             header?: never;
-            path: {
-                id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

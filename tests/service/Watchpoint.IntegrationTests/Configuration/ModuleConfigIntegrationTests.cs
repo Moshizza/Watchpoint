@@ -15,6 +15,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Rights;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
@@ -527,6 +528,39 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         (await Users().UpdateAsync(target, new UserUpdate(Language: "ar"), Users().Get(target).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
         (await Copy().UndoAsync(copy.Id, admin, Ct)).Error.Code.Value.ShouldBe("rights.copy.undo_conflict");
         Users().Get(target).Value.Mfa.ShouldBe(MfaPolicy.Required);
+    }
+
+    [Fact]
+    public async Task CFG_I_017_The_audit_trail_says_who_published_what_on_whose_request_and_approval()
+    {
+        await using var node = await StartAsync("i017", new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "scheduling.holidaySet" }, null, new AuditModule(), new SchedulingModule());
+        var bob = UserId.New();
+        var set = Guid.CreateVersion7();
+        IDraftPublisher Publisher() => node.Services.GetRequiredService<IDraftPublisher>();
+
+        // Asked for by Alice, approved by Bob for later; a restart in between does not forget who approved.
+        var draft = await DraftAsync(node, ("scheduling.holidaySet", set, EntryOperation.Create, """{"name":{"default":"France"},"country":"FR","days":[]}"""));
+        (await Publisher().PublishDraftAsync(draft.Id, _alice, draft.Version, "bank holidays", DateTimeOffset.UtcNow.AddSeconds(5), Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        (await Publisher().ApproveAsync(draft.Id, bob, Ct)).Value.Status.ShouldBe(DraftStatus.Scheduled);
+        await node.RestartAsync(Ct);
+
+        var query = new Watchpoint.Audit.Contracts.AuditQuery(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1), ActionPrefixes: ["config."], ObjectId: set, Sort: Watchpoint.Audit.Contracts.SortDirection.Ascending);
+        IReadOnlyList<Watchpoint.Audit.Contracts.AuditEntry> records = [];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TestTimeouts.Container);
+        using var poll = new PeriodicTimer(TestTimeouts.PollInterval, TimeProvider.System);
+        do
+        {
+            records = (await node.Services.GetRequiredService<Watchpoint.Audit.Contracts.IAuditQuery>().QueryAsync(query, new PageRequest(10), Ct)).Value.Items;
+        }
+        while (records.Count < 3 && await poll.WaitForNextTickAsync(timeout.Token));
+
+        records.Select(r => (r.Action.Value, r.Actor.Id)).ShouldBe([("config.approvalRequested", _alice.Value), ("config.approved", bob.Value), ("config.published", _alice.Value)]);
+        records.ShouldAllBe(r => r.CorrelationId == draft.Id.Value);
+        var published = records[2].Details!.Value;
+        published.GetProperty("version").GetInt64().ShouldBe(1);
+        published.GetProperty("requestedBy").GetGuid().ShouldBe(_alice.Value);
+        published.GetProperty("approvedBy").GetGuid().ShouldBe(bob.Value);
     }
 
     private const string UserPassword = "ValidPassword123!";

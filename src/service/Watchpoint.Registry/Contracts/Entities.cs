@@ -218,7 +218,8 @@ public sealed record ServerQuery(
     ConnectionId? ConnectionId = null,
     LocationId? LocationId = null,
     bool? Enabled = null,
-    string? SearchText = null);
+    string? SearchText = null,
+    IReadOnlySet<ServerId>? Within = null);
 
 /// <summary>
 /// Filter criteria for querying devices (REG §5). Every list filter matches any of its values, except
