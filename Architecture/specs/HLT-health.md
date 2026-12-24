@@ -212,7 +212,9 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
 `{ at, overall, nodes, changed: [items], removed: [ids], recommendations }`, sent only when
-something changed; coalescable (a slow client gets the merged delta).
+something changed; coalescable (a slow client gets the merged delta). Each item is one
+MessagePack field with the JSON of the REST shape (`HealthLiveItem`, as `events` does), so the
+client reads one shape for both.
 
 Dashboard: overall status banner; nodes cards (roles, CPU/memory/disk sparklines, owned
 partitions/connections); categories grid with items (status icon + colour + text), click → detail
@@ -283,6 +285,10 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-048 | A connection that is faulted on the next node too raises no second event |
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
+| HLT-U-061 | Deltas that wait for a slow client are merged into one |
+| HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |
+| HLT-I-003 | Real hub and node: subscribe to `health`, the snapshot, then a delta |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks

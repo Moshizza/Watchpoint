@@ -114,7 +114,7 @@ public sealed class DraftsTopicTests
         var config = new ConfigHarness();
         var topic = new DraftsTopic(config.Feed, config.Stored, config.Types, config.Authorizer);
         var draft = await config.NewDraftAsync(Alice);
-        var client = new LiveClientModel(i => ((DraftSummaryDto)i).Id.ToString());
+        var client = new LiveClientModel(i => Read(i).Id.ToString());
         await using var subscription = (await topic.CreateAsync(new User(Alice), Filter("{}"), null, client, _ct)).Value;
 
         using var held = client.HoldNextSnapshot();
@@ -125,7 +125,7 @@ public sealed class DraftsTopicTests
         await starting;
 
         await Eventually.UntilAsync(() => client.DeltaSizes.Count >= 1, ct: _ct);
-        client.View.Values.Cast<DraftSummaryDto>().Single().EntryCount.ShouldBe(1);
+        client.View.Values.Select(Read).Single().EntryCount.ShouldBe(1);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class DraftsTopicTests
         var topic = new DraftsTopic(config.Feed, config.Stored, config.Types, config.Authorizer);
         await config.NewDraftAsync(Alice);
         var kept = await config.NewDraftAsync(Alice);
-        var client = new LiveClientModel(i => ((DraftSummaryDto)i).Id.ToString());
+        var client = new LiveClientModel(i => Read(i).Id.ToString());
         await using var subscription = (await topic.CreateAsync(new User(Alice), Filter("{}"), null, client, _ct)).Value;
         await subscription.StartAsync(_ct);
         client.View.Count.ShouldBe(2);
@@ -144,6 +144,8 @@ public sealed class DraftsTopicTests
 
         client.View.Keys.ShouldBe([kept.Id.Value.ToString()]);
     }
+
+    private static DraftSummaryDto Read(object item) => JsonSerializer.Deserialize<DraftSummaryDto>(((DraftLiveItem)item).Json, ApiJson.Options)!;
 
     private sealed class Sink : ILiveSink
     {
@@ -157,7 +159,7 @@ public sealed class DraftsTopicTests
 
         void ILiveSink.Snapshot(long sequence, IReadOnlyList<object> items, bool last)
         {
-            _pending.AddRange(items.Cast<DraftSummaryDto>());
+            _pending.AddRange(items.Select(Read));
             if (last)
             {
                 Snapshot.Clear();
@@ -166,7 +168,7 @@ public sealed class DraftsTopicTests
             }
         }
 
-        public void Delta(long sequence, object item, string? coalesceKey) => Deltas.Add((DraftSummaryDto)item);
+        public void Delta(long sequence, object item, string? coalesceKey) => Deltas.Add(Read(item));
 
         public void Resync(string reason)
         {

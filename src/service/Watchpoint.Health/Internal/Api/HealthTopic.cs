@@ -21,6 +21,8 @@ internal sealed class HealthTopic(HealthLiveState state, HealthService service) 
 
     public int? MaxPerConnection => 1;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(HealthLiveItem)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
         ValueTask.FromResult<Result<ILiveSubscription>>(Result.Success<ILiveSubscription>(new Subscription(state, service, sink)));
 
@@ -29,11 +31,11 @@ internal sealed class HealthTopic(HealthLiveState state, HealthService service) 
         public override ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
 
         protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
-            ValueTask.FromResult<IReadOnlyList<object>>([state.Current ?? service.Snapshot()]);
+            ValueTask.FromResult<IReadOnlyList<object>>([HealthLiveItem.Of(state.Current ?? service.Snapshot())]);
 
         protected override ValueTask DeliverAsync(long sequence, HealthDelta change, CancellationToken ct)
         {
-            Sink.Delta(sequence, change, TopicName);
+            Sink.Delta(sequence, HealthLiveItem.Of(change), TopicName);
             return ValueTask.CompletedTask;
         }
     }

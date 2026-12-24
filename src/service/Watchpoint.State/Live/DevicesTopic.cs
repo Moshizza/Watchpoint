@@ -55,6 +55,8 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
     /// <inheritdoc />
     public int? MaxPerConnection => MaxSubscriptions;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(DeviceStateItem), typeof(DeviceStateDeltaItem)];
+
     /// <inheritdoc />
     public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {

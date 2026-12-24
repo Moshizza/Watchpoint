@@ -153,6 +153,8 @@ public sealed class AlarmsTopic : ILiveTopic
     /// <inheritdoc />
     public int? MaxPerConnection => 4;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(AlarmDto)];
+
     /// <inheritdoc />
     public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {

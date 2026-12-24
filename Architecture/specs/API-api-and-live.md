@@ -358,6 +358,7 @@ public interface ILiveTopic
     PermissionCode Permission { get; }
     ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct);
     bool Coalescable { get; }            // true: deltas keyed by item id can replace pending ones
+    IReadOnlyList<Type> ItemTypes { get; } // every item type sent; each has a MessagePack form, the hub refuses others
 }
 public interface ILiveSubscription : IAsyncDisposable
 {
@@ -539,6 +540,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-067 | U | Shared subscription | A delivery that fails (also by a cancellation that is not the subscription's own), or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; a snapshot that fails is asked again after 1, 2, 4… 60 s without any change; nothing after dispose, closing the subscription or its connection ends its task at once; producers never wait for a subscriber |
 | API-U-068 | U | Rights at delivery (`commands`) | `commands.viewAll` taken away while a command of another user is queued → not sent; the resync drops the others' commands (`alarms`: ALM-U-157) |
 | API-U-069 | U | Changes made together all reach the client (`alarms`, `connections`, `hosts`, `jobs`, `system`, `health`) | A second change while the first is on its way (alarms: 8 threads, 4 subscribers) → every delta applied, none ignored; a job announced with an older state is shown as it is now |
+| API-U-080 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |

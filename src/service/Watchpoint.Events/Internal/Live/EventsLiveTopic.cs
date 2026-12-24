@@ -34,6 +34,8 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(EventLiveItem)];
+
     public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);

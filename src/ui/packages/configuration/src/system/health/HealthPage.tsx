@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
-import { useLiveSubscription } from '@watchpoint/live';
+import { decodeJsonItem, useLiveSubscription } from '@watchpoint/live';
 import { useOperation } from '@watchpoint/operation';
 import { cn, STATE_ICONS, type OverallState } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
@@ -112,6 +112,8 @@ export function useHealthSnapshot() {
     'health',
     {},
     {
+      decodeSnapshotItem: (raw) => decodeJsonItem<HealthSnapshot>(raw),
+      decodeDeltaItem: (raw) => decodeJsonItem<HealthDelta>(raw),
       onSnapshot: (items) => {
         const latest = items.at(-1);
         if (latest !== undefined) {
