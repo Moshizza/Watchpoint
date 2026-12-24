@@ -128,6 +128,7 @@ public sealed partial class MqttConnector
         using var client = new MqttFactory().CreateMqttClient();
         client.ApplicationMessageReceivedAsync += e =>
         {
+            _trace.Message("RECEIVED", e.ApplicationMessage);
             capture.Add(e.ApplicationMessage);
             return Task.CompletedTask;
         };
@@ -142,7 +143,7 @@ public sealed partial class MqttConnector
         {
             var (password, clientCert, clientKey) = await ResolveSecretsAsync(ct).ConfigureAwait(false);
             var options = MqttSession.BuildClientOptions(_settings with { CleanSession = true }, clientId, password, clientCert, clientKey);
-            var connected = await client.ConnectAsync(options, ct).ConfigureAwait(false);
+            var connected = await _trace.ConnectAsync(client, options, _settings, ct).ConfigureAwait(false);
             if (connected.ResultCode != MqttClientConnectResultCode.Success)
             {
                 return SniffFailed(connected.ResultCode.ToString(), mask);
@@ -151,7 +152,7 @@ public sealed partial class MqttConnector
             // The timer starts before the subscription: retained messages arrive with its acknowledgement.
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var elapsed = Task.Delay(duration, Context.Time, stop.Token);
-            var subscribed = await client.SubscribeAsync(new MqttClientSubscribeOptions
+            var subscribed = await _trace.SubscribeAsync(client, new MqttClientSubscribeOptions
             {
                 TopicFilters = [new() { Topic = filter, QualityOfServiceLevel = MqttQualityOfServiceLevel.AtMostOnce }],
             }, ct).ConfigureAwait(false);
@@ -292,7 +293,7 @@ public sealed partial class MqttConnector
             .WithQualityOfServiceLevel((MqttQualityOfServiceLevel)qos).WithRetainFlag(retain).Build();
         try
         {
-            var published = await client.PublishAsync(message, ct).ConfigureAwait(false);
+            var published = await _trace.PublishAsync(client, message, ct).ConfigureAwait(false);
             if (!published.IsSuccess)
             {
                 return Error.Unprocessable("mqtt.diagnostics.publish_refused", ("reason", published.ReasonCode.ToString()));

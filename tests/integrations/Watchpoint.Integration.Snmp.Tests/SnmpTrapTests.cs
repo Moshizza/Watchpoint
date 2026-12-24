@@ -1,3 +1,5 @@
+using Watchpoint.Integration.Testing.Logging;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using Lextm.SharpSnmpLib;
 using Lextm.SharpSnmpLib.Messaging;
@@ -28,7 +30,10 @@ public sealed class SnmpTrapTests
         new TrapV2Message(requestId, VersionCode.V2, new OctetString(community), new ObjectIdentifier(oid), 100, Vars(values)).ToBytes();
 
     private static byte[] V2Inform(string oid, int requestId, params (string Oid, ISnmpData Value)[] values) =>
-        new InformRequestMessage(requestId, VersionCode.V2, new OctetString("public"), new ObjectIdentifier(oid), 100, Vars(values)).ToBytes();
+        V2Inform(oid, requestId, "public", values);
+
+    private static byte[] V2Inform(string oid, int requestId, string community, params (string Oid, ISnmpData Value)[] values) =>
+        new InformRequestMessage(requestId, VersionCode.V2, new OctetString(community), new ObjectIdentifier(oid), 100, Vars(values)).ToBytes();
 
     private static IPrivacyProvider Ops(string auth = "authpass123") => AgentSessions.Privacy(AuthProtocol.Sha256, auth, PrivProtocol.Aes128, "privpass123");
 
@@ -63,6 +68,65 @@ public sealed class SnmpTrapTests
     }
 
     private static TestInboundEndpoints Inbound(SnmpHarness h) => (TestInboundEndpoints)h.Context.Inbound;
+
+    [Fact]
+    public async Task SNMP_U_027_The_protocol_trace_shows_requests_responses_and_traps_and_never_a_community()
+    {
+        const string community = "s3cr3t-community";
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent { ReadCommunity = community };
+        SnmpPollingTests.Switch(agent, (1, 6), (2, 6));
+        await using var h = await SnmpHarness.CreateAsync(new { agents = new[] { SnmpHarness.Agent(agent) }, traps = new { enabled = true } },
+            new Dictionary<string, string> { ["community:default"] = community });
+        await h.StartAsync();
+        await h.PollAsync();
+
+        // A device that echoes the community in a value.
+        var replies = new Replies();
+        var echo = V2Inform(LinkDown, 9, community, (IfIndex + ".1", new OctetString("is " + community)));
+        await Inbound(h).DeliverUdpAsync(echo, _agent, replies.Into(h.Context.Sink), ct);
+
+        var lines = h.Logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage).ToList();
+        foreach (var expected in new[] { "SENT", "RECEIVED", "ResponsePdu", "inform " + LinkDown, "is ***", "inform response" })
+        {
+            lines.ShouldContain(l => l.Contains(expected, StringComparison.Ordinal), expected);
+        }
+
+        var leaks = new TestSecretLeakDetector();
+        leaks.Register(community);
+        leaks.AssertNoLeak(h.Logs);
+    }
+
+    [Fact]
+    public async Task SNMP_U_028_The_protocol_trace_never_shows_the_keys_of_a_v3_agent()
+    {
+        const string auth = "s3cr3t-auth-phrase";
+        const string priv = "s3cr3t-priv-phrase";
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent();
+        agent.AddUser("ops", AgentSessions.Privacy(AuthProtocol.Sha256, auth, PrivProtocol.Aes128, priv));
+        SnmpPollingTests.Switch(agent, (1, 6));
+        await using var h = await SnmpHarness.CreateAsync(new
+        {
+            agents = new[] { SnmpHarness.Agent(agent, version: "v3", credentials: "ops") },
+            credentialSets = new object[] { new { id = "ops", version = "v3", user = "ops", authProtocol = "sha256", privProtocol = "aes128" } },
+            traps = new { enabled = true },
+        }, new Dictionary<string, string> { ["authKey:ops"] = auth, ["privKey:ops"] = priv });
+        await h.StartAsync();
+        await h.PollAsync();
+        await Inbound(h).DeliverUdpAsync(V2Trap(LinkDown, values: (IfIndex + ".1", new OctetString(auth + " " + priv))), _agent, ct: ct);
+
+        var lines = h.Logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage).ToList();
+        foreach (var expected in new[] { "engine discovery", "SENT", "ResponsePdu", "*** ***" })
+        {
+            lines.ShouldContain(l => l.Contains(expected, StringComparison.Ordinal), expected);
+        }
+
+        var leaks = new TestSecretLeakDetector();
+        leaks.Register(auth);
+        leaks.Register(priv);
+        leaks.AssertNoLeak(h.Logs);
+    }
 
     [Fact]
     public void SNMP_U_014_Traps_decode_in_v1_v2c_and_v3_and_bad_datagrams_are_problems()
