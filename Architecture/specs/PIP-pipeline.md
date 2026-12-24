@@ -311,7 +311,12 @@ Replay of a partition uses an **ordered consumer** with filter `wp.log.<pp>.>` a
 `DeliverPolicy.ByStartSequence`. `ReadPartitionsAsync` uses one ordered consumer with filter
 `wp.log.>` when all 64 partitions are requested, otherwise one filter per partition.
 A replay covers the sequences up to the last one present when it started. The end is reached when
-JetStream reports no pending message for the consumer, never on an empty answer alone; after a
+JetStream reports no pending message for the consumer, never on an empty answer alone; in a cluster
+that is only the view of the server the consumer runs on, which may have just come back and still be
+catching up, so a replay that ends before the last sequence asks the **leader** of the stream for the
+next matching record, and goes on when there is one. The last sequence itself is only taken from a leader
+that was in contact with more than half of the replicas within 4 s: a former leader that was cut
+off answers too until it hears of its successor (the others elect one after at least 4 s) (#419). After a
 connection loss the replay resumes after the last record it yielded (no gap, no duplicate), and
 fails with `pipeline.log.unavailable` after `Log:AppendTimeout` without progress.
 Measured ([ADR-001](../decisions/ADR-001-nats-jetstream-event-log-and-leases.md)): whole-log
@@ -918,6 +923,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
+| PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -941,6 +947,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-021 | I | Lack of storage in a cluster | Two up, a size that fits not even at the floor → waits (log 1616); third up → `pipeline.stream.incompatible` (cannot reserve); with a floor that fits → size halved (log 1604), streams ready |
 | PIP-I-022 | I | A record lost between the server and a consumer comes again, in order | Relay holds the server's data until the client gives its request up, `AckWait` 10 min; with a newer record following and without → all received once, in order, and one 1617 per loss (both rewind modes) |
 | PIP-I-023 | I | A lost record that has left the stream does not hold the consumer up | As PIP-I-022, but retention removes the lost record before the connection is back → the records still in the stream arrive once, in order; one rewind |
+| PIP-I-024 | I | A replay is complete while a server that came back catches up (#419) | Three servers; one is cut off while 1,000 records are appended and comes back, three times; replays one after the other for 6 s → every one has all the records |
 
 ## 15. Tasks
 
@@ -953,3 +960,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.10b | §7.2 (purge of deleted targets), §7.3 (subscriber budget), §10 (`Log:Retention` ≤ P30D, `Ingest:SubscriberBudget`), §12 (1646, 1647) | PIP-U-057, PIP-U-058, PIP-U-061 |
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
+| T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
