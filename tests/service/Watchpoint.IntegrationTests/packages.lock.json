@@ -1033,6 +1033,7 @@
       "watchpoint.reports": {
         "type": "Project",
         "dependencies": {
+          "ClosedXML": "[0.105.1, )",
           "Markdig": "[1.8.0, )",
           "NodaTime": "[3.3.7, )",
           "Watchpoint.Alarms": "[1.0.0, )",
@@ -1041,13 +1042,13 @@
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
-          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },

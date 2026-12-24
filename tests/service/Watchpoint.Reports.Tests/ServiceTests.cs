@@ -34,9 +34,11 @@ public sealed class ServiceTests : IDisposable
     {
         _store = new TemplateStore(_db);
         var catalogue = new DataSourceCatalogue([_stats]);
-        _service = new ReportService(_store, R.Executor([_stats], _clock), new HtmlRenderer(new ReportTexts()), _clock, _audit, new FakeUserNames((TestIds.User(1), "Ana Lopez")));
+        _service = new ReportService(_store, R.Executor([_stats], _clock), new HtmlRenderer(new ReportTexts()), _clock, AuditOf(_stats));
         _type = new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue);
     }
+
+    private ReportAudit AuditOf(params IReportDataSource[] sources) => new(R.Executor(sources), _audit, new FakeUserNames((TestIds.User(1), "Ana Lopez")));
 
     private static ReportTemplate Doors => R.Template(new TableBlock("t", R.Data()));
 
@@ -106,7 +108,7 @@ public sealed class ServiceTests : IDisposable
     public async Task RPT_U_025_A_report_about_named_people_is_audited_before_it_is_shown()
     {
         var sensitive = new FakeSource("people", R.Columns, sensitive: true);
-        using var service = new ReportService(_store, R.Executor([_stats, sensitive], _clock), new HtmlRenderer(new ReportTexts()), _clock, _audit, new FakeUserNames((TestIds.User(1), "Ana Lopez")));
+        using var service = new ReportService(_store, R.Executor([_stats, sensitive], _clock), new HtmlRenderer(new ReportTexts()), _clock, AuditOf(_stats, sensitive));
         var id = Guid.CreateVersion7();
         _db.Add(id, R.Template(new TableBlock("t", R.Data()), new GroupBlock("g", R.Data(), "source", [new TableBlock("p", R.Data("people"))])) with { Key = "site.people" });
         _db.Add(Guid.CreateVersion7(), Doors);

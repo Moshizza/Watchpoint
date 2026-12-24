@@ -3216,6 +3216,12 @@
       "onTime": "À l'heure",
       "late": "En retard",
       "missed": "Non armé"
-    }
+    },
+    "parameters": "Paramètres",
+    "report": "Rapport",
+    "figures": "Chiffres clés",
+    "figure": "Chiffre",
+    "value": "Valeur",
+    "valueBefore": "Période précédente"
   }
 }

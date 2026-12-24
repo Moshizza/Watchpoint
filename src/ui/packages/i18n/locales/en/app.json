@@ -3216,6 +3216,12 @@
       "onTime": "On time",
       "late": "Late",
       "missed": "Not armed"
-    }
+    },
+    "parameters": "Parameters",
+    "report": "Report",
+    "figures": "Key figures",
+    "figure": "Figure",
+    "value": "Value",
+    "valueBefore": "Period before"
   }
 }

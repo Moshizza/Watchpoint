@@ -20,22 +20,18 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
     public TimeSpan SourceTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>The first source the reader may not use, or <see langword="null"/>.</summary>
-    public async Task<string?> ForbiddenSourceAsync(ReportTemplate template, ICurrentUser reader, CancellationToken ct)
-    {
-        foreach (var source in Sources(template.Blocks).Distinct(StringComparer.Ordinal))
-        {
-            if (catalogue.Find(source)?.Descriptor is { } descriptor && !await MayReadAsync(descriptor, reader, ct).ConfigureAwait(false))
-            {
-                return source;
-            }
-        }
+    public Task<string?> ForbiddenSourceAsync(ReportTemplate template, ICurrentUser reader, CancellationToken ct) => ForbiddenAsync(SourcesOf(template), reader, ct);
 
-        return null;
-    }
+    /// <summary>Whether the reader may use all of the sources; one that does not exist any more is for nobody.</summary>
+    public async Task<bool> MayUseAsync(IReadOnlyCollection<string> sources, ICurrentUser reader, CancellationToken ct) =>
+        sources.All(s => catalogue.Find(s) is not null) && await ForbiddenAsync(sources, reader, ct).ConfigureAwait(false) is null;
+
+    /// <summary>The sources of a template.</summary>
+    public static IReadOnlyList<string> SourcesOf(ReportTemplate template) => [.. Sources(template.Blocks).Distinct(StringComparer.Ordinal)];
 
     /// <summary>The sources of a template whose runs are audited.</summary>
     public IReadOnlyList<string> SensitiveSources(ReportTemplate template) =>
-        [.. Sources(template.Blocks).Distinct(StringComparer.Ordinal).Where(s => catalogue.Find(s)?.Descriptor.Sensitive == true)];
+        [.. SourcesOf(template).Where(s => catalogue.Find(s)?.Descriptor.Sensitive == true)];
 
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {
@@ -103,6 +99,19 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         }
 
         return new ReportData(template, request.Culture, request.TimeZone, now, parameters, shown, range, names.Site.Resolve(request.Culture), request.RowLimit, data, keys);
+    }
+
+    private async Task<string?> ForbiddenAsync(IEnumerable<string> sources, ICurrentUser reader, CancellationToken ct)
+    {
+        foreach (var source in sources)
+        {
+            if (catalogue.Find(source)?.Descriptor is { } descriptor && !await MayReadAsync(descriptor, reader, ct).ConfigureAwait(false))
+            {
+                return source;
+            }
+        }
+
+        return null;
     }
 
     private static async Task<bool> MayReadAsync(DataSourceDescriptor source, ICurrentUser reader, CancellationToken ct)

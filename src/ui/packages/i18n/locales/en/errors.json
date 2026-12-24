@@ -944,6 +944,11 @@
       "invalid": "The value of {parameter} is not valid ({reason})."
     },
     "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
-    "busy": "You already have a report in progress."
+    "busy": "You already have reports in progress. Wait until one is done.",
+    "queue_full": "{waiting} reports are already waiting. Try again later.",
+    "interrupted": "The service stopped while the report was being made. Start it again.",
+    "run": {
+      "not_found": "There is no such report run."
+    }
   }
 }

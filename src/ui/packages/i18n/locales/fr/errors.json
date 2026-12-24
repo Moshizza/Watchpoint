@@ -944,6 +944,11 @@
       "invalid": "La valeur de {parameter} n'est pas valide ({reason})."
     },
     "timeout": "Le rapport a pris plus de {seconds} secondes ; choisissez une période plus courte ou moins d'emplacements.",
-    "busy": "Vous avez déjà un rapport en cours."
+    "busy": "Vous avez déjà des rapports en cours. Attendez qu'un rapport soit terminé.",
+    "queue_full": "{waiting} rapports attendent déjà. Réessayez plus tard.",
+    "interrupted": "Le service s'est arrêté pendant la création du rapport. Relancez-le.",
+    "run": {
+      "not_found": "Cette création de rapport n'existe pas."
+    }
   }
 }
