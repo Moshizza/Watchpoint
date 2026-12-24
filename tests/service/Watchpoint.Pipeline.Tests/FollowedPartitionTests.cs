@@ -142,6 +142,7 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
         await waiting;
 
         _ownsB.Lose(_q);
+        await _b.Router.OwnershipChangesApplied();
         await RunAsync(_ => _b.Router.RunningWorker(_q).ShouldBeNull());
         await _b.Router.StopAsync(Ct);
         await Should.ThrowAsync<PipelineException>(() => RunAsync(_ => { }));
