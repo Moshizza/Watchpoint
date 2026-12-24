@@ -206,8 +206,10 @@ WebSocket at `/sim`, JSON text messages `{ "t": "<type>", … }`:
 Client rules (remote mode): the `snapshot` reply to a refresh reports the devices' current values
 (the refresh after connecting fills the state); the protocol carries no server health, so the
 connector reports `sim-root` `Online` once the session exists (embedded mode too: it undoes the
-`Unknown` the runtime reported at the last stop; simulated server outages report over it); the session exists once `welcome` arrived — no answer to `hello` within
-10 s is a connect failure (`connection.timeout`), so a server that accepts sockets but does not answer
+`Unknown` the runtime reported at the last stop; simulated server outages report over it); the session exists once `welcome` arrived and the server answered the `inventory` request
+that follows it: a report names the server of its device, and the first ones come before the platform has
+imported the devices (reported for another server they would be held for a device that never comes, and lost).
+No answer within 10 s is a connect failure (`connection.timeout`), so a server that accepts sockets but does not answer
 is not `Connected`. Events carry `seq` and `at`: `at` is the event's source time; the connector stores
 the highest applied `seq` as its `cursor` (connection store, after a sink flush), sends it as
 `catchUp.afterSeq`, and drops an event whose `seq` is at or below it (catch-up overlapping live
@@ -304,6 +306,7 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-U-038 | U | A JSON array payload value maps to a list (T1.17d) | Remote mode: the same payload as `wpsim` sends it |
 | SIM-U-039 | U | Events held when the connection stops are caught up once, and no other (T1.16f) | |
 | SIM-U-040 | U | Held events that settle are not caught up again (T1.16f) | |
+| SIM-U-041 | U | Embedded reports before the import name the server of their device | Empty device map, 101 doors on two controllers: refresh and catch-up → every key is one of the inventory |
 | SIM-I-001 | I | Embedded connection end-to-end through IRT | Create connection (office, autoImport) → 52 devices imported (20 doors + 20 readers + 2 areas + 10 zones) + IO; states flowing in STA |
 | SIM-I-002 | I | Remote mode against `wpsim` | Connects, inventory, live changes |
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |
@@ -311,6 +314,7 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-I-005 | I | Stress profile sustains load | campus + stress for 60 s → no rejected observations, pipeline throughput ≥ target (PIP-I-010) |
 | SIM-I-006 | I | Rename in simulator keeps native id (was misnumbered SIM-I-004, docs-mismatch, T1.17b) | `/control/rename` → vendor name updated, same device id; `DescribeAsync` asks the server for its live inventory (remote mode has no server→client push for an inventory change) |
 | SIM-I-007 | I | Remote event held when the connection stops is caught up once (T1.16f) | |
+| SIM-I-008 | I | Remote reports before the import name the server of their device | Empty device map: the refresh after connecting and the first live event → keys of the inventory (`sim-ctrl-01`), not `sim-root` |
 
 The conformance suite (INT §12) runs against this connector in remote mode in T4.03.
 

@@ -219,7 +219,7 @@ public sealed class RemoteSimulatorTests
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         var settings = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
         var context = new TestConnectorContext(settings, new FakeTimeProvider());
-        context.Sink.Hold(new DeviceKey("sim-root", "door-0001"));
+        context.Sink.Hold(new DeviceKey("sim-ctrl-01", "door-0001"));
         using var client = new HttpClient { BaseAddress = new Uri(address) };
 
         await using (var first = new SimulatorConnector())
@@ -245,6 +245,32 @@ public sealed class RemoteSimulatorTests
         context.Sink.Events.ToArray().Count(e => e.EventPath == "test.held").ShouldBe(2);
         context.Sink.Events.ToArray().Count(e => e.EventPath == "test.known").ShouldBe(1, "delivered before the stop: not again");
         await second.StopAsync(ct);
+    }
+
+    [Fact]
+    public async Task SIM_I_008_Remote_reports_before_the_import_name_the_server_of_their_device()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0, new SimulatorSettings(Doors: 3, Areas: 1, Inputs: 1, Outputs: 0, Analogs: 0));
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var settings = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
+
+        // Nothing is imported yet: the platform's device map is empty.
+        var context = new TestConnectorContext(settings, new FakeTimeProvider());
+        await using var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await UntilAsync(() => context.Sink.Properties.Count > 0, "the refresh after connecting", ct);
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        await client.PostAsJsonAsync("/control/inject", new { device = "door-0001", @event = "test.first" }, ct);
+        await UntilAsync(() => context.Sink.Events.ToArray().Any(e => e.EventPath == "test.first"), "the first event", ct);
+
+        // A report for another server is held for a device that never comes, and lost.
+        context.Sink.Events.ToArray().Single(e => e.EventPath == "test.first").Device.ShouldBe(new DeviceKey("sim-ctrl-01", "door-0001"));
+        var known = (await connector.DescribeAsync(ct)).Devices.Select(d => new DeviceKey(d.ServerNativeId, d.NativeId)).ToHashSet();
+        context.Sink.Properties.ToArray().Select(r => r.Device).Distinct().ShouldBeSubsetOf(known);
+        await connector.StopAsync(ct);
     }
 
     [Fact]
