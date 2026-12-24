@@ -32,6 +32,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     private readonly ulong?[] _fences = new ulong?[Partitioning.PartitionCount];
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<int, bool> _pending = [];
+    private readonly PartitionFollower? _follower;
+    private TaskCompletionSource _placed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _changes = Task.CompletedTask;
     private IReadOnlyCollection<int> _recoveredAtStart = [];
     private bool _recovered;
@@ -51,7 +53,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         TimeProvider timeProvider,
         PipelineMetrics metrics,
         ILogger<PartitionRouter> logger,
-        IWorkOwnership? ownership = null)
+        IWorkOwnership? ownership = null,
+        ILogConsumerFactory? consumers = null)
     {
         _ownership = ownership ?? new SingleNodeWorkOwnership();
         // Ascending order; registration order among equals (OrderBy is stable).
@@ -68,6 +71,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         if (_ownership.IsClustered)
         {
             _ownership.Changed += OnOwnershipChanged;
+            _follower = consumers is null ? null : new PartitionFollower(_services, consumers);
         }
     }
 
@@ -93,7 +97,14 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         _started[partition] = true;
         Volatile.Write(ref _runningWorkers[partition], _workers[partition]);
         RunningChanged?.Invoke(partition);
+        Placed();
     }
+
+    /// <summary>A partition runs here again, or is followed again: work that waited for it goes on.</summary>
+    private void Placed() => Interlocked.Exchange(ref _placed, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+
+    /// <summary>The follower of the partitions of other nodes; <see langword="null"/> on a single node.</summary>
+    internal PartitionFollower? Follower => _follower;
 
     /// <summary>
     /// Hands an observation to its partition; waits while the partition's queue is full (back-pressure, spec PIP §8).
@@ -134,6 +145,62 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 return true;
             },
             ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask PostLocalAsync(int partition, Func<PartitionContext, ValueTask> work, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        if (_follower is null)
+        {
+            await PostAsync(partition, work, ct).ConfigureAwait(false);
+            return;
+        }
+
+        while (true)
+        {
+            var placed = Volatile.Read(ref _placed).Task;
+            if (_stopped)
+            {
+                throw new PipelineException(PipelineErrors.LogUnavailable("The pipeline is stopping."));
+            }
+
+            if (RunningWorker(partition) is { } worker)
+            {
+                var ran = false;
+                try
+                {
+                    await worker.InvokeAsync(
+                        async context =>
+                        {
+                            ran = true;
+                            await work(context).ConfigureAwait(false);
+                            return true;
+                        },
+                        ct).ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex) when (!ran && !ct.IsCancellationRequested && (ex is ChannelClosedException or OperationCanceledException))
+                {
+                    // The partition stopped here before the work ran.
+                }
+            }
+            else if (_running)
+            {
+                try
+                {
+                    if (await _follower.TryPostAsync(partition, work).ConfigureAwait(false))
+                    {
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (_stopped)
+                {
+                    continue;
+                }
+            }
+
+            await placed.WaitAsync(ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -200,6 +267,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 }
 
                 _running = true;
+                _follower?.Start([.. Enumerable.Range(0, _workers.Length).Where(p => !_started[p])]);
+                Placed();
                 if (_pending.Count > 0)
                 {
                     ScheduleOwnershipChanges();
@@ -236,6 +305,12 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
             _stopped = true;
             _running = false;
+            if (_follower is not null)
+            {
+                await _follower.StopAsync().ConfigureAwait(false);
+            }
+
+            Placed();
             foreach (var worker in _workers)
             {
                 worker.CompleteInput();
@@ -513,19 +588,31 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 _pending.Clear();
             }
 
+            var stopped = new Dictionary<int, long?>();
             foreach (var (p, gained) in pending)
             {
                 // Lost and gained back since the last batch: only the gain is left of the two changes.
                 if (!gained || !_ownership.OwnsPartition(p) || (_started[p] && _ownership.PartitionFence(p) != _fences[p]))
                 {
-                    await StopPartitionAsync(p).ConfigureAwait(false);
+                    if (await StopPartitionAsync(p).ConfigureAwait(false) is { } last)
+                    {
+                        stopped[p] = last;
+                    }
                 }
             }
+
+            _follower?.Follow(stopped);
+            Placed();
 
             var gaining = new HashSet<int>(pending.Where(e => e.Value && !_started[e.Key] && _ownership.OwnsPartition(e.Key)).Select(e => e.Key));
             foreach (var p in gaining)
             {
                 _fences[p] = _ownership.PartitionFence(p);
+            }
+
+            if (_follower is not null)
+            {
+                await _follower.LeaveAsync(gaining).ConfigureAwait(false);
             }
 
             try
@@ -542,6 +629,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                     _ownership.ReportFencedOut(p);
                 }
 
+                _follower?.Follow(gaining.ToDictionary(p => p, _ => (long?)null));
+                Placed();
                 return;
             }
 
@@ -562,13 +651,14 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     }
 
     /// <summary>Stops a lost partition's worker (its backlog is rejected) and puts a fresh one in its place.</summary>
-    private async Task StopPartitionAsync(int p)
+    /// <returns>The last sequence the worker handed to the subscribers; <see langword="null"/> when it did not run.</returns>
+    private async Task<long?> StopPartitionAsync(int p)
     {
         if (!_started[p])
         {
             // Observations may have waited here for the start.
             _workers[p].RejectBacklog();
-            return;
+            return null;
         }
 
         var worker = _workers[p];
@@ -588,6 +678,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         worker.RejectBacklog();
         await worker.DisposeAsync().ConfigureAwait(false);
         RunningChanged?.Invoke(p);
+        return worker.Sequence;
     }
 
     /// <summary>How long a lost partition's worker may finish its current batch (its appends fail without the lease).</summary>

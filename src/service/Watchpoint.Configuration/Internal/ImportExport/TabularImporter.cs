@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
+using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -17,7 +18,7 @@ namespace Watchpoint.Configuration.Internal.ImportExport;
 /// edited), then one row per object. An empty or unknown <c>id</c> creates an object; a live one is updated from its live document, so
 /// fields without a column are kept. An empty cell removes the field.
 /// </summary>
-internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger logger)
+internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger logger, IConfigAudit? audit = null)
 {
     public const string IdKey = "id";
 
@@ -45,13 +46,21 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
             [_idHeader.Resolve(culture), .. mapping.Columns.Select(c => c.Header.Resolve(culture))],
             [IdKey, .. mapping.Columns.Select(c => c.Field)],
         ];
+        List<ConfigObjectRef> exported = [];
         await foreach (var document in type.ListAsync(new ConfigListQuery(), ct).ConfigureAwait(false))
         {
             if (await authorizer.IsAllowedAsync(actor, permission, document.Ref, ct).ConfigureAwait(false))
             {
                 var content = JsonPointers.StripSecrets(document.Content);
+                exported.Add(document.Ref);
                 rows.Add([document.Ref.Id.ToString("D"), .. mapping.Columns.Select(c => Cell(content, c))]);
             }
+        }
+
+        // Before the data leaves: without its trace there is no export.
+        if (audit is not null)
+        {
+            await audit.ExportedAsync(actor, FormatName(format), exported, CancellationToken.None).ConfigureAwait(false);
         }
 
         return TableFiles.Write(format, typeName, rows, KeyRow);
@@ -202,8 +211,12 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
 
         await drafts.StoreProblemsAsync(filled, found, ct).ConfigureAwait(false);
         ConfigurationLog.Imported(logger, draft.Id.Value, actor.Value, creates, updates);
+        await audit.RecordAsync(logger, "config.imported", draft.Id.Value, a => a.ImportedAsync(draft.Id, actor, FormatName(format), [.. entries.Select(e => e.Ref)], CancellationToken.None))
+            .ConfigureAwait(false);
         return new TableImportResult(dataRows, creates, updates, sorted, draft.Id);
     }
+
+    private static string FormatName(TableFormat format) => format.ToString().ToLowerInvariant();
 
     /// <summary>The text of a field: strings as they are, booleans <c>true</c>/<c>false</c>, numbers invariant, lists joined by <c>, </c>.</summary>
     private static string Cell(JsonElement content, TabularColumn column)

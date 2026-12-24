@@ -120,11 +120,12 @@ const isProblem = (error: unknown): error is Problem =>
  * someone…) shows at once; the timeline is re-read when the live item moves, and again until the history, written a
  * moment later, holds the change or the user's own comment or answer.
  */
-export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void }) {
+export function AlarmDetails(props: { id: string; raisedAt?: string | undefined; onClose?: () => void }) {
+  const { id, raisedAt, onClose } = props;
   const { t, errorText } = useAlarmText();
   const text = useProcedureText();
   const { live, me } = useAlarms();
-  const detail = useAlarmDetail(id);
+  const detail = useAlarmDetail(id, raisedAt);
   const liveStale = useLiveStale();
   const invalidate = useInvalidateAlarm();
   const { acknowledge } = useAcknowledge();
@@ -164,7 +165,12 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
 
   const entries = detail.data?.timeline;
   const pending = awaited.filter((a) => a.alarmId === id && entriesOfKind(entries ?? [], a.kind) <= a.before);
-  const behind = alarm !== undefined && entries !== undefined && (pending.length > 0 || !historyHolds(alarm, entries));
+  // The history of an old alarm is all there will be.
+  const behind =
+    !detail.past &&
+    alarm !== undefined &&
+    entries !== undefined &&
+    (pending.length > 0 || !historyHolds(alarm, entries));
   const reread = useCallback(() => invalidate(id), [id, invalidate]);
   const history = useFollowHistory(behind, `${id}|${stamp}|${alarm?.priority}|${awaited.length}`, reread);
   const awaitEntry = (kind: AwaitedEntry['kind']) =>

@@ -4,8 +4,10 @@ using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Files.Contracts;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -84,6 +86,36 @@ public sealed class FilesIntegrationTests(PostgresContainerFixture postgres)
         await served;
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_files.files WHERE state = 2 AND metadata->>'threat' = 'Test.Threat'", Ct)).ShouldBe(1);
         Directory.Exists(Path.Combine(node.Data, "files", "blobs")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task FIL_I_006_Collectors_never_remove_a_file_that_gets_a_reference()
+    {
+        await using var node = await StartAsync("i006");
+        var files = Register(node);
+        var references = node.Services.GetRequiredService<IFileReferences>();
+        var collector = node.Services.GetRequiredService<FileGarbageCollector>();
+        List<FileId> stored = [];
+        for (var i = 0; i < 40; i++)
+        {
+            stored.Add((await PutAsync(files, Content((byte)i))).Value.Id);
+        }
+
+        // Long enough without a reference to be due.
+        (await node.ScalarAsync<long>("WITH aged AS (UPDATE wp_files.files SET created_at = now() - interval '2 days' RETURNING 1) SELECT count(*) FROM aged", Ct))
+            .ShouldBe(40);
+
+        var adding = stored.Select(id => Task.Run(() => references.AddAsync(new FileRef(id, "test", "plan", id.Value), Ct), Ct)).ToList();
+        var collecting = Enumerable.Range(0, 2).Select(_ => Task.Run(() => collector.RunAsync(Ct), Ct)).ToList();
+        var added = await Task.WhenAll(adding);
+        await Task.WhenAll(collecting);
+
+        for (var i = 0; i < stored.Count; i++)
+        {
+            var info = await files.GetInfoAsync(stored[i], Ct);
+            info.IsSuccess.ShouldBe(added[i].IsSuccess);
+            (await references.GetAsync(stored[i], Ct)).Count.ShouldBe(added[i].IsSuccess ? 1 : 0);
+        }
     }
 
     private static async Task ServeAsync(TcpListener listener, byte[] marker)

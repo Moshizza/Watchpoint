@@ -563,6 +563,22 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         published.GetProperty("version").GetInt64().ShouldBe(1);
         published.GetProperty("requestedBy").GetGuid().ShouldBe(_alice.Value);
         published.GetProperty("approvedBy").GetGuid().ShouldBe(bob.Value);
+
+        // Undone: the draft still knows what it undoes after a restart, and the trail says so.
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(1, _alice, restore: false, Ct)).Value;
+        await node.RestartAsync(Ct);
+        var undo = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, _alice, Ct)).Value;
+        undo.Rollback.ShouldBe(new DraftRollback(1, Restore: false));
+        (await TryPublishAsync(node, undo)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        (await Publisher().ApproveAsync(id, bob, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+        do
+        {
+            records = (await node.Services.GetRequiredService<Watchpoint.Audit.Contracts.IAuditQuery>().QueryAsync(query with { ActionPrefixes = ["config.rolledBack"] }, new PageRequest(10), Ct)).Value.Items;
+        }
+        while (records.Count < 1 && await poll.WaitForNextTickAsync(timeout.Token));
+
+        records.Single().CorrelationId.ShouldBe(id.Value);
+        records.Single().Details!.Value.GetProperty("undoneVersion").GetInt64().ShouldBe(1);
     }
 
     private const string UserPassword = "ValidPassword123!";

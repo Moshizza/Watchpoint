@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Storage;
 using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
@@ -15,7 +16,7 @@ namespace Watchpoint.Files.Internal;
 
 internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, IFileCategories categories,
     IFileReplicator replicator, IEnumerable<IFileValidator> validators, IFileScanner scanner, IAuditSink audit, FilesSettings settings,
-    TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences
+    FileStoreStatus status, TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences, IFileStatistics
 {
     private const int MaxNameLength = 255;
     private const int MaxMetadataEntries = 20;
@@ -24,11 +25,17 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     // Never stored unless a validator has read them (FIL §6.3).
     private static readonly string[] _needValidator = ["image/svg+xml", "application/pdf"];
 
-    public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct)
+    public Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct) => PutAsync(file, content, null, null, ct);
+
+    /// <summary>
+    /// <see cref="PutAsync(NewFile, Stream, CancellationToken)"/> for a finished upload session: the hash the client announced
+    /// must match, and the session's own reservation does not count against the quota.
+    /// </summary>
+    public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, string? expectedSha256, Guid? session, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(content);
-        var result = await StoreAsync(file, content, ct).ConfigureAwait(false);
+        var result = await StoreAsync(file, content, expectedSha256, session, ct).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             FilesLog.Stored(logger, result.Value.Id.Value, file.Category, result.Value.Size);
@@ -82,6 +89,40 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return new FileContent(ToInfo(row, category), new BoundedStream(stream, length), offset, length);
     }
 
+    public async Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var locked = await db.Files.Where(f => f.Id == id.Value && f.State != (short)FileState.Deleted)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Revision, f => f.Revision + 1), ct).ConfigureAwait(false);
+        if (locked == 0)
+        {
+            return NotFound(id);
+        }
+
+        if (await db.References.AnyAsync(r => r.FileId == id.Value, ct).ConfigureAwait(false))
+        {
+            return Error.Conflict(FileErrors.FileReferenced, ("id", id.ToString()));
+        }
+
+        var now = time.GetUtcNow();
+        await db.Files.Where(f => f.Id == id.Value).ExecuteUpdateAsync(
+            s => s.SetProperty(f => f.State, (short)FileState.Deleted).SetProperty(f => f.DeletedAt, now), ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        FilesLog.Deleted(logger, id.Value, reason);
+        return Result.Success();
+    }
+
+    public async Task<FilesStatistics> SampleAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var used = await db.Files.Where(f => f.State != (short)FileState.Deleted && f.State != (short)FileState.Quarantined)
+            .GroupBy(f => f.Category).Select(g => new { g.Key, Bytes = g.Sum(f => f.Size) }).ToDictionaryAsync(g => g.Key, g => g.Bytes, ct)
+            .ConfigureAwait(false);
+        var issues = await db.Files.CountAsync(f => f.IntegrityFailed && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false);
+        return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues + status.Missing.Count, status.Problem);
+    }
+
     public async Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -115,7 +156,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         var row = NewRow(category, name, source.ContentType, source.Size, source.Sha256, source.CreatedBy, source.CreatedByModule,
             category.DefaultRetention, source.Metadata);
         await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        if (await CheckQuotaAsync(db, category, row.Size, ct).ConfigureAwait(false) is { } full)
+        if (await CheckQuotaAsync(db, category, row.Size, null, ct).ConfigureAwait(false) is { } full)
         {
             return full;
         }
@@ -161,9 +202,12 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     {
         ArgumentNullException.ThrowIfNull(reference);
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         var row = ToRecord(reference);
+        await ReleaseAsync(db, [row.FileId], ct).ConfigureAwait(false);
         await db.References.Where(r => r.FileId == row.FileId && r.OwnerModule == row.OwnerModule && r.EntityType == row.EntityType
             && r.EntityId == row.EntityId && r.Role == row.Role).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -193,11 +237,21 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         await using var own = connection is null ? await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false) : null;
 
         // In one order everywhere, so that two publications cannot block each other; all before anything changes.
-        foreach (var file in references.Select(r => r.File).Distinct().OrderBy(f => f.Value))
+        var wanted = references.Select(r => r.File.Value).ToHashSet();
+        var dropped = await db.References.Where(r => r.OwnerModule == ownerModule && r.EntityType == entityType && r.EntityId == entityId)
+            .Select(r => r.FileId).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var file in wanted.Union(dropped).Order().ToList())
         {
-            if (!await db.TryLockFileAsync(file.Value, ct).ConfigureAwait(false))
+            if (wanted.Contains(file))
             {
-                return NotFound(file);
+                if (!await db.TryLockFileAsync(file, ct).ConfigureAwait(false))
+                {
+                    return NotFound(FileId.From(file));
+                }
+            }
+            else
+            {
+                await ReleaseAsync(db, [file], ct).ConfigureAwait(false);
             }
         }
 
@@ -220,7 +274,8 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return [.. rows.Select(r => new FileRef(file, r.OwnerModule, r.EntityType, r.EntityId, r.Role.Length == 0 ? null : r.Role))];
     }
 
-    private async Task<Result<FileInfo>> StoreAsync(NewFile file, Stream content, CancellationToken ct)
+    private async Task<Result<FileInfo>> StoreAsync(NewFile file, Stream content, string? expectedSha256, Guid? session,
+        CancellationToken ct)
     {
         if (categories.Find(file.Category) is not { } category)
         {
@@ -270,6 +325,11 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         using (temp)
         {
             sniffer.Complete();
+            if (expectedSha256 is not null && !string.Equals(expectedSha256, temp.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return Error.Unprocessable(FileErrors.UploadHashMismatch);
+            }
+
             var type = declared ?? sniffer.Detect();
             var validator = type is null ? null : validators.FirstOrDefault(v => v.ContentTypes.Contains(type));
             if (type is null || !category.AllowedContentTypes.Contains(type) || (validator is null && _needValidator.Contains(type)))
@@ -313,7 +373,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
 
             if (replacement is null)
             {
-                return await KeepAsync(file, category, name, type, temp, metadata, ct).ConfigureAwait(false);
+                return await KeepAsync(file, category, name, type, temp, metadata, session, ct).ConfigureAwait(false);
             }
 
             await using (replacement.ConfigureAwait(false))
@@ -326,7 +386,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
 
                 using (clean)
                 {
-                    return await KeepAsync(file, category, name, type, clean, metadata, ct).ConfigureAwait(false);
+                    return await KeepAsync(file, category, name, type, clean, metadata, session, ct).ConfigureAwait(false);
                 }
             }
         }
@@ -380,14 +440,14 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     }
 
     private async Task<Result<FileInfo>> KeepAsync(NewFile file, FileCategory category, string name, string type, TempBlob temp,
-        Dictionary<string, string> metadata, CancellationToken ct)
+        Dictionary<string, string> metadata, Guid? session, CancellationToken ct)
     {
         var row = NewRow(category, name, type, temp.Size, temp.Sha256, file.CreatedBy?.Value, file.CreatedByModule,
             file.Retention ?? category.DefaultRetention, JsonSerializer.Serialize(metadata));
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using (var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
-            if (await CheckQuotaAsync(db, category, row.Size, ct).ConfigureAwait(false) is { } full)
+            if (await CheckQuotaAsync(db, category, row.Size, session, ct).ConfigureAwait(false) is { } full)
             {
                 return full;
             }
@@ -397,6 +457,13 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             await db.LockBlobAsync(row.Node, row.Sha256, ct).ConfigureAwait(false);
             blobs.Commit(temp);
             db.Files.Add(row);
+
+            // In the same transaction: a completion cut off after this cannot make a second file.
+            if (session is { } upload)
+            {
+                await db.Uploads.Where(u => u.Id == upload).ExecuteUpdateAsync(s => s.SetProperty(u => u.FileId, row.Id), ct).ConfigureAwait(false);
+            }
+
             if (file.InitialReference is { } reference)
             {
                 db.References.Add(ToRecord(reference with { File = FileId.From(row.Id) }));
@@ -411,19 +478,33 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return info;
     }
 
-    private async Task<Error?> CheckQuotaAsync(FilesDbContext db, FileCategory category, long size, CancellationToken ct)
+    /// <summary>Locks the category and checks its quota; open upload sessions have their size reserved.</summary>
+    public async Task<Error?> CheckQuotaAsync(FilesDbContext db, FileCategory category, long size, Guid? session, CancellationToken ct)
     {
         await db.LockCategoryAsync(category.Code, ct).ConfigureAwait(false);
-        var quota = settings.Quotas.TryGetValue(category.Code, out var configured) ? configured : category.QuotaBytes;
-        if (quota is not { } limit)
+        if (QuotaOf(category) is not { } limit)
         {
             return null;
         }
 
-        var used = await db.Files.Where(f => f.Category == category.Code && f.State != (short)FileState.Deleted)
+        var used = await db.Files.Where(f => f.Category == category.Code && f.State != (short)FileState.Deleted && f.State != (short)FileState.Quarantined)
             .SumAsync(f => f.Size, ct).ConfigureAwait(false);
-        return used + size > limit ? Error.Unprocessable(FileErrors.QuotaExceeded, ("limit", limit)) : null;
+        var now = time.GetUtcNow();
+        var reserved = await db.Uploads.Where(u => u.Category == category.Code && u.ExpiresAt > now && u.FileId == null && u.Id != (session ?? Guid.Empty))
+            .SumAsync(u => u.Size, ct).ConfigureAwait(false);
+        return used + reserved + size > limit ? Error.Unprocessable(FileErrors.QuotaExceeded, ("limit", limit)) : null;
     }
+
+    // Locks the files and notes that a reference may be going: the grace before collection starts from here.
+    private Task<int> ReleaseAsync(FilesDbContext db, Guid[] files, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return db.Files.Where(f => files.Contains(f.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.ReleasedAt, now).SetProperty(f => f.Revision, f => f.Revision + 1), ct);
+    }
+
+    private long? QuotaOf(FileCategory category) =>
+        settings.Quotas.TryGetValue(category.Code, out var configured) ? configured : category.QuotaBytes;
 
     // Another node's content, verified against the hash before it is kept.
     private async Task<FileStream?> FetchAsync(FileRecord row, CancellationToken ct)

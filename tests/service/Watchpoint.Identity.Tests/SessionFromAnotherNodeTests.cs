@@ -114,12 +114,7 @@ public sealed class SessionFromAnotherNodeTests : IDisposable
 
         (await CurrentUserAsync(user, session)).Error.Code.Value.ShouldBe("identity.token.revoked");
         (await auth.StepUpAsync(session, new StepUpRequest(Password: Password), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
-
-        // The passkey ceremony does not look at the expiry: the step-up above refuses an expired session.
-        if (state != "expired")
-        {
-            (await auth.BeginStepUpWebAuthnAsync(session, Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
-        }
+        (await auth.BeginStepUpWebAuthnAsync(session, Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
 
         if (state == "revoked")
         {

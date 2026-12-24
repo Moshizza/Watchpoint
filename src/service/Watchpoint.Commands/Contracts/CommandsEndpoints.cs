@@ -41,16 +41,17 @@ public static class CommandsEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1/commands").WithTags("Commands");
         g.MapPost("/", RequestAsync).RequireAuthentication().WithName("Commands_Request").WithSummary("Request a command (one device, several devices or a selector)");
-        g.MapGet("/", List).RequireAuthentication().WithPaging().WithName("Commands_List").WithSummary("Recent commands (24 h)");
-        g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().WithName("Commands_Get").WithSummary("One command with its lifecycle");
+        g.MapGet("/", List).RequireAuthentication().WithPaging().OperationRead().WithName("Commands_List").WithSummary("Recent commands (24 h)");
+        g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().OperationRead().WithName("Commands_Get").WithSummary("One command with its lifecycle");
         g.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthentication().WithName("Commands_Cancel").WithSummary("Cancel a queued or awaiting command");
         g.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthentication().WithName("Commands_Approve").WithSummary("Approve a command awaiting approval");
         g.MapPost("/{id:guid}/reject", RejectAsync).RequireAuthentication().WithName("Commands_Reject").WithSummary("Refuse a command awaiting approval");
         endpoints.MapGet("/api/v1/devices/{id:guid}/commands", Available).RequireAuthentication().WithTags("Commands")
-            .WithName("Commands_Available").WithSummary("The commands of a device the caller may run");
+            .OperationRead().WithName("Commands_Available").WithSummary("The commands of a device the caller may run");
         var groups = endpoints.MapGroup("/api/v1/command-groups").WithTags("Commands");
-        groups.MapGet("/{id:guid}", GetGroupAsync).RequireAuthentication().WithName("Commands_GetGroup").WithSummary("A group with its counters and children");
+        groups.MapGet("/{id:guid}", GetGroupAsync).RequireAuthentication().OperationRead().WithName("Commands_GetGroup").WithSummary("A group with its counters and children");
         groups.MapPost("/{id:guid}/retry", RetryAsync).RequireAuthentication().WithName("Commands_RetryGroup").WithSummary("Retry the failed children of a group");
+        CommandHistoryEndpoints.Map(endpoints);
         return endpoints;
     }
 
@@ -303,13 +304,13 @@ public static class CommandsEndpoints
             return HttpResults.Problem(error);
         }
 
-        // Other users' commands need commands.viewAll, within its scope; without it the list holds the caller's own.
+        // The caller's own, to any device, and with commands.viewAll those of others within its scope.
         var user = http.CurrentUser();
         var viewAll = PermissionCode.FromTrusted(ViewAllPermission);
         if (!mine && await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false))
         {
             var scope = await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false);
-            query = query with { Within = scope.IsEverything ? null : scope.Devices ?? new HashSet<DeviceId>() };
+            query = query with { Within = scope.IsEverything ? null : scope.Devices ?? new HashSet<DeviceId>(), Own = user.UserId };
         }
         else
         {

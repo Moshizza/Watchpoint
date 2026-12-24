@@ -118,7 +118,10 @@ public sealed class LockTests
         (await h.Locks.BreakAsync(obj, admin, " ", _ct)).ShouldFailWith("common.value.required");
         (await h.Locks.GetAsync(obj, _ct)).ShouldNotBeNull();
 
+        h.Audit.Others.ShouldBeEmpty();
         (await h.Locks.BreakAsync(obj, admin, "Alice is on holiday", _ct)).ShouldBeSuccess();
+        var audited = h.Audit.Others.ShouldHaveSingleItem();
+        (audited.What, audited.Actor, audited.Detail, audited.Objects.Single()).ShouldBe(("lockBroken", admin, "Alice is on holiday " + Alice.Value, obj));
 
         (await h.Locks.GetAsync(obj, _ct)).ShouldBeNull();
         (await h.Locks.AcquireAsync(obj, Bob, _ct)).ShouldBeSuccess();
