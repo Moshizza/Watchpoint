@@ -10,7 +10,7 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// The event log broker on NATS JetStream (spec PIP §5, ADR-001). Every call carries a cancellation token with a
 /// deadline: a JetStream call on a disconnected client would otherwise wait for the connection for ever.
 /// </summary>
-internal sealed class NatsLogBroker(NatsConnectionProvider connections, PipelineOptions options, TimeProvider timeProvider) : ILogBroker
+internal sealed class NatsLogBroker(NatsConnectionProvider connections, PipelineOptions options, TimeProvider timeProvider) : ILogBroker, ILogBrokerStatistics
 {
     private const int StreamNotFound = 10059;
     private const int ConsumerNotFound = 10014;
@@ -27,6 +27,39 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private static readonly TimeSpan _minLongPoll = TimeSpan.FromMilliseconds(1100);
 
     public bool IsConnected => connections.IsConnected;
+
+    public async ValueTask<BrokerStatistics> ReadStatisticsAsync(string logStream, IReadOnlyList<string> streams, CancellationToken ct)
+    {
+        try
+        {
+            var js = connections.ReaderContext();
+            var account = await js.GetAccountInfoAsync(ct).ConfigureAwait(false);
+            var info = (await js.GetStreamAsync(logStream, cancellationToken: ct).ConfigureAwait(false)).Info;
+            var consumers = new List<(string Name, long Lag)>();
+            foreach (var stream in streams)
+            {
+                await foreach (var consumer in js.ListConsumersAsync(stream, ct).ConfigureAwait(false))
+                {
+                    if (consumer.Info.Config.DurableName is { Length: > 0 } name)
+                    {
+                        consumers.Add((name, checked((long)consumer.Info.NumPending) + consumer.Info.NumAckPending));
+                    }
+                }
+            }
+
+            var total = Math.Max(1, info.Config.NumReplicas);
+            var replicas = info.Cluster?.Replicas;
+            var up = replicas is null ? total : Math.Min(total, 1 + replicas.Count(r => !r.Offline));
+            return new BrokerStatistics(
+                checked((long)account.Storage), account.Limits.MaxStorage > 0 ? account.Limits.MaxStorage : null,
+                up, total, checked((long)info.State.Bytes), checked((long)info.State.Messages), checked((long)info.State.LastSeq),
+                info.Config.MaxBytes, consumers);
+        }
+        catch (NatsException ex)
+        {
+            throw new BrokerUnavailableException(ex.Message, ex);
+        }
+    }
 
     public async ValueTask<BrokerAck> PublishAsync(BrokerMessage message, CancellationToken ct)
     {
