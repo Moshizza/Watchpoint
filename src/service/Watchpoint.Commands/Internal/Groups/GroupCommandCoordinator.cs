@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -80,8 +81,11 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     /// <summary>A group, if it is known (in memory since its request).</summary>
     public GroupRequest? Find(CommandId id) => _groups.TryGetValue(id, out var group) ? group.Request : null;
 
-    /// <summary>The group with its counters and children.</summary>
-    public CommandGroup? View(CommandId id)
+    /// <summary>
+    /// The group with its counters and children. With <paramref name="visible"/>, they cover only those devices (spec CMD §11),
+    /// and a group without any of them is <see langword="null"/> like an unknown one.
+    /// </summary>
+    public CommandGroup? View(CommandId id, IReadOnlySet<DeviceId>? visible = null)
     {
         if (!_groups.TryGetValue(id, out var group))
         {
@@ -90,10 +94,43 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
         lock (group)
         {
+            var share = group.ShareOf(visible);
+            if (share is null)
+            {
+                return null;
+            }
+
             var request = group.Request;
-            return new CommandGroup(id, request.Request.Path, request.Request.Issuer, request.RequestedAt, group.Counters(),
-                [.. request.Targets.Select(t => group.Children.TryGetValue(t, out var c) ? new CommandGroupChild(t, c.Id, c.State) : new CommandGroupChild(t, null, CommandState.Requested))],
-                request.RetryOf, group.CompletedAt);
+            return new CommandGroup(id, request.Request.Path, request.Request.Issuer, request.RequestedAt, share.Counters,
+                [.. share.Targets.Select(i => request.Targets[i]).Select(t => group.Children.TryGetValue(t, out var c)
+                    ? new CommandGroupChild(t, c.Id, c.State) : new CommandGroupChild(t, null, CommandState.Requested))],
+                request.RetryOf, share.CompletedAt);
+        }
+    }
+
+    /// <summary>
+    /// The live item of the group, counted like <see cref="View"/>. It is computed once per change and set of visible devices,
+    /// however many subscribers share that set.
+    /// </summary>
+    public CommandGroupLiveItem? Item(CommandId id, IReadOnlySet<DeviceId>? visible)
+    {
+        if (!_groups.TryGetValue(id, out var group))
+        {
+            return null;
+        }
+
+        lock (group)
+        {
+            var share = group.ShareOf(visible);
+            if (share is null)
+            {
+                return null;
+            }
+
+            var request = group.Request;
+            var c = share.Counters;
+            return share.Item ??= new(id.Value, request.Request.Path.Value, request.Request.Issuer.Identity.Value, request.RequestedAt,
+                c.Total, c.Succeeded, c.Failed, c.TimedOut, c.Verified, c.Unverified, c.Rejected, c.Pending, request.RetryOf?.Value, share.CompletedAt);
         }
     }
 
@@ -165,8 +202,10 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                 return;
             }
 
+            var now = _time.GetUtcNow();
             var before = group.Counters();
-            group.Children[target] = child;
+            group.Children[target] = child with { EndedAt = child.Terminal ? now : null };
+            group.Version++;
             if (group.Counters() == before)
             {
                 return; // e.g. queued or dispatched: the counters did not change
@@ -175,11 +214,10 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             group.Dirty = true;
             if (group.Children.Count == group.Request.Targets.Count && group.Children.Values.All(c => c.Terminal))
             {
-                Complete(group);
+                Complete(group, now);
                 return;
             }
 
-            var now = _time.GetUtcNow();
             if (group.LastProgress is not { } last || now - last >= ProgressInterval)
             {
                 Publish(group, CommandGroupRecordKinds.Progress, now);
@@ -214,12 +252,12 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         }
     }
 
-    private void Complete(GroupState group)
+    private void Complete(GroupState group, DateTimeOffset now)
     {
-        var now = _time.GetUtcNow();
         group.Timer?.Dispose();
         group.Timer = null;
         group.CompletedAt = now;
+        group.Version++;
         var counters = group.Counters();
         Publish(group, CommandGroupRecordKinds.Completed, now);
         CommandsLog.GroupCompleted(_logger, group.Request.Id.Value, counters);
@@ -264,13 +302,54 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         new(Guid.CreateVersion7(now), kind, now, Src: null, P: 0, Dev: null, Srv: null, CommandRecordCodec.Origin(request.Issuer),
             (request.Correlation ?? RecordCorrelation.None) with { Command = group }, _registry.SerializeBody(kind, body));
 
-    private readonly record struct Child(CommandId Id, CommandState State, bool Terminal);
+    private readonly record struct Child(CommandId Id, CommandState State, bool Terminal, DateTimeOffset? EndedAt = null);
+
+    /// <summary>The targets of a group that one set of visible devices covers, and their counts at a version of the group.</summary>
+    private sealed class Share(int[] targets)
+    {
+        /// <summary>Gets the positions in <see cref="GroupRequest.Targets"/>.</summary>
+        public int[] Targets { get; } = targets;
+
+        public long Version { get; set; } = -1;
+
+        public CommandGroupCounters Counters { get; set; } = null!;
+
+        public DateTimeOffset? CompletedAt { get; set; }
+
+        public CommandGroupLiveItem? Item { get; set; }
+    }
+
+    private sealed class SameTargets : IEqualityComparer<int[]>
+    {
+        public static readonly SameTargets Instance = new();
+
+        public bool Equals(int[]? x, int[]? y) => x.AsSpan().SequenceEqual(y);
+
+        public int GetHashCode(int[] obj)
+        {
+            var hash = default(HashCode);
+            foreach (var i in obj)
+            {
+                hash.Add(i);
+            }
+
+            return hash.ToHashCode();
+        }
+    }
 
     private sealed class GroupState(GroupRequest request)
     {
+        // The targets a set of visible devices covers never change, so they are looked up once per set; equal results share one.
+        private readonly ConditionalWeakTable<IReadOnlySet<DeviceId>, Share> _bySet = [];
+        private readonly Dictionary<int[], Share> _shares = new(SameTargets.Instance);
+        private Share? _whole;
+
         public GroupRequest Request { get; } = request;
 
         public Dictionary<DeviceId, Child> Children { get; } = [];
+
+        /// <summary>Gets or sets the number of the last change of a child or of the completion.</summary>
+        public long Version { get; set; }
 
         public DateTimeOffset? LastProgress { get; set; }
 
@@ -282,12 +361,59 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
         public Task LastAppend { get; set; } = Task.CompletedTask;
 
-        public CommandGroupCounters Counters()
+        /// <summary>The counts of all targets.</summary>
+        public CommandGroupCounters Counters() => ShareOf(null)!.Counters;
+
+        /// <summary>The share of <paramref name="visible"/> (<see langword="null"/>: all), counted now; <see langword="null"/> when it covers no target.</summary>
+        public Share? ShareOf(IReadOnlySet<DeviceId>? visible)
+        {
+            Share? share;
+            if (visible is null)
+            {
+                share = _whole ??= new([.. Enumerable.Range(0, Request.Targets.Count)]);
+            }
+            else if (!_bySet.TryGetValue(visible, out share))
+            {
+                int[] targets = [.. Enumerable.Range(0, Request.Targets.Count).Where(i => visible.Contains(Request.Targets[i]))];
+                if (!_shares.TryGetValue(targets, out share))
+                {
+                    _shares[targets] = share = new(targets);
+                }
+
+                _bySet.Add(visible, share);
+            }
+
+            if (share.Targets.Length == 0)
+            {
+                return null;
+            }
+
+            if (share.Version != Version)
+            {
+                Count(share);
+                share.Version = Version;
+            }
+
+            return share;
+        }
+
+        private void Count(Share share)
         {
             int succeeded = 0, failed = 0, timedOut = 0, verified = 0, unverified = 0, rejected = 0, terminal = 0;
-            foreach (var child in Children.Values)
+            DateTimeOffset? last = null;
+            foreach (var i in share.Targets)
             {
-                terminal += child.Terminal ? 1 : 0;
+                if (!Children.TryGetValue(Request.Targets[i], out var child))
+                {
+                    continue;
+                }
+
+                if (child.Terminal)
+                {
+                    terminal++;
+                    last = last is { } l && l > child.EndedAt ? l : child.EndedAt;
+                }
+
                 switch (child.State)
                 {
                     case CommandState.Succeeded:
@@ -313,8 +439,10 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                 }
             }
 
-            var total = Request.Targets.Count;
-            return new CommandGroupCounters(total, succeeded, failed, timedOut, verified, unverified, rejected, total - terminal);
+            var total = share.Targets.Length;
+            share.Counters = new CommandGroupCounters(total, succeeded, failed, timedOut, verified, unverified, rejected, total - terminal);
+            share.CompletedAt = total == Request.Targets.Count ? CompletedAt : terminal == total ? last : null;
+            share.Item = null;
         }
     }
 }

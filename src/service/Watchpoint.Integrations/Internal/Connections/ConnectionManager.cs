@@ -59,7 +59,15 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     private readonly CancellationTokenSource _shutdown = new();
     private readonly IWorkOwnership _ownership;
     private readonly IAuditSink? _audit;
+    private readonly Lock _ownershipGate = new();
+    private readonly Dictionary<ConnectionId, long> _ownershipChanges = [];
+    private readonly Lock _declareGate = new();
+    private readonly CancellationTokenSource _following = new();
+    private readonly ConcurrentDictionary<Task, byte> _takeovers = new();
     private ITimer? _watchdog;
+    private ITimer? _refreshTimer;
+    private Task _refresh = Task.CompletedTask;
+    private bool _refreshFailed;
     private DateTimeOffset _lastPurge;
     private bool _loaded;
     private bool _activated;
@@ -126,17 +134,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
             foreach (var connection in await _repository.ListAsync(ct).ConfigureAwait(false))
             {
-                var runtime = new ConnectionRuntime(connection, _services, this);
-                runtime.InitializeOwned(_ownership.OwnsConnection(connection.Id));
-                _runtimes[connection.Id] = runtime;
-                if (!IsPackageActive(connection))
-                {
-                    IntegrationLog.ConnectionLoadFailed(_logger, connection.Id.Value, $"package {connection.PackageId}@{connection.PackageVersion} is not active");
-                    await runtime.SetPackageAvailableAsync(false, "packageUnavailable").ConfigureAwait(false);
-                }
+                await AddAsync(connection).ConfigureAwait(false);
             }
 
-            _loaded = true;
+            Volatile.Write(ref _loaded, true);
             DeclareConnections();
         }
         finally
@@ -180,6 +181,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
         _lastPurge = _time.GetUtcNow();
         _watchdog = _time.CreateTimer(_ => Watchdog(), null, _options.WatchdogInterval, _options.WatchdogInterval);
+        if (_ownership.IsClustered)
+        {
+            _refreshTimer = _time.CreateTimer(_ => Refresh(), null, _options.RefreshInterval, _options.RefreshInterval);
+        }
     }
 
     public async Task StopAllAsync(CancellationToken ct)
@@ -191,6 +196,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             _staggerTimers.Clear();
         }
 
+        await StopFollowingAsync().WaitAsync(ct).ConfigureAwait(false);
         await Task.WhenAll(_runtimes.Values.Select(r => r.ShutdownAsync())).WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -247,19 +253,28 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
         var connection = new Connection(id, request.Name, info.Id, info.Version, request.ServerType, request.Settings.Clone(), secrets, request.LocationId,
             hostMode, request.HostId, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
+        ConnectionRuntime runtime;
+        var gate = _locks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await _repository.InsertAsync(connection, ct).ConfigureAwait(false);
+            try
+            {
+                await _repository.InsertAsync(connection, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                await DeleteSecretsAsync(id, secrets.Values).ConfigureAwait(false);
+                throw;
+            }
+
+            runtime = Add(connection);
         }
-        catch
+        finally
         {
-            await DeleteSecretsAsync(id, secrets.Values).ConfigureAwait(false);
-            throw;
+            gate.Release();
         }
 
-        var runtime = new ConnectionRuntime(connection, _services, this);
-        runtime.InitializeOwned(_ownership.OwnsConnection(id));
-        _runtimes[id] = runtime;
         DeclareConnections();
         LogChanged(id, connection, "created", ctx);
         if (_activated)
@@ -735,6 +750,8 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         _packages.Changed -= OnPackageChanged;
         _registry.Changed -= OnRegistryChanged;
         _host.HostChanged -= OnHostChanged;
+        _ownership.Changed -= OnOwnershipChanged;
+        await StopFollowingAsync().ConfigureAwait(false);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _watchdog?.Dispose();
         lock (_staggerTimers)
@@ -751,6 +768,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
         _runtimes.Clear();
         _shutdown.Dispose();
+        _following.Dispose();
         _loadGate.Dispose();
         foreach (var gate in _locks.Values)
         {
@@ -785,6 +803,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
                 var gate = _locks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
                 await gate.WaitAsync(ct).ConfigureAwait(false);
                 held.Add(gate);
+                if (_ownership.IsClustered)
+                {
+                    await SyncLockedAsync(id, ct).ConfigureAwait(false);
+                }
             }
 
             var after = new Dictionary<ConnectionId, Connection>();
@@ -947,6 +969,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             }
             finally
             {
+                owner.DeclareConnections();
                 Release();
             }
         }
@@ -997,18 +1020,206 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     {
         if (_ownership.IsClustered)
         {
-            _ownership.DeclareConnections([.. _runtimes.Values.Where(r => r.Connection.Enabled).Select(r => r.Connection.Id)]);
+            // One at a time: an older list never replaces a newer one.
+            lock (_declareGate)
+            {
+                _ownership.DeclareConnections([.. _runtimes.Values.Where(r => r.Connection.Enabled).Select(r => r.Connection.Id)]);
+            }
         }
+    }
+
+    // ---- Changes made on other nodes (spec IRT §7.6) ----
+
+    /// <summary>Adds the runtime of a stored connection, with the ownership of this moment.</summary>
+    private ConnectionRuntime Add(Connection connection)
+    {
+        var runtime = new ConnectionRuntime(connection, _services, this);
+        lock (_ownershipGate)
+        {
+            runtime.InitializeOwned(_ownership.OwnsConnection(connection.Id));
+            _runtimes[connection.Id] = runtime;
+        }
+
+        return runtime;
+    }
+
+    private async Task<ConnectionRuntime> AddAsync(Connection connection)
+    {
+        var runtime = Add(connection);
+        if (!IsPackageActive(connection))
+        {
+            IntegrationLog.ConnectionLoadFailed(_logger, connection.Id.Value, $"package {connection.PackageId}@{connection.PackageVersion} is not active");
+            await runtime.SetPackageAvailableAsync(false, "packageUnavailable").ConfigureAwait(false);
+        }
+
+        return runtime;
+    }
+
+    /// <summary>The timer of the reads: one runs at a time.</summary>
+    private void Refresh()
+    {
+        if (_refresh.IsCompleted && !_following.IsCancellationRequested)
+        {
+            _refresh = RefreshAsync(_following.Token);
+        }
+    }
+
+    /// <summary>
+    /// Compares the stored versions with those of this node and takes over what differs. The table is the only source, so a read
+    /// that failed is made up for by the next one.
+    /// </summary>
+    private async Task RefreshAsync(CancellationToken ct)
+    {
+        try
+        {
+            IReadOnlyDictionary<ConnectionId, long> stored;
+            using (var timeout = new CancellationTokenSource(_options.RefreshTimeout, _time))
+            using (var reading = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token))
+            {
+                stored = await _repository.ListVersionsAsync(reading.Token).ConfigureAwait(false);
+            }
+
+            var changed = stored.Where(s => !_runtimes.TryGetValue(s.Key, out var runtime) || runtime.Connection.Version != s.Value).Select(s => s.Key)
+                .Concat(_runtimes.Keys.Where(id => !stored.ContainsKey(id))).ToList();
+            await Task.WhenAll(changed.Select(id => SyncAsync(id, ct))).ConfigureAwait(false);
+            _refreshFailed = false;
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            // The node stops.
+        }
+        catch (Exception ex)
+        {
+            if (!_refreshFailed)
+            {
+                IntegrationLog.OtherNodesNotRead(_logger, ex, "connections");
+            }
+
+            _refreshFailed = true;
+        }
+    }
+
+    private async Task SyncAsync(ConnectionId id, CancellationToken ct)
+    {
+        var gate = _locks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await SyncLockedAsync(id, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Reads the row of a connection and takes it over; the caller holds the connection's lock.</summary>
+    private async Task SyncLockedAsync(ConnectionId id, CancellationToken ct)
+    {
+        var stored = await _repository.GetAsync(id, ct).ConfigureAwait(false);
+        _runtimes.TryGetValue(id, out var runtime);
+        if (stored is null)
+        {
+            if (runtime is not null)
+            {
+                await runtime.DeleteAsync(byOtherNode: true).ConfigureAwait(false);
+                _runtimes.TryRemove(id, out _);
+                DeclareConnections();
+                await runtime.DisposeAsync().ConfigureAwait(false);
+                IntegrationLog.ConnectionChangedElsewhere(_logger, id.Value, "deleted");
+            }
+
+            return;
+        }
+
+        if (runtime is null)
+        {
+            runtime = await AddAsync(stored).ConfigureAwait(false);
+            DeclareConnections();
+            IntegrationLog.ConnectionChangedElsewhere(_logger, id.Value, "created");
+            if (_activated)
+            {
+                await runtime.ActivateAsync().ConfigureAwait(false);
+            }
+        }
+        else if (runtime.Connection.Version != stored.Version)
+        {
+            await runtime.FollowAsync(stored).ConfigureAwait(false);
+            DeclareConnections();
+            IntegrationLog.ConnectionChangedElsewhere(_logger, id.Value, "changed");
+        }
+    }
+
+    /// <summary>
+    /// Reads a gained connection before it starts here. Without the database it starts as this node knows it, which is at most a
+    /// refresh old; a loss meanwhile wins.
+    /// </summary>
+    private async Task TakeOverAsync(ConnectionId id, long change)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(_options.RefreshTimeout, _time);
+            using var reading = CancellationTokenSource.CreateLinkedTokenSource(_following.Token, timeout.Token);
+            await SyncAsync(id, reading.Token).ConfigureAwait(false);
+        }
+        catch (Exception) when (_following.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            IntegrationLog.TakenOverUnread(_logger, ex, id.Value);
+        }
+
+        Task applied;
+        lock (_ownershipGate)
+        {
+            if (_ownershipChanges.GetValueOrDefault(id) != change || !_runtimes.TryGetValue(id, out var runtime))
+            {
+                return;
+            }
+
+            applied = runtime.SetOwnedAsync(true);
+        }
+
+        await applied.ConfigureAwait(false);
+    }
+
+    private async Task StopFollowingAsync()
+    {
+        _refreshTimer?.Dispose();
+        await _following.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAll([_refresh, .. _takeovers.Keys]).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private void OnOwnershipChanged(WorkOwnershipChange change)
     {
-        if (change.Work.IsPartition || !_runtimes.TryGetValue(change.Work.Connection, out var runtime))
+        if (change.Work.IsPartition)
         {
             return;
         }
 
-        Observe(runtime.SetOwnedAsync(change.Gained), change.Work.Connection, change.Gained ? "gain" : "loss");
+        // The order of the events is the order of the changes in the runtime, although a gain reads the database first.
+        var id = change.Work.Connection;
+        long number;
+        lock (_ownershipGate)
+        {
+            number = _ownershipChanges[id] = _ownershipChanges.GetValueOrDefault(id) + 1;
+            if (!change.Gained || !Volatile.Read(ref _loaded))
+            {
+                if (_runtimes.TryGetValue(id, out var runtime))
+                {
+                    Observe(runtime.SetOwnedAsync(change.Gained), id, change.Gained ? "gain" : "loss");
+                }
+
+                return;
+            }
+        }
+
+        var takeover = TakeOverAsync(id, number);
+        _takeovers[takeover] = 0;
+        takeover.ContinueWith(t => _takeovers.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        Observe(takeover, id, "gain");
     }
 
     private void LogChanged(ConnectionId id, Connection connection, string action, ChangeContext ctx)
@@ -1064,6 +1275,11 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (_ownership.IsClustered)
+            {
+                await SyncLockedAsync(id, ct).ConfigureAwait(false);
+            }
+
             return _runtimes.TryGetValue(id, out var runtime) ? await action(runtime).ConfigureAwait(false) : IntegrationErrors.ConnectionNotFoundError(id);
         }
         finally

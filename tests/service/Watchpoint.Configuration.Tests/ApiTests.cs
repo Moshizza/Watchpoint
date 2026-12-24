@@ -283,7 +283,7 @@ public sealed class ApiTests
     {
         const string synoptic = "synoptics.synoptic";
         var type = new DocumentObjectType(
-            new ObjectTypeDefinition(synoptic, "Synoptics", "config.synoptics", """{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""", [])
+            new ObjectTypeDefinition(synoptic, "Synoptics", ConfigHarness.Permissions("config.synoptics"), """{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}""", [])
             {
                 SupportsSoftLock = true,
             },

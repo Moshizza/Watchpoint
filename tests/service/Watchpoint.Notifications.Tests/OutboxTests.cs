@@ -35,6 +35,30 @@ public sealed class OutboxTests : IDisposable
         _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(user)], priority, """{"message":{"subject":"S","text":"T"}}""", context: context), Ct);
 
     [Fact]
+    public async Task NOT_U_076_Messages_queued_at_the_same_time_wake_the_worker_once()
+    {
+        var signal = new OutboxSignal();
+        var notifiers = Math.Max(4, Environment.ProcessorCount);
+        using var together = new Barrier(notifiers);
+
+        // Each round every sender finds the signal unset at the same moment; the worker takes the wake-up before the next round.
+        for (var round = 0; round < 500; round++)
+        {
+            await Task.WhenAll(Enumerable.Range(0, notifiers).Select(_ => Task.Factory.StartNew(() =>
+            {
+                together.SignalAndWait(Ct);
+                signal.Notify("mail");
+            }, Ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)));
+            await signal.WaitAsync("mail", Timeout.InfiniteTimeSpan, TimeProvider.System, Ct);
+        }
+
+        var second = signal.WaitAsync("mail", Timeout.InfiniteTimeSpan, TimeProvider.System, Ct);
+        second.IsCompleted.ShouldBeFalse("the last round left one wake-up, already taken");
+        signal.Notify("mail");
+        await second;
+    }
+
+    [Fact]
     public async Task NOT_U_015_Outbox_enqueue_is_transactional_with_the_request()
     {
         var user = await ReadyAsync();

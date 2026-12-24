@@ -133,6 +133,24 @@ public sealed class LiveHubTests
         (await closing.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Reason.ShouldBe("shutdown");
     }
 
+    [Fact]
+    public async Task API_U_095_The_hub_does_no_work_for_a_connection_that_is_closing()
+    {
+        await using var host = await StartAsync();
+        await using var connection = Connect(host, host.Tokens.Issue(admin: false, ClientKind.Desktop));
+        await connection.StartAsync(Ct);
+        var connections = host.Services.GetRequiredService<LiveConnections>();
+        await Eventually.UntilAsync(() => connections.Count == 1, because: "connected", ct: Ct);
+        var live = connections.Get(connection.ConnectionId!).ShouldNotBeNull();
+
+        live.Close("sessionRevoked");
+
+        (await Should.ThrowAsync<HubException>(() => connection.InvokeAsync<SubscribeResult>("Subscribe", new SubscriptionRequest("echo", """{"n":2}""", null, "late"), Ct))).Message.ShouldContain("api.live.connection_closed");
+        live.SubscriptionCount.ShouldBe(0);
+        host.Time.Advance(LiveConnection.ClosingGrace);
+        await Eventually.UntilAsync(() => connections.Count == 0, because: "cut", ct: Ct);
+    }
+
     private sealed class EchoTopic : ILiveTopic
     {
         public string Name => "echo";

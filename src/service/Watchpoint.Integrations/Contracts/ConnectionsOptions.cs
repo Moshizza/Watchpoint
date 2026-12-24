@@ -42,6 +42,14 @@ public sealed class ConnectionsOptions
     /// <summary>Gets or sets the watchdog period. Not a setting.</summary>
     public TimeSpan WatchdogInterval { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>Gets or sets how often a node of a cluster reads what other nodes changed (IRT §7.6). Not a setting.</summary>
+    public TimeSpan RefreshInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Gets or sets how long such a read may take; a connection gained meanwhile then starts as this node knows it. Not a setting.
+    /// </summary>
+    public TimeSpan RefreshTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>Gets or sets how long after its deadline a command call counts as hung. Not a setting.</summary>
     public TimeSpan HungCommandGrace { get; set; } = TimeSpan.FromSeconds(30);
 
