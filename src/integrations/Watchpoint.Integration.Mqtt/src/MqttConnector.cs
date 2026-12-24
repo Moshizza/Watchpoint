@@ -32,6 +32,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     private readonly HeldAcknowledgements _heldAcks = new();
     private MqttCounters _counters = new();
     private DateTimeOffset _heldAckLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _queueFullLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _tooLargeLogged = DateTimeOffset.MinValue;
+    private IncomingQueue _incoming = null!;
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMessageTime = new(StringComparer.Ordinal);
     /// <summary>Guards the order of property reports between the receive loop and the timers, and the two maps below.</summary>
@@ -80,6 +83,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         _inventory = new DynamicInventory(context, _settings.MaxDevices);
         _session = new MqttSession();
+        _incoming = new IncomingQueue(ProcessApplicationMessageAsync, _settings.MaxQueuedMessages, IncomingQueue.DefaultMaxBytes, OnQueueFull,
+            ex => MqttLog.MqttMessageFailed(Logger, ex));
 
         await _inventory.RestoreAsync(ct).ConfigureAwait(false);
         return Result.Success();
@@ -195,7 +200,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             clientCert,
             clientKey);
 
-        _session!.Client.ApplicationMessageReceivedAsync += OnApplicationMessageReceivedAsync;
+        // What still waits from an earlier link is sent again by the broker (QoS 1/2) or is lost with that link.
+        _incoming.Clear();
+        _session!.Client.ApplicationMessageReceivedAsync += ReceiveAsync;
 
         OnConnecting();
         var result = await _session.Client.ConnectAsync(options, ct).ConfigureAwait(false);
@@ -268,28 +275,73 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
-        FlushCoalescedProperties();
-        if (_session?.Client != null)
+        if (_session?.Client is { } client)
         {
-            _session.Client.ApplicationMessageReceivedAsync -= OnApplicationMessageReceivedAsync;
-            if (_session.Client.IsConnected)
+            client.ApplicationMessageReceivedAsync -= ReceiveAsync;
+            try
             {
-                try
-                {
-                    await _session.Client.DisconnectAsync(new MqttClientDisconnectOptions(), ct).ConfigureAwait(false);
-                }
-                catch (MQTTnet.Exceptions.MqttCommunicationException)
-                {
-                    // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
-                    // pipe): the session is already gone, which is what stopping wants (INT-C-007).
-                }
+                await _incoming.ClearAsync().WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The message being processed takes too long: the link is closed all the same.
+            }
+        }
+
+        // After the message being processed, which may have kept a value back.
+        FlushCoalescedProperties();
+        if (_session?.Client is { IsConnected: true } connected)
+        {
+            // A stop that has run out of time still says goodbye, within a limit of its own.
+            using var bounded = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                await connected.DisconnectAsync(new MqttClientDisconnectOptions(), ct.IsCancellationRequested ? bounded.Token : ct).ConfigureAwait(false);
+            }
+            catch (MQTTnet.Exceptions.MqttCommunicationException)
+            {
+                // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
+                // pipe): the session is already gone, which is what stopping wants (INT-C-007).
             }
         }
     }
 
-    private Task OnApplicationMessageReceivedAsync(MqttApplicationMessageReceivedEventArgs e)
+    /// <summary>
+    /// Takes a message from the client library and returns at once: the library's own queue has no bound, so the wait is here.
+    /// </summary>
+    internal async Task ReceiveAsync(MqttApplicationMessageReceivedEventArgs e)
     {
-        return ProcessApplicationMessageAsync(e);
+        e.AutoAcknowledge = false;
+        if (e.ApplicationMessage.PayloadSegment.Count <= _settings.MaxPacketBytes)
+        {
+            _incoming.Add(e);
+            return;
+        }
+
+        _counters.TooLarge();
+        var now = Context.Time.GetUtcNow();
+        if (now - _tooLargeLogged >= TimeSpan.FromMinutes(1))
+        {
+            _tooLargeLogged = now;
+            MqttLog.MqttMessageTooLarge(Logger, e.ApplicationMessage.Topic, _settings.MaxPacketBytes);
+        }
+
+        // Acknowledged, or the broker would send it again for ever.
+        if (e.ApplicationMessage.QualityOfServiceLevel != MqttQualityOfServiceLevel.AtMostOnce)
+        {
+            await e.AcknowledgeAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private void OnQueueFull()
+    {
+        _counters.DroppedFromQueue();
+        var now = Context.Time.GetUtcNow();
+        if (now - _queueFullLogged >= TimeSpan.FromMinutes(1))
+        {
+            _queueFullLogged = now;
+            MqttLog.MqttQueueFull(Logger);
+        }
     }
 
     internal async Task ProcessApplicationMessageAsync(MqttApplicationMessageReceivedEventArgs e)

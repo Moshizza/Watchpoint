@@ -1180,6 +1180,7 @@
       "none": "Vous n'avez aucune permission de configuration."
     },
     "notYet": "Cet éditeur n'est pas encore disponible.",
+    "accessEnded": "Votre accès à cette page a pris fin.",
     "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page.",
     "drafts": {
       "active": "Brouillon actif",

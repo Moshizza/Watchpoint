@@ -32,7 +32,8 @@ public static class ConnectionEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         // Inbound connector routes: authenticated by the connector's declared scheme before its handler runs.
         endpoints.Map(InboundRouter.RoutePrefix + "/{connectionId:guid}/{**path}", (HttpContext http, Guid connectionId, string? path, InboundRouter router) =>
-            router.HandleAsync(http, connectionId, path));
+            router.HandleAsync(http, connectionId, path))
+            .WithMetadata(new UnauthenticatedBodyLimit(InboundRouter.MaxBodyBytes));
 
         var group = endpoints.MapGroup("/api/v1/connections").WithTags("Connections");
         var view = group.MapGroup(string.Empty).RequirePermission(ViewPermission);

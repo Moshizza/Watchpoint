@@ -12,6 +12,8 @@ internal sealed class MqttCounters
     private long _coalesced;
     private long _dropped;
     private long _devicesCreated;
+    private long _oversized;
+    private long _queueDropped;
     private volatile string? _lastError;
 
     public long Received => Interlocked.Read(ref _received);
@@ -23,6 +25,10 @@ internal sealed class MqttCounters
     public long Dropped => Interlocked.Read(ref _dropped);
 
     public long DevicesCreated => Interlocked.Read(ref _devicesCreated);
+
+    public long Oversized => Interlocked.Read(ref _oversized);
+
+    public long QueueDropped => Interlocked.Read(ref _queueDropped);
 
     public string? LastError => _lastError;
 
@@ -44,6 +50,10 @@ internal sealed class MqttCounters
     public void Coalesce() => Interlocked.Increment(ref _coalesced);
 
     public void Drop() => Interlocked.Increment(ref _dropped);
+
+    public void TooLarge() => Interlocked.Increment(ref _oversized);
+
+    public void DroppedFromQueue() => Interlocked.Increment(ref _queueDropped);
 
     public void DeviceCreated() => Interlocked.Increment(ref _devicesCreated);
 }

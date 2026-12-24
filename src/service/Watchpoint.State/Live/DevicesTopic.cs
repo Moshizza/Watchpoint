@@ -44,6 +44,9 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
     private const int ListenerCapacity = 10_000;
 
     /// <inheritdoc />
+    public bool FiltersByRights => true;
+
+    /// <inheritdoc />
     public string Name => "devices";
 
     /// <inheritdoc />

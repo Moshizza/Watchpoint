@@ -76,11 +76,11 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
     /// <summary>Cancelled when the connector stops; set before anything can poll, and still cancelled afterwards.</summary>
     private CancellationToken _run;
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
-    /// <summary>The informs of <see cref="_informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
+    /// <summary>The informs of <see cref="Informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
     private readonly ConcurrentDictionary<string, bool> _heldInforms = new(StringComparer.Ordinal);
     private readonly UnknownSourceLog _unknownLog = new(UnknownSourceLogInterval);
     private int _inventoryPending;
+    private DateTimeOffset _informsFullLogged = DateTimeOffset.MinValue;
     private long _skipped;
     private TrapReceiver _receiver = null!;
     private InboundRegistration? _trapRegistration;
@@ -92,7 +92,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     {
     }
 
-    internal SnmpConnector(Func<IConnectorContext, ISnmpClient> clientFactory) => _clientFactory = clientFactory;
+    internal SnmpConnector(Func<IConnectorContext, ISnmpClient> clientFactory)
+    {
+        _clientFactory = clientFactory;
+        Informs = new InformMemory(DuplicateWindow, _heldInforms.ContainsKey);
+    }
+
+    internal InformMemory Informs { get; }
 
     private static UdpSnmpClient CreateClient(IConnectorContext context)
     {
@@ -895,14 +901,14 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             await settled.ConfigureAwait(false);
 
             // Retransmissions under way are recognised from now on for the whole window, and acknowledged.
-            _informs[key] = Context.Time.GetUtcNow();
+            Informs.Refresh(key, Context.Time.GetUtcNow());
             _heldInforms.TryRemove(key, out _);
             await AcknowledgeAsync(datagram, inform, CancellationToken.None).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             // The connection stopped and the event is lost: unacknowledged, the agent sends the inform again.
-            _informs.TryRemove(key, out _);
+            Informs.Remove(key);
             _heldInforms.TryRemove(key, out _);
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
@@ -914,12 +920,14 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private bool IsDuplicate(string key)
     {
         var now = Context.Time.GetUtcNow();
-        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow && !_heldInforms.ContainsKey(i.Key)).Select(i => i.Key).ToList())
+        var seen = Informs.Seen(key, now, out var full);
+        if (full && now - _informsFullLogged >= TimeSpan.FromMinutes(1))
         {
-            _informs.TryRemove(old, out _);
+            _informsFullLogged = now;
+            SnmpLog.InformsForgotten(Logger, Informs.Max);
         }
 
-        return !_informs.TryAdd(key, now);
+        return seen;
     }
 
     private async ValueTask AcknowledgeAsync(UdpDatagram datagram, TrapNotification inform, CancellationToken ct)

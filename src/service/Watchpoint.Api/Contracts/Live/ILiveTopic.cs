@@ -13,6 +13,13 @@ public interface ILiveTopic
     /// <summary>Gets the permission a subscriber needs, <see langword="null"/> when authentication is enough.</summary>
     PermissionCode? Permission { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the topic itself narrows what it sends to the subscriber's rights, and empties it when
+    /// they are gone. Otherwise the hub ends a subscription whose user no longer holds <see cref="Permission"/>, with
+    /// <c>Resync("common.forbidden")</c> and nothing after it (spec API §8.6).
+    /// </summary>
+    bool FiltersByRights => false;
+
     /// <summary>Gets a value indicating whether deltas keyed by item id can replace pending ones (<see cref="ILiveDeltaItem"/>).</summary>
     bool Coalescable { get; }
 

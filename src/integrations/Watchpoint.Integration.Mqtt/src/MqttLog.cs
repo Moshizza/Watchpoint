@@ -39,4 +39,13 @@ internal static partial class MqttLog
 
     [LoggerMessage(EventId = 5312, Level = LogLevel.Warning, Message = "The broker keeps the session {Seconds} s only, not {Asked} s: messages of a longer interruption are lost")]
     public static partial void MqttSessionShortened(ILogger logger, uint seconds, uint asked);
+
+    [LoggerMessage(EventId = 5313, Level = LogLevel.Warning, Message = "Messages arrive faster than they are processed: the oldest QoS 0 messages are dropped (logged once a minute, counted in the diagnostics)")]
+    public static partial void MqttQueueFull(ILogger logger);
+
+    [LoggerMessage(EventId = 5314, Level = LogLevel.Warning, Message = "Message on {Topic} over the limit of {Limit} bytes dropped (logged once a minute, counted in the diagnostics)")]
+    public static partial void MqttMessageTooLarge(ILogger logger, string topic, int limit);
+
+    [LoggerMessage(EventId = 5315, Level = LogLevel.Warning, Message = "A message could not be processed")]
+    public static partial void MqttMessageFailed(ILogger logger, Exception exception);
 }

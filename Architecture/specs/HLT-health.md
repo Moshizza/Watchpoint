@@ -285,6 +285,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-048 | A connection that is faulted on the next node too raises no second event |
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
 | HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
 | HLT-U-061 | Deltas that wait for a slow client are merged into one |
 | HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |

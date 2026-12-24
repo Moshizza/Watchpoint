@@ -69,7 +69,8 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         using var settings = JsonDocument.Parse(init.SettingsJson.Length == 0 ? "{}" : init.SettingsJson);
         var context = new ConnectorContext(
             info, settings.RootElement.Clone(), new HostSecrets(Id, session, _redaction), sink, Map, new HostStore(Id, session), scheduler, _gate, health,
-            new ConnectorHttp(init.AllowInsecureHttp), _inbound = new HostInbound(Id, session, init.Permissions.ToHashSet(StringComparer.Ordinal), init.InboundTcp, session.Loggers.CreateLogger("Watchpoint.Connector." + info.PackageId)), new HostMetrics(Id, session), logging, session.Time, _stopping.Token);
+            new ConnectorHttp(init.AllowInsecureHttp), _inbound = new HostInbound(Id, session, init.Permissions.ToHashSet(StringComparer.Ordinal), init.InboundTcp, session.Loggers.CreateLogger("Watchpoint.Connector." + info.PackageId), session.Time,
+                count => new HostMetrics(Id, session).SetGauge("inbound_tcp_refused", count)), new HostMetrics(Id, session), logging, session.Time, _stopping.Token);
         var result = await _connector.InitializeAsync(context, ct).ConfigureAwait(false);
         var features = ConnectorFeatures.Of(_connector);
         return new InitializeReply { Result = result.ToProto(), Features = { ConnectorFeatures.All.Where(features.Contains) } };
