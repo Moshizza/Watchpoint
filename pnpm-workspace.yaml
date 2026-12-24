@@ -14,3 +14,18 @@ onlyBuiltDependencies: []
 peerDependencyRules:
   allowedVersions:
     typescript: "6"
+
+# Versions forced on a dependency because no release of the package that brings it in asks for a fixed one
+# (known security holes, task T0.31). Look at each again when that package is updated, and remove it then.
+overrides:
+  # monaco-editor (latest: 0.58.0) pins 3.4.17. Monaco also ships its own copy of that file, which
+  # src/ui/apps/desktop-ui/vite.config.ts replaces with this package. Remove both when monaco ships 3.5.0 or later.
+  "monaco-editor>dompurify": "3.5.2"
+  # app-builder-lib (electron-builder 26) asks for semver ~7.7. Remove when it accepts 7.8.6 or later.
+  "app-builder-lib>semver": "7.8.6"
+  # app-builder-lib and node-gyp ask for tar 7, which gets no fix. Remove when both ask for tar 8.
+  "tar@7": "8.0.2"
+  # app-builder-lib asks for minimatch 10, and the @electron/universal 2 it pins for minimatch 9: neither line
+  # gets a fix. Remove when electron-builder asks for minimatch 11 and takes @electron/universal 3 or later.
+  "app-builder-lib>minimatch": "11.0.22"
+  "@electron/universal>minimatch": "11.0.22"

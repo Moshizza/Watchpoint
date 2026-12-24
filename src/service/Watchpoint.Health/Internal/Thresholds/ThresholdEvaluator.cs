@@ -105,7 +105,7 @@ internal sealed class ThresholdEvaluator
 
             if (reading.State is { } reported)
             {
-                status = HealthStatuses.Worst(status, Report(reading.ItemId, reported, at, transitions));
+                status = HealthStatuses.Worst(status, Report(reading.ItemId, reported, reading.Undecided, at, transitions));
             }
 
             items.Add(new HealthItem(reading.ItemId, reading.Category, reading.Label, status, metrics, reading.Message, reading.HelpKey, at));
@@ -115,7 +115,7 @@ internal sealed class ThresholdEvaluator
         return (items, transitions);
     }
 
-    /// <summary>The statuses of the metrics and states measured at <paramref name="at"/>; an unknown state is left out.</summary>
+    /// <summary>The statuses of the metrics and states measured at <paramref name="at"/>; an unknown or undecided state is left out.</summary>
     /// <param name="items">The items to return.</param>
     /// <param name="at">The time of the last evaluation.</param>
     /// <returns>The statuses.</returns>
@@ -183,18 +183,20 @@ internal sealed class ThresholdEvaluator
         return state.Level;
     }
 
-    private HealthStatus Report(string item, HealthStatus reported, DateTimeOffset at, List<HealthTransition> transitions)
+    private HealthStatus Report(string item, HealthStatus reported, bool undecided, DateTimeOffset at, List<HealthTransition> transitions)
     {
         var key = (item, StateMetric);
         var state = _states.TryGetValue(key, out var existing) ? existing : _states[key] = new MetricState();
         state.Seen = at;
-        if (reported != HealthStatus.Unknown)
+
+        // An unknown or undecided state changes nothing: the last known status stays the reference for the next transition.
+        if (reported == HealthStatus.Unknown || undecided)
         {
-            state.Known = at;
+            return reported;
         }
 
-        // An unknown state changes nothing: the last known status stays the reference for the next transition.
-        if (reported != HealthStatus.Unknown && reported != state.Level)
+        state.Known = at;
+        if (reported != state.Level)
         {
             transitions.Add(new HealthTransition(item, StateMetric, 0, state.Level, reported, null, null, at));
             state.Level = reported;

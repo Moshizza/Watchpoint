@@ -6,6 +6,7 @@ using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.Aggregation;
 using Watchpoint.Health.Internal.Api;
+using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Health.Internal.Thresholds;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
@@ -227,11 +228,15 @@ public sealed class SiteHealthReportTests : IDisposable
         _site.Log.Unavailable = true;
         _site.Licence = HealthStatus.Error;
         _site.Latency = 500;
+        a.Integrations.Connection = IntegrationState.Faulted;
         await _site.TicksAsync(0, 130, Ct);
         var sent = a.Sent.ShouldNotBeNull();
-        sent.SiteReport.ShouldNotBeNull().Pending.Count.ShouldBe(2);
+        sent.SiteReport.ShouldNotBeNull().Pending.Count.ShouldBe(3);
 
-        var received = JsonSerializer.Deserialize<NodeHealthSnapshot>(JsonSerializer.SerializeToUtf8Bytes(sent, HealthJson.Options), HealthJson.Options)!.SiteReport.ShouldNotBeNull();
+        var snapshot = JsonSerializer.Deserialize<NodeHealthSnapshot>(JsonSerializer.SerializeToUtf8Bytes(sent, HealthJson.Options), HealthJson.Options)!;
+        snapshot.Roaming.ShouldBe([new RoamingHealthLevel(Integrations.ConnectionItem, ThresholdEvaluator.StateMetric, HealthStatus.Error, 0, null, null)]);
+        var received = snapshot.SiteReport.ShouldNotBeNull();
+        received.Levels.Where(l => l.Roaming).Select(l => l.ItemId).ShouldBe([Integrations.ConnectionItem]);
         received.Levels.ShouldBe(sent.SiteReport.Levels);
         received.Pending.ShouldBe(sent.SiteReport.Pending);
         (received.Chain, received.Revision, received.At).ShouldBe((sent.SiteReport.Chain, sent.SiteReport.Revision, sent.SiteReport.At));
@@ -243,6 +248,95 @@ public sealed class SiteHealthReportTests : IDisposable
         await using var provider = services.BuildServiceProvider();
         provider.GetServices<IHealthCollector>().Where(c => c.Scope == HealthScope.Site).Select(c => c.Name).Order(StringComparer.Ordinal)
             .ShouldBe(["Backups", "Database", "EventLog", "Files", "HistoryJobs", "Licence", "Security"]);
+    }
+
+    [Fact]
+    public async Task HLT_U_047_A_connection_fault_recovers_on_the_node_that_takes_the_connection_over()
+    {
+        var a = _site.Node("a");
+        var b = _site.Node("b");
+        _site.Grant(a);
+        a.Integrations.Connection = IntegrationState.Connected;
+        await _site.TicksAsync(0, 30, Ct);
+        a.Integrations.Connection = IntegrationState.Faulted;
+        await _site.TicksAsync(40, 60, Ct);
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error"]);
+
+        // A dies; B gets the connection's lease and connects.
+        a.Alive = false;
+        _site.Grant(b);
+        await _site.TicksAsync(70, 80, Ct);
+        b.Integrations.Connection = IntegrationState.Connected;
+        await _site.TicksAsync(90, 150, Ct);
+
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error", "health.recovered"]);
+    }
+
+    [Fact]
+    public async Task HLT_U_048_A_connection_that_is_faulted_on_the_next_node_too_raises_no_second_event()
+    {
+        var a = _site.Node("a");
+        var b = _site.Node("b");
+        _site.Grant(a);
+        a.Integrations.Connection = IntegrationState.Faulted;
+        await _site.TicksAsync(0, 60, Ct);
+
+        a.Alive = false;
+        _site.Grant(b);
+        b.Integrations.Connection = IntegrationState.Faulted;
+        await _site.TicksAsync(70, 150, Ct);
+
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error"]);
+    }
+
+    [Fact]
+    public async Task HLT_U_050_A_connection_that_starts_neither_raises_nor_recovers_an_event()
+    {
+        var a = _site.Node("a");
+        _site.Grant(a);
+        a.Integrations.Since = At(0);
+        a.Integrations.Connection = IntegrationState.Reconnecting;
+        await _site.TicksAsync(0, 30, Ct);
+        _site.Log.All.ShouldBeEmpty();
+
+        var at = 40;
+
+        // A connector that fails again and again: started, faulted, stopped for the next attempt.
+        foreach (var state in new[] { IntegrationState.Faulted, IntegrationState.Stopped, IntegrationState.Reconnecting, IntegrationState.Faulted, IntegrationState.Reconnecting })
+        {
+            a.Integrations.Connection = state;
+            await _site.TicksAsync(at, at, Ct);
+            at += 10;
+        }
+
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error"]);
+        a.Integrations.Connection = IntegrationState.Connected;
+        await _site.TicksAsync(100, 100, Ct);
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error", "health.recovered"]);
+    }
+
+    [Fact]
+    public async Task HLT_U_051_The_fault_of_a_connection_that_no_node_has_any_more_ends_and_waits_for_a_silent_node()
+    {
+        var a = _site.Node("a");
+        var b = _site.Node("b");
+        _site.Grant(a);
+        b.Integrations.Connection = IntegrationState.Faulted;
+        await _site.TicksAsync(0, 40, Ct);
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error"]);
+
+        // B is not heard: it may still run the connection.
+        b.Alive = false;
+        await _site.TicksAsync(50, 300, Ct);
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error"]);
+
+        // B is back without the connection: it was disabled or deleted.
+        b.Alive = true;
+        b.Integrations.Connection = null;
+        await _site.TicksAsync(310, 420, Ct);
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error"], "a connection that moves is on no node for a while");
+        await _site.TicksAsync(430, 450, Ct);
+        _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error", "health.recovered"]);
     }
 
     private sealed class Environment : IHealthEnvironment
@@ -343,6 +437,7 @@ public sealed class SiteHealthReportTests : IDisposable
                         Reported("licence", site.Licence), Reported("db", site.Database), Reported("backups", site.Backups),
                         One("db.latency", HealthMetrics.DbLatencyP95, site.Latency),
                     ]),
+                    new IntegrationsCollector(Integrations),
                     new Collector("cpu", HealthCategories.Node, () => [One($"node.{name}.cpu", HealthMetrics.NodeCpu, Cpu)]),
                 ],
                 evaluator, site, [new SystemEventTransitionSink(site.Log, _loggers.CreateLogger<SystemEventTransitionSink>())], [],
@@ -360,6 +455,8 @@ public sealed class SiteHealthReportTests : IDisposable
         public bool Alive { get; set; } = true;
 
         public decimal Cpu { get; set; }
+
+        public Integrations Integrations { get; } = new();
 
         public NodeHealthSnapshot? Sent { get; private set; }
 
@@ -380,6 +477,29 @@ public sealed class SiteHealthReportTests : IDisposable
             Logs.Dispose();
             _stop.Dispose();
         }
+    }
+
+    /// <summary>One connection and one remote host as a node sees them; null: not on this node.</summary>
+    private sealed class Integrations : IIntegrationHealthSource
+    {
+        private static readonly Guid _connection = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
+        private static readonly Guid _host = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
+
+        public static string ConnectionItem => $"connection.{_connection:N}";
+
+        public static string HostItem => $"host.{_host:N}";
+
+        public IntegrationState? Connection { get; set; }
+
+        public IntegrationState? Host { get; set; }
+
+        /// <summary>Gets or sets since when the connection is in its state: the default is long ago.</summary>
+        public DateTimeOffset Since { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public IReadOnlyList<ConnectionSample> Connections() =>
+            Connection is { } state ? [new ConnectionSample(_connection, "c", state, Since, null, false, false)] : [];
+
+        public IReadOnlyList<HostSample> Hosts() => Host is { } state ? [new HostSample(_host, "h", state, DateTimeOffset.UnixEpoch, 0)] : [];
     }
 
     private sealed class SiteCollector(Func<IReadOnlyList<HealthReading>> read) : IHealthCollector

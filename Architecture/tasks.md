@@ -138,6 +138,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-nashira` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-zaurak` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
+| `claude-hamal` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-luna2` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-caph` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
@@ -192,6 +193,7 @@ spec that must exist and pass.
 | T0.30 | (fix) A node can start with the default database: `watchpoint.json` is emptied and written again at the first start, and a reload in between drops every setting; keep the last good settings, write the file in one step, say when the default database is used | HST §4 | — | HST-U-055…HST-U-057 | [#452](https://github.com/Moshizza/Watchpoint/issues/452) | claude-luna2/T0.30-config-reload | done |
 | T0.26 | (fix) `DSK-U-029` never ran in CI: its scenario file matched no Playwright project; it runs, and CI fails for a scenario file that no project picks up | DSK §9, tests/e2e-scenarios §1 | T0.23 | DSK-U-029 | [#367](https://github.com/Moshizza/Watchpoint/issues/367) | claude-ezza1/T0.26-e2e-files-without-project | done |
 | T0.27 | CI: a draft pull request runs the quick jobs only; the full run starts when it is ready for review, and `ci-ok` is never green without it | README §10 | T0.23 | tools/ci/test_ci.py | [#431](https://github.com/Moshizza/Watchpoint/issues/431) | claude-ezza1/T0.27-quick-ci-for-drafts | done |
+| T0.31 | (fix) npm packages with known security holes: update or force the fixed versions, and CI notices new ones | README §10.2 | T0.23 | tools/ci/test_ci.py (`Audit`) | — | claude-hamal/T0.31-package-advisories | done |
 
 
 ### M1 — First device on screen
