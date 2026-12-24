@@ -119,6 +119,39 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
         FlushDirectories(folder);
     }
 
+    /// <summary>Removes a blob; the bytes freed.</summary>
+    public long Delete(string sha256)
+    {
+        var file = new System.IO.FileInfo(PathOf(sha256));
+        if (!file.Exists)
+        {
+            return 0;
+        }
+
+        var length = file.Length;
+        file.Delete();
+        return length;
+    }
+
+    /// <summary>Every blob on the disk with the time it was written.</summary>
+    public IEnumerable<(string Sha256, DateTimeOffset Written)> Enumerate()
+    {
+        var folder = Path.Combine(root, "blobs");
+        if (!Directory.Exists(folder))
+        {
+            yield break;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(path);
+            if (name.Length == 64 && name.All(char.IsAsciiHexDigitLower))
+            {
+                yield return (name, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            }
+        }
+    }
+
     public bool Exists(string sha256) => File.Exists(PathOf(sha256));
 
     public FileStream? TryOpen(string sha256)

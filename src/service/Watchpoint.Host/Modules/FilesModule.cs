@@ -33,7 +33,7 @@ public sealed class FilesModule : IWatchpointModule
         public Task ExecuteAsync(CancellationToken ct)
         {
             Watchpoint.Files.FilesModule.CleanUnfinished(services);
-            return Task.CompletedTask;
+            return Watchpoint.Files.FilesModule.CheckStoreAsync(services, ct);
         }
     }
 }

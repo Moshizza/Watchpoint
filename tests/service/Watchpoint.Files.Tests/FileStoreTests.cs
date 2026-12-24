@@ -57,7 +57,7 @@ public sealed class FileStoreTests : IDisposable
         var info = await _h.PutAsync(Png(), NewPng(given));
 
         info.Name.ShouldBe(kept);
-        Directory.GetFiles(_h.Directory, "*", SearchOption.AllDirectories).ShouldBe([_h.BlobPath(info.Sha256)]);
+        Directory.GetFiles(_h.Directory, "*", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "store-id").ShouldBe([_h.BlobPath(info.Sha256)]);
     }
 
     [Fact]

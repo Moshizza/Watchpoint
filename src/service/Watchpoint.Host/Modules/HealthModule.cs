@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Nats;
 using Watchpoint.Hosting;
@@ -34,6 +35,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
+        services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
@@ -107,6 +109,16 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
+    internal sealed class FilesSource(IFileStatistics files) : IFilesHealthSource
+    {
+        public async ValueTask<FilesSample> SampleAsync(CancellationToken ct)
+        {
+            var statistics = await files.SampleAsync(ct).ConfigureAwait(false);
+            return new FilesSample([.. statistics.Categories.Select(c => new FileCategorySample(c.Category, c.UsedBytes, c.QuotaBytes))],
+                statistics.IntegrityIssues, ReplicationBacklog: 0, statistics.Problem);
+        }
+    }
+
     internal sealed class LicenceSource(ILicenceGate gate) : ILicenceHealthSource
     {
         public LicenceSample Sample()

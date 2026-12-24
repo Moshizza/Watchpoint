@@ -26,6 +26,13 @@ public interface IFileStore
     /// <returns>The content.</returns>
     Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct);
 
+    /// <summary>Soft deletes a file that nothing references; its content goes after seven days.</summary>
+    /// <param name="id">The file.</param>
+    /// <param name="reason">Why, for the log.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The outcome.</returns>
+    Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct);
+
     /// <summary>Makes a second file with the same content in another category.</summary>
     /// <param name="id">The source.</param>
     /// <param name="targetCategory">The category of the copy.</param>
