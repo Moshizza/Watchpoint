@@ -14,6 +14,7 @@ using Watchpoint.Health.Internal.History;
 using Watchpoint.Health.Internal.Thresholds;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Live;
 using Xunit;
 using static Watchpoint.Health.Tests.Readings;
 
@@ -77,12 +78,13 @@ public sealed class ApiTests : IDisposable
         var subscription = (await topic.CreateAsync(null!, default, null, sink, Ct)).ShouldBeSuccess();
         var outcome = await subscription.StartAsync(Ct);
         outcome.Sequence.ShouldBe(1);
-        sink.Snapshots.ShouldHaveSingleItem().ShouldBeOfType<HealthSnapshot>().Items.Count.ShouldBe(2);
+        Read<HealthSnapshot>(sink.Snapshots.ShouldHaveSingleItem()).Items.Count.ShouldBe(2);
 
         // Unchanged: nothing sent.
         time.Advance(TimeSpan.FromSeconds(10));
         await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
         state.Publish(service.Snapshot()).ShouldBeNull();
+        await subscription.SettledAsync();
         sink.Deltas.ShouldBeEmpty();
 
         // CPU changes: one delta with that item only.
@@ -90,10 +92,11 @@ public sealed class ApiTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(10));
         await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
         state.Publish(service.Snapshot());
+        await subscription.SettledAsync();
         var (sequence, delta, key) = sink.Deltas.ShouldHaveSingleItem();
         sequence.ShouldBe(2);
         key.ShouldBe("health");
-        var changed = delta.ShouldBeOfType<HealthDelta>();
+        var changed = Read<HealthDelta>(delta);
         changed.Changed.ShouldHaveSingleItem().Id.ShouldBe($"node.{_node.Id:N}.cpu");
         changed.Removed.ShouldBeEmpty();
 
@@ -149,6 +152,8 @@ public sealed class ApiTests : IDisposable
         dto.Defaults.ShouldContain(d => d.Metric == HealthMetrics.NodeCpu && d.Direction == "above" && d.Warning == 80 && d.SustainSeconds == 120);
         JsonSerializer.Serialize(dto, ApiJson.Options).ShouldContain("\"sustainSeconds\":120");
     }
+
+    private static T Read<T>(object item) => JsonSerializer.Deserialize<T>(item.ShouldBeOfType<HealthLiveItem>().Json, ApiJson.Options)!;
 
     private sealed class RecordingSink : ILiveSink
     {

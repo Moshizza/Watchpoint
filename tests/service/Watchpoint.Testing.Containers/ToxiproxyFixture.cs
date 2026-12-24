@@ -1,9 +1,8 @@
 using System.Globalization;
-using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.Testing.Containers;
@@ -37,7 +36,7 @@ public sealed class ToxiproxyFixture : IAsyncDisposable
             Assert.Skip("Toxiproxy uses the host's network: Linux only");
         }
 
-        var apiPort = FreePort();
+        var apiPort = TestPorts.Free();
         var container = new ContainerBuilder(ContainerImages.Toxiproxy)
             .WithCreateParameterModifier(p => (p.HostConfig ??= new Docker.DotNet.Models.HostConfig()).NetworkMode = "host")
             .WithCommand("-host=127.0.0.1", "-port=" + apiPort.ToString(CultureInfo.InvariantCulture))
@@ -57,15 +56,6 @@ public sealed class ToxiproxyFixture : IAsyncDisposable
         return fixture;
     }
 
-    /// <summary>A free TCP port of the loopback address (to be listened on soon after; another process could take it meanwhile).</summary>
-    /// <returns>The port.</returns>
-    public static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     /// <summary>Creates an enabled proxy on a free loopback port to a loopback port of this machine.</summary>
     /// <param name="name">The proxy's name (unique in the fixture).</param>
     /// <param name="upstreamPort">The port it forwards to; it need not be listening yet.</param>
@@ -74,7 +64,7 @@ public sealed class ToxiproxyFixture : IAsyncDisposable
     public async Task<Proxy> CreateProxyAsync(string name, int upstreamPort, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var port = FreePort();
+        var port = TestPorts.Free();
         using var created = await _api.PostAsJsonAsync("proxies", new Dictionary<string, object>
         {
             ["name"] = name,

@@ -930,6 +930,68 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    /// Gets a change the simulator can make to a property the connector reports with a refresh, for INT-C-041; <see langword="null"/>
+    /// when the connector has none.
+    /// </summary>
+    protected virtual (string Device, string Property, object NewValue)? RefreshedChange => null;
+
+    /// <summary>INT-C-041: an older state read by a refresh never replaces a newer one (INT §6.1).</summary>
+    [Fact]
+    public virtual async Task INT_C_041_A_refresh_never_reports_an_older_value_after_a_newer_one()
+    {
+        if (connectorIsNot<IStateRefresh>() || RefreshedChange is not { } change)
+        {
+            Assert.Skip("No refreshed property the simulator can change");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        await using var sim = CreateSimulator();
+        await sim.StartAsync(ct);
+        await using var connector = CreateConnector();
+        using var context = new TestConnectorContext(CreateSettings(sim), TestTime.CreateProvider(), CreateSecrets(sim));
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        var refresh = (IStateRefresh)connector;
+        bool IsTarget(DeviceKey device, string property) => device.NativeId == change.Device && property == change.Property;
+        IReadOnlyList<WpValue> Reported() => [.. context.Sink.Properties.Where(p => IsTarget(p.Device, p.PropertyPath)).Select(p => p.Value)];
+        await refresh.RefreshAsync(RefreshScope.All, ct);
+        Reported().ShouldNotBeEmpty("the refresh reports the property");
+        var before = Reported()[^1];
+
+        // A refresh has read the value and is about to report it: it is held there.
+        using var reporting = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var first = 1;
+        context.Sink.BeforeProperty = (device, property) =>
+        {
+            if (IsTarget(device, property) && Interlocked.Exchange(ref first, 0) == 1)
+            {
+                reporting.Set();
+                goOn.Wait(TimeSpan.FromSeconds(30), CancellationToken.None);
+            }
+        };
+        var older = Task.Run(async () => await refresh.RefreshAsync(RefreshScope.All, ct), ct);
+        reporting.Wait(TimeSpan.FromSeconds(30), ct).ShouldBeTrue("the refresh reports the property");
+
+        // Meanwhile the value changes and is read again. A connector that keeps the order may wait for the held report, so this has
+        // only a moment to finish.
+        var newer = Task.Run(
+            async () =>
+            {
+                await sim.InjectStateChangeAsync(change.Device, change.Property, change.NewValue, ct);
+                await refresh.RefreshAsync(RefreshScope.All, ct);
+            }, ct);
+        await Task.WhenAny(newer, Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, ct));
+        goOn.Set();
+        await Task.WhenAll(older, newer).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        var values = Reported();
+        values[^1].ShouldNotBe(before, $"the newer value comes last; reported: {string.Join(", ", values)}");
+        await connector.StopAsync(ct);
+    }
+
     /// <summary>INT-C-036: Device disabled in the map -> connector stops reporting it.</summary>
     [Fact]
     public virtual async Task INT_C_036_Disabled_device_in_map_stops_reporting()

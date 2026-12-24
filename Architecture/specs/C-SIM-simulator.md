@@ -203,6 +203,10 @@ WebSocket at `/sim`, JSON text messages `{ "t": "<type>", … }`:
 | S→C | `commandResult` | `{ "id": "…", "outcome": "succeeded|failed", "failure": "…"?, "message": "…"?, "args": {…}? }` |
 | both | `ping`/`pong` | every 15 s; 3 missed pongs → connection considered lost |
 
+The server sends the messages of a session in one order, the order of the site: a change never overtakes an earlier
+change or the snapshot that lacks it, a command's result comes after what the command changed, and no live event
+comes between those of a catch-up. The embedded mode reports a refresh while the site cannot change (INT §6.1).
+
 Client rules (remote mode): the `snapshot` reply to a refresh reports the devices' current values
 (the refresh after connecting fills the state); the protocol carries no server health, so the
 connector reports `sim-root` `Online` once the session exists (embedded mode too: it undoes the
@@ -257,6 +261,8 @@ names — in en, fr, ar.
 
 Connector metrics: `sim_events_emitted`, `sim_changes_emitted`, `sim_commands` (via
 `IConnectorMetrics`).
+
+**Protocol trace** (INT §10): every message of the remote link with its size and up to 256 characters, the token masked; in embedded mode the commands, their results and the events, changes, health and inventory the site emits (the reads of refresh and catch-up are calls, not messages, and are not traced).
 
 ## 11. Tests
 
@@ -315,6 +321,8 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-I-006 | I | Rename in simulator keeps native id (was misnumbered SIM-I-004, docs-mismatch, T1.17b) | `/control/rename` → vendor name updated, same device id; `DescribeAsync` asks the server for its live inventory (remote mode has no server→client push for an inventory change) |
 | SIM-I-007 | I | Remote event held when the connection stops is caught up once (T1.16f) | |
 | SIM-I-008 | I | Remote reports before the import name the server of their device | Empty device map: the refresh after connecting and the first live event → keys of the inventory (`sim-ctrl-01`), not `sim-root` |
+| SIM-I-009 | I | Remote changes and snapshots arrive in the order of the site | 50 doors count up at once while snapshots are asked for → for no door a number comes after a higher one |
+| SIM-I-010 | I | Protocol trace: messages traced, secrets never shown (T1.16g) |
 
 The conformance suite (INT §12) runs against this connector in remote mode in T4.03.
 
@@ -326,3 +334,4 @@ The conformance suite (INT §12) runs against this connector in remote mode in T
 | T1.25 | §7 (snapshot, welcome, cursor, root online; found by E-003/E-004) | SIM-U-031, SIM-I-002 (snapshot, root online), SIM-I-003 (exactly once, source time, cursor), SIM-I-004 |
 | T1.17b | §7 (remote `DescribeAsync` live inventory, `/control/rename`) | SIM-U-035, SIM-I-001, SIM-I-005, SIM-I-006 |
 | T1.17d | §6 (events the type library defines) | SIM-U-036…SIM-U-038, SIM-I-005 |
+| T4.05g | §7 (one order per session, refresh while the site cannot change) | SIM-I-009, INT-C-041 |

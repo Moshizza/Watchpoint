@@ -43,6 +43,7 @@ internal sealed class HealthLoops(
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
+        await monitor.StopAsync(cancellationToken).ConfigureAwait(false);
         await history.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 

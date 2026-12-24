@@ -1,7 +1,6 @@
-import type { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { DataGrid } from '@watchpoint/ui';
+import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { LocationSelect } from '../registry/fields.tsx';
 import { registryKeys, useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
@@ -98,7 +97,7 @@ export function DiscoveryReview(props: {
   const chosen = importable.filter((id) => selected.has(id));
   const unknownCount = items.filter((item) => item.status === 'unknownType').length;
 
-  const columns = useMemo<ColumnDef<ReviewItem, unknown>[]>(() => {
+  const columns = useMemo<DataGridColumn<ReviewItem>[]>(() => {
     const tagNames = new Map((tags ?? []).map((tag) => [tag.id, nameText(tag.name)]));
     return [
       {

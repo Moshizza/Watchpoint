@@ -10,7 +10,7 @@ Closes #<issue>
 <!-- Agents: update this checklist only when opening the draft, at about half way, and when ready for review (CLAUDE.md). -->
 
 ## Tests
-<!-- Test ids from the task row in Architecture/tasks.md, all implemented and passing. -->
+<!-- Test ids from the task's file in Architecture/tasks/, all implemented and passing. -->
 | Id | Result |
 |---|---|
 |  |  |
@@ -24,6 +24,6 @@ Closes #<issue>
 - [ ] Public contract documented
 - [ ] Logs, metrics and health checks from the spec exist
 - [ ] User-visible strings have en/fr/ar translation keys
-- [ ] Task status in `Architecture/tasks.md` updated
+- [ ] Status in `Architecture/tasks/<task-id>.md` updated
 
 <!-- Agents: add "Agent: <agent-name>". -->

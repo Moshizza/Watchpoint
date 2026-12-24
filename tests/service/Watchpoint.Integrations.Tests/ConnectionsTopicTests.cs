@@ -6,6 +6,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Live;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Live;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -27,6 +28,7 @@ public sealed class ConnectionsTopicTests
         var subscription = created.Value;
         await subscription.StartAsync(Ct);
         feed.Raise(Status(first, ConnectionState.Stopping));
+        await subscription.SettledAsync();
 
         sink.Snapshot.Cast<ConnectionStatusItem>().Select(i => (i.Id, i.State)).ShouldBe([(first.Value, "connected"), (second.Value, "faulted")]);
         var delta = sink.Deltas.Single();

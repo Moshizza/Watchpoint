@@ -239,6 +239,7 @@ public sealed record ServerQuery(
 /// <param name="RootsOnly">Only devices without a parent.</param>
 /// <param name="Within">Only these devices (the caller's visible set, RGT).</param>
 /// <param name="Sort">Sort order; fields <c>name</c>, <c>type</c>, <c>location</c>, <c>createdAt</c>; default <c>name</c> ascending.</param>
+/// <param name="Ids">Only these devices, for reading several by id.</param>
 public sealed record DeviceQuery(
     IReadOnlyList<ServerId>? Servers = null,
     IReadOnlyList<LocationId>? LocationsSubtree = null,
@@ -254,8 +255,12 @@ public sealed record DeviceQuery(
     DeviceId? Parent = null,
     bool RootsOnly = false,
     IReadOnlySet<DeviceId>? Within = null,
-    SortSpec? Sort = null)
+    SortSpec? Sort = null,
+    IReadOnlyList<DeviceId>? Ids = null)
 {
+    /// <summary>The most ids one query names.</summary>
+    public const int MaxIds = 100;
+
     /// <summary>The sort fields <see cref="Sort"/> accepts.</summary>
     public static readonly IReadOnlySet<string> SortFields =
         new HashSet<string>(["name", "type", "location", "createdAt"], StringComparer.Ordinal);

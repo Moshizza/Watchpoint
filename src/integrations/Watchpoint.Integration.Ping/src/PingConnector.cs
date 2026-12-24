@@ -1,3 +1,4 @@
+using Watchpoint.Integration.Sdk.Logging;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -35,7 +36,10 @@ internal sealed class PingCheckSet
         {
             Icmp = new IcmpCheck(SystemEchoSender.Instance, DnsResolver.Instance, context.Time, IcmpCheck.DefaultSpacing),
             Tcp = new TcpCheck(),
-            Http = new HttpCheck(context.Http, context.Secrets, TlsCertificateProbe.Instance, context.Time),
+            Http = new HttpCheck(context.Http, context.Secrets, TlsCertificateProbe.Instance, context.Time)
+            {
+                Tracing = () => context.Logging.CreateLogger<PingConnector>().IsEnabled(LogLevel.Trace),
+            },
             Echo = SystemEchoSender.Instance,
             Resolver = DnsResolver.Instance,
         };
@@ -357,10 +361,48 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     private async ValueTask<CheckResult> RunCheckAsync(PingTarget target, CommandPriority priority, CancellationToken ct)
     {
         var check = _checks.For(target.Kind);
+        TraceRequest(target);
         var result = await Context.Gate.RunAsync(priority, c => SafeRunAsync(check, target, c), ct).ConfigureAwait(false);
+        TraceResponse(target, result);
         Context.Metrics.CountRequest("check." + Kind(target), result.Success, TimeSpan.FromMilliseconds(result.ElapsedMs));
         return result;
     }
+
+    // ------------------------------------------------------------------ protocol trace (INT §10): never a header or a secret
+
+    private void TraceRequest(PingTarget target)
+    {
+        if (!Logger.IsEnabled(LogLevel.Trace))
+        {
+            return;
+        }
+
+        var what = target.Kind switch
+        {
+            CheckKind.Icmp => string.Create(CultureInfo.InvariantCulture, $"ICMP echo {target.Address}, {target.Samples} x 32 bytes"),
+            CheckKind.Tcp => string.Create(CultureInfo.InvariantCulture, $"TCP connect {target.Address}:{target.Port}, 0 bytes"),
+            _ => $"HTTP {target.Http?.Method ?? "GET"} {Shown(target.Address)}, 0 bytes",
+        };
+        Logger.LogProtocolTrace(true, "SENT", what);
+    }
+
+    private void TraceResponse(PingTarget target, CheckResult result)
+    {
+        if (!Logger.IsEnabled(LogLevel.Trace))
+        {
+            return;
+        }
+
+        var address = target.Kind == CheckKind.Http ? Shown(target.Address) : target.Address;
+        var line = string.Create(CultureInfo.InvariantCulture, $"{Kind(target)} {address}: {(result.Success ? "ok" : result.Error ?? "failed")}, {result.ElapsedMs:0} ms")
+            + (result.StatusCode is { } status ? string.Create(CultureInfo.InvariantCulture, $", status {status}") : string.Empty)
+            + (result.Excerpt is { } excerpt ? ", " + excerpt : string.Empty);
+        Logger.LogProtocolTrace(true, "RECEIVED", line);
+    }
+
+    /// <summary>A URL without user information and query: either may carry a credential.</summary>
+    private static string Shown(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped) : "(invalid URL)";
 
     /// <summary>Runs a check; an unexpected exception (e.g. an invalid TLS pin) is a failed round, never a broken schedule.</summary>
     private static async ValueTask<CheckResult> SafeRunAsync(ITargetCheck check, PingTarget target, CancellationToken ct)

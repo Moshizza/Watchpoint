@@ -751,7 +751,10 @@
     "servers": "Serveurs",
     "favourites": "Favoris",
     "connection": "Connexion",
-    "noFavourites": "Aucun favori"
+    "noFavourites": "Aucun favori",
+    "journals": "Journaux",
+    "events": "Événements",
+    "commands": "Commandes"
   },
   "deviceList": {
     "title": "Équipements",
@@ -1074,6 +1077,8 @@
     },
     "timeline": {
       "title": "Chronologie",
+      "behind": "L’historique est peut-être incomplet.",
+      "reload": "Recharger",
       "empty": "Rien pour l'instant",
       "by": "par {name}",
       "kinds": {
@@ -1192,6 +1197,7 @@
       "none": "Vous n'avez aucune permission de configuration."
     },
     "notYet": "Cet éditeur n'est pas encore disponible.",
+    "accessEnded": "Votre accès à cette page a pris fin.",
     "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page.",
     "drafts": {
       "active": "Brouillon actif",
@@ -2776,10 +2782,16 @@
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
-      "failedSignIns": "Connexions échouées",
+      "failedSignIns": "Connexions échouées sur {node}",
       "fileCategory": "Fichiers : {category}",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",
+      "historyAggregates": "Agrégats de l’historique",
+      "historyAggregatesNode": "Agrégats de l’historique sur {node}",
+      "historyCompression": "Compression de l’historique",
+      "historyCompressionNode": "Compression de l’historique sur {node}",
+      "historyRetention": "Rétention de l’historique",
+      "historyRetentionNode": "Rétention de l’historique sur {node}",
       "host": "Hôte d’intégration {name}",
       "licence": "Licence",
       "load": "Charge de {node}",
@@ -2803,6 +2815,12 @@
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
+      "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
+      "historyJobPaused": "La tâche pour {table} est désactivée.",
+      "historyJobsUnreadable": "Les statistiques des tâches d’historique sont illisibles : la base de données est injoignable ou son utilisateur n’a pas le droit nécessaire.",
+      "historyNoCompression": "Pas de compression sans TimescaleDB.",
+      "historyNoJob": "Aucune tâche d’historique de ce type n’a été trouvée dans la base de données.",
+      "historyPassFailing": "Cette passe du nœud a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
@@ -2902,6 +2920,11 @@
       "backups": {
         "ageHours": "Âge (heures)",
         "sizeBytes": "Taille"
+      },
+      "history": {
+        "jobFailures": "Échecs consécutifs",
+        "jobHoursSinceSuccess": "Heures depuis la dernière réussite",
+        "jobMissedRuns": "Exécutions manquées"
       }
     },
     "ui": {

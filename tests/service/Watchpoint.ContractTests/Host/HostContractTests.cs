@@ -23,6 +23,7 @@ namespace Watchpoint.ContractTests.Host;
 public sealed class HostContractTests(PostgresContainerFixture postgres)
 {
     private const int StartupTaskStarting = 1110;
+    private const int StartupTaskCompleted = 1111;
     private const int StartupTaskFailed = 1112;
     private const int NodeReady = 1120;
     private const int ShutdownTaskCompleted = 1130;
@@ -39,8 +40,18 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
         await using var run = await HostRun.StartAsync("c001", db.ConnectionString, Ct);
         await run.ReadyAsync();
 
-        // Every start-up task ran, phase by phase, before the node said it was ready.
-        var log = run.Log();
+        // The tasks of the last phase start only after the node said it is ready: wait until they are done too.
+        List<LogEvent> log = [];
+        await Eventually.UntilAsync(
+            () =>
+            {
+                log = run.Log();
+                return log.Any(e => e.EventId == StartupTaskStarting && e.Property("Phase") == nameof(StartupPhase.Connections))
+                    && log.Count(e => e.EventId == StartupTaskStarting) == log.Count(e => e.EventId is StartupTaskCompleted or StartupTaskFailed);
+            },
+            TestTimeouts.Container, "every start-up task has ended", ct: Ct);
+
+        // Every start-up task ran, phase by phase.
         var tasks = log.Where(e => e.EventId == StartupTaskStarting).Select(e => Enum.Parse<StartupPhase>(e.Property("Phase"))).ToList();
         tasks.Count.ShouldBeGreaterThan(10);
         tasks.ShouldBe([.. tasks.Order()], "start-up tasks run in phase order");
@@ -372,7 +383,9 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
             {
                 using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var reader = new StreamReader(stream);
-                while (reader.ReadLine() is { } line)
+                // The host may be writing the last line now: it counts once it is complete.
+                var text = reader.ReadToEnd();
+                foreach (var line in text[..(text.LastIndexOf('\n') + 1)].Split('\n', StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (!line.StartsWith('{') || JsonNode.Parse(line) is not JsonObject json)
                     {

@@ -153,7 +153,8 @@ A calendar that anything else uses is neither deleted nor renamed. The check see
 make that user take another calendar; one that adds a user is refused; a calendar and its first user may be created in one draft (so a rollback
 brings both back). **Race:** a deletion announces its keys, then looks at what is being saved and at the uses in force; a change announces its
 keys and is refused when one is going (`scheduling.calendar.not_found`, which the modules answer as their own "calendar unknown"). Whichever comes
-second is refused; nobody waits for a lock of another module. The guard is per node, like the write gates of the modules (CFG §7.1): with
+second is refused; nobody waits for a lock of another module. Two publishes can overlap for a moment (one is given up or completed after its
+transaction while the next one prepares), so a key stays announced until the last holder lets go, and the calendars in force have one writer at a time. The guard is per node, like the write gates of the modules (CFG §7.1): with
 several nodes writing at the same moment an object may still end up with a calendar that is gone; it is then reported as faulty (§8).
 
 ## 8. Errors, observability
@@ -204,9 +205,10 @@ owner), `…lateness` (histogram ms between scheduled and fired).
 | SCH-U-029 | Calendar in use cannot be deleted (reference provider; with CFG-U-081) |
 | SCH-U-030 | Presets import produce valid holiday sets |
 | SCH-U-031 | The database trigger-state store overwrites the last fire time of an existing row (contexts do not track by default, T0.21) |
-| SCH-U-032 | A deletion and a new use of a calendar never both succeed, whichever is first; an abort gives the calendar back; both at once, many times (T3.02f) |
+| SCH-U-032 | A deletion and a new use of a calendar never both succeed, whichever is first; an abort gives the calendar back; both at once, many times (T3.02f); two overlapping deletions keep it closed until the last lets go (T3.02h) |
 | SCH-U-034 | Users' own settings: a warning with the number of users, the calendar can go, no fault afterwards (T3.02f) |
 | SCH-U-033 | Objects whose calendar does not exist are found, and logged once (T3.02f) |
+| SCH-U-035 | Writers of the calendars at once never leave a calendar that is found by its key but not by its id (T3.02h) |
 
 ## 10. Tasks
 
@@ -217,3 +219,4 @@ owner), `…lateness` (histogram ms between scheduled and fired).
 | T2.16b | Host composition (`SchedulingModule`, HST §5.2): `AddScheduling` with calendars and trigger state in memory, so ALM's `ICalendarProbe` and RGT's `IRightsCalendars` resolve over `ICalendarService`; the `wp_scheduling` tables (§6) and endpoints (§7) are not composed yet | X-ALM-SCH-C-001 |
 | T3.02b2 | §6 composed: `AddSchedulingStorage` (migration, load at start), configuration documents and applier (CFG §4). The trigger state stays in memory in the host; the endpoints (§7) are still to come | CFG-U-080…CFG-U-083, CFG-I-010 |
 | T3.02f | §7.1, §8 (calendars in use, missing calendars) | SCH-U-032…SCH-U-034, CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
+| T3.02h | §7.1 (overlapping publishes) | SCH-U-032, SCH-U-035 |

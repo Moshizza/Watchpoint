@@ -195,6 +195,11 @@ Performance:
   devices/locations and declares its own invalidation (`Changed` event).
 - Each invalidation that changes a user's effective rights publishes `rights.changed { userIds }`
   on `WP_SYS` (API re-filters live subscriptions, API §8.6).
+- **Time**: the end or beginning of a grant schedule, and of a user's validity, changes no data. Each node computes the next
+  such moment (`IRightsCalendars.NextTransition`, asked once per calendar) and sleeps until then, at most a minute at a time
+  so that a clock set forward or back is noticed. At that moment the users whose grants in force differ are published the
+  same way, 50 users every 100 ms. A change of grants, users or calendars sets the moment again. In a cluster each node
+  publishes for itself, so `rights.changed` appears once per node.
 
 ### 6.1 Adapters
 
@@ -209,7 +214,7 @@ Performance:
 
 The grants decide who views, edits, approves and publishes configuration (`ConfigurationAuthorizer`); before T3.02g only administrators
 could, whatever their grants said. **Upgrade note**: whoever holds `config.publish` (also through `config.*` or `*`) together with edit permissions
-can publish from then on; the node logs how many users besides the administrators can, at every start (2803).
+can publish from then on; the node logs how many users besides the administrators can, at every start (2804).
 
 - `config.publish`, `config.approve` and the other codes of scope kind None are held or not held, whatever the scope of the grant.
 - `config.registry.*` and `config.alarms.*` can be limited to a part of the site. A change needs a grant for the place the object has now **and** for
@@ -446,7 +451,8 @@ groups). Skip reasons and warnings: §8.
 |---|---|---|
 | 2801 | Information | Rights changed for {Count} users (version {Version}) |
 | 2802 | Warning | Could not publish rights.changed |
-| 2803 | Warning | {Count} users who are not administrators can publish configuration (config.publish) |
+| 2803 | Warning | Could not apply the grant schedules; tried again |
+| 2804 | Warning | {Count} users who are not administrators can publish configuration (config.publish) |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
@@ -545,6 +551,12 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-099 | Configuration: links need both devices; objects without a place need a site-wide grant |
 | RGT-U-100 | Configuration: permissions with and without places, administrators, disabled and unknown users; `config.approve` is not part of `config.publish` |
 | RGT-U-101 | The module registers its `IConfigurationAuthorizer` in place of the fallback, whichever module comes first |
+| RGT-U-120 | The end and the beginning of a grant schedule publish `rights.changed` at that moment, not before |
+| RGT-U-121 | A calendar edited meanwhile, or a grant given afterwards, moves the moment |
+| RGT-U-122 | Nothing is published when the grants in force stay the same (overlapping grant, administrator) |
+| RGT-U-123 | The validity of a user begins and ends their rights the same way |
+| RGT-U-124 | Many users of the same moment are published in batches |
+| RGT-U-125 | The moment follows the calendar's time zone across the change to summer time (integration project) |
 | RGT-U-102 | Every configuration object type names permissions of the catalogue to view, edit and publish |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |

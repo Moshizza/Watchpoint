@@ -1,5 +1,8 @@
+using Watchpoint.Health.Contracts;
 using Watchpoint.History;
+using Watchpoint.History.Contracts;
 using Watchpoint.Hosting;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -28,7 +31,36 @@ public sealed class HistoryModule : IWatchpointModule
             throw new InvalidSettingsException(Name, ex.Message);
         }
 
+        services.AddSingleton<IHistoryJobsHealthSource>(sp => new HistoryJobsSource(sp.GetRequiredService<IHistoryMaintenance>()));
         services.AddStartupTask<HistorySchemaStartupTask>();
+    }
+
+    /// <summary>The history jobs as the health module reads them (spec HLT §5).</summary>
+    internal sealed class HistoryJobsSource(IHistoryMaintenance maintenance) : IHistoryJobsHealthSource
+    {
+        public IReadOnlyList<HistoryJobSample> Passes() => [.. maintenance.Passes().Select(Sample)];
+
+        public async ValueTask<HistoryJobsSample> SampleAsync(CancellationToken ct)
+        {
+            var status = await maintenance.GetAsync(ct).ConfigureAwait(false);
+            bool? databaseJobs = status.PolicyJobs switch
+            {
+                HistoryPolicyJobs.Read => true,
+                HistoryPolicyJobs.None => false,
+                _ => null,
+            };
+            return new HistoryJobsSample(databaseJobs, [.. status.Jobs.Select(Sample)]);
+        }
+
+        private static HistoryJobSample Sample(HistoryJob j) =>
+            new(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late);
+
+        private static HistoryJobGroup Map(HistoryJobKind kind) => kind switch
+        {
+            HistoryJobKind.Retention => HistoryJobGroup.Retention,
+            HistoryJobKind.Compression => HistoryJobGroup.Compression,
+            _ => HistoryJobGroup.Aggregates,
+        };
     }
 
     /// <summary>Phase <c>Schema</c>, after the migrations: the history service may start.</summary>

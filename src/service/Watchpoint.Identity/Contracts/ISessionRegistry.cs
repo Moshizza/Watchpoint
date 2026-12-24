@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -39,11 +38,14 @@ public interface ISessionRegistry
     /// <returns>Active sessions.</returns>
     IReadOnlyList<Session> ListActive(SessionQuery query);
 
-    /// <summary>Gets a session by id.</summary>
+    /// <summary>
+    /// Gets a session by id: from memory, or else from the database (a session this node does not know, e.g. created by
+    /// another node). A revoked or expired session is returned as such: the caller checks, <see cref="IsRevoked"/> included.
+    /// </summary>
     /// <param name="id">The session id.</param>
-    /// <returns>The session if found.</returns>
-    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Method name fixed by spec IDN §6.3.")]
-    Result<Session> Get(SessionId id);
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The session, or <c>identity.session.not_found</c>. A failed read throws.</returns>
+    Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct);
 
     /// <summary>Revokes a specific session.</summary>
     /// <param name="id">The session id.</param>

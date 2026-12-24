@@ -13,12 +13,6 @@ export interface Desktop {
   /** Adds a site profile from the profiles page; the window then loads the node UI (DSK §4). */
   addSite(url: string): Promise<void>;
   signIn(login: string, password: string): Promise<void>;
-  /**
-   * Opens a route of the operation UI in the main window, the way the shell does for a clicked notification
-   * (`wp:event.navigate`, DSK §9): the desktop UI runs on a memory router, so the URL cannot be changed.
-   * Used for the journals, which the shell offers no navigation to yet (#278).
-   */
-  navigate(route: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -76,12 +70,6 @@ export async function launchDesktop(options: { language?: string } = {}): Promis
         }
         await page.waitForTimeout(500);
       }
-    },
-    async navigate(route: string) {
-      await app.evaluate(({ BrowserWindow }, path) => {
-        const [main] = BrowserWindow.getAllWindows();
-        main?.webContents.send('wp:event.navigate', path);
-      }, route);
     },
     async close() {
       await app.close().catch(() => undefined);

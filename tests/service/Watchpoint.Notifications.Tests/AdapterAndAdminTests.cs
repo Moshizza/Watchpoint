@@ -159,6 +159,48 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_075_A_system_event_is_notified_once_per_subject_in_the_window()
+    {
+        await _h.AddChannelsAsync();
+        var group = _h.Groups.Add(await _h.VerifiedUserAsync("Ops"));
+        var definition = SystemEventDefinition.Create("health.error", Severity.Fault, [], ("item", "string"), ("metric", "string"), ("value", "number")).About("item", "metric");
+        var catalogue = new FakeCatalogue { ["other.event"] = Severity.Fault };
+        catalogue.Definitions["health.error"] = definition;
+        var rules = new SystemEventOptions { Rules = [new SystemEventRule { Kinds = ["*"], Groups = [group.Value] }] };
+        var notifier = new SystemEventNotifier(_h.Router, Microsoft.Extensions.Options.Options.Create(rules), _h.Clock, NullLogger<SystemEventNotifier>.Instance, catalogue, _h.Maintenance);
+        Task Error(string item, string metric, int value) => notifier.HandleAsync("health.error",
+            new Dictionary<string, WpValue> { ["item"] = WpValue.String(item), ["metric"] = WpValue.String(metric), ["value"] = WpValue.Int(value) }, null, Ct);
+        async Task<int> CountAsync() => (await _h.MessagesAsync()).Count;
+
+        await Error("node.1.disk.data", "node.diskFree", 4);
+        await Error("node.1.disk.logs", "node.diskFree", 4);
+        await Error("db.latency", "db.latencyP95", 900);
+        (await CountAsync()).ShouldBe(3, "another disk and the database are other subjects");
+
+        await Error("node.1.disk.data", "node.diskFree", 3);
+        (await CountAsync()).ShouldBe(3, "the same disk again, with another value");
+
+        await Error("node.1.disk.data", "node.diskDaysLeft", 3);
+        (await CountAsync()).ShouldBe(4, "another measure of the disk");
+
+        // Values that run into each other are not mixed up; a long one fits.
+        await Error("a", "b|c", 1);
+        await Error("a|b", "c", 1);
+        await Error(new string('x', 500), "m", 1);
+        (await CountAsync()).ShouldBe(7);
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(11));
+        await Error("node.1.disk.data", "node.diskFree", 3);
+        (await CountAsync()).ShouldBe(8, "after the window");
+
+        // Without a declared subject: once per kind and entity, as before.
+        await notifier.HandleAsync("other.event", new Dictionary<string, WpValue> { ["x"] = WpValue.String("1") }, null, Ct);
+        await notifier.HandleAsync("other.event", new Dictionary<string, WpValue> { ["x"] = WpValue.String("2") }, null, Ct);
+        (await CountAsync()).ShouldBe(9);
+        (await _h.RequestsAsync()).ShouldAllBe(r => !r.DedupKey!.Contains("disk", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task NOT_U_034_Contacts_crud_and_privacy()
     {
         await _h.AddChannelsAsync();
@@ -383,8 +425,10 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         {
         }
 
+        public Dictionary<string, SystemEventDefinition> Definitions { get; } = [];
+
         public SystemEventDefinition? Find(string kind) =>
-            TryGetValue(kind, out var s) ? new SystemEventDefinition(kind, s, new Model.Documents.ParameterSchema(JsonOf("{}")), kind + ".title", [], false) : null;
+            Definitions.GetValueOrDefault(kind) ?? (TryGetValue(kind, out var s) ? new SystemEventDefinition(kind, s, new Model.Documents.ParameterSchema(JsonOf("{}")), kind + ".title", [], false) : null);
     }
 
     private sealed class RecordingPublisher : ISystemEventPublisher

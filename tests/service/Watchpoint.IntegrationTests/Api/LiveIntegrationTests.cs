@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.Connections;
 using Shouldly;
+using Watchpoint.Health.Contracts;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Integrations.Live;
 using Watchpoint.State.Contracts;
@@ -178,6 +179,23 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
         {
             await admin.PostAsync($"api/v1/connections/{connection}/start", null, Ct);
         }
+    }
+
+    [Fact]
+    public async Task HLT_I_003_Health_topic_sends_the_snapshot_and_then_what_changed()
+    {
+        await using var client = await ConnectAsync();
+        (await client.SubscribeAsync("health", "{}", "health", Ct)).Error.ShouldBeNull();
+        var snapshot = await UntilAsync(() => client.SnapshotItems<HealthLiveItem>("health"), "the health snapshot");
+        var shown = JsonNode.Parse(snapshot.ShouldHaveSingleItem().Json)!;
+        shown["nodes"]!.AsArray().ShouldNotBeEmpty();
+
+        // The node's own measurements change, so a delta follows within a few publications (every 10 s).
+        var delta = await UntilAsync(
+            () => client.Deltas<HealthLiveItem>("health").Select(d => JsonNode.Parse(d.Item.Json)).FirstOrDefault(d => d!["changed"]!.AsArray().Count > 0),
+            "a health delta");
+        delta["overall"].ShouldNotBeNull();
+        delta["removed"].ShouldNotBeNull();
     }
 
     [Fact]

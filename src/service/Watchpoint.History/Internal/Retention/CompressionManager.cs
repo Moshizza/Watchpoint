@@ -10,7 +10,8 @@ namespace Watchpoint.History.Internal.Retention;
 /// writers, because on a new database they would compete for the tables; it is short, as the store does not wait for a busy table.
 /// Only when it failed is it repeated with back-off, next to the writers.
 /// </summary>
-internal sealed class CompressionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, ILogger<CompressionManager> logger)
+internal sealed class CompressionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, ILogger<CompressionManager> logger,
+    HistoryPassLog? passes = null)
 {
     /// <summary>Runs one pass; a failure is logged.</summary>
     /// <returns><see langword="false"/> when the pass failed and <see cref="ApplyAsync"/> must repeat it.</returns>
@@ -19,6 +20,7 @@ internal sealed class CompressionManager(IHistoryStore store, HistorySettings se
         try
         {
             await store.ApplyCompressionAsync(ct).ConfigureAwait(false);
+            passes?.Succeeded(HistoryJobKind.Compression);
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -30,6 +32,7 @@ internal sealed class CompressionManager(IHistoryStore store, HistorySettings se
 #pragma warning restore CA1031
         {
             HistoryLog.RetentionFailed(logger, ex.GetType().Name);
+            passes?.Failed(HistoryJobKind.Compression, ex);
             return false;
         }
     }

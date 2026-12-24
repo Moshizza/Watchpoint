@@ -332,7 +332,7 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 
 The `drafts` topic (`DraftsTopic`, fed by a decorator of `IDraftRepository`) accepts `{}` (the caller's drafts and those awaiting
 its approval) or `{ "ids": [...] }` (at most 500); items are `{ id, name, owner, status, entryCount, errors, warnings, updatedAt,
-version }`; a draft that leaves the caller's view (discarded, collaborator removed) gets one last delta; other client kinds than
+version }`, sent as one MessagePack field with that JSON (`DraftLiveItem`, as `events` does); a draft that leaves the caller's view (discarded, collaborator removed) gets one last delta; other client kinds than
 desktop are refused (`api.client_kind.not_allowed`). Per-node sequence, no resume.
 
 Live topic `drafts` (registered through API `ILiveTopic`): filter `{ "ids": [...] }` (drafts the
@@ -597,7 +597,6 @@ in en, fr and ar (CFG-U-018).
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
-| 1330 | Warning | drafts live topic: could not send the change of draft {DraftId} |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.

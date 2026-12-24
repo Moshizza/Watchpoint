@@ -33,7 +33,7 @@ internal static class Mqtt
             {
               "host": "{{MosquittoContainer.Host}}",
               "port": {{broker.Port}},
-              "allowPlain": true,
+              "allowPlain": true, "tls": { "enabled": false },
               "protocolVersion": "5.0",
               "cleanSession": true,
               "mappings": [

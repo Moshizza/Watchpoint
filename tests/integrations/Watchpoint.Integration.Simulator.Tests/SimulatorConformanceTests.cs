@@ -84,6 +84,8 @@ public sealed class SimulatorVendorSimulator : IVendorSimulator
 
 public sealed class SimulatorConformanceTests : ConnectorConformanceTests<SimulatorConnector>, IAsyncDisposable
 {
+    protected override (string Device, string Property, object NewValue)? RefreshedChange => ("door-0002", "doorPosition.position", "open");
+
     private SimulatorVendorSimulator? _currentSim;
 
     protected override IVendorSimulator CreateSimulator()

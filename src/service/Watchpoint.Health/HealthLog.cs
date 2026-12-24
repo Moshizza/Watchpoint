@@ -38,6 +38,9 @@ internal static partial class HealthLog
     [LoggerMessage(EventId = 3710, Level = LogLevel.Information, Message = "Capacity recommendation: {Rule}")]
     public static partial void Recommended(ILogger logger, string rule);
 
+    [LoggerMessage(EventId = 3711, Level = LogLevel.Warning, Message = "{Count} health events were not published before this node stopped")]
+    public static partial void EventsNotPublished(ILogger logger, int count);
+
     [LoggerMessage(EventId = 3720, Level = LogLevel.Information, Message = "Diagnostic bundle {BundleId} created ({Bytes} bytes) by {User}")]
     public static partial void BundleCreated(ILogger logger, Guid bundleId, long bytes, Guid user);
 }

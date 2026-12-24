@@ -187,9 +187,9 @@ public sealed class MaintenanceUnitTests
         h.Sessions.RevokeWhereCalls.Count.ShouldBe(1);
         h.Sessions.RevokeWhereCalls[0].Reason.ShouldBe("maintenance");
         h.Sessions.RevokeWhereCalls[0].Count.ShouldBe(1);
-        h.Sessions.Get(operationSession).IsSuccess.ShouldBeFalse();
-        h.Sessions.Get(exemptSession).IsSuccess.ShouldBeTrue();
-        h.Sessions.Get(configSession).IsSuccess.ShouldBeTrue();
+        (await h.Sessions.GetAsync(operationSession, Ct)).IsSuccess.ShouldBeFalse();
+        (await h.Sessions.GetAsync(exemptSession, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Sessions.GetAsync(configSession, Ct)).IsSuccess.ShouldBeTrue();
 
         // Closing("maintenance") on the live hub, ahead of RevokeWhereAsync's own Closing("sessionRevoked").
         h.Live.MaintenanceStartedCalls.ShouldBe(1);

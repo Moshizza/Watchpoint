@@ -175,6 +175,10 @@ Allowed keywords: `enum`, `default`, `minimum`, `maximum`, `minLength`, `maxLeng
 `uri`, `email`), `items`, `maxItems`, `minItems`, `required`, `properties`.
 `entityRef` accepts `entity` (`device`, `server`, `location`, `user`, `userGroup`,
 `calendar`) and filters `deviceCategory`, `deviceType`, `capability`.
+A value is checked member by member inside an `object` that declares `properties`: unknown members are refused and
+errors carry the member's path. A `null` member counts as not given, and an empty object does not ask for its
+`required` members. An object without `properties` may hold anything. `x-wp-items` is for the form only and is not
+checked when saving.
 Secrets are **never** in parameter schemas; they are declared separately (§5.3).
 
 ## 5. Device / server type document (`schemas/device-type.schema.json`)
@@ -508,6 +512,7 @@ exist, on every package folder.
 | SCM-U-039 | `wptypes doc` output stable | snapshot test of generated Markdown for a small fixture library |
 | SCM-U-040 | `wptypes gen-ts` compiles | generated TypeScript of `types/` compiled with `tsc --noEmit --strict` (`npx -p typescript@6.0.3`) in the test; skipped where Node.js is absent (it is present in CI) |
 | SCM-U-041 | Manifest: `diagnosticActions` (T1.16e) | read with and without `parameters`; absent → none; bad or repeated id, unknown member, missing feature, invalid schema → refused with their path |
+| SCM-U-043, SCM-U-044 | Parameter values: members of a nested object checked with their paths; empty object, `null` member and free object accepted (T4.06d) | |
 | SCM-U-042 | Manifests of the shipped connectors declare the actions they run (T1.16e) | ping, SNMP, simulator (in their test projects): the declared ids are the connector's, each one runs or asks for a declared required argument |
 
 ## 11. Tasks
@@ -517,3 +522,4 @@ exist, on every package folder.
 | T0.06 | §3, §4, §5 (schemas + document parsing in `Watchpoint.Model.Documents`) | SCM-U-001…SCM-U-020 |
 | T0.07 | §6, §7 (cross-document validator), §8 (`wptypes`) | SCM-U-021…SCM-U-040 |
 | T1.16e | §5.3 `diagnosticActions` | SCM-U-041, SCM-U-042 |
+| T4.06d | §4.4 nested values | SCM-U-043, SCM-U-044 |

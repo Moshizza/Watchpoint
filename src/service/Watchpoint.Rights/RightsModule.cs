@@ -102,6 +102,7 @@ public static class RightsModule
         await services.GetRequiredService<RightsCopyService>().LoadAsync(cancellationToken).ConfigureAwait(false);
         _ = services.GetService<CommandPermissionGenerator>();
         Register(services);
+        services.GetRequiredService<RightsEvaluator>().WatchSchedules();
         ReportPublishers(services);
     }
 

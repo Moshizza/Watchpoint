@@ -208,6 +208,10 @@ internal sealed class CrashBeforeAckFactory(ILogConsumerFactory inner, Action cr
     public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) =>
         new Consumer(inner.CreateDurable(name, stream, kindFilter, options), crash);
 
+    public IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+        LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct) =>
+        inner.FollowAsync(stream, kindFilter, fromSequence, maxBatch, pollInterval, ct);
+
     private sealed class Consumer(ILogConsumer inner, Action crash) : ILogConsumer
     {
         public async IAsyncEnumerable<LogRecordBatch> ReadBatchesAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@tanstack/react-query": "5.107.1",
-    "@tanstack/react-table": "8.21.3",
     "@tanstack/react-virtual": "3.14.26",
     "@watchpoint/api-client": "workspace:*",
     "@watchpoint/i18n": "workspace:*",
@@ -32,7 +31,7 @@
     "@types/react-dom": "19.3.0",
     "@watchpoint/testing": "workspace:*",
     "axe-core": "4.14.0",
-    "vite": "8.3.6",
+    "vite": "8.3.7",
     "vitest": "5.1.0"
   }
 }

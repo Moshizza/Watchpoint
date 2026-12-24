@@ -41,6 +41,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private readonly ClientBindingOptions _binding;
     private readonly AuthenticationOptions _options;
     private readonly ILogger<AuthenticationService>? _logger;
+    private readonly SignInFailureCounter? _signInFailures;
     private readonly DirectorySignIn? _directory;
 
     // Tokens of partial sign-ins (password change, MFA, MFA enrolment) and step-up proofs (spec IDN §6.1 step 7, §10).
@@ -63,8 +64,10 @@ internal sealed class AuthenticationService : IAuthenticationService
         ILogger<AuthenticationService>? logger = null,
         IPermissionSummaryProvider? permissions = null,
         ClientBindingOptions? binding = null,
-        DirectorySignIn? directory = null)
+        DirectorySignIn? directory = null,
+        SignInFailureCounter? signInFailures = null)
     {
+        _signInFailures = signInFailures;
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _userDirectory = userDirectory ?? throw new ArgumentNullException(nameof(userDirectory));
         _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
@@ -503,7 +506,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         ArgumentNullException.ThrowIfNull(request);
         var now = _clock.GetUtcNow();
         var factors = new[] { request.Password is not null, request.Totp is not null, request.Assertion is not null }.Count(f => f);
-        if (factors != 1 || !_sessionRegistry.Get(session).TryGetValue(out var current, out _) ||
+        if (factors != 1 || !(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) ||
             current.RevokedAt is not null || _sessionRegistry.IsRevoked(session) || current.ExpiresAt <= now ||
             !_userDirectory.Get(current.UserId).TryGetValue(out var user, out _) || !user.Enabled)
         {
@@ -557,14 +560,14 @@ internal sealed class AuthenticationService : IAuthenticationService
         return new StepUpProof(token, now + StepUpLifetime);
     }
 
-    public Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)
+    public async Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)
     {
-        if (!_sessionRegistry.Get(session).TryGetValue(out var current, out _) || current.RevokedAt is not null || _sessionRegistry.IsRevoked(session))
+        if (!(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) || current.RevokedAt is not null || _sessionRegistry.IsRevoked(session))
         {
-            return Task.FromResult<Result<WebAuthnCeremony>>(IdentityErrors.StepUpInvalid());
+            return IdentityErrors.StepUpInvalid();
         }
 
-        return _mfa.BeginAssertionAsync(current.UserId, ct);
+        return await _mfa.BeginAssertionAsync(current.UserId, ct).ConfigureAwait(false);
     }
 
     public Result ValidateStepUp(string stepUpToken, SessionId session)
@@ -880,6 +883,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
     private void LogSignInFailed(string? login, ClientContext client, string code)
     {
+        _signInFailures?.Add();
         if (_logger is not null)
         {
             IdentityLog.SignInFailed(_logger, login ?? string.Empty, client.RemoteIp?.ToString() ?? "", code);

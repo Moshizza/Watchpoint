@@ -147,6 +147,8 @@ export interface AuditFilter {
   minSeverity?: AuditSeverity;
   correlationId?: string;
   text?: string;
+  /** By time; the server's default is newest first. */
+  sort?: 'asc' | 'desc';
 }
 
 /** The query string of an audit filter (repeated `actor` and `action`). */
@@ -158,7 +160,7 @@ export function auditQuery(filter: AuditFilter): URLSearchParams {
   for (const action of filter.action ?? []) {
     params.append('action', action);
   }
-  for (const key of ['objectType', 'objectId', 'outcome', 'minSeverity', 'correlationId', 'text'] as const) {
+  for (const key of ['objectType', 'objectId', 'outcome', 'minSeverity', 'correlationId', 'text', 'sort'] as const) {
     const value = filter[key];
     if (value !== undefined && value !== '') {
       params.set(key, value);
