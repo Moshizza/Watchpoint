@@ -21,6 +21,9 @@ internal sealed class HealthTopic(HealthLiveState state, HealthService service) 
 
     public int? MaxPerConnection => 1;
 
+    // In an outage of the database this is the screen that explains it (IDN §6.2).
+    public bool OperationRead => true;
+
     public IReadOnlyList<Type> ItemTypes => [typeof(HealthLiveItem)];
 
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>

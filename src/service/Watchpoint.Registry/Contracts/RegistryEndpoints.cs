@@ -36,28 +36,28 @@ public static class RegistryEndpoints
         var api = endpoints.MapGroup("/api/v1");
 
         var site = api.MapGroup(string.Empty).WithTags("Site").RequirePermission(ViewPermission);
-        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).WithName("Site_GetSite");
+        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).OperationRead().WithName("Site_GetSite");
 
         var locations = api.MapGroup("/locations").WithTags("Locations").RequireAuthentication();
-        locations.MapGet("/", ListLocationsAsync).WithName("Locations_ListLocations")
+        locations.MapGet("/", ListLocationsAsync).OperationRead().WithName("Locations_ListLocations")
             .WithSummary("The visible tree (view=configuration: the whole tree), flat, ordered by path");
-        locations.MapGet("/{id:guid}", GetLocationAsync).WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
+        locations.MapGet("/{id:guid}", GetLocationAsync).OperationRead().WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
 
         var tags = api.MapGroup(string.Empty).WithTags("Tags").RequireAuthentication();
-        tags.MapGet("/tags", ListTagsAsync).WithName("Tags_ListTags");
-        tags.MapGet("/tag-families", ListTagFamiliesAsync).WithName("Tags_ListTagFamilies");
+        tags.MapGet("/tags", ListTagsAsync).OperationRead().WithName("Tags_ListTags");
+        tags.MapGet("/tag-families", ListTagFamiliesAsync).OperationRead().WithName("Tags_ListTagFamilies");
 
         var servers = api.MapGroup("/servers").WithTags("Servers").RequireAuthentication();
-        servers.MapGet("/", ListServersAsync).WithPaging().WithName("Servers_ListServers");
-        servers.MapGet("/{id:guid}", GetServerAsync).WithName("Servers_GetServer");
+        servers.MapGet("/", ListServersAsync).WithPaging().OperationRead().WithName("Servers_ListServers");
+        servers.MapGet("/{id:guid}", GetServerAsync).OperationRead().WithName("Servers_GetServer");
 
         var devices = api.MapGroup("/devices").WithTags("Devices");
         var read = devices.MapGroup(string.Empty).RequirePermission(ViewPermission);
-        read.MapGet("/", ListDevicesAsync).WithPaging().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
-        read.MapGet("/{id:guid}", GetDeviceAsync).WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
+        read.MapGet("/", ListDevicesAsync).WithPaging().OperationRead().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
+        read.MapGet("/{id:guid}", GetDeviceAsync).OperationRead().WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
         var related = devices.MapGroup(string.Empty).RequireAuthentication();
-        related.MapGet("/{id:guid}/children", ListChildrenAsync).WithName("Devices_ListChildren");
-        related.MapGet("/{id:guid}/links", ListLinksAsync).WithName("Devices_ListLinks");
+        related.MapGet("/{id:guid}/children", ListChildrenAsync).OperationRead().WithName("Devices_ListChildren");
+        related.MapGet("/{id:guid}/links", ListLinksAsync).OperationRead().WithName("Devices_ListLinks");
         devices.MapPatch("/{id:guid}", PatchDeviceAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Versioned()
             .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes (If-Match)");
 
@@ -150,7 +150,7 @@ public static class RegistryEndpoints
     }
 
     private static async Task<IResult> PatchDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry, [FromServices] IRegistryWriter writer,
-        [FromServices] IRegistryQuickEditRouter? router = null)
+        [FromServices] IRegistryQuickEditRouter? router = null, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -186,7 +186,13 @@ public static class RegistryEndpoints
             }
         }
 
-        var applied = await writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.PatchDevice(deviceId, patch, http.ExpectedVersion())]),
+        var batch = new RegistryChangeBatch([new RegistryChange.PatchDevice(deviceId, patch, http.ExpectedVersion())]);
+        if (authorizer?.MayApply(user.UserId, batch) == false)
+        {
+            return HttpResults.Problem(ForbiddenThere);
+        }
+
+        var applied = await writer.ApplyAsync(batch,
             new ChangeContext(user.UserId, "api", null, null), http.RequestAborted).ConfigureAwait(false);
         if (!applied.IsSuccess)
         {
@@ -196,7 +202,7 @@ public static class RegistryEndpoints
         return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
     }
 
-    private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer)
+    private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -208,6 +214,11 @@ public static class RegistryEndpoints
         if (!batch.TryGetValue(out var changes, out var error))
         {
             return HttpResults.Problem(error);
+        }
+
+        if (authorizer?.MayApply(http.CurrentUser().UserId, changes) == false)
+        {
+            return HttpResults.Problem(ForbiddenThere);
         }
 
         var comment = body.RootElement.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
@@ -412,15 +423,35 @@ public static class RegistryEndpoints
         return HttpResults.From(imported);
     }
 
-    private static async Task<IResult> IgnoreAsync(Guid id, IgnoreBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler)
+    private static async Task<IResult> IgnoreAsync(Guid id, IgnoreBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler, [FromServices] IRegistryReader registry,
+        [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         if (body.NativeIds is not { Count: > 0 } ids)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/nativeIds", CommonErrorCodes.ValueRequired)]));
         }
 
+        if (authorizer is not null)
+        {
+            // A discovered device has no place yet: it is where its server is.
+            var connection = ConnectionId.From(id);
+            var servers = registry.QueryServers(new ServerQuery(ConnectionId: connection), new Kernel.Paging.PageRequest(1000)).Items
+                .ToDictionary(s => s.NativeId, s => s.LocationId, StringComparer.Ordinal);
+            var asked = ids.ToHashSet(StringComparer.Ordinal);
+            foreach (var item in (await reconciler.GetDiscoveredAsync(connection, null, http.RequestAborted).ConfigureAwait(false)).Where(i => asked.Contains(i.NativeId)))
+            {
+                if (!authorizer.MayWriteAt(http.CurrentUser().UserId, servers.TryGetValue(item.ServerNativeId, out var at) ? at : null))
+                {
+                    return HttpResults.Problem(ForbiddenThere);
+                }
+            }
+        }
+
         return HttpResults.From(await reconciler.SetIgnoredAsync(ConnectionId.From(id), ids, body.Ignored ?? true, http.RequestAborted).ConfigureAwait(false));
     }
+
+    /// <summary>The same answer for an object elsewhere and for one that does not exist.</summary>
+    private static Error ForbiddenThere => CommonErrors.Forbidden(PermissionCode.FromTrusted(EditPermission));
 
     private static Error? Merge(Result<DeviceQuery> a, Result<PagingParameters> b)
     {

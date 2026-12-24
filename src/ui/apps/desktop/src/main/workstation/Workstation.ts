@@ -16,6 +16,20 @@ export interface WorkstationStatus {
 
 export type EnrolError = 'invalidCode' | 'unavailable' | 'unreachable' | 'rejected' | 'invalidCertificate';
 
+/**
+ * The computer's name as the node accepts it (IDN §12): at most 100 characters, without control, formatting (text
+ * direction, zero width) and separator characters. Undefined when nothing is left: the sign-in goes without a name.
+ */
+export function unverifiedWorkstationName(computer: string): string | undefined {
+  const clean = computer
+    .normalize('NFC')
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, '')
+    .slice(0, 100)
+    .replace(/\p{Cs}$/u, '')
+    .trim();
+  return clean === '' ? undefined : clean;
+}
+
 /** One enrolment, decrypted (the key only lives in memory while used). */
 export interface WorkstationEntry {
   workstationId: string;

@@ -10,7 +10,7 @@ namespace Watchpoint.Configuration.Internal.ImportExport;
 /// name-matched types the selection refers to (tags, tag families, calendars…), so another site can map them by key. Objects the
 /// user may not view are left out; secrets are never exported.
 /// </summary>
-internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, TimeProvider time)
+internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, TimeProvider time, IConfigAudit? audit = null)
 {
     public const string LocationType = "registry.location";
     public const string SiteType = "registry.site";
@@ -69,6 +69,12 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
                 var document = live[reference].Document;
                 objects.Add(new BundleObject(reference.Type, reference.Id, document.Version, JsonPointers.StripSecrets(document.Content)));
             }
+        }
+
+        // Before the data leaves: without its trace there is no export.
+        if (audit is not null)
+        {
+            await audit.ExportedAsync(actor, "bundle", [.. objects.Select(o => new ConfigObjectRef(o.Type, o.Id))], CancellationToken.None).ConfigureAwait(false);
         }
 
         return new ConfigBundle(time.GetUtcNow(), Site(live), objects);

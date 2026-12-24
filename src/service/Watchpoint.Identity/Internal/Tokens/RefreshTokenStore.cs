@@ -138,7 +138,9 @@ internal sealed class RefreshTokenStore : IDisposable
             return sessionError;
         }
 
-        if (session.RevokedAt is not null || _sessionRegistry.IsRevoked(session.Id))
+        // Also in the table: another node may have revoked it a moment ago, and a refresh would continue the session.
+        if (session.RevokedAt is not null || _sessionRegistry.IsRevoked(session.Id) ||
+            await db.Sessions.AnyAsync(s => s.Id == tokenEntity.SessionId && s.RevokedAt != null, ct).ConfigureAwait(false))
         {
             return IdentityErrors.TokenRevoked();
         }

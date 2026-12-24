@@ -133,10 +133,11 @@ public interface IConfigAudit
     /// <summary>Records a publish.</summary>
     /// <param name="version">The version.</param>
     /// <param name="approval">Who asked for it and who approved it, when it was approved or scheduled before.</param>
+    /// <param name="rollback">What it undid, when a rollback draft was published: recorded on its own too.</param>
     /// <param name="entries">What was applied.</param>
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
-    ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, IReadOnlyList<AppliedEntry> entries, CancellationToken ct);
+    ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, DraftRollback? rollback, IReadOnlyList<AppliedEntry> entries, CancellationToken ct);
 
     /// <summary>Records a step of the approval.</summary>
     /// <param name="auditStep">What happened.</param>
@@ -146,6 +147,31 @@ public interface IConfigAudit
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
     ValueTask ApprovalAsync(ConfigAuditStep auditStep, Draft draft, UserId actor, string? reason, CancellationToken ct);
+
+    /// <summary>Records that somebody broke the lock of another user.</summary>
+    /// <param name="broken">The lock.</param>
+    /// <param name="actor">Who broke it.</param>
+    /// <param name="reason">Why.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask LockBrokenAsync(SoftLock broken, UserId actor, string reason, CancellationToken ct);
+
+    /// <summary>Records an import into a draft.</summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="actor">Who imported.</param>
+    /// <param name="format"><c>bundle</c>, <c>csv</c> or <c>xlsx</c>.</param>
+    /// <param name="objects">The objects the draft creates or changes.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
+
+    /// <summary>Records an export.</summary>
+    /// <param name="actor">Who exported.</param>
+    /// <param name="format"><c>bundle</c>, <c>csv</c> or <c>xlsx</c>.</param>
+    /// <param name="objects">The objects in the file.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
 }
 
 /// <summary>Announces a publish: <c>config.published</c> on <c>WP_CFG</c> (the pipeline's writer in the host).</summary>

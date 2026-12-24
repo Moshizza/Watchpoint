@@ -31,7 +31,7 @@ internal static class AuthEndpoints
         auth.MapPost("/sign-out", SignOutAsync).RequireAuthentication().WithName("Auth_SignOut").WithSummary("Revoke the current session");
         auth.MapPost("/change-password", ChangePasswordAsync).AllowAnonymous().WithName("Auth_ChangePassword")
             .WithSummary("Change the password (access token with current password, or changeToken)");
-        auth.MapGet("/me", MeAsync).RequireAuthentication().WithName("Auth_GetMe").WithSummary("Current user, session and permissions");
+        auth.MapGet("/me", MeAsync).RequireAuthentication().OperationRead().WithName("Auth_GetMe").WithSummary("Current user, session and permissions");
         auth.MapPost("/mfa/verify", VerifyMfaAsync).AllowAnonymous().WithName("Auth_VerifyMfa").WithSummary("Complete a sign-in with a second factor");
         auth.MapPost("/mfa/enrol/totp", BeginEnrolmentAsync).AllowAnonymous().WithName("Auth_BeginTotpEnrolment").WithSummary("Start the TOTP enrolment of a sign-in");
         auth.MapPost("/mfa/enrol/totp/confirm", CompleteEnrolmentAsync).AllowAnonymous().WithName("Auth_ConfirmTotpEnrolment")
@@ -50,7 +50,8 @@ internal static class AuthEndpoints
         ExternalSignInEndpoints.Map(endpoints);
     }
 
-    internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
+    internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,
+        string? WorkstationName = null);
 
     internal sealed record RefreshBody(string? RefreshToken, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
 
@@ -67,7 +68,7 @@ internal static class AuthEndpoints
         var fields = new List<FieldError>();
         Required(body.Login, "/login", fields);
         Required(body.Password, "/password", fields);
-        var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields);
+        var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields, body.WorkstationName);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
@@ -125,8 +126,13 @@ internal static class AuthEndpoints
     {
         var claims = ((Auth.CurrentUser)http.CurrentUser()).Claims!;
         var me = await current.GetAsync(claims, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(me, m => ApiResults.Ok(new MeDto(UserDto.Of(m.User), SessionDto.Of(m.Session), m.Permissions,
-            new MfaDto(m.Mfa.TotpEnrolled, m.Mfa.WebAuthnCredentials.Count, m.Mfa.RecoveryCodesRemaining))));
+        if (!me.TryGetValue(out var m, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        return ApiResults.Ok(new MeDto(UserDto.Of(m.User), (await SessionDto.OfAsync([m.Session], http).ConfigureAwait(false))[0], m.Permissions,
+            new MfaDto(m.Mfa.TotpEnrolled, m.Mfa.WebAuthnCredentials.Count, m.Mfa.RecoveryCodesRemaining)));
     }
 
     private static async Task<IResult> VerifyMfaAsync(MfaVerifyBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -205,7 +211,9 @@ internal static class AuthEndpoints
         var current = http.CurrentUser();
         var forUser = all is true ? (UserId?)null : user is { } id ? UserId.From(id) : current.UserId;
         var list = await sessions.ListAsync(current.UserId, forUser, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(list, l => ApiResults.Page(l.Select(SessionDto.Of).ToList(), null));
+        return list.TryGetValue(out var found, out var error)
+            ? ApiResults.Page(await SessionDto.OfAsync([.. found], http).ConfigureAwait(false), null)
+            : HttpResults.Problem(error);
     }
 
     private static async Task<IResult> RevokeSessionAsync(Guid id, string? reason, HttpContext http, [FromServices] ISessionManagement sessions)
@@ -236,7 +244,8 @@ internal static class AuthEndpoints
         }
     }
 
-    internal static ClientContext? Client(HttpContext http, string? kind, string? instanceId, string? workstationId, string? side, List<FieldError> fields)
+    internal static ClientContext? Client(HttpContext http, string? kind, string? instanceId, string? workstationId, string? side, List<FieldError> fields,
+        string? workstationName = null)
     {
         if (!Enum.TryParse<ClientKind>(kind, ignoreCase: true, out var clientKind) || !Enum.IsDefined(clientKind) || int.TryParse(kind, out _))
         {
@@ -257,8 +266,14 @@ internal static class AuthEndpoints
             return null;
         }
 
+        if (WorkstationNames.Check(workstationName, "/workstationName", out var name) is { } refused)
+        {
+            fields.Add(refused);
+            return null;
+        }
+
         return new ClientContext(clientKind, instanceId, workstationId, http.Connection.RemoteIpAddress,
-            http.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, Side: sessionSide);
+            http.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, Side: sessionSide, WorkstationName: name);
     }
 
     /// <summary>A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node).</summary>
@@ -285,10 +300,22 @@ internal static class AuthEndpoints
     }
 
     internal sealed record SessionDto(Guid Id, Guid UserId, string ClientKind, string ClientInstanceId, string? WorkstationId, string? RemoteIp,
-        DateTimeOffset CreatedAt, DateTimeOffset LastActivityAt, DateTimeOffset ExpiresAt, string Side)
+        DateTimeOffset CreatedAt, DateTimeOffset LastActivityAt, DateTimeOffset ExpiresAt, string Side, string? WorkstationName, bool WorkstationVerified)
     {
-        public static SessionDto Of(Session s) => new(s.Id.Value, s.UserId.Value, s.ClientKind.ToString().ToLowerInvariant(), s.ClientInstanceId,
-            s.WorkstationId, s.RemoteIp, s.CreatedAt, s.LastActivityAt, s.ExpiresAt, s.Side.ToString().ToLowerInvariant());
+        /// <summary>The sessions, with the name of each workstation: the enrolled one of a verified workstation, else what the client called it.</summary>
+        public static async Task<IReadOnlyList<SessionDto>> OfAsync(IReadOnlyCollection<Session> sessions, HttpContext http)
+        {
+            var enrolled = sessions.Select(EnrolledId).OfType<Guid>().Distinct().ToList();
+            var names = enrolled.Count == 0 ? new Dictionary<Guid, string>()
+                : await http.RequestServices.GetRequiredService<IWorkstationService>().NamesAsync(enrolled, http.RequestAborted).ConfigureAwait(false);
+            return [.. sessions.Select(s => Of(s, EnrolledId(s) is { } id ? names.GetValueOrDefault(id) : s.WorkstationName))];
+        }
+
+        private static Guid? EnrolledId(Session s) => s.WorkstationVerified && Guid.TryParse(s.WorkstationId, out var id) ? id : null;
+
+        private static SessionDto Of(Session s, string? workstationName) => new(s.Id.Value, s.UserId.Value, s.ClientKind.ToString().ToLowerInvariant(), s.ClientInstanceId,
+            s.WorkstationId, s.RemoteIp, s.CreatedAt, s.LastActivityAt, s.ExpiresAt, s.Side.ToString().ToLowerInvariant(),
+            workstationName, s.WorkstationVerified);
     }
 
     internal sealed record MfaDto(bool TotpEnrolled, int WebAuthnCredentials, int RecoveryCodesRemaining);

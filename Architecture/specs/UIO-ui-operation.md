@@ -149,7 +149,7 @@ breadcrumb (clickable), server, flags (maintenance, disabled, orphaned, server u
 | Attributes | Read-only attributes and custom fields (formatted) |
 | Commands (M2) | Command buttons (§10) |
 | Events (M2) | Event journal filtered on this device |
-| Alarms (M2) | Active and recent alarms of this device |
+| Alarms (M2) | Open alarms of this device; below, those closed in the last 30 days (`GET /history/alarms`, HIS §7.1), paged. One that closes while the page is open appears there: the history is read again until it has it (as §8). *Open* shows the details: the server forgets a closed alarm after 24 hours, then they come from the history, without procedure, with the name of the rule as title |
 
 The context panel shows `DeviceSummaryCard` of the selection anywhere in the app (explorer,
 alarms, synoptics later).
@@ -255,7 +255,7 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 - **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
   `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
   `notified`), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
-  text, never the id) and the workstation's name when the entry has one; personal-data fields of the raised payload are masked without
+  text, never the id) and the workstation's name when the entry has one, with "(not verified)" unless its certificate proved it; personal-data fields of the raised payload are masked without
   `operate.personalData.view`.
 - **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent
   new band (`platform.playSound(band, false)`; none for info). The critical loop (`playSound("critical", true)`) runs

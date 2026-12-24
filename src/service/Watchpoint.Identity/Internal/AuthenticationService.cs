@@ -562,7 +562,8 @@ internal sealed class AuthenticationService : IAuthenticationService
 
     public async Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)
     {
-        if (!(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) || current.RevokedAt is not null || _sessionRegistry.IsRevoked(session))
+        if (!(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) || current.RevokedAt is not null ||
+            _sessionRegistry.IsRevoked(session) || current.ExpiresAt <= _clock.GetUtcNow())
         {
             return IdentityErrors.StepUpInvalid();
         }
@@ -962,7 +963,8 @@ internal sealed class AuthenticationService : IAuthenticationService
             null,
             null,
             IsWorkstationVerified(client),
-            client.EffectiveSide);
+            client.EffectiveSide,
+            IsWorkstationVerified(client) ? null : client.WorkstationName);
 
         await _sessionRegistry.RegisterNewSessionAsync(session, ct).ConfigureAwait(false);
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(session, user);

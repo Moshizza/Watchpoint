@@ -202,4 +202,58 @@ public sealed class HistoryPrivacyTests : IDisposable
         row.TitleArgsJson.ShouldNotContain("Ann Example");
         row.PersonalJson.ShouldNotBeNull().ShouldContain("Ann Example");
     }
+
+    [Fact]
+    public async Task HIS_U_066_An_erase_goes_on_after_a_passing_failure_and_its_key_is_gone_with_it()
+    {
+        var privacy = new HistoryPrivacy(
+            _h.Store, new PersonalFields(_h.Catalog), _purger, new HistorySettings { PrivacyRestMax = TimeSpan.Zero, RetryDelayMin = TimeSpan.Zero }, _h.Time,
+            _loggers.CreateLogger<HistoryPrivacy>());
+        HistoryPurgeDay[] days = [new("alarm_timeline", new(2026, 3, 1)), new("events", new(2026, 3, 1)), new("events", new(2026, 3, 9)), new("events", new(2026, 4, 1))];
+        Store.PersonDays.AddRange(days);
+        var failures = 2;
+        Store.Erasing = day =>
+        {
+            if (day == days[2] && failures-- > 0)
+            {
+                throw new PassingDbException();
+            }
+        };
+        List<(long Rows, int Percent)> progress = [];
+
+        var erased = await privacy.EraseSubjectAsync("h-1", (e, percent) => progress.Add((e.Rows.Values.Sum(), percent)), Ct);
+
+        erased.Days.ShouldBe(4);
+        erased.Rows.ShouldBe(new Dictionary<string, long> { ["alarm_timeline"] = 2, ["events"] = 6 }, ignoreOrder: true);
+        progress[^1].ShouldBe((8, 100));
+        Store.Erased.Select(e => e.Day).ShouldBe(days);
+
+        // One pseudonym for a month, over the tables and the failure; another one for the next month and for the next erase.
+        Store.Erased.Take(3).Select(e => e.Pseudonym).Distinct().ShouldHaveSingleItem();
+        Store.Erased[3].Pseudonym.ShouldNotBe(Store.Erased[0].Pseudonym);
+        Store.PersonDays.Add(days[0]);
+        await privacy.EraseSubjectAsync("h-1", (_, _) => { }, Ct);
+        Store.Erased[4].Pseudonym.ShouldNotBe(Store.Erased[0].Pseudonym);
+        _vault.Names.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HIS_U_067_An_erase_that_keeps_failing_ends_and_a_pass_of_the_purge_cleans_its_notes_at_the_end()
+    {
+        var privacy = new HistoryPrivacy(
+            _h.Store, new PersonalFields(_h.Catalog), _purger, new HistorySettings { RetryDelayMin = TimeSpan.Zero }, _h.Time, _loggers.CreateLogger<HistoryPrivacy>());
+        Store.PersonDays.Add(new("events", new(2026, 3, 1)));
+        var attempts = 0;
+        Store.Erasing = _ =>
+        {
+            attempts++;
+            throw new PassingDbException();
+        };
+
+        await Should.ThrowAsync<PassingDbException>(() => privacy.EraseSubjectAsync("h-1", (_, _) => { }, Ct));
+        attempts.ShouldBe(5);
+
+        (await _purger.TickAsync(Ct)).ShouldBeTrue();
+        Store.DroppedForgotten.ShouldBe(1);
+    }
 }

@@ -362,14 +362,37 @@ internal sealed class FakeSink : IConfigPublishedSink
 
 internal sealed class FakeAudit : IConfigAudit
 {
-    public List<(ConfigVersion Version, ApprovalInfo? Approval, IReadOnlyList<AppliedEntry> Entries)> Records { get; } = [];
+    public List<(ConfigVersion Version, ApprovalInfo? Approval, DraftRollback? Rollback, IReadOnlyList<AppliedEntry> Entries)> Records { get; } = [];
 
     public List<(ConfigAuditStep Step, UserId Actor, string? Reason, ApprovalInfo? Approval)> Steps { get; } = [];
 
-    public ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, IReadOnlyList<AppliedEntry> entries, CancellationToken ct)
+    public ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, DraftRollback? rollback, IReadOnlyList<AppliedEntry> entries, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        Records.Add((version, approval, entries));
+        Records.Add((version, approval, rollback, entries));
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Broken locks, imports and exports: what, by whom, detail, objects.</summary>
+    public List<(string What, UserId Actor, string Detail, IReadOnlyList<ConfigObjectRef> Objects)> Others { get; } = [];
+
+    /// <summary>The audit cannot be written.</summary>
+    public bool Fail { get; set; }
+
+    public ValueTask LockBrokenAsync(SoftLock broken, UserId actor, string reason, CancellationToken ct) => Other("lockBroken", actor, reason + " " + broken.User.Value, [broken.Ref]);
+
+    public ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => Other("imported", actor, format, objects);
+
+    public ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => Other("exported", actor, format, objects);
+
+    private ValueTask Other(string what, UserId actor, string detail, IReadOnlyList<ConfigObjectRef> objects)
+    {
+        if (Fail)
+        {
+            throw new InvalidOperationException("no audit");
+        }
+
+        Others.Add((what, actor, detail, objects));
         return ValueTask.CompletedTask;
     }
 
