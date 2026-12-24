@@ -12,6 +12,8 @@ export interface OperationExtension {
   routes?: RouteObject[];
   /** Content of the bottom panel (the alarm console from part 2). */
   bottomPanel?: ReactNode;
+  /** Entries of the navigator's *Journals* section (UIO §5.1). */
+  journals?: JournalLink[];
   /** Extra tabs of the device page (`Commands`, `Events`, `Alarms`). */
   deviceTabs?: DeviceTabExtension[];
   /**
@@ -28,6 +30,8 @@ export interface OperationExtension {
   banner?: ReactNode;
   /** A second side of the shell with its own tab set and navigator (the configuration side, UIF §4). */
   side?: ShellSideExtension;
+  /** Title of a tab showing one of `routes` (translated), or undefined when the path is not one of them. */
+  tabTitle?(path: string, t: (key: string, args?: Record<string, unknown>) => string): string | undefined;
 }
 
 /**
@@ -47,6 +51,16 @@ export interface ShellSideExtension {
   footer?: ReactNode;
   /** Title of a tab showing `path` (translated), or undefined for the path itself. */
   tabTitle?(path: string, t: (key: string, args?: Record<string, unknown>) => string): string | undefined;
+}
+
+export interface JournalLink {
+  id: string;
+  /** Translation key of the entry (namespace `app`). */
+  labelKey: string;
+  /** Route the entry opens. */
+  path: string;
+  /** Whether the entry is shown to a caller holding these permission codes. */
+  permitted(codes: readonly string[]): boolean;
 }
 
 export interface DeviceTabExtension {

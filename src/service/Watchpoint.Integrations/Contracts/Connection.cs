@@ -89,11 +89,12 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
 /// <param name="CommandsSucceeded">Commands that succeeded.</param>
 /// <param name="CommandsFailed">Commands that failed or were not supported.</param>
 /// <param name="CommandLatencyP95Ms">The 95th percentile of the last 100 command durations, in milliseconds.</param>
+/// <param name="SourceTimesBack">Property values whose source time was before that of the value reported before them (IRT §8.2).</param>
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
-    long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms)
+    long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack)
 {
     /// <summary>All counters at zero.</summary>
-    public static ConnectionCounters Zero { get; } = new(0, 0, 0, 0, 0, 0);
+    public static ConnectionCounters Zero { get; } = new(0, 0, 0, 0, 0, 0, 0);
 }
 
 /// <summary>A state change of a connection.</summary>

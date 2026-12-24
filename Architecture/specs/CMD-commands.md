@@ -276,6 +276,8 @@ infrastructure: `ISnapshotParticipant`), and recovered through the PIP recovery 
 T2.01 provides the participant's two operations (`PendingCommandSnapshot.Collect`/`Restore`, one item per command
 with the full `Command` as JSON; restoring also restores the idempotency keys); STA's snapshotter (T1.12) wires it,
 and the subscriber reports its recovery checkpoint from then on (until then no replay is requested).
+On a running node that gains a partition, the stored commands replace the ones it held of it (STA §8.3),
+unless they end before the records the log still has and the ones held here are further.
 
 ## 7. Dispatch (T2.02)
 
@@ -379,6 +381,21 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
   - `ICommandService.GetGroup(id)` (counters and one child per target) and `RetryFailedAsync(id, issuer, reason?, stepUp?)`:
     the retry takes the children that failed, timed out or expired, and is validated again as a new group (a fresh step-up
     proof when needed; the original reason by default); no such child → `commands.group.nothing_to_retry`.
+  - **Client key** (T2.03b, #450): `commandGroup.requested` also carries `clientKey` (the `ClientCommandId`) and `content`, a hash of
+    the target as given (a selector, not the devices it selects), command, arguments, reason, priority, not-before and timeout; never
+    the step-up proof. `WP_SYS` decides for the whole cluster, so the same request gives the same group after a restart and on another node:
+    - Before a request with a key counts as new, the node reads the `commandGroup.requested` records (PIP §5.4 follower) up to the end the
+      stream has at that moment. If the log does not answer, the request fails with `pipeline.log.unavailable`: never a second group.
+    - Same identity, key and content within `Commands:IdempotencyWindow` → the existing group (id, number of targets), nothing is
+      written. Another content, or a key that a single command holds → `commands.group.key_reused`.
+    - The node that took the request repeats its answer. Any other node, and this one after a restart, checks rights, reason and step-up again
+      (a fresh proof when needed); it refuses when the issuer may command none of the targets any more.
+    - Two nodes at the same moment: both write, then read up to the end; the first record counts, the other node requests no child
+      and returns that group.
+    - Once a group is recorded its children are requested even when the client goes away. When the log stops answering right after the
+      record, the repeat on this node goes on with the group. When the node dies before the last child is requested, the missing
+      children are **not** requested by a repeat: it returns the group, and the user sees which devices got no command.
+    - A request without a key reads nothing and is always new.
   - Groups are kept in memory until 24 h after completion; they are not rebuilt after a restart (the children are, through
     the pending store).
 
@@ -393,7 +410,7 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
 | `POST /api/v1/commands/{id}/approve` | `commands.approve` + scope, approver ≠ requester | |
 | `POST /api/v1/commands/{id}/reject` | same | `{ reason }` |
 | `GET /api/v1/devices/{id}/commands` | authenticated | `AvailableCommand[]` for the caller |
-| `GET /api/v1/command-groups/{id}`, `POST /api/v1/command-groups/{id}/retry` | issuer | Group with counters and children summary |
+| `GET /api/v1/command-groups/{id}`, `POST /api/v1/command-groups/{id}/retry` | issuer; reading also `commands.viewAll` | Group with counters and children summary |
 
 As built (T2.04), all endpoints require authentication; the rest is decided per request:
 
@@ -412,6 +429,11 @@ As built (T2.04), all endpoints require authentication; the rest is decided per 
 - **Groups.** `GET /command-groups/{id}` for the issuer or a holder of `commands.viewAll`; `retry` for the issuer only
   (a fresh step-up proof when the group needs one — proofs are single-use); `202` with the new group. Others get
   `commands.command.not_found`.
+- **What a group counts** (T2.03d). The issuer reads the whole group. Anyone else reads the part on the devices
+  `commands.viewAll` covers, as for the children in the command list: `children`, every counter (`total` is the number of
+  these targets) and `completedAt` (set when all of these children are terminal, to when the last one became so; on every
+  device covered, the group's own). A group without any covered device answers `commands.command.not_found` and is not on
+  the topic. The topic sends a group again only when this part changed, and a change of rights resyncs it.
 - **Available commands** (`GET /devices/{id}/commands`): `[{ command, parameters, effectiveRisk, requiresReason,
   requiresStepUp, requiresApproval, batchable, byArgument }]`, empty for an unknown device or a caller who may run nothing.
   `byArgument` (T1.25i) is `[{ argument, value, effectiveRisk, requiresReason, requiresStepUp, requiresApproval }]`: what
@@ -423,7 +445,7 @@ Live topics (per-node sequence, no resume: a reconnecting client gets a new snap
 |---|---|---|
 | `commands` | exactly one of `{ "mine": true }` \| `{ "deviceIds": [...] }` (≤ 500) \| `{ "all": true }` (permission `commands.viewAll`, else `common.forbidden`) | `CommandLiveItem` on every transition, request included (not coalesced). Snapshot: the newest 1,000 matching commands readable now. A subscriber sees its own commands and, with `commands.viewAll`, others' within its scope |
 | `approvals` | `{}` | `CommandLiveItem` of the commands awaiting approval the user may approve (not their own); once more when one leaves `awaitingApproval`, so the client drops it |
-| `commandGroups` | `{ "ids": [...] }` (≤ 500) | `CommandGroupLiveItem` (counters, no children) on each progress or completion record (at most every 500 ms per group), coalesced by group; the issuer's groups, or all with `commands.viewAll` |
+| `commandGroups` | `{ "ids": [...] }` (≤ 500) | `CommandGroupLiveItem` (counters, no children) on each progress or completion record (at most every 500 ms per group), coalesced by group; the issuer's groups, and with `commands.viewAll` the others' counted over the covered devices (*What a group counts*) |
 
 `CommandLiveItem` carries the fields of the command DTO with enumerations as camelCase text and the issuer, arguments
 and failure as JSON text (`issuerJson`, `argumentsJson`, `failureJson`), because live items are MessagePack.
@@ -450,7 +472,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
 `commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
-`commands.group.nothing_to_retry`,
+`commands.group.nothing_to_retry`, `commands.group.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):
 `errors.commands.approval.rejected` (arg `reason`). Codes of other modules returned as they are:
@@ -543,6 +565,8 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-068 | U | Effect from before the dispatch, or of an earlier attempt, does not verify |
 | CMD-U-069 | U | No verification deadline before the result; a command that fails is watched no longer |
 | CMD-U-070 | U | Effect seen only during a replay → Verified when the recovery ends |
+| CMD-U-071 | U | The snapshot of a gained partition (T9.02g) → replaces the commands and the sequence held here: one finished on the other node goes |
+| CMD-U-072 | U | The position of the commands in memory (T9.02g) → the last record applied to the partition |
 | CMD-U-055 | U | `in` expectation |
 | CMD-U-056 | U | No expected effect → Succeeded terminal |
 | CMD-U-057 | U | Group from ids and from selector (with visible scope) |
@@ -555,8 +579,6 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-064 | U | Group completed record |
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
 | CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
-| CMD-U-067 | U | A recovery with the lists open: commands of the stored snapshot and of the replay reach `commands` and `approvals`, a replayed child moves its group in `commandGroups` (T1.25g) |
-| CMD-U-077 | U | Available commands say, for each argument value that raises the risk, what it requires (T1.25i) |
 | CMD-I-001 | I | End-to-end open door on simulator → Succeeded → Verified records in the log |
 | CMD-I-002 | I | Simulator refusal → Failed with package message key resolvable in en/fr/ar |
 | CMD-I-003 | I | Simulator timeout mode → TimedOut at deadline |
@@ -581,7 +603,8 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
 | T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
+| T9.02g | §6 (snapshot of a gained partition) | CMD-U-071, CMD-U-072 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
-| T1.25g | §11 (recovery) | CMD-U-067 |
+| T1.25g | §11 (recovery) | CMD-U-081 |
 
 CMD-I-007 (pending store snapshot) is tested with T1.12, which wires `PendingCommandSnapshot` (§6).

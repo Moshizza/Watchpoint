@@ -20,6 +20,10 @@ internal interface ISystemAlarmLog
     /// <param name="id">The record id.</param>
     /// <returns>Whether it was written here.</returns>
     bool WroteHere(Guid id);
+
+    /// <summary>A stored snapshot replaced the state of a partition: a replay must apply the records written here since that snapshot.</summary>
+    /// <param name="partition">The partition.</param>
+    void Forget(int partition);
 }
 
 /// <summary><see cref="ISystemAlarmLog"/> over the event log writer: records are queued in order and written by a background drain that retries until the write succeeds.
@@ -31,7 +35,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
 {
     private const int Remembered = 10_000;
 
-    private readonly ConcurrentDictionary<Guid, bool> _written = new();
+    private readonly ConcurrentDictionary<Guid, int> _written = new();
     private readonly ConcurrentQueue<Guid> _order = new();
     private readonly IWorkOwnership _ownership = ownership ?? new SingleNodeWorkOwnership();
     private readonly ILogger _logger = logger ?? NullLogger<GlobalSystemAlarmLog>.Instance;
@@ -41,7 +45,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
     public void Append(int partition, LogEnvelope record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        _written[record.Id] = true;
+        _written[record.Id] = partition;
         _order.Enqueue(record.Id);
         while (_order.Count > Remembered && _order.TryDequeue(out var old))
         {
@@ -53,6 +57,15 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
 
     /// <inheritdoc />
     public bool WroteHere(Guid id) => _written.ContainsKey(id);
+
+    /// <inheritdoc />
+    public void Forget(int partition)
+    {
+        foreach (var (id, _) in _written.Where(w => w.Value == partition))
+        {
+            _written.TryRemove(id, out _);
+        }
+    }
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

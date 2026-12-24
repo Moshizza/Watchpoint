@@ -129,8 +129,7 @@ test('E-016 event journal', async () => {
   await desktop.addSite(node.url);
   await desktop.signIn(operatorLogin, operatorPassword);
   await expect(page.getByRole('tree')).toBeVisible({ timeout: 30_000 });
-  // The shell has no menu entry for the journals yet: opened as a notification would.
-  await desktop.navigate('/events');
+  await page.getByRole('group', { name: 'Journals' }).getByRole('button', { name: 'Events' }).click();
   const journalView = page.getByTestId('event-journal');
   await expect(journalView).toBeVisible();
 
@@ -248,6 +247,12 @@ test('E-016 event journal', async () => {
   expect(
     csvRows.every((cells) => /holderName=•+/.test(cells.join(','))),
     'holder masked in every row',
+  ).toBe(true);
+  expect(
+    csvRows.every(
+      (cells) => cells[at('Title')]!.startsWith('Access denied') && cells[at('Title key')]!.endsWith('.title'),
+    ),
+    'title translated, key beside it',
   ).toBe(true);
   const key = (time: string, source: string) => `${new Date(time).toISOString()} ${source}`;
   expect(csvRows.map((cells) => key(cells[at('Time (UTC)')]!, cells[at('Source')]!)).sort()).toEqual(

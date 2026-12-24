@@ -276,7 +276,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
         await WaitForAsync(rig, query, list => list.Any(e => e.Kind == "identity.signInFailed"));
         using var stream = new MemoryStream();
 
-        var rows = await new EventExporter(rig.Journal).ExportAsync(query, ExportFormat.Csv, stream, Ct);
+        var rows = await new EventExporter(rig.Journal).ExportAsync(query, ExportFormat.Csv, stream, "en", Ct);
 
         rows.Value.ShouldBeGreaterThanOrEqualTo(1);
         var text = Encoding.UTF8.GetString(stream.ToArray());
@@ -298,7 +298,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
         await WaitForAsync(rig, query, list => list.Count >= 1);
         using var stream = new MemoryStream();
 
-        (await new EventExporter(rig.Journal).ExportAsync(query, ExportFormat.Xlsx, stream, Ct)).Value.ShouldBeGreaterThanOrEqualTo(1);
+        (await new EventExporter(rig.Journal).ExportAsync(query, ExportFormat.Xlsx, stream, "en", Ct)).Value.ShouldBeGreaterThanOrEqualTo(1);
 
         stream.Position = 0;
         using var workbook = new ClosedXML.Excel.XLWorkbook(stream);

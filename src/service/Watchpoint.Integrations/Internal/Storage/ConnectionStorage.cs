@@ -163,6 +163,12 @@ internal interface IConnectionRepository
 {
     Task<IReadOnlyList<Connection>> ListAsync(CancellationToken ct);
 
+    /// <summary>The versions of the stored connections: what a node compares with its own to find what other nodes changed.</summary>
+    Task<IReadOnlyDictionary<ConnectionId, long>> ListVersionsAsync(CancellationToken ct);
+
+    /// <summary>The stored connection, or <see langword="null"/> when there is none.</summary>
+    Task<Connection?> GetAsync(ConnectionId id, CancellationToken ct);
+
     Task InsertAsync(Connection connection, CancellationToken ct);
 
     /// <summary>Replaces the row when its version is <paramref name="expectedVersion"/>; returns the stored connection (version + 1), or <see langword="null"/> on a version conflict.</summary>
@@ -356,6 +362,20 @@ internal sealed class EfConnectionRepository(IDbContextFactory<IntegrationsDbCon
         return [.. records.Select(ConnectionColumns.ToConnection)];
     }
 
+    public async Task<IReadOnlyDictionary<ConnectionId, long>> ListVersionsAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var versions = await db.Connections.AsNoTracking().Select(c => new { c.Id, c.RowVersion }).ToListAsync(ct).ConfigureAwait(false);
+        return versions.ToDictionary(v => ConnectionId.From(v.Id), v => v.RowVersion);
+    }
+
+    public async Task<Connection?> GetAsync(ConnectionId id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var record = await db.Connections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id.Value, ct).ConfigureAwait(false);
+        return record is null ? null : ConnectionColumns.ToConnection(record);
+    }
+
     public async Task InsertAsync(Connection connection, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -474,6 +494,22 @@ internal sealed class InMemoryConnectionRepository : IConnectionRepository, ICon
         lock (_lock)
         {
             return Task.FromResult<IReadOnlyList<Connection>>([.. _connections.Values]);
+        }
+    }
+
+    public Task<IReadOnlyDictionary<ConnectionId, long>> ListVersionsAsync(CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult<IReadOnlyDictionary<ConnectionId, long>>(_connections.ToDictionary(c => c.Key, c => c.Value.Version));
+        }
+    }
+
+    public Task<Connection?> GetAsync(ConnectionId id, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_connections.GetValueOrDefault(id));
         }
     }
 

@@ -439,6 +439,34 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         aggregates["items"]![0]!["scope"]!["kind"]!.GetValue<string>().ShouldBe("site");
     }
 
+    [Fact]
+    public async Task STA_I_008_Aggregates_count_only_what_the_user_may_see()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var device = (await FirstDeviceAsync(admin))["id"]!.GetValue<Guid>();
+        var site = JsonNode.Parse(await admin.GetStringAsync("api/v1/site", Ct))!["id"]!.GetValue<Guid>();
+        var login = "counts-" + Guid.NewGuid().ToString("N")[..8];
+        var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Counts", password = "Gr4nted-Only-Devices!", mustChangePassword = false }, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var userId = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
+        (await admin.PutAsJsonAsync($"api/v1/users/{userId}/grants",
+            new { grants = new[] { new { permission = "operate.devices.view", scope = new { devices = new[] { device } } } } }, Ct)).EnsureSuccessStatusCode();
+
+        using var anonymous = node.Client();
+        var signIn = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
+            new { login, password = "Gr4nted-Only-Devices!", clientKind = "web", clientInstanceId = "api-tests-" + Guid.NewGuid().ToString("N") }, Ct);
+        using var user = node.Client(JsonNode.Parse(await signIn.Content.ReadAsStringAsync(Ct))!["accessToken"]!.GetValue<string>());
+
+        var listed = JsonNode.Parse(await user.GetStringAsync("api/v1/devices?limit=1000", Ct))!["items"]!.AsArray().Count;
+        var response = await user.PostAsJsonAsync("api/v1/aggregates",
+            new { scopes = new[] { new { kind = "site", id = site }, new { kind = "location", id = Guid.NewGuid() } } }, Ct);
+        var items = JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!["items"]!.AsArray();
+
+        listed.ShouldBe(1);
+        items[0]!["total"]!.GetValue<int>().ShouldBe(listed);
+        items[1]!["total"]!.GetValue<int>().ShouldBe(0);
+    }
+
     /// <summary>A read-only stream of <c>length</c> zero bytes (no memory held).</summary>
     private sealed class ZeroStream(long length) : Stream
     {

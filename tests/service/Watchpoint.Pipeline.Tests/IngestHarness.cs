@@ -348,6 +348,17 @@ internal sealed class RecordingSubscriber(string name, int order) : IPartitionSu
 
     public Action? OnPartitionsRecoveredHook { get; set; }
 
+    /// <summary>Called when a running node gains partitions, before their recovery.</summary>
+    public Func<IReadOnlyCollection<int>, Task>? OnPartitionsGainedHook { get; set; }
+
+    public async ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
+    {
+        if (OnPartitionsGainedHook is { } hook)
+        {
+            await hook(partitions);
+        }
+    }
+
     public IReadOnlyList<LogRecord> Records => Snapshot(_records);
 
     public IReadOnlyList<TouchInfo> Touches => Snapshot(_touches);

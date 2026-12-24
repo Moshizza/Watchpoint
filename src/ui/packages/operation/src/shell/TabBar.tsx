@@ -15,12 +15,15 @@ function TabTitle(props: { path: string }) {
     .map((extension) => extension.side)
     .find((side) => side !== undefined && (props.path === side.root || props.path.startsWith(`${side.root}/`)))
     ?.tabTitle?.(props.path, t);
+  const routeTitle = extensions
+    .map((extension) => extension.tabTitle?.(props.path, t))
+    .find((title) => title !== undefined);
   const device = /^\/devices\/([^/?]+)/.exec(props.path)?.[1];
   const location = /^\/explore\/locations\/([^/?]+)/.exec(props.path)?.[1];
   const deviceQuery = useDevice(device ?? '');
   const locations = useLocations();
-  if (sideTitle !== undefined) {
-    return <>{sideTitle}</>;
+  if (sideTitle !== undefined || routeTitle !== undefined) {
+    return <>{sideTitle ?? routeTitle}</>;
   }
   if (device !== undefined) {
     return <>{deviceQuery.data === undefined ? t('tabs.device') : deviceTitle(deviceQuery.data, culture)}</>;

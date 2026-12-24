@@ -349,7 +349,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | Topic | Filter | Snapshot items | Delta items | Limits |
 |---|---|---|---|---|
 | `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable? }`; `serverUnavailable` comes with every change of the health, the availability or the overall state, also when the overall state stays the same (unknown, disabled, maintenance) | 20 `devices` subscriptions per connection |
-| `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | |
+| `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | counts within the user's rights (STA §6.4); while a scope is only partly visible, deltas at most once a second; after a change of rights the snapshot is counted anew at once; a count that fails sends nothing and is made again with the next change or after a second (API-U-086) |
 | `connections` | `{}` or `{ "ids": [...] }` | `ConnectionStatusDto` | same | config permission |
 | `system` | `{}` | node info, maintenance status, licence banner state | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
@@ -379,6 +379,9 @@ public interface ILiveSink
 }
 ```
 
+A connection that ends, or a node that stops, while `Subscribe`, `UpdateSubscription` or `Unsubscribe` runs is no error:
+the method ends quietly and leaves no subscription behind. Any other failure, also a cancellation of something else, is logged.
+
 ### 8.6 Outbound queue, coalescing, overload
 
 - One `OutboundQueue` per connection: ordered queue of pending messages; for coalescable topics,
@@ -391,13 +394,17 @@ public interface ILiveSink
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`.
-- **Permission lost** (topics with a `Permission` that do not filter by rights: `aggregates`, `connections`, `hosts`, `health`): a
+- **Permission lost** (topics with a `Permission` that do not filter by rights: `connections`, `hosts`, `health`): a
   user who no longer holds it gets `Resync("common.forbidden")`, the code a new `Subscribe` is refused with, and the
   subscription is over: nothing follows, and `UpdateSubscription` answers `api.live.subscription_unknown`. Checked on
   `rights.changed` (also published when a schedule begins or ends, RGT §6) and, as a safety net, every second. The client drops its state,
   shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
   topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
 - **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
+- **Closing** (every reason): the message goes ahead of everything else, and the connection is cut 250 ms after the decision to
+  close it. Cut at once, a loaded node loses the reason now and then (T3.17: about 2 of 1,000 under load, none with the delay), and the client reconnects instead of
+  showing why. The cut waits for nothing else: a client that does not read holds up every send, the closing message included, and is
+  cut at the same moment. Meanwhile the hub refuses its calls (`api.live.connection_closed`).
 - **Maintenance** (MNT, M3) → `Closing("maintenance")` for operation-side sessions.
 - Shutdown → `Closing("shutdown")`.
 
@@ -516,8 +523,6 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-030 | U | Every endpoint has RequirePermission or AllowAnonymous (reflection over endpoint metadata) |
 | API-U-075 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
 | API-U-076 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
-| API-U-031 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
-| API-U-032 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
 | API-U-031 | U | Hub refuses unsupported protocol version |
 | API-U-032 | U | Hub connection bound to session; 5th connection for same session refused |
 | API-U-033 | U | RenewToken extends connection; expiry without renewal → Closing("tokenExpired") after grace (TestClock) |
@@ -563,9 +568,14 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-073 | U | A rights change that keeps the right resyncs | `Resync("rightsChanged")` and a new snapshot |
 | API-U-074 | A | Every live topic states how it follows a lost right | A topic in none of the groups fails the test |
 | API-U-080 | I | Devices follow a schedule | A grant's schedule begins and ends, no change of data → `rightsChanged` and a snapshot with the devices of that moment |
-| API-U-081 | I | Aggregates end with the last right | The schedule of the only grant ends → `Resync("common.forbidden")` |
+| API-U-081 | I | Aggregates are counted anew when the last right ends | The schedule of the only grant ends → `rightsChanged` and a snapshot of what is still visible (nothing) |
 | API-U-082 | I | Aggregates resync when a schedule begins | `rightsChanged` and a new snapshot |
+| API-U-086 | U | Aggregates count again after a failed read of the rights | Nothing sent from the old rights; a snapshot once the rights can be read |
 | API-U-090 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
+| API-U-091 | U | A connection that ends while a subscription starts | Nothing is left: no subscription, listener or count; no error logged |
+| API-U-092 | U | A connection that ends while a subscription is created | The same |
+| API-U-093 | U | A connection that ends while a filter is changed | No error |
+| API-U-094 | U | A cancellation that is not the end of the connection (a read that timed out) | Logged, `common.unavailable` |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |

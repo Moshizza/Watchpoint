@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Primitives;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Commands.Internal.Groups;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -135,6 +137,28 @@ public static class CommandsEndpoints
 
         var scope = await user.GetVisibleScopeAsync(code, ct).ConfigureAwait(false);
         return scope.IsEverything || scope.Devices?.Contains(device) == true;
+    }
+
+    /// <summary>
+    /// The devices <paramref name="user"/> may count in a group of <paramref name="issuer"/> (spec CMD §11):
+    /// <see langword="null"/> for all of them (their own group, or <c>commands.viewAll</c> everywhere), else the devices
+    /// <c>commands.viewAll</c> covers, as for the children in the command list.
+    /// </summary>
+    internal static async ValueTask<IReadOnlySet<DeviceId>?> GroupDevicesAsync(ICurrentUser user, UserId issuer, CancellationToken ct)
+    {
+        if (issuer == user.UserId)
+        {
+            return null;
+        }
+
+        var viewAll = PermissionCode.FromTrusted(ViewAllPermission);
+        if (!await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false))
+        {
+            return FrozenSet<DeviceId>.Empty;
+        }
+
+        var scope = await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false);
+        return scope.IsEverything ? null : scope.Devices ?? FrozenSet<DeviceId>.Empty;
     }
 
     private static async Task<IResult> RequestAsync(RequestBody? body, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
@@ -409,16 +433,18 @@ public static class CommandsEndpoints
             .Select(AvailableDto.Of)
             .ToList());
 
-    private static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
+    internal static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] GroupCommandCoordinator groups, CancellationToken ct)
     {
         var groupId = CommandId.From(id);
-        if (!commands.GetGroup(groupId).TryGetValue(out var group, out var error))
+        if (groups.Find(groupId) is not { } found)
         {
-            return HttpResults.Problem(error);
+            return HttpResults.Problem(CommandErrors.CommandNotFound(groupId));
         }
 
-        var user = http.CurrentUser();
-        return group.Issuer.Identity == user.UserId || await user.HasPermissionAsync(PermissionCode.FromTrusted(ViewAllPermission), ct).ConfigureAwait(false)
+        var visible = await GroupDevicesAsync(http.CurrentUser(), found.Request.Issuer.Identity, ct).ConfigureAwait(false);
+
+        // None of its devices readable by the caller: as if it did not exist.
+        return groups.View(groupId, visible) is { } group
             ? ApiResults.Ok(ToDto(group))
             : HttpResults.Problem(CommandErrors.CommandNotFound(groupId));
     }
