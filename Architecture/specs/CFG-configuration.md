@@ -189,6 +189,9 @@ Every type needs `config.publish` to be published; to view and edit it names cod
 `config.calendars.*` (SCH), `config.users.*` (IDN, user groups), `config.history.*` (HIS), `config.alarms.*` (ALM), `config.rights.*` (grants), `config.notifications.*` (NOT). The codes are
 written out, not put together, so that ARCH-11 checks them (T3.02g).
 
+`IConfigurationAuthorizer` answers from the grants (RGT §6.2; a node without RGT falls back to administrators only): `IsAllowedAsync` for a permission,
+of an object or anywhere, and `MayChangeAsync` for a change, which needs the permission where the object is now and where the draft puts it.
+
 Modules register their object types at start-up (phase `Catalogue`) with `IConfigObjectTypeRegistry.Register`; registration order is
 the order publishing applies them in. T3.01 describes the types of the modules that exist (REG, IRT, SCH, IDN, HIS) in `Adapters/`: a
 `DocumentObjectType` is an object type declared by an `ObjectTypeDefinition` (schema, references by JSON pointer, optional module rule)
@@ -235,7 +238,7 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
 ```
 
 - A user may have several open drafts; a draft has an owner and optional collaborators
-  (same permissions required: adding a collaborator needs the edit permission of every type in the draft; a collaborator's
+  (same permissions required: adding a collaborator needs the edit permission of everything in the draft; a collaborator's
   edits are checked with the collaborator's own rights; only the owner adds collaborators or discards). A user who is neither owner
   nor collaborator gets `config.draft.not_found`; a discarded draft is gone for everyone.
 - **Optimistic concurrency.** `Draft.Version` increases with every change (entry, collaborator, status). Every change names the
@@ -316,12 +319,12 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `PUT /api/v1/drafts/{id}/entries` · `GET`/`DELETE …/entries/{entryId}` | Set entry → `{ draft, entry, problems }` · entry with document · revert |
 | `POST …/entries/{entryId}/rebase {resolved?}` | §8 → `{ merged, conflicts, liveVersion, draft, base, live, mine }` (the three documents feed the UI's conflict resolver, UIF §5.6; T3.10) |
 | `GET …/objects/{type}/{objectId}` | `{ source: draft|live|deleted|missing, document, liveVersion }` |
-| `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }] }` against live (§7.4) |
+| `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }], hiddenEntries }` against live (§7.4); `hiddenEntries` also in the draft (§8) |
 | `POST …/validate` | Draft; above `ValidationChunkSize` entries `202` with an API job (progress; result = draft summary) |
 | `POST …/collaborators {user}` | Owner adds a collaborator |
 | `POST …/publish {comment, publishAt?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204`; a blank comment is `400` (`/comment`, `common.value.required`) when `Configuration:PublishCommentRequired` |
 | `GET /api/v1/config/settings` | `{ publishCommentRequired, approvalRequiredFor }`: what the publish dialog shows (UIF §5.4; T3.10) |
-| `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the types the caller may view |
+| `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the objects the caller may view |
 | `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
 | `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock) |
 | `POST /api/v1/config/export` · `POST /api/v1/config/import {bundle, mode, dryRun, mapping, draftName}` | Bundle file · import report (§10.1) |
@@ -458,14 +461,18 @@ with translated field labels from the object type's schema.
   objects never published through CFG: then every difference conflicts). Objects merge by key; other values (arrays
   included) as a whole. Without conflict, or with `resolved`, the entry takes the result and `BaseVersion` = live version.
 - Publish, approval and scheduling go through `IDraftPublisher`: `PublishDraftAsync(draft, actor, expectedVersion, comment,
-  publishAt?)` (publish permission of every type; approval when `Configuration:ApprovalRequiredFor` lists a type →
+  publishAt?)` (publish permission of every type and edit permission of every entry, T3.02g; approval when `Configuration:ApprovalRequiredFor` lists a type →
   `AwaitingApproval`; `publishAt` in the future → `Scheduled`, an SCH one-shot trigger, re-armed at start-up),
-  `ApproveAsync` (approver ≠ requester, `config.approval.self_forbidden`; then published or scheduled, author = who asked for
+  `ApproveAsync` (`config.approve`, which `config.publish` does not include; the requester, the owner and the collaborators cannot, `config.approval.self_forbidden`; then published or scheduled, author = who asked for
   the publish), `RejectAsync(reason)` (draft `Open` again with the warning `config.approval.rejected`, args `reason`, `by`).
   Without SCH, a scheduled publish is `common.unavailable`.
+- **Four eyes (T3.02g).** Whoever changed an entry cannot approve the draft, **also after being removed from it**. Today a collaborator cannot be removed, so checking the owner,
+  the collaborators and the requester is enough; whoever builds the removal must record who changed an entry and check that.
+- **What an approver sees (T3.02g).** Holders of `config.approve` list and read the drafts awaiting approval (`IDraftService.ReadAsync`): the draft, its entries and its diff, without the
+  entries of objects they may not view and with their number (`hiddenEntries`). Before and after that a draft is its makers' only, and changing it always is.
 - **Who publishes (T3.02e).** Rules on the publisher (IDN U4–U9, RGT §10) are checked for the user who asked, never for the draft's owner: an
   approved or scheduled draft is published in the name of the requester (`Approval.RequestedBy`, kept while it is `Scheduled`). Otherwise a
-  collaborator could publish with the owner's rights. The requester's publish permission is checked again when the approval is given (refused, the draft keeps
+  collaborator could publish with the owner's rights. The requester's publish and edit permissions are checked again when the approval is given (refused, the draft keeps
   waiting) and when the scheduled time comes (the draft is `Open` again with the warning `common.forbidden`, log 1307). A draft scheduled by an earlier version, without a requester, is published for its owner.
 
 ## 9. Soft locks (T3.03)
@@ -679,13 +686,13 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-066…070 | U | Large import (10,000 devices) performance: draft creation < 30 s, validation job < 60 s (066 bundle import draft, 067 its validation job, 068 CSV import, 069 XLSX import, 070 bundle + XLSX export, each < 30 s except 067) |
 | CFG-U-071 | U | Draft API round trip over HTTP: create, set entry with `If-Match` (428 without, 412 stale), get with `ETag`, entry, object overlay, diff with `changedMeanwhile`, revert, list, discard |
 | CFG-U-072 | U | Every configuration endpoint is authenticated, desktop only (`api.client_kind.not_allowed` for web and mobile) and marked `x-wp-config` in the committed OpenAPI document |
-| CFG-U-073 | U | Permission per object type over HTTP (`403 common.forbidden` with the permission); version detail limited to viewable types |
+| CFG-U-073 | U | Permission per object type over HTTP (`403 common.forbidden` with the permission); version detail limited to viewable objects |
 | CFG-U-074 | U | Publish, approval (self-approval refused), rejection with reason, re-request and approval over HTTP; publish settings endpoint; comment required by setting |
 | CFG-U-075 | U | Versions list, detail, object at version, rollback and restore drafts over HTTP |
 | CFG-U-076 | U | Soft locks over HTTP: acquire, held by, refused draft edit, holder-only renew/release, break with permission and reason |
 | CFG-U-077 | U | Bundle export, dry run and import into a draft, invalid bundle, CSV export and table dry run over HTTP |
 | CFG-U-078 | U | Validation of a large draft as an API job with its result; small drafts validate inline |
-| CFG-U-079 | U | `drafts` topic: snapshot, deltas on entries/validation/collaborators/approval, approvers only with publish rights, last delta on discard, ids filter, refused filters and client kinds |
+| CFG-U-079 | U | `drafts` topic: snapshot, deltas on entries/validation/collaborators/approval, approvers only with `config.approve`, last delta on discard, ids filter, refused filters and client kinds |
 | CFG-U-080 | U | SCH documents hold the whole calendar and holiday set (round trip) |
 | CFG-U-081 | U | SCH rules as problems at the value; key unique across the draft; a calendar in use is neither deleted nor renamed |
 | CFG-U-082 | U | SCH applier: written in the transaction, in force after the commit, calendars of a changed holiday set announced, keys exchanged; rollback, misfits and row version conflict |

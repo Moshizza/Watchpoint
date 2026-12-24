@@ -36,6 +36,7 @@ public static class EventsModule
             return catalogue;
         });
         services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();
+        services.AddSingleton<Watchpoint.State.Contracts.ILostRecordsReport, LostRecordsSystemEvent>();
         services.AddSingleton<Watchpoint.Identity.Contracts.ISystemEventSink, IdentitySystemEventSink>();
         services.AddSingleton<IEventTypeLister, EventTypeLister>();
         services.AddSingleton<IServerAvailability, StateServerAvailability>();

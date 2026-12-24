@@ -85,6 +85,7 @@ database (STO §8) and says so (log 1107); it does not refuse, because the defau
 | `Paths:Data` | path | Windows `C:\ProgramData\Watchpoint`, Linux `/var/lib/watchpoint`, container `/var/lib/watchpoint` | writable at start |
 | `Paths:Logs` | path | `<Data>/logs` (Linux: `/var/log/watchpoint`) | writable |
 | `Paths:Packages` | path | `<Data>/integrations` | |
+| `Paths:Files` | path | `<Data>/files` | File store blobs (FIL §5) |
 | `Paths:Binaries` | path | folder of the executable + `/bin` | contains helper binaries in production |
 | `Http:Urls` | list | `https://0.0.0.0:8443` (the Development value `http://localhost:5080` comes from `deploy/dev/watchpoint.dev.json`, not from code) | valid URLs |
 | `Http:DesktopSignIn:Port` | int | `8444` | 0 (off) or 1…65535, not a port of `Http:Urls`; the mTLS listener of the desktop certificate sign-in (DSK §11.1, IDN §12.1), bound on the hosts of the `https` entries of `Http:Urls` (none → off) and advertised as `desktopSignInPort` in `/system/info` |

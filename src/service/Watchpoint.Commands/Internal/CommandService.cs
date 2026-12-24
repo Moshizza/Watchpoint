@@ -197,21 +197,52 @@ internal sealed class CommandService(
                 RequiresReason: definition.Risk == Risk.Critical || constraints.ReasonRequired,
                 RequiresStepUp: who is CommandIssuer.User && validator.RequiresStepUp(definition.Risk, constraints),
                 RequiresApproval: constraints.ApprovalRequired,
-                definition.Batchable));
+                definition.Batchable,
+                ByArgument(who, target, definition, now)));
         }
 
         return available;
+    }
+
+    // CMD §5 step 5: the values that raise the risk, each with what the request would then require. The request is checked again.
+    private List<ArgumentRequirement> ByArgument(CommandIssuer who, Device target, CommandDefinition definition, DateTimeOffset now)
+    {
+        var raised = new List<ArgumentRequirement>();
+        foreach (var (argument, values) in definition.RiskByArgument.OrderBy(a => a.Key, StringComparer.Ordinal))
+        {
+            foreach (var (value, risk) in values.OrderBy(v => v.Key, StringComparer.Ordinal))
+            {
+                if (risk <= definition.Risk)
+                {
+                    continue;
+                }
+
+                var arguments = new Dictionary<string, WpValue> { [argument] = WpValue.Enum(value) };
+                var decision = authorizer.Authorize(who, target, definition, risk, arguments, now);
+                if (decision.Allowed)
+                {
+                    var constraints = decision.Constraints;
+                    raised.Add(new ArgumentRequirement(argument, value, risk,
+                        RequiresReason: risk == Risk.Critical || constraints.ReasonRequired,
+                        RequiresStepUp: who is CommandIssuer.User && validator.RequiresStepUp(risk, constraints),
+                        RequiresApproval: constraints.ApprovalRequired));
+                }
+            }
+        }
+
+        return raised;
     }
 
     private async Task<Result<CommandAccepted>> RequestOneAsync(CommandRequest request, DeviceId target, GroupDecision? group, DateTimeOffset now, CancellationToken ct)
     {
         var path = request.Path.Value;
 
-        // Step 1: an idempotent repeat returns the existing command and writes nothing.
+        // Step 1: an idempotent repeat returns the existing command and writes nothing; the key with another content is refused.
         var key = group is null ? request.ClientCommandId : null;
-        if (key is not null && Duplicate(request.Issuer.Identity, key, now) is { } existing)
+        var content = key is null ? null : Groups.GroupClientKeys.ContentOf(request);
+        if (key is not null && Duplicate(request.Issuer.Identity, key, content!, now) is { } existing)
         {
-            metrics.Request(path, "duplicate");
+            metrics.Request(path, existing.IsSuccess ? "duplicate" : "rejected");
             return existing;
         }
 
@@ -228,9 +259,9 @@ internal sealed class CommandService(
                 return validation.Error!.WithArg("commandId", id.Value);
             }
 
-            if (key is not null && directory.Reserve(request.Issuer.Identity, key, id, now) is { } holder)
+            if (key is not null && directory.Reserve(request.Issuer.Identity, key, id, now, content) is { } holder)
             {
-                return Accepted(holder);
+                return Repeated(holder, content!);
             }
 
             // command.requested and the first state record in one batch (CMD §6).
@@ -482,8 +513,13 @@ internal sealed class CommandService(
         return new();
     }
 
-    private CommandAccepted? Duplicate(UserId identity, string key, DateTimeOffset now) =>
-        directory.FindKey(identity, key, now) is { } existing ? Accepted(existing) : null;
+    /// <summary>What the key of a single command stands for already. The key of a group counts as far as this node has read the group records.</summary>
+    private Result<CommandAccepted>? Duplicate(UserId identity, string key, string content, DateTimeOffset now) =>
+        directory.FindKey(identity, key, now) is { } holder ? Repeated(holder, content)
+            : groupKeys.Find(identity, key) is not null ? CommandErrors.KeyReused() : (Result<CommandAccepted>?)null;
+
+    private Result<CommandAccepted> Repeated((CommandId Id, string? Content) holder, string content) =>
+        holder.Content is { } first && first != content ? CommandErrors.KeyReused() : Accepted(holder.Id);
 
     private CommandAccepted Accepted(CommandId existing) =>
         new(existing, false, directory.Find(existing, time.GetUtcNow())?.State ?? CommandState.Requested, 1);

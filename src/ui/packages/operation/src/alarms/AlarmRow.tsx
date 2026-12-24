@@ -1,6 +1,6 @@
 import { Check, ExternalLink } from 'lucide-react';
 import { memo } from 'react';
-import { useAlarms, useAlarmSource, useUserName } from './AlarmsContext.tsx';
+import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
 import { useAlarmText } from './text.ts';
 
@@ -28,12 +28,11 @@ export interface AlarmRowProps {
 
 function Owner({ alarm }: { alarm: AlarmItem }) {
   const { t } = useAlarmText();
-  const name = useUserName(alarm.ownerUser);
   if (alarm.ownerUser !== null) {
-    return <>{name ?? t('alarms.unknownUser', { id: alarm.ownerUser })}</>;
+    return <>{alarm.ownerUserName ?? t('alarms.unknownUser')}</>;
   }
   if (alarm.ownerGroup !== null) {
-    return <>{t('alarms.ownerGroup', { id: alarm.ownerGroup })}</>;
+    return <>{alarm.ownerGroupName ?? t('alarms.unknownGroup')}</>;
   }
   return <>{t('alarms.noOwner')}</>;
 }

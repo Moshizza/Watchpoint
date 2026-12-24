@@ -109,6 +109,25 @@ public abstract class StorageCertificationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task STO_I_017_Only_the_read_checkpoint_of_a_lost_stream_can_be_reset()
+    {
+        var store = (await NodeAsync(nameof(STO_I_017_Only_the_read_checkpoint_of_a_lost_stream_can_be_reset))).GetRequiredService<IStateStore>();
+        var item = Item(partition: 6, value: 1);
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 6, 100, [item], []) { Stream = 1 }, Ct)).ShouldBeTrue();
+
+        // Another stream: not without a reset, and a reset only from the position that is stored.
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 6, 200, [item], []) { Stream = 2 }, Ct)).ShouldBeFalse();
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 6, 3, [item], []) { Stream = 2, ResetFrom = 90 }, Ct)).ShouldBeFalse();
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 6, 3, [item], []) { Stream = 2, ResetFrom = 100 }, Ct)).ShouldBeTrue();
+        (await store.ReadCheckpointsAsync("state", Ct))[6].ShouldBe(3);
+        (await store.ReadStreamsAsync("state", Ct))[6].ShouldBe(2);
+
+        // The old owner: its stream is gone, and the position it read is not the stored one any more.
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 6, 150, [item], []) { Stream = 1 }, Ct)).ShouldBeFalse();
+        (await store.WriteSnapshotAsync(new StateSnapshotBatch("state", 6, 1, [item], []) { Stream = 1, ResetFrom = 100 }, Ct)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task STO_I_016_A_snapshot_older_than_the_stored_one_is_not_written()
     {
         var store = (await NodeAsync(nameof(STO_I_016_A_snapshot_older_than_the_stored_one_is_not_written))).GetRequiredService<IStateStore>();

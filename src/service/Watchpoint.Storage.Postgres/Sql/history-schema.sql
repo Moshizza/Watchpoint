@@ -146,3 +146,26 @@ CREATE TABLE IF NOT EXISTS wp_history.settings (
   retention_days int  NOT NULL,
   PRIMARY KEY (category)
 );
+
+-- The privacy purge (spec HIS §12). Personal fields ever declared or seen, per event kind.
+CREATE TABLE IF NOT EXISTS wp_history.personal_fields (
+  kind  text NOT NULL,
+  field text NOT NULL,
+  PRIMARY KEY (kind, field)
+);
+
+-- The UTC days that are purged.
+CREATE TABLE IF NOT EXISTS wp_history.purged_days (
+  table_name text        NOT NULL,
+  day        date        NOT NULL,
+  rows       bigint      NOT NULL,
+  purged_at  timestamptz NOT NULL,
+  PRIMARY KEY (table_name, day)
+);
+
+-- Days that got rows more than a day late, written with the rows: such a day is purged again. No lock between writers and the purge.
+CREATE TABLE IF NOT EXISTS wp_history.late_days (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  table_name text   NOT NULL,
+  day        date   NOT NULL
+);

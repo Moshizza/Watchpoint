@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json.Nodes;
 using Shouldly;
@@ -67,30 +65,11 @@ public sealed class DesktopSignInTests(PostgresContainerFixture postgres)
             main.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin["accessToken"]!.GetValue<string>());
 
             // Enrolment: code, then CSR → certificate.
-            using var codeResponse = await main.PostAsJsonAsync("api/v1/workstations/enrolment-codes", new { name = "Wall 1" }, Ct);
-            codeResponse.StatusCode.ShouldBe(HttpStatusCode.Created);
-            var code = JsonNode.Parse(await codeResponse.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>();
-            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            using var enrolled = await main.PostAsJsonAsync("api/v1/workstations/enroll", new
-            {
-                code = code.Replace("-", "", StringComparison.Ordinal),
-                csr = new CertificateRequest("CN=WALL-1", key, HashAlgorithmName.SHA256).CreateSigningRequestPem(),
-                name = "WALL-1",
-                os = "linux",
-                shellVersion = "1.4.0",
-                clientInstanceId = Guid.NewGuid(),
-            }, Ct);
-            enrolled.StatusCode.ShouldBe(HttpStatusCode.Created, await enrolled.Content.ReadAsStringAsync(Ct));
-            var answer = JsonNode.Parse(await enrolled.Content.ReadAsStringAsync(Ct))!;
-            var workstationId = answer["workstationId"]!.GetValue<string>();
-            using var certificate = X509Certificate2.CreateFromPem(answer["certificatePem"]!.GetValue<string>());
-            using var withKey = certificate.CopyWithPrivateKey(key);
-            using var clientCertificate = X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pkcs12), null);
+            using var workstation = await EnrolledWorkstation.EnrolAsync(main, "Wall 1", desktopPort, Ct);
+            var workstationId = workstation.Id;
 
             // The mTLS port with the certificate: a verified desktop session of that workstation.
-            using var mtls = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true, ClientCertificateOptions = ClientCertificateOption.Manual };
-            mtls.ClientCertificates.Add(clientCertificate);
-            using var desktop = new HttpClient(mtls) { BaseAddress = new Uri($"https://127.0.0.1:{desktopPort}/") };
+            var desktop = workstation.Desktop;
             var signed = await SignInAsync(desktop, "api/v1/auth/desktop/sign-in");
             var claims = Claims(signed["accessToken"]!.GetValue<string>());
             claims["wkv"]!.GetValue<bool>().ShouldBeTrue();

@@ -108,8 +108,8 @@ public sealed class ClusterFencingTests
         await harness.StartAsync();
 
         (await harness.IngestAsync(harness.PositionOf(harness.Door, "forced"))).Accepted.ShouldBe(1);
-        var refused = await harness.IngestAsync(harness.PositionOf(doorQ, "forced"));
-        refused.Rejected.Single().Error.Code.Value.ShouldBe(PipelineErrors.PartitionNotOwnedCode);
+        // Nobody has q: what arrives for it waits (PIP §8.1).
+        var waiting = harness.IngestAsync(harness.PositionOf(doorQ, "forced"));
 
         // Another node wrote to q; this node gains q: the tail is replayed to the subscriber, then q runs here.
         var otherNode = new TestWorkOwnership();
@@ -123,14 +123,17 @@ public sealed class ClusterFencingTests
         await harness.Router.OwnershipChangesApplied();
         subscriber.Recovered.ShouldContain(r => r.Partition == q);
         subscriber.Records.ShouldContain(r => r.Envelope.P == q && r.Envelope.Dev == doorQ);
+        (await waiting.WaitAsync(TestTimeouts.Default, Ct)).Accepted.ShouldBe(1);
         (await harness.IngestAsync(harness.PositionOf(doorQ, "closed"))).Accepted.ShouldBe(1);
+        harness.Records().Count(r => r.Envelope.P == q).ShouldBe(3);
 
-        // p is lost: its worker stops and new observations are refused.
+        // p is lost: its worker stops, and what arrives waits for the next owner.
         ownership.Lose(p);
         await harness.Router.OwnershipChangesApplied();
-        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Rejected.Single().Error.Code.Value
-            .ShouldBe(PipelineErrors.PartitionNotOwnedCode);
-        await Eventually.UntilAsync(() => harness.Records().Count(r => r.Envelope.P == q) == 2, ct: Ct);
+        harness.Router.RunningWorker(p).ShouldBeNull();
+        var later = harness.IngestAsync(harness.PositionOf(harness.Door, "closed"));
+        ownership.Gain(p, 11);
+        (await later.WaitAsync(TestTimeouts.Default, Ct)).Accepted.ShouldBe(1);
     }
 
     [Fact]
@@ -251,9 +254,12 @@ public sealed class ClusterFencingTests
         subscriber.Recovered.Count(r => r.Partition == p).ShouldBe(2);
         (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
 
-        // What waited for q is answered, not kept for ever.
-        (await waiting.WaitAsync(TimeSpan.FromSeconds(5), Ct)).Accepted.ShouldBe(0);
+        // What came for q waits for its next owner (PIP §8.1), here this node again.
         subscriber.Recovered.Count(r => r.Partition == q).ShouldBe(1);
+        waiting.IsCompleted.ShouldBeFalse();
+        ownership.Gain(q, 12);
+        (await waiting.WaitAsync(TestTimeouts.Default, Ct)).Accepted.ShouldBe(1);
+        subscriber.Recovered.Count(r => r.Partition == q).ShouldBe(2);
     }
 
     private static async Task AppendElsewhereAsync(IngestHarness harness, int partition, DeviceId device, int count)
