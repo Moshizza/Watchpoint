@@ -229,7 +229,12 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   `acknowledgedBy`, then `GET /users/{id}`).
 - **Details.** Summary (band, state, title, source with live state, location path, raised/acknowledged/resolved from
   the timeline, owner, count, last occurrence, escalation level); live item overrides the fetched one and a change
-  re-reads `GET /alarms/{id}` (timeline). Toolbar: acknowledge, take (hidden when already the owner), transfer (user or
+  re-reads `GET /alarms/{id}` (timeline). The history is written after the live state (ALM §11), so the panel reads
+  again, after 0.25, 0.5, 1, 2 and 4 s at most, while the timeline does not hold what the panel shows: the newest
+  transition's state, priority and count, the escalation level (`alarm.escalated`), the owner (`alarm.transferred`)
+  and the user's own comment or procedure answer. Still behind after that: "The history may be incomplete." with
+  *Reload* (which starts over), and no further read until the alarm changes. Nothing is polled while the timeline is
+  complete or the panel is closed. Toolbar: acknowledge, take (hidden when already the owner), transfer (user or
   group: `GET /users`, `GET /user-groups`), shelve (15 min…24 h + required reason → `durationSeconds`; the maximum
   is server-enforced, `alarms.shelve.too_long`), unshelve, close (report; `alarms.close.report_required` reopens the
   dialog with the report mandatory; unanswered mandatory reachable steps block the button). Comment ≤ 2,000
@@ -454,6 +459,9 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-101 | Refetch refused → locations, servers, links, device list and last events leave the screen; the rest stays |
 | UIO-U-102 | Server fault on the paged device list → rows stay, marked stale |
 | UIO-U-103 | Alarm details are not re-read by a mere re-render |
+| UIO-U-104 | History behind a live change → details read again until the entry is there, then stop (T1.25h) |
+| UIO-U-105 | History still behind at the bound → said so, *Reload* reads again; nothing asked once closed (T1.25h) |
+| UIO-U-106 | Own comment missing from the history → read again until it is there (T1.25h) |
 
 ## 13. Tasks
 
@@ -464,3 +472,4 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | T2.15 | §10, §11 | UIO-U-071…UIO-U-095 |
 | T1.25 | §6 (measurement unit) | UIO-U-096 |
 | T1.25d | §6.1 (data kept when a refetch fails, repeat on reconnect) | UIO-U-097…UIO-U-099 |
+| T1.25h | §8 (timeline follows the history) | UIO-U-104…UIO-U-106 |
