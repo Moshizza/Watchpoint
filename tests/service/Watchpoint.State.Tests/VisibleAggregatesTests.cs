@@ -128,6 +128,34 @@ public sealed class VisibleAggregatesTests
         await subscription.DisposeAsync();
     }
 
+    [Fact]
+    public async Task API_U_086_Aggregates_count_again_after_the_rights_could_not_be_read()
+    {
+        var w = new World();
+        var user = new User(new Scope(w.Mine.Id, w.HiddenA.Id));
+        var sink = new LiveTopicTests.RecordingSink();
+        var subscription = await w.SubscribeAsync(user, sink, w.Site);
+
+        // The rights are lost in part, and reading them fails: nothing is sent, on a change or on the resync.
+        user.Visible = new Scope(w.Mine.Id);
+        user.Failing = true;
+        w.Apply(w.HiddenA, "forced");
+        await Eventually.UntilAsync(() => user.Failures > 0, because: "the failed count of the change", ct: Ct);
+        await subscription.ResyncAsync("rightsChanged", Ct);
+
+        sink.Deltas.ShouldBeEmpty();
+        sink.Snapshots.Count.ShouldBe(1);
+
+        // No further change: the list is counted again by itself.
+        user.Failing = false;
+        await Eventually.UntilAsync(() => sink.Snapshots.Count == 2, because: "the count made again", ct: Ct);
+        sink.Snapshots[1].Items.Cast<AggregateItem>().Single().Total.ShouldBe(1);
+
+        w.Apply(w.Mine, "forced");
+        await Eventually.UntilAsync(() => Items(sink).Any(i => i.ByState.GetValueOrDefault("alarm") == 1), because: "the list follows changes again", ct: Ct);
+        await subscription.DisposeAsync();
+    }
+
     private static List<AggregateItem> Items(LiveTopicTests.RecordingSink sink) =>
         [.. sink.Deltas.SelectMany(d => ((ILiveDeltaBatch)d.Item).Items.Cast<AggregateItem>())];
 
@@ -214,7 +242,13 @@ public sealed class VisibleAggregatesTests
 
     private sealed class User(IVisibleScope visible) : ICurrentUser
     {
+        private int _failures;
+
         public IVisibleScope Visible { get; set; } = visible;
+
+        public bool Failing { get; set; }
+
+        public int Failures => Volatile.Read(ref _failures);
 
         public bool IsAuthenticated => true;
 
@@ -230,6 +264,15 @@ public sealed class VisibleAggregatesTests
 
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(Visible);
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct)
+        {
+            if (Failing)
+            {
+                Interlocked.Increment(ref _failures);
+                throw new InvalidOperationException("The rights cannot be read.");
+            }
+
+            return ValueTask.FromResult(Visible);
+        }
     }
 }

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Kernel.Ids;
@@ -17,11 +19,16 @@ namespace Watchpoint.State.Live;
 /// <param name="aggregates">The counts the user may see.</param>
 /// <param name="states">The state reader (current sequence).</param>
 /// <param name="feed">The change feed.</param>
-public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader states, IStateChangeFeed feed) : ILiveTopic
+/// <param name="logger">The logger.</param>
+public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader states, IStateChangeFeed feed, ILogger<AggregatesTopic>? logger = null) : ILiveTopic
 {
     private readonly VisibleAggregates _aggregates = aggregates;
     private readonly IStateReader _states = states;
     private readonly IStateChangeFeed _feed = feed;
+    private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
+
+    // How long a subscription whose counts could not be read waits for a change before it tries again.
+    private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
 
     /// <summary>The scopes one subscription may watch.</summary>
     public const int MaxScopes = 500;
@@ -114,6 +121,9 @@ public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader s
         private bool _disposed;
         private volatile bool _partial;
 
+        // The last count failed: a snapshot of every scope is owed.
+        private volatile bool _stale;
+
         /// <summary>The last change the subscription has gone past: every delta still to come has a greater sequence.</summary>
         private long _delivered;
         private readonly CancellationTokenSource _stop = new();
@@ -196,7 +206,16 @@ public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader s
                 }
 
                 // Read with the rights of now: after a loss of rights nothing counted before is sent again.
-                await SendSnapshotAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await SendSnapshotAsync(ct).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // The pump counts again.
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    Failed(ex);
+                }
             }
             finally
             {
@@ -241,9 +260,51 @@ public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader s
 
             var (items, stamp) = await CountAsync(scopes, ct).ConfigureAwait(false);
             _stamp = stamp;
+            _stale = false;
             sink.SendSnapshot(sequence, [.. items.Select(i => (object)Remember(i.Scope, i.Item))]);
             _delivered = Math.Max(_delivered, sequence);
             return sequence;
+        }
+
+        private void Failed(Exception exception)
+        {
+            if (!_stale)
+            {
+                StateLog.LiveCountFailed(topic._logger, exception);
+            }
+
+            _stale = true;
+        }
+
+        private async Task RecoverAsync(CancellationToken ct)
+        {
+            await _send.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_stale && !_disposed)
+                {
+                    await SendSnapshotAsync(ct).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _send.Release();
+            }
+        }
+
+        // False when the feed has ended. Comes back without a change after a while: a count may have failed elsewhere.
+        private static async Task<bool> WaitAsync(IStateChangeListener listener, CancellationToken ct)
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(_retryDelay);
+            try
+            {
+                return await listener.Changes.WaitToReadAsync(wait.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return true;
+            }
         }
 
         private AggregateItem Remember(AggregateScope scope, AggregateItem item)
@@ -294,34 +355,54 @@ public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader s
         {
             try
             {
-                while (await listener.Changes.WaitToReadAsync(ct).ConfigureAwait(false))
+                while (await WaitAsync(listener, ct).ConfigureAwait(false))
                 {
-                    // One recount per batch of changes, and only when an overall state or a membership moved.
-                    var moved = false;
-                    long sequence = 0;
-                    Drain(listener, ref moved, ref sequence);
-
-                    // A partly visible scope is counted device by device: at most once a second, on the same ticks for every
-                    // subscription, so that those of one visible set share the count.
-                    if (_partial && (moved || _stamp != topic._aggregates.MembershipStamp))
+                    try
                     {
-                        await Task.Delay(TimeSpan.FromMilliseconds(1000 - (Environment.TickCount64 % 1000)), ct).ConfigureAwait(false);
-                        Drain(listener, ref moved, ref sequence);
+                        await StepAsync(listener, ct).ConfigureAwait(false);
                     }
-
-                    if (listener.Overflowed)
+#pragma warning disable CA1031 // A count that fails (the rights cannot be read) must not end the list: counted again later.
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
                     {
-                        await ResyncAsync("sequenceGap", ct).ConfigureAwait(false);
-                    }
-                    else if (moved || _stamp != topic._aggregates.MembershipStamp)
-                    {
-                        await PublishAsync(sequence, ct).ConfigureAwait(false);
+                        Failed(ex);
                     }
                 }
             }
             catch (OperationCanceledException)
             {
                 // Stopped.
+            }
+        }
+
+        private async Task StepAsync(IStateChangeListener listener, CancellationToken ct)
+        {
+            // One recount per batch of changes, and only when an overall state or a membership moved.
+            var moved = false;
+            long sequence = 0;
+            Drain(listener, ref moved, ref sequence);
+
+            // A partly visible scope is counted device by device: at most once a second, on the same ticks for every
+            // subscription, so that those of one visible set share the count.
+            if (_partial && !_stale && (moved || _stamp != topic._aggregates.MembershipStamp))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(1000 - (Environment.TickCount64 % 1000)), ct).ConfigureAwait(false);
+                Drain(listener, ref moved, ref sequence);
+            }
+
+            // Read in every case: reading it also resets it.
+            var overflowed = listener.Overflowed;
+            if (_stale)
+            {
+                await RecoverAsync(ct).ConfigureAwait(false);
+            }
+            else if (overflowed)
+            {
+                await ResyncAsync("sequenceGap", ct).ConfigureAwait(false);
+            }
+            else if (moved || (sequence > 0 && _stamp != topic._aggregates.MembershipStamp))
+            {
+                await PublishAsync(sequence, ct).ConfigureAwait(false);
             }
         }
 

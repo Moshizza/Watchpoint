@@ -364,6 +364,7 @@ Target: 25,000 devices with 10 properties each recovered in < 60 s including rep
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
+| 1750 | Warning | The counts of a live subscription cannot be read; nothing is sent until they can |
 
 Metrics: `watchpoint.state.entities` (gauge by `kind`), `watchpoint.state.apply.duration`
 (histogram ms), `watchpoint.state.stale` (gauge: number of stale properties),
