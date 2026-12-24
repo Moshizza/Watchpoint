@@ -23,6 +23,7 @@
     <ProjectReference Include="../Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Reports/Watchpoint.Reports.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
     <ProjectReference Include="../Watchpoint.Files/Watchpoint.Files.csproj" />

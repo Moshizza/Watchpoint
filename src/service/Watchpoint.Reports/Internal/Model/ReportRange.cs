@@ -42,6 +42,10 @@ internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, str
             : null;
     }
 
+    /// <summary>The form with two times.</summary>
+    public static JsonElement ToJson(DateTimeOffset from, DateTimeOffset to) => JsonSerializer.SerializeToElement(
+        new Dictionary<string, DateTimeOffset> { ["from"] = from.ToUniversalTime(), ["to"] = to.ToUniversalTime() }, ReportJson.Default.DictionaryStringDateTimeOffset);
+
     /// <summary>The range in time.</summary>
     /// <param name="now">The time of the run.</param>
     /// <param name="zone">The time zone of the report.</param>

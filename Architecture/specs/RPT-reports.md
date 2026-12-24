@@ -31,65 +31,69 @@ Log event ids: 3250–3299 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Reports/
-├── Contracts/
-│   ├── ReportTemplate.cs, ReportBlock.cs (Title, Text, Kpi, Table, Chart, PageBreak, Group), ReportParameter.cs
-│   ├── IReportDataSource.cs, DataSourceDescriptor.cs, DataSet.cs
-│   ├── IReportService.cs, ReportRun.cs, ReportSchedule.cs, RelativeRange.cs
-│   └── ReportErrors.cs
+├── Contracts/  ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
+│               ReportErrors.cs, ReportPermissions.cs
 ├── Internal/
-│   ├── Catalogue/DataSourceCatalogue.cs, Providers/ (Alarms*, Commands*, Devices*, Access*, Intrusion*, Events*, Audit*, Shift*, Maintenance*, Series*)
-│   ├── Execution/ReportExecutor.cs (parameters → data sets, limits), ParameterResolver.cs (relative ranges)
-│   ├── Rendering/HtmlRenderer.cs, SvgChartRenderer.cs, PdfRenderer.cs (browser pool), XlsxRenderer.cs, CsvRenderer.cs, Styles/report.css
-│   ├── Scheduling/ScheduleRunner.cs, DeliveryService.cs, FolderExporter.cs
-│   ├── Standard/ (8 standard templates JSON, en/fr/ar labels)
-│   ├── Bi/BiViewsMigration.cs
-│   └── Storage/ReportsDbContext.cs
-├── ReportsModule.cs
-└── ReportsLog.cs
+│   ├── Catalogue/DataSourceCatalogue.cs
+│   ├── Model/ TemplateValidator.cs, ParameterValues.cs, ReportRange.cs (relative ranges), Placeholders.cs, ReportJson.cs
+│   ├── Providers/ (one class per data source), LocationNames.cs
+│   ├── Execution/ ReportExecutor.cs, ParameterResolver.cs, BindingKeys.cs
+│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, report.css
+│   ├── Standard/ (standard templates, JSON)
+│   ├── Configuration/ReportTemplateObjectType.cs, Storage/ (ReportsDbContext.cs, TemplateStore.cs, Migrations/)
+│   └── ReportService.cs
+├── ReportsEndpoints.cs
+└── ReportsModule.cs
 ```
 
 ## 4. Template model (T5.06)
 
 ```csharp
-public sealed record ReportTemplate(ReportTemplateId Id, string Key, LocalizedName Name, LocalizedName? Description,
-    IReadOnlyList<ReportParameter> Parameters, IReadOnlyList<ReportBlock> Blocks, PageSetup Page, bool Standard, long Version);
+public sealed record ReportTemplate(string Key, LocalizedName Name, LocalizedName? Description, IReadOnlyList<ReportParameter> Parameters,
+    IReadOnlyList<ReportBlock> Blocks, PageSetup Page);
+public sealed record ReportParameter(string Name /* ^[a-z][a-zA-Z0-9]{0,31}$ */, ParameterKind Kind, LocalizedName Label, JsonElement? Default,
+    bool Required, IReadOnlyList<string>? Options /* Enum */);
+public enum ParameterKind { TimeRange, Scope /* locations */, Users, UserGroups, Priority, Text, Number, Boolean, Enum }
 
-public sealed record ReportParameter(string Name /* ^[a-z][a-zA-Z0-9]{0,31}$ */, ParameterKind Kind, LocalizedName Label,
-    JsonElement? Default, bool Required);
-public enum ParameterKind { TimeRange, Scope /* locations/devices/categories/tags */, Users, UserGroups, Priority, Text, Number, Boolean, Enum }
-
-public abstract record ReportBlock(string Id)
-{
-    public sealed record Title(string Id, LocalizedText Text, int Level) : ReportBlock(Id);
-    public sealed record Text(string Id, LocalizedText Markdown /* placeholders {{param.x}}, {{site.name}}, {{range.from|date}} */) : ReportBlock(Id);
-    public sealed record Kpi(string Id, IReadOnlyList<KpiItem> Items) : ReportBlock(Id);   // label, data source + measure, format, comparison to previous period
-    public sealed record Table(string Id, DataBinding Data, IReadOnlyList<TableColumn> Columns, int? MaxRows, TableTotals? Totals) : ReportBlock(Id);
-    public sealed record Chart(string Id, DataBinding Data, ChartKind Kind /* Bar | StackedBar | Line | Area | Pie | Heatmap */,
-        string X, IReadOnlyList<string> Series, LocalizedText? Title) : ReportBlock(Id);
-    public sealed record Group(string Id, DataBinding Data, string By, IReadOnlyList<ReportBlock> Blocks) : ReportBlock(Id);  // repeat per group value (e.g. per location)
-    public sealed record PageBreak(string Id) : ReportBlock(Id);
-}
-public sealed record DataBinding(string Source /* "alarms.stats" */, JsonElement Arguments /* may reference {{param.*}} */);
-public sealed record PageSetup(PaperSize Size /* A4 | Letter */, Orientation Orientation, bool Logo, LocalizedText? Footer);
+public abstract record ReportBlock(string Id);      // JSON member "type": title | text | kpi | table | chart | group | pageBreak
+public sealed record TitleBlock(string Id, LocalizedName Text, int Level /* 1–3 */);
+public sealed record TextBlock(string Id, LocalizedName Markdown);
+public sealed record KpiBlock(string Id, IReadOnlyList<KpiItem> Items);
+public sealed record KpiItem(LocalizedName Label, DataBinding Data, string Column, Aggregate Aggregate /* Sum | Average | Min | Max | First */, bool Compare);
+public sealed record TableBlock(string Id, DataBinding Data, IReadOnlyList<TableColumn>? Columns, LocalizedName? Title, int? MaxRows, IReadOnlyList<string>? Totals);
+public sealed record ChartBlock(string Id, DataBinding Data, ChartKind Kind /* Bar | StackedBar | Line | Area | Pie | Heatmap */, string X,
+    IReadOnlyList<string> Series, string? SplitBy /* its values become the series */, LocalizedName? Title);
+public sealed record GroupBlock(string Id, DataBinding Data, string By, IReadOnlyList<ReportBlock> Blocks);   // repeated per value
+public sealed record PageBreakBlock(string Id);
+public sealed record DataBinding(string Source /* "alarms.stats" */, IReadOnlyDictionary<string, JsonElement> Arguments);
+public sealed record PageSetup(PaperSize Size /* A4 | Letter */, PageOrientation Orientation, LocalizedName? Footer);
 ```
 
-Templates are CFG object types `reports.template` (configurators: `config.reports.edit`);
-standard templates are read-only (duplicate to customise). Validation: data sources exist,
-arguments valid against their schemas, column names exist in the source's output, chart fields
-numeric where required, parameters referenced exist, nesting depth ≤ 3.
+- An argument whose value is `"{{param.x}}"` is the value of that parameter, of the same kind. Texts may hold `{{param.x}}`,
+  `{{site.name}}`, `{{range.from}}`, `{{range.to}}` and, within a group, `{{group}}`. What a value holds is not read again.
+- Values: a time range is `{ "from", "to" }` or `{ "relative": "previousDays:7" }` (§8.1), at most 366 days; locations, users and groups are
+  lists of ids (≤ 200); a text has at most 200 characters.
+- Templates of the site are the CFG object type `reports.template` (`config.reports.view`, `config.reports.edit`, `config.publish`). The
+  standard ones (`std.*`) ship with the product and are read-only: a copy is made to change one.
+- Validation, at every check of a draft and again before a run: sources, arguments and columns exist, numbers where something is measured,
+  parameters exist, ids are unique, the key is free and not `std.*`, groups at most 3 deep, at most 100 blocks. A problem is
+  `reports.template.invalid` with the path and a stable reason. Unknown JSON members are refused.
 
 ## 5. Data sources (T5.06)
 
 ```csharp
 public interface IReportDataSource
 {
-    DataSourceDescriptor Descriptor { get; }   // key, label, argument schema (SCM parameter schema), output columns (name, type, label, unit)
-    Task<DataSet> ExecuteAsync(JsonElement arguments, ReportContext context, CancellationToken ct);
+    DataSourceDescriptor Descriptor { get; }   // key, permissions, arguments, columns, aggregated, sensitive
+    Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct);
 }
-public sealed record ReportContext(ReportIdentity Identity /* user or schedule owner */, string Culture, string TimeZone,
-    DateTimeOffset Now, IVisibleScope Scope /* RGT, for the identity */, int RowLimit);
-public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated, IReadOnlyList<string> Warnings);
+public sealed record ReportContext(ICurrentUser Reader, string Culture, string TimeZone, DateTimeOffset Now, int RowLimit);
+public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated, IReadOnlyList<DateTimeOffset>? Periods);
 ```
+
+**A report shows nothing its reader could not see in the application.** A source gets the **person**, not a scope, and asks the module that
+owns the data for that person (`IAlarmHistoryReader`, `IEventReader`…): the endpoints of the module use the same code, so the rule is written
+once. Rights are read at the run: who lost one since the request gets the report of the rights of now, or `reports.datasource.forbidden`.
 
 Catalogue v1 (providers live in RPT and call module query interfaces; each declares the
 permission needed — the identity must hold it):
@@ -110,8 +114,11 @@ permission needed — the identity must hold it):
 | `maintenance.periods` | maintenance periods with initiator, reason, duration | MNT | `config.maintenance` or `admin.audit.view` |
 | `property.series` | time, min/avg/max of a property (≤ 20 devices) | HIS series | `operate.history.view` |
 
-Limits: `RowLimit` per data set (default 50,000 for XLSX/CSV, 5,000 for PDF tables — truncation
-noted in the output), query timeout 60 s per data source, whole report 10 min.
+- `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
+  `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
+- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has
+  60 s. **One** time limit covers the wait, the queries and the rendering: 60 s for a preview, 10 min for a run.
+- A node makes two previews at a time and a person one (`reports.busy`).
 
 ## 6. Execution and rendering (T5.06)
 
@@ -136,12 +143,16 @@ public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictio
 
 ### 6.2 HTML
 
-`HtmlRenderer` builds a self-contained HTML document (inline CSS `report.css` with design
-tokens, `dir="rtl"` for Arabic, logical CSS properties), all values HTML-encoded, Markdown text
-blocks rendered with Markdig (BSD-2) in safe mode (no raw HTML). Numbers, dates and durations
-formatted with the culture and time zone (NodaTime). Charts as inline **SVG** from
-`SvgChartRenderer` (deterministic, no JavaScript): axes, ticks, legends, colours from the
-categorical palette, accessible `<title>`/`<desc>`, mirrored axes in RTL.
+- One self-contained document: no script, nothing loaded from elsewhere, and a content policy in the document that says so
+  (`default-src 'none'`). Right to left for Arabic. The head names the site, the parameters, the time of the run and the time zone.
+- **Text from users and devices is never markup**: `Html.Encode` is the only way into the document. Markdown text blocks (Markdig, BSD-2) have
+  no HTML; a link or an image shows its text only; parameters are filled in after the Markdown was read.
+- Numbers, times and durations have fixed forms per language, so that a report is the same on every server.
+- **Charts** are inline SVG, the same drawing for the same data. Names are rows with bars from the reading side, times run in the reading
+  direction, and a right-to-left report is mirrored. A period without data is shown empty. A series keeps its colour when another is
+  missing. More than 8 series or 6 slices are folded into "Other", more than 30 names are left out and counted. Every mark has a title, and
+  the numbers can be opened as a table.
+- All tables together have at most 200,000 values, a group at most 100 repetitions.
 
 ### 6.3 PDF
 
@@ -227,16 +238,15 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates`, `schedules`, `runs` (id, template_id, version, parameters,
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template_id, version, parameters,
 identity, formats, status, started_at, finished_at, outputs jsonb (file ids), warnings,
 error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/report-templates`, `{id}` | `reports.run` | Templates the user can run (all data sources permitted) |
-| `POST/PATCH/DELETE /api/v1/report-templates…` | `config.reports.edit` | CFG-backed |
+| `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
-| `POST /api/v1/reports/preview` | `reports.run` | HTML preview (200 rows) |
+| `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
 | `POST /api/v1/reports/runs` | `reports.run` | → job; result = run with outputs |
 | `GET /api/v1/reports/runs?mine=` / `{id}` | `reports.run` (own) / `admin.audit.view` (all) | |
 | `GET/POST/PATCH/DELETE /api/v1/report-schedules…` | `reports.schedule` (own) / `reports.schedule.manage` | |
@@ -246,7 +256,7 @@ error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 ## 10. Errors, observability
 
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
-`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`,
+`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`,
 `reports.render.failed`, `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 

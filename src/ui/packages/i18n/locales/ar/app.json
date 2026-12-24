@@ -447,6 +447,22 @@
             "label": "تعديل إعدادات السجل",
             "description": "تغيير مدة الاحتفاظ بالسجل وما يتم تسجيله. المدة الأقصر تحذف من السجل."
           }
+        },
+        "reports": {
+          "view": {
+            "label": "عرض قوالب التقارير",
+            "description": "عرض قوالب التقارير في الإعدادات."
+          },
+          "edit": {
+            "label": "تعديل قوالب التقارير",
+            "description": "تغيير قوالب التقارير."
+          }
+        }
+      },
+      "reports": {
+        "run": {
+          "label": "إنشاء التقارير",
+          "description": "إنشاء التقارير. يعرض كل تقرير فقط ما يمكن للشخص رؤيته."
         }
       }
     },
@@ -458,7 +474,8 @@
         "workspace": "مساحة العمل"
       },
       "configuration": "الإعداد",
-      "administration": "الإدارة"
+      "administration": "الإدارة",
+      "reports": "التقارير"
     }
   },
   "commands": {
@@ -575,7 +592,9 @@
       "device": "جهاز",
       "health": "السلامة",
       "system": "النظام",
-      "operator": "المشغّل"
+      "operator": "المشغّل",
+      "alarm": "إنذار",
+      "command": "أمر"
     },
     "severity": {
       "unknown": "غير معروف",
@@ -3026,6 +3045,72 @@
       "records": "سجل",
       "days": "يوم",
       "hours": "ساعة"
+    }
+  },
+  "reports": {
+    "site": "الموقع",
+    "generatedAt": "تاريخ الإنشاء",
+    "timeZone": "المنطقة الزمنية",
+    "before": "الفترة السابقة:",
+    "total": "المجموع",
+    "noData": "لا توجد بيانات في هذه الفترة.",
+    "none": "غير محدد",
+    "other": "أخرى",
+    "numbers": "عرض الأرقام",
+    "truncated": "يتم عرض أول {rows} صفوف فقط.",
+    "hiddenCategories": "{count} أخرى غير معروضة.",
+    "yes": "نعم",
+    "no": "لا",
+    "units": {
+      "d": "ي",
+      "h": "س",
+      "min": "د",
+      "s": "ث"
+    },
+    "columns": {
+      "period": "الفترة",
+      "rule": "القاعدة",
+      "band": "الأولوية",
+      "location": "الموقع",
+      "source": "المصدر",
+      "raised": "الإنذارات",
+      "acknowledged": "تم الإقرار بها",
+      "closed": "مغلقة",
+      "falseAlarms": "إنذارات كاذبة",
+      "acknowledgeMean": "متوسط وقت الإقرار",
+      "acknowledgeP90": "تم الإقرار بـ 90% خلال",
+      "acknowledgeMax": "أطول وقت إقرار",
+      "closeMean": "متوسط وقت الإغلاق",
+      "closeP90": "أُغلق 90% خلال",
+      "raisedAt": "وقت الإنذار",
+      "priority": "رقم الأولوية",
+      "state": "الحالة",
+      "acknowledgedAt": "وقت الإقرار",
+      "acknowledgedBy": "أقرّ به",
+      "timeToAcknowledge": "مدة الإقرار",
+      "closedAt": "وقت الإغلاق",
+      "closedBy": "أغلقه",
+      "report": "التقرير",
+      "falseAlarm": "إنذار كاذب",
+      "kind": "الحدث",
+      "category": "الفئة",
+      "severity": "الخطورة",
+      "count": "العدد"
+    },
+    "sources": {
+      "alarms": {
+        "stats": {
+          "label": "إحصاءات الإنذارات"
+        },
+        "list": {
+          "label": "الإنذارات"
+        }
+      },
+      "events": {
+        "counts": {
+          "label": "أعداد الأحداث"
+        }
+      }
     }
   }
 }

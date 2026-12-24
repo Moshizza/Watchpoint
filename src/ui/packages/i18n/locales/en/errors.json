@@ -931,5 +931,19 @@
       "invalid_signature": "This download link is not valid.",
       "expired": "This download link has expired."
     }
+  },
+  "reports": {
+    "template": {
+      "invalid": "The report template is not valid ({path}: {reason}).",
+      "not_found": "There is no report {template}."
+    },
+    "datasource": {
+      "forbidden": "This report uses data you may not see ({source})."
+    },
+    "parameter": {
+      "invalid": "The value of {parameter} is not valid ({reason})."
+    },
+    "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
+    "busy": "You already have a report in progress."
   }
 }

@@ -8,12 +8,29 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Markdig" />
     <PackageReference Include="NodaTime" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
+    <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
+    <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
+    <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
+    <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/en/app.json" LogicalName="Watchpoint.Reports.i18n.en.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/fr/app.json" LogicalName="Watchpoint.Reports.i18n.fr.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/ar/app.json" LogicalName="Watchpoint.Reports.i18n.ar.json" />
+    <EmbeddedResource Include="Internal/Rendering/report.css" LogicalName="Watchpoint.Reports.report.css" />
+    <EmbeddedResource Include="Internal/Standard/*.json" LogicalName="Watchpoint.Reports.Standard.%(Filename).json" />
   </ItemGroup>
 
   <ItemGroup>

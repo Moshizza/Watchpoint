@@ -931,5 +931,19 @@
       "invalid_signature": "رابط التنزيل هذا غير صالح.",
       "expired": "انتهت صلاحية رابط التنزيل هذا."
     }
+  },
+  "reports": {
+    "template": {
+      "invalid": "قالب التقرير غير صالح ({path}: {reason}).",
+      "not_found": "لا يوجد تقرير {template}."
+    },
+    "datasource": {
+      "forbidden": "يستخدم هذا التقرير بيانات لا يمكنك رؤيتها ({source})."
+    },
+    "parameter": {
+      "invalid": "قيمة {parameter} غير صالحة ({reason})."
+    },
+    "timeout": "استغرق التقرير أكثر من {seconds} ثانية؛ اختر فترة أقصر أو مواقع أقل.",
+    "busy": "لديك تقرير قيد الإنشاء."
   }
 }

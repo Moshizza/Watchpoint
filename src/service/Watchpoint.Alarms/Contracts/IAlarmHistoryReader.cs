@@ -2,6 +2,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Alarms.Contracts;
@@ -13,6 +14,14 @@ namespace Watchpoint.Alarms.Contracts;
 /// </summary>
 public interface IAlarmHistoryReader
 {
+    /// <summary>Gets the priority bands of the site, the most urgent first: the name and the first priority of each.</summary>
+    IReadOnlyList<(string Name, int From)> Bands { get; }
+
+    /// <summary>The name a rule has today.</summary>
+    /// <param name="ruleKey">The key of the rule.</param>
+    /// <returns>The name, or <see langword="null"/> when the rule was deleted.</returns>
+    LocalizedName? RuleName(string ruleKey);
+
     /// <summary>Lists alarms.</summary>
     /// <param name="reader">Who reads.</param>
     /// <param name="query">Which alarms.</param>

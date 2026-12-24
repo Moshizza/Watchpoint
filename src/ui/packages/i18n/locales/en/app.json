@@ -447,6 +447,22 @@
             "label": "Edit history settings",
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
+        },
+        "reports": {
+          "view": {
+            "label": "View report templates",
+            "description": "See the report templates in the configuration."
+          },
+          "edit": {
+            "label": "Edit report templates",
+            "description": "Change the report templates."
+          }
+        }
+      },
+      "reports": {
+        "run": {
+          "label": "Run reports",
+          "description": "Create reports. Each one shows only what the person may see."
         }
       }
     },
@@ -458,7 +474,8 @@
         "workspace": "Workspace"
       },
       "configuration": "Configuration",
-      "administration": "Administration"
+      "administration": "Administration",
+      "reports": "Reports"
     }
   },
   "commands": {
@@ -575,7 +592,9 @@
       "device": "Device",
       "health": "Health",
       "system": "System",
-      "operator": "Operator"
+      "operator": "Operator",
+      "alarm": "Alarm",
+      "command": "Command"
     },
     "severity": {
       "unknown": "Unknown",
@@ -3026,6 +3045,72 @@
       "records": "records",
       "days": "days",
       "hours": "h"
+    }
+  },
+  "reports": {
+    "site": "Site",
+    "generatedAt": "Created",
+    "timeZone": "Time zone",
+    "before": "Period before:",
+    "total": "Total",
+    "noData": "No data in this period.",
+    "none": "Not set",
+    "other": "Other",
+    "numbers": "Show the numbers",
+    "truncated": "Only the first {rows} rows are shown.",
+    "hiddenCategories": "{count} more are not shown.",
+    "yes": "Yes",
+    "no": "No",
+    "units": {
+      "d": "d",
+      "h": "h",
+      "min": "min",
+      "s": "s"
+    },
+    "columns": {
+      "period": "Period",
+      "rule": "Rule",
+      "band": "Priority",
+      "location": "Location",
+      "source": "Source",
+      "raised": "Alarms",
+      "acknowledged": "Acknowledged",
+      "closed": "Closed",
+      "falseAlarms": "False alarms",
+      "acknowledgeMean": "Mean time to acknowledge",
+      "acknowledgeP90": "90% acknowledged within",
+      "acknowledgeMax": "Longest time to acknowledge",
+      "closeMean": "Mean time to close",
+      "closeP90": "90% closed within",
+      "raisedAt": "Raised",
+      "priority": "Priority number",
+      "state": "State",
+      "acknowledgedAt": "Acknowledged at",
+      "acknowledgedBy": "Acknowledged by",
+      "timeToAcknowledge": "Time to acknowledge",
+      "closedAt": "Closed at",
+      "closedBy": "Closed by",
+      "report": "Report",
+      "falseAlarm": "False alarm",
+      "kind": "Event",
+      "category": "Category",
+      "severity": "Severity",
+      "count": "Number"
+    },
+    "sources": {
+      "alarms": {
+        "stats": {
+          "label": "Alarm statistics"
+        },
+        "list": {
+          "label": "Alarms"
+        }
+      },
+      "events": {
+        "counts": {
+          "label": "Numbers of events"
+        }
+      }
     }
   }
 }

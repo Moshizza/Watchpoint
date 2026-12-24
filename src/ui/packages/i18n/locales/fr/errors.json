@@ -931,5 +931,19 @@
       "invalid_signature": "Ce lien de téléchargement n'est pas valide.",
       "expired": "Ce lien de téléchargement a expiré."
     }
+  },
+  "reports": {
+    "template": {
+      "invalid": "Le modèle de rapport n'est pas valide ({path} : {reason}).",
+      "not_found": "Le rapport {template} n'existe pas."
+    },
+    "datasource": {
+      "forbidden": "Ce rapport utilise des données que vous ne pouvez pas voir ({source})."
+    },
+    "parameter": {
+      "invalid": "La valeur de {parameter} n'est pas valide ({reason})."
+    },
+    "timeout": "Le rapport a pris plus de {seconds} secondes ; choisissez une période plus courte ou moins d'emplacements.",
+    "busy": "Vous avez déjà un rapport en cours."
   }
 }

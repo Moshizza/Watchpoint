@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Results;
-using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Reports.Contracts;
 
@@ -18,7 +17,7 @@ public interface IReportDataSource
     /// <param name="arguments">The arguments, checked against the descriptor.</param>
     /// <param name="context">For whom, and how much.</param>
     /// <param name="ct">Cancellation: the time is up, or nobody waits any more.</param>
-    /// <returns>The rows, at most <see cref="ReportContext.RowLimit"/>.</returns>
+    /// <returns>The rows, at most <see cref="ReportContext.RowLimit"/> unless they are aggregated.</returns>
     Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct);
 }
 
@@ -27,8 +26,9 @@ public interface IReportDataSource
 /// <param name="Permissions">What the reader must hold, all of them.</param>
 /// <param name="Arguments">The arguments.</param>
 /// <param name="Columns">The columns.</param>
+/// <param name="Aggregated">Whether the rows are numbers of a limited size of their own: <see cref="ReportContext.RowLimit"/> does not cut them, only what a table shows of them.</param>
 /// <param name="Sensitive">Whether each run is audited: personal data, or the work of named people.</param>
-public sealed record DataSourceDescriptor(string Key, IReadOnlyList<string> Permissions, IReadOnlyList<DataArgument> Arguments, IReadOnlyList<DataColumn> Columns, bool Sensitive = false)
+public sealed record DataSourceDescriptor(string Key, IReadOnlyList<string> Permissions, IReadOnlyList<DataArgument> Arguments, IReadOnlyList<DataColumn> Columns, bool Aggregated = false, bool Sensitive = false)
 {
     /// <summary>Gets the translation key of the name.</summary>
     public string LabelKey => "reports.sources." + Key + ".label";
@@ -44,7 +44,8 @@ public sealed record DataArgument(string Name, ParameterKind Kind, bool Required
 /// <summary>A column.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Type">The type of its values.</param>
-public sealed record DataColumn(string Name, DataType Type)
+/// <param name="Values">The values in their natural order when there are few and known ones, e.g. the priority bands: charts keep that order and colour.</param>
+public sealed record DataColumn(string Name, DataType Type, IReadOnlyList<string>? Values = null)
 {
     /// <summary>Gets whether a chart or a key figure can use it.</summary>
     public bool Numeric => Type is DataType.WholeNumber or DataType.Number or DataType.Percent or DataType.Duration;
@@ -55,9 +56,6 @@ public enum DataType
 {
     /// <summary><see cref="string"/>: always shown as text, whatever it holds.</summary>
     Text,
-
-    /// <summary>A <see cref="LocalizedName"/>, shown in the language of the report.</summary>
-    Name,
 
     /// <summary>A translation key (<see cref="string"/>) of the module, e.g. an alarm state.</summary>
     Term,
@@ -96,7 +94,8 @@ public sealed record ReportContext(ICurrentUser Reader, string Culture, string T
 /// <param name="Columns">The columns.</param>
 /// <param name="Rows">The rows, one value per column.</param>
 /// <param name="Truncated">Whether there were more; the report says so.</param>
-public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false)
+/// <param name="Periods">The start of every period of the range when the rows are per period, also of those without a row: a chart shows them empty.</param>
+public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false, IReadOnlyList<DateTimeOffset>? Periods = null)
 {
     /// <summary>The position of a column.</summary>
     /// <param name="name">Its name.</param>

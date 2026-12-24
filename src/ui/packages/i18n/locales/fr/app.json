@@ -447,6 +447,22 @@
             "label": "Modifier les réglages de l'historique",
             "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
+        },
+        "reports": {
+          "view": {
+            "label": "Voir les modèles de rapport",
+            "description": "Voir les modèles de rapport dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les modèles de rapport",
+            "description": "Modifier les modèles de rapport."
+          }
+        }
+      },
+      "reports": {
+        "run": {
+          "label": "Créer des rapports",
+          "description": "Créer des rapports. Chacun ne montre que ce que la personne peut voir."
         }
       }
     },
@@ -458,7 +474,8 @@
         "workspace": "Espace de travail"
       },
       "configuration": "Configuration",
-      "administration": "Administration"
+      "administration": "Administration",
+      "reports": "Rapports"
     }
   },
   "commands": {
@@ -575,7 +592,9 @@
       "device": "Équipement",
       "health": "Santé",
       "system": "Système",
-      "operator": "Opérateur"
+      "operator": "Opérateur",
+      "alarm": "Alarme",
+      "command": "Commande"
     },
     "severity": {
       "unknown": "Inconnue",
@@ -3026,6 +3045,72 @@
       "records": "enregistrements",
       "days": "jours",
       "hours": "h"
+    }
+  },
+  "reports": {
+    "site": "Site",
+    "generatedAt": "Créé le",
+    "timeZone": "Fuseau horaire",
+    "before": "Période précédente :",
+    "total": "Total",
+    "noData": "Aucune donnée sur cette période.",
+    "none": "Non renseigné",
+    "other": "Autres",
+    "numbers": "Afficher les chiffres",
+    "truncated": "Seules les {rows} premières lignes sont affichées.",
+    "hiddenCategories": "{count} autres ne sont pas affichés.",
+    "yes": "Oui",
+    "no": "Non",
+    "units": {
+      "d": "j",
+      "h": "h",
+      "min": "min",
+      "s": "s"
+    },
+    "columns": {
+      "period": "Période",
+      "rule": "Règle",
+      "band": "Priorité",
+      "location": "Emplacement",
+      "source": "Source",
+      "raised": "Alarmes",
+      "acknowledged": "Acquittées",
+      "closed": "Closes",
+      "falseAlarms": "Fausses alarmes",
+      "acknowledgeMean": "Temps moyen d'acquittement",
+      "acknowledgeP90": "90 % acquittées en moins de",
+      "acknowledgeMax": "Temps d'acquittement le plus long",
+      "closeMean": "Temps moyen de clôture",
+      "closeP90": "90 % closes en moins de",
+      "raisedAt": "Déclenchée le",
+      "priority": "Numéro de priorité",
+      "state": "État",
+      "acknowledgedAt": "Acquittée le",
+      "acknowledgedBy": "Acquittée par",
+      "timeToAcknowledge": "Temps d'acquittement",
+      "closedAt": "Close le",
+      "closedBy": "Close par",
+      "report": "Rapport",
+      "falseAlarm": "Fausse alarme",
+      "kind": "Événement",
+      "category": "Catégorie",
+      "severity": "Gravité",
+      "count": "Nombre"
+    },
+    "sources": {
+      "alarms": {
+        "stats": {
+          "label": "Statistiques des alarmes"
+        },
+        "list": {
+          "label": "Alarmes"
+        }
+      },
+      "events": {
+        "counts": {
+          "label": "Nombres d'événements"
+        }
+      }
     }
   }
 }

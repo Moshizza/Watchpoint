@@ -35,6 +35,7 @@ public static class ModuleCatalog
         new MaintenanceModule(),
         new LicensingModule(),
         new NotificationsModule(),
+        new ReportsModule(),
         new HealthModule(),
         new ApiModule(),
 

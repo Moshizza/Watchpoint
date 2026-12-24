@@ -30,6 +30,10 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error ParameterInvalid(string parameter, string reason) => Error.Create(ErrorKind.Validation, "reports.parameter.invalid", ("parameter", parameter), ("reason", reason));
 
+    /// <summary>The reader already has a report in progress.</summary>
+    /// <returns>The error.</returns>
+    public static Error Busy() => Error.Create(ErrorKind.TooManyRequests, "reports.busy");
+
     /// <summary>The report took too long.</summary>
     /// <param name="seconds">The limit.</param>
     /// <returns>The error.</returns>
