@@ -724,6 +724,7 @@
       "absent_position": "La position de l'étape d'absence n'est pas valide.",
       "action_invalid": "Une action d'alarme a des paramètres invalides.",
       "calendar_unknown": "Ce calendrier n'existe pas.",
+      "types_left_out": "La règle ne surveille pas ces types d’appareils, qui n’ont pas les valeurs qu’elle cite : {types}.",
       "condition_not_bool": "La condition doit valoir vrai ou faux.",
       "count_range": "Le nombre est hors limites.",
       "delay_range": "Le délai est hors limites.",

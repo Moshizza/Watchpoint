@@ -62,6 +62,9 @@ internal sealed record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, 
 /// <param name="Calendars">The keys of every calendar the rule names, whether they exist or not.</param>
 internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<RuleProblem> Problems, IReadOnlyList<string> Calendars)
 {
+    /// <summary>Gets the types a stored rule was compiled without, because they lack members it names; it runs for the others.</summary>
+    public IReadOnlyList<TypeId> LeftOut { get; init; } = [];
+
     /// <summary>Gets a value indicating whether the rule is valid.</summary>
     public bool Success => Compiled is not null && Problems.Count == 0;
 }
@@ -72,6 +75,9 @@ internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<Rul
 internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvironment environment)
 {
     private static readonly TimeSpan _maxDelay = TimeSpan.FromHours(24);
+
+    /// <summary>The types a scope has now.</summary>
+    public IReadOnlyList<DeviceTypeDefinition> TypesInScope(RuleScope scope) => environment.TypesInScope(scope);
 
     /// <summary>Checks and compiles a rule.</summary>
     /// <param name="rule">The rule.</param>
@@ -85,6 +91,27 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     public RuleCompilation Compile(AlarmRule rule, IReadOnlySet<string>? otherKeys = null, Func<string, bool>? calendarExists = null, bool stored = false)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        IReadOnlyList<DeviceTypeDefinition> types = rule.Scope.IsEmpty ? [] : environment.TypesInScope(rule.Scope);
+        var result = Compile(rule, types, otherKeys, calendarExists, stored);
+        if (!stored || result.Success || !rule.Scope.NamesPlaces || types.Count < 2)
+        {
+            return result;
+        }
+
+        // ALM §4.2: a device added to a room never stops a stored rule; it goes on for the types that compile.
+        var kept = types.Where(t => Compile(rule, [t], otherKeys, calendarExists, stored).Success).ToList();
+        if (kept.Count == 0 || kept.Count == types.Count)
+        {
+            return result;
+        }
+
+        var narrowed = Compile(rule with { Scope = rule.Scope with { Types = [.. kept.Select(t => t.Ref.Id)] } }, kept, otherKeys, calendarExists, stored);
+        return narrowed.Success ? narrowed with { LeftOut = [.. types.Except(kept).Select(t => t.Ref.Id)] } : result;
+    }
+
+    private RuleCompilation Compile(AlarmRule rule, IReadOnlyList<DeviceTypeDefinition> types, IReadOnlySet<string>? otherKeys, Func<string, bool>? calendarExists,
+        bool stored)
+    {
         calendarExists ??= environment.Calendars.Contains;
         var calendars = new CalendarNames(calendarExists, stored);
         var problems = new List<RuleProblem>();
@@ -171,7 +198,6 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
             }
         }
 
-        var types = rule.Scope.IsEmpty ? [] : environment.TypesInScope(rule.Scope);
         var plain = Env(types, null);
         if (rule.Condition is { } condition)
         {
