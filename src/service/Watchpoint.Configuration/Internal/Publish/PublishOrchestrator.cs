@@ -136,7 +136,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             if (errors > 0)
             {
                 await ReopenAsync(publishing, problems, ct).ConfigureAwait(false);
-                return Error.Create(ErrorKind.Unprocessable, ConfigurationErrors.PublishInvalid, ("draftId", draft.Id.Value), ("errors", errors));
+                return PublishRefusal.Of(draft.Id, problems);
             }
 
             // Step 3: the base version of every update and delete is still the live one.
@@ -150,7 +150,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
 
             // Steps 4–5: every module in catalogue order, then the version row, in one transaction.
             var version = await transaction.NextVersionAsync(ct).ConfigureAwait(false);
-            var context = new ConfigApplyContext(actor, changeSet.Id, version, comment, draft.Id);
+            var context = new ConfigApplyContext(actor, changeSet.Id, version, comment, draft.Id) { Entries = changeSet.Entries };
             var applied = appliedSoFar;
             foreach (var (module, entries) in ByModule(changeSet.Entries))
             {
@@ -160,6 +160,15 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                     .TryGetValue(out var done, out var refused))
                 {
                     await AbortAsync(applied, context).ConfigureAwait(false);
+                    if (refused.Kind == ErrorKind.Conflict)
+                    {
+                        // Something changed since the validation: the draft is not wrong for good, it is open again with what stands in its way now.
+                        await transaction.DisposeAsync().ConfigureAwait(false);
+                        transaction = null;
+                        await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, actor, refused, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                        return refused;
+                    }
+
                     return await FailAsync(publishing, transaction, refused.Code.Value, null, ct).ConfigureAwait(false);
                 }
 
@@ -304,6 +313,15 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             // Committed: the version stands; other nodes catch up on their next reload.
             ConfigurationLog.AnnounceFailed(_logger, ex, row.Version);
         }
+    }
+
+    /// <summary>The problems of the draft against the configuration as it is now, with at least the one the publish met.</summary>
+    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Error refused, CancellationToken ct)
+    {
+        var problems = await _draftService.ValidateAllAsync(entries, actor, null, ct).ConfigureAwait(false);
+        return problems.Any(p => p.Code == refused.Code.Value)
+            ? problems
+            : [.. problems, new Problem(ProblemSeverity.Error, refused.Code.Value, refused.Args, null, null, [])];
     }
 
     /// <summary>The published draft's secrets have been moved to their modules. A failure leaves an unused secret in the vault, never a failed publish.</summary>

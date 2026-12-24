@@ -17,6 +17,7 @@ using Watchpoint.Rights.Internal.Escalation;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Internal.Groups;
 using Watchpoint.Rights.Internal.Storage;
+using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights;
@@ -73,9 +74,11 @@ public static class RightsModule
         services.TryAddSingleton<IDriftService>(sp => sp.GetRequiredService<DriftService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>(sp => new RightsConfigApplier(
             sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<UserGroupService>(), sp.GetRequiredService<IRightsPersistence>(),
-            sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IVersionService>)));
+            sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IVersionService>, sp.GetRequiredService<GrantCalendars>())));
+        services.TryAddSingleton(sp => new GrantCalendars(sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<ICopyDirectory>(), sp.GetService<ICalendarUsage>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, GrantCalendars>(sp => sp.GetRequiredService<GrantCalendars>()));
         services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),
-            key => sp.GetRequiredService<IRightsCalendars>().Exists(key),
+            (key, draft) => sp.GetService<ICalendarUsage>()?.Exists(key, draft) ?? sp.GetRequiredService<IRightsCalendars>().Exists(key),
             id => sp.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(id)).IsSuccess));
         services.TryAddSingleton<UserGroupObjectType>();
 

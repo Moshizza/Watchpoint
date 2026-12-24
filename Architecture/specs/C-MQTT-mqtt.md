@@ -46,7 +46,7 @@ Watchpoint.Integration.Mqtt/
     ├── Mapping/TopicPattern.cs (+ captures), MappingRule.cs, PayloadDecoder.cs, JsonPathLite.cs, ValueMapper.cs
     ├── Inventory/DynamicInventory.cs (devices from captures)
     ├── Commands/PublishMapper.cs
-    ├── MqttDiagnostics.cs, MqttLog.cs
+    ├── MqttDiagnostics.cs, MqttCounters.cs, MqttMessages.cs, SecretMask.cs, MqttLog.cs
 ```
 
 ## 4. Settings (`settings/mqtt.settings.json`)
@@ -184,12 +184,23 @@ Authorisation failures (MQTT 5 reason codes / 3.1.1 return codes) translated.
 
 ## 8. Diagnostics
 
+Declared in the manifest (`diagnosticActions`) and run through IRT §10: `config.integrations.operate`, every run that reaches
+the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
+
 | Action | Arguments | Result |
 |---|---|---|
-| `sniff` | `{ filter = "#", duration = PT10S, max = 200 }` | Topics and payload samples (truncated 1 KB) — helps writing mappings; requires `config.integrations.operate` |
-| `testMapping` | `{ rule (JSON), topic, payload }` | Decoded result without publishing anything |
-| `publish` | `{ topic, payload, qos, retain }` | Publish a message (audited) |
-| `stats` | — | Messages per rule, decode errors, coalesced, dropped, devices created |
+| `sniff` | `{ filter = "#", duration = PT10S, max = 200 }`; duration ≤ PT60S, max ≤ 1,000 | One line per message: topic (≤ 256 characters), size, `retained`, payload sample (first 1 KB, control characters escaped) — helps writing mappings. The result holds ≤ 256 KB of samples; further messages are only counted (`omitted`) |
+| `testMapping` | `{ rule, topic, payload }`, `rule` = the JSON **text** of one property or event rule | Device id, type, name, target, decoded value and timestamp; or "no match"; or the decode error. Nothing is published or reported |
+| `publish` | `{ topic, payload = "", qos = 1, retain = false }` | Publishes over the connection's own session; fails when not connected or the broker refuses (MQTT 5 reason code) |
+| `stats` | — | Messages matching a rule, decode errors, coalesced, dropped, devices created, messages and decode errors per rule (the 200 busiest), last decode error. Counted since the connector started |
+
+- `sniff` uses a client of its own (client id `<clientId>-sniff-<random>`, clean session, QoS 0): the connection's
+  subscriptions and acknowledgements are not touched and the broker keeps nothing for it. Shared subscriptions
+  (`$share/…`) are refused, as the sniffer would take messages from the group.
+- Coalesced: a rate-limited message whose latest value is kept (§6.2). Dropped: a rate-limited message of which nothing is kept.
+- The connection's secrets (password, client certificate and key) are replaced by `***` in every result and diagnostic item,
+  also when a device or broker message contains them. Run arguments are audited as given.
+- Diagnostic items: connected, the counters above, messages waiting to be acknowledged, last decode error.
 
 ## 9. Observability
 
