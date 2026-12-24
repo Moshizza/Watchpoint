@@ -301,6 +301,8 @@ internal sealed class TestAuthorizer : ICommandAuthorizer
 
     public Error? Denial { get; set; }
 
+    public bool MayMissChanges { get; set; }
+
     public int Calls { get; private set; }
 
     /// <summary>The time of the last decision.</summary>

@@ -516,7 +516,7 @@ internal sealed class CommandService(
         }, ct).ConfigureAwait(false);
         if (lost is not null)
         {
-            await rights.AuditAsync(known, lost, ct).ConfigureAwait(false);
+            await rights.AuditAsync(known, lost).ConfigureAwait(false);
         }
 
         return decided;

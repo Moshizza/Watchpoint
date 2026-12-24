@@ -372,6 +372,26 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_092_A_child_refused_before_it_is_sent_ends_the_group_and_is_named()
+    {
+        var doors = Doors(2);
+        var group = await _h.AcceptAsync(Group(doors));
+        var children = Children(group.Id).Select(c => c.CommandId!.Value).ToList();
+
+        // As the dispatch records a right lost while the child waited (CMD §7.1).
+        await SettleAsync(children[0], CommandRecordKinds.Failed);
+        await _h.DeliverAsync(children[1], CommandRecordKinds.Rejected, new CommandRejectedBody(children[1], CommandRecordCodec.ToRecord(CommandErrors.RequesterRightLost())));
+
+        var completed = await Eventually.UntilAsync(() => Completed(group.Id) is { Count: 1 } c ? c : null, ct: Ct);
+        completed[0].Counters.Rejected.ShouldBe(1);
+        completed[0].Counters.Pending.ShouldBe(0);
+        var view = _h.Service.GetGroup(group.Id).ShouldBeSuccess();
+        view.CompletedAt.ShouldNotBeNull();
+        view.Children.Single(c => c.State == CommandState.Rejected).CommandId.ShouldBe(children[1]);
+        _h.Command(children[1]).Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
+    }
+
+    [Fact]
     public async Task CMD_U_065_Retry_failed_creates_a_new_group_of_the_failed_children()
     {
         var doors = Doors(4);

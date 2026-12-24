@@ -330,7 +330,13 @@ once more, when the command is approved and just before it is sent:
 Either ends the command with `command.rejected`; it is not sent. An approver who approves such a command gets the same error (409).
 The refusal is audited as `commands.rejected`, outcome `Denied`, with the code, the command, the requester and the approver.
 The rights are those of now, asked for the time of the request and of the approval: a schedule that ended while the command waited
-does not stop it, a right that was taken away does. A command already sent stays as it is.
+does not stop it, a right that was taken away does. Whoever was disabled or deleted meanwhile has no rights left. A command already
+sent stays as it is.
+
+While the node has not read the rights for 60 s (RGT §11.1, `ICommandAuthorizer.MayMissChanges`), a command that a person asked for
+(also over a federation link) or approved stays in the queue, until the rights are read again (looked at every 2 s) or its own time is
+over; then it expires. What the service does by itself (automations, scripts, alarm actions) goes on with the rights read last: an
+outage of the database must not stop it.
 
 ## 8. Recovery and failover (T2.02)
 

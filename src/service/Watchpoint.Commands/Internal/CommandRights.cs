@@ -35,12 +35,29 @@ internal sealed class CommandRights(ICommandAuthorizer authorizer, IRegistryRead
             : null;
     }
 
-    /// <summary>Records the refusal as <c>commands.rejected</c> (spec AUD §4.1).</summary>
+    /// <summary>
+    /// Whether the node cannot know if a right was taken away. The commands of people wait then (<see cref="OfAPerson"/>); what the service
+    /// does by itself goes on with the rights read last: an outage of the database must not stop the automations.
+    /// </summary>
+    public bool Unconfirmed => authorizer.MayMissChanges;
+
+    /// <summary>Whether a person asked for the command or approved it.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns><see langword="false"/> for what the service does by itself.</returns>
+    public static bool OfAPerson(Command command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.Issuer is CommandIssuer.User or CommandIssuer.Federation || command.Approval?.ApprovedBy is not null;
+    }
+
+    /// <summary>
+    /// Records the refusal as <c>commands.rejected</c> (spec AUD §4.1). It is in the event log already, so this is not cancelled: a node
+    /// that stops must not lose the record.
+    /// </summary>
     /// <param name="command">The command.</param>
     /// <param name="refusal">Why.</param>
-    /// <param name="ct">Cancellation token.</param>
     /// <returns>A task.</returns>
-    public async Task AuditAsync(Command command, Error refusal, CancellationToken ct)
+    public async Task AuditAsync(Command command, Error refusal)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(refusal);
@@ -57,6 +74,6 @@ internal sealed class CommandRights(ICommandAuthorizer authorizer, IRegistryRead
             ["approvedBy"] = command.Approval?.ApprovedBy?.Value.ToString("D"),
         });
         await audit.WriteAsync(new AuditRecord(new AuditAction("commands.rejected"), AuditOutcome.Denied, AuditActor.System("commands"),
-            [new AuditObjectRef("device", command.Target.Value)], null, details, AuditSeverity.Sensitive, command.Id.Value), ct).ConfigureAwait(false);
+            [new AuditObjectRef("device", command.Target.Value)], null, details, AuditSeverity.Sensitive, command.Id.Value), CancellationToken.None).ConfigureAwait(false);
     }
 }

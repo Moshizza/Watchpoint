@@ -192,6 +192,38 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_090_While_the_rights_are_unread_the_commands_of_people_wait_and_those_of_the_service_go_on()
+    {
+        var automation = UserId.New();
+        _h.Authorizer.Allowed[automation] = CommandConstraints.None;
+        _h.Authorizer.MayMissChanges = true;
+        var person = await QueueAsync(_h.Door);
+        var tooLate = (await _h.AcceptAsync(_h.Request(target: Door(3)))).Id;
+        var own = (await _h.AcceptAsync(_h.Request(target: Door(2), issuer: new CommandIssuer.Automation(AutomationId.New(), AutomationRunId.New(), automation)))).Id;
+
+        await UntilCallsAsync(1);
+        CalledIds().ShouldBe([own]);
+        _h.Time.Advance(TimeSpan.FromSeconds(2));
+        _h.Command(person).State.ShouldBe(CommandState.Queued);
+
+        // Read again: it is looked at without anything signalling, and refused if the right is gone.
+        _h.Authorizer.MayMissChanges = false;
+        await Eventually.UntilAsync(() => Advance(TimeSpan.FromSeconds(2), () => CalledIds().Contains(person) && CalledIds().Contains(tooLate)), TimeSpan.FromSeconds(10), "the waiting commands are sent", ct: Ct);
+    }
+
+    [Fact]
+    public async Task CMD_U_091_A_command_whose_time_is_over_expires_also_while_the_rights_are_unread()
+    {
+        _h.Authorizer.MayMissChanges = true;
+        var id = await QueueAsync(_h.Door);
+
+        _h.Time.Advance(_h.Command(id).ExpiresAt - _h.Time.GetUtcNow());
+
+        await UntilStateAsync(id, CommandState.Expired);
+        _h.Channel.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task CMD_U_037_Dispatched_record_is_durable_before_the_connector_call()
     {
         var seen = new List<bool>();
@@ -519,6 +551,12 @@ public sealed class DispatchTests : IAsyncDisposable
     {
         await Eventually.UntilAsync(() => _h.Command(id).State == state, because: $"{id} should reach {state}, is {_h.Command(id).State}", ct: TestContext.Current.CancellationToken);
         return _h.Command(id);
+    }
+
+    private bool Advance(TimeSpan by, Func<bool> then)
+    {
+        _h.Time.Advance(by);
+        return then();
     }
 
     private void Nudge() => _h.Dispatch!.Of(_h.Connection)?.Signal();
