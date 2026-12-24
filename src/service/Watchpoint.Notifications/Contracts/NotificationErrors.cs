@@ -60,6 +60,9 @@ public static class NotificationErrors
     /// <summary>The subscription is invalid.</summary>
     public const string SubscriptionInvalid = "notifications.subscription.invalid";
 
+    /// <summary>The quiet-hours calendar does not exist or is being deleted (args calendar).</summary>
+    public const string CalendarUnknown = "notifications.calendar.unknown";
+
     /// <summary>No verification is pending, or it expired.</summary>
     public const string VerificationExpired = "notifications.verification.expired";
 

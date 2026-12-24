@@ -74,7 +74,7 @@ internal abstract class AlarmObjectType(string type) : IConfigurableObjectType
 
         try
         {
-            return ValueTask.FromResult(Check(entry, content));
+            return ValueTask.FromResult(Check(entry, content, draft));
         }
         catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
@@ -100,8 +100,9 @@ internal abstract class AlarmObjectType(string type) : IConfigurableObjectType
     /// <summary>The module's checks of a created or updated document.</summary>
     /// <param name="entry">The entry.</param>
     /// <param name="content">Its document.</param>
+    /// <param name="draft">The draft.</param>
     /// <returns>The problems.</returns>
-    protected abstract IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content);
+    protected abstract IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft);
 
     /// <summary>The problems of a delete (none by default: CFG refuses deleting what live objects refer to).</summary>
     /// <param name="entry">The entry.</param>
@@ -135,8 +136,8 @@ internal sealed class AlarmRuleObjectType(AlarmRuleService rules) : AlarmObjectT
     protected override IEnumerable<ConfigDocument> Documents() => rules.List().Select(AlarmDocuments.Of);
 
     /// <inheritdoc />
-    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content) =>
-        FromRule(rules.Validate(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content)).Problems.Select(p => (p.Code, p.Path, p.Args)));
+    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft) =>
+        FromRule(rules.Validate(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Entries).Problems.Select(p => (p.Code, p.Path, p.Args)));
 }
 
 /// <summary>The <c>alarms.override</c> type: the rule overrides of <see cref="AlarmRuleService"/>.</summary>
@@ -154,7 +155,7 @@ internal sealed class AlarmOverrideObjectType(AlarmRuleService rules) : AlarmObj
     protected override IEnumerable<ConfigDocument> Documents() => rules.Overrides().OrderBy(o => o.Id).Select(AlarmDocuments.Of);
 
     /// <inheritdoc />
-    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content) =>
+    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft) =>
         FromRule(rules.CheckOverride(AlarmDocuments.ReadOverride(entry.Ref.Id, entry.BaseVersion ?? 0, content)).Select(p => (p.Code, p.Path, p.Args)));
 }
 
@@ -176,7 +177,7 @@ internal sealed class AlarmProcedureObjectType(ProcedureService procedures) : Al
     protected override IEnumerable<ConfigDocument> Documents() => procedures.List().Select(AlarmDocuments.Of);
 
     /// <inheritdoc />
-    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content) =>
+    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft) =>
         [.. ProcedureRules.Validate(AlarmDocuments.ReadProcedure(entry.Ref.Id, entry.BaseVersion ?? 0, content)).Select(e => Error(e.Code.Value, e.Path, e.Args))];
 }
 
@@ -195,7 +196,7 @@ internal sealed class AlarmSettingsObjectType(PriorityBands bands) : AlarmObject
     protected override IEnumerable<ConfigDocument> Documents() => [AlarmDocuments.Settings(bands.Bands, bands.Version)];
 
     /// <inheritdoc />
-    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content)
+    protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft)
     {
         if (entry.Operation != EntryOperation.Update || entry.Ref.Id != AlarmDocuments.SettingsId)
         {

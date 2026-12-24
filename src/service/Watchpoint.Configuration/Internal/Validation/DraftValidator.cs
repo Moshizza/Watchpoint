@@ -10,9 +10,6 @@ namespace Watchpoint.Configuration.Internal.Validation;
 /// </summary>
 internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicenceProjection? licence)
 {
-    /// <summary>How many referrers a <c>config.reference.in_use</c> problem lists.</summary>
-    public const int MaxListedReferrers = 10;
-
     /// <summary>Validates the given entries (and nothing else).</summary>
     /// <param name="view">The draft view.</param>
     /// <param name="subjects">The entries to check.</param>
@@ -97,8 +94,7 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
             var referrers = await view.LiveReferrersAsync(entry.Ref, ct).ConfigureAwait(false);
             if (referrers.Count > 0)
             {
-                problems.Add(Problem(
-                    ConfigurationErrors.ReferenceInUse, entry.Ref, null, ("count", referrers.Count), ("referrers", referrers.Take(MaxListedReferrers).Select(r => r.ToString()).ToList())));
+                problems.Add(ObjectsInUse.Problem(ConfigurationErrors.ReferenceInUse, null, referrers) with { Object = entry.Ref });
             }
 
             if (live is not null)

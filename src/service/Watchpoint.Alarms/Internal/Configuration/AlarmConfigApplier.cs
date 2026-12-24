@@ -39,6 +39,7 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
         ArgumentNullException.ThrowIfNull(context);
         var procedureLease = await procedures.LockAsync(ct).ConfigureAwait(false);
         IDisposable? ruleLease = null;
+        IDisposable? calendarLease = null;
         var kept = false;
         try
         {
@@ -48,8 +49,13 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
                 return error;
             }
 
+            if (!rules.UseCalendars(built.Write.Rules, context.Entries).TryGetValue(out calendarLease, out var gone))
+            {
+                return gone;
+            }
+
             await writer.WriteAsync(built.Write, connection, transaction, ct).ConfigureAwait(false);
-            _prepared[context.ChangeSet] = new Prepared(procedureLease, ruleLease, built.Write, built.Templates);
+            _prepared[context.ChangeSet] = new Prepared(procedureLease, ruleLease, calendarLease, built.Write, built.Templates);
             kept = true;
             return built.Applied.ToList();
         }
@@ -57,6 +63,7 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
         {
             if (!kept)
             {
+                calendarLease?.Dispose();
                 ruleLease?.Dispose();
                 procedureLease.Dispose();
             }
@@ -305,10 +312,11 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
         public List<string> Templates { get; } = [];
     }
 
-    private sealed record Prepared(IDisposable ProcedureLease, IDisposable RuleLease, AlarmConfigWrite Write, IReadOnlyList<string> Templates)
+    private sealed record Prepared(IDisposable ProcedureLease, IDisposable RuleLease, IDisposable CalendarLease, AlarmConfigWrite Write, IReadOnlyList<string> Templates)
     {
         public void Release()
         {
+            CalendarLease.Dispose();
             RuleLease.Dispose();
             ProcedureLease.Dispose();
         }

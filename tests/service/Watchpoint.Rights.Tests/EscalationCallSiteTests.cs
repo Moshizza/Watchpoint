@@ -16,6 +16,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Adapters;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Testing.Scheduling;
 using Xunit;
 
 namespace Watchpoint.Rights.Tests;
@@ -31,6 +32,7 @@ public sealed class EscalationCallSiteTests : IDisposable
     private const string Held = "alarms.mute";
     private const string NotHeld = "config.publish";
     private readonly CopyHarness _h = new();
+    private readonly FakeCalendarUsage _usage = new("office");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -89,7 +91,28 @@ public sealed class EscalationCallSiteTests : IDisposable
         byAdministrator.Targets.Single(t => t.User == admin).Status.ShouldNotBe(TargetStatus.Skipped);
     }
 
-    private static object Document(string permission) => new { grants = new[] { new { permission, scope = new { everything = true } } } };
+    [Fact]
+    public async Task RGT_U_094_Put_grants_with_a_calendar_that_does_not_exist_is_refused()
+    {
+        var target = _h.NewUser("target");
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
+
+        using var refused = await client.PutAsJsonAsync($"/api/v1/users/{target.Value}/grants", Document(Held, "gone"), Ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct)).RootElement;
+        problem.GetProperty("code").GetString().ShouldBe(RightsErrors.CalendarUnknownCode);
+        problem.GetProperty("args").GetProperty("calendar").GetString().ShouldBe("gone");
+        _h.GrantsOf(target).ShouldBeEmpty();
+
+        using var given = await client.PutAsJsonAsync($"/api/v1/users/{target.Value}/grants", Document(Held, "office"), Ct);
+        given.StatusCode.ShouldBe(HttpStatusCode.OK, await given.Content.ReadAsStringAsync(Ct));
+        _usage.Open.ShouldBe(0, "the calendar may be deleted again once the grant is stored");
+        _usage.Begun.ShouldBe(["office"]);
+    }
+
+    private static object Document(string permission, string? schedule = null) => new { grants = new[] { new { permission, scope = new { everything = true }, schedule } } };
 
     /// <summary>The real API pipeline and rights endpoints over the harness, signed in as the non-administrator actor.</summary>
     private async Task<WebApplication> StartAsync()
@@ -105,6 +128,7 @@ public sealed class EscalationCallSiteTests : IDisposable
         builder.Services.AddSingleton<IPermissionCatalogue>(_h.H.Catalogue);
         builder.Services.AddSingleton<IUserGroupService>(_h.Groups);
         builder.Services.AddSingleton(_h.Guard);
+        builder.Services.AddSingleton(new GrantCalendars(_h.H.Store, _h.Directory, _usage));
         builder.Services.AddWatchpointApi(builder.Configuration,
             new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", ["rights"], ["https://node-1:8443"], null), false);
         var app = builder.Build();
