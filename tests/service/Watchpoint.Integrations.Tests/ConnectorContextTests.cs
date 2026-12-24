@@ -413,7 +413,7 @@ public sealed class ConnectorContextTests
         var secrets = new SecretAccessor(ConnectionId.New(), new Dictionary<string, SecretId>(), h.Vault, new SecretRedaction([]), h.Logger);
         var refused = 0L;
         await using var endpoints = new InboundEndpoints(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), true, true, h.Logger,
-            tcpRefused: count => refused = count);
+            tcpRefused: count => Volatile.Write(ref refused, count));
         var registration = await endpoints.RegisterTcpAsync(0, IPAddress.Loopback, async (stream, ct) =>
         {
             await stream.WriteAsync("+"u8.ToArray(), ct);
@@ -431,7 +431,8 @@ public sealed class ConnectorContextTests
 
             (await ServedAsync()).ShouldBeFalse();
             (await ServedAsync()).ShouldBeFalse();
-            refused.ShouldBe(2);
+            // The listener closes a refused client before it counts and logs it: the client can see the end first.
+            await Eventually.UntilAsync(() => Volatile.Read(ref refused) == 2, TestTimeouts.Default, "both refusals are counted", ct: Ct);
             h.Logs.WithEventId(1854).ShouldHaveSingleItem();
 
             // A place is free again once a connection ends; the listener went on.

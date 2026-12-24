@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Health.Contracts;
@@ -34,7 +35,7 @@ public sealed class LiveOrderTests
 
         await Eventually.UntilAsync(() => client.DeltaSizes.Count == 2, ct: Ct);
         client.Overtaken.ShouldBe(0);
-        client.Shown<HealthDelta>("health")!.Overall.ShouldBe(HealthStatus.Error);
+        Shown(client).ShouldBe("error");
     }
 
     [Fact]
@@ -52,8 +53,11 @@ public sealed class LiveOrderTests
         await using var subscription = await starting;
 
         await Eventually.UntilAsync(() => client.DeltaSizes.Count == 1, ct: Ct);
-        client.Shown<HealthDelta>("health")!.Overall.ShouldBe(HealthStatus.Error);
+        Shown(client).ShouldBe("error");
     }
+
+    private static string? Shown(LiveClientModel client) =>
+        JsonElement.Parse(client.Shown<HealthLiveItem>("health")!.Json).GetProperty("overall").GetString();
 
     private static async Task<ILiveSubscription> StartAsync(HealthLiveState state, LiveClientModel client)
     {

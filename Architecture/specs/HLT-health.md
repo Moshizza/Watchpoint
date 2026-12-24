@@ -233,7 +233,9 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
 `{ at, overall, nodes, changed: [items], removed: [ids], recommendations }`, sent only when
-something changed; coalescable (a slow client gets the merged delta).
+something changed; coalescable (a slow client gets the merged delta). Each item is one
+MessagePack field with the JSON of the REST shape (`HealthLiveItem`, as `events` does), so the
+client reads one shape for both.
 
 Dashboard: overall status banner; nodes cards (roles, CPU/memory/disk sparklines, owned
 partitions/connections); categories grid with items (status icon + colour + text), click → detail
@@ -306,12 +308,16 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
 | HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
+| HLT-I-003 | Real hub and node: subscribe to `health`, the snapshot, then a delta |
+| HLT-I-010 | The event log statistics on a real NATS server |
+| HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
+| HLT-U-061 | Deltas that wait for a slow client are merged into one |
+| HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |
 | HLT-U-070 | An event log that does not answer or is not measured yet is Unknown |
 | HLT-U-071 | Own certificates and refused sign-ins are node items; an unread certificate is Unknown |
 | HLT-U-072, 073 | Pipeline and event log statistics |
 | HLT-U-074, 075 | Refused sign-ins of the last hour; audit chain Unknown until verified |
 | HLT-U-076, 077 | Host sources: pipeline rates; security never throws |
-| HLT-I-010 | The event log statistics on a real NATS server |
 | HLT-U-063 | A log that does not answer holds no snapshot back; the waiting events leave once, in order, when it does |
 | HLT-U-064 | A stopping node publishes what waits, or logs how many it could not |
 | HLT-U-065 | An event waiting when the `site-health` lease is lost is published once, by the next node |
