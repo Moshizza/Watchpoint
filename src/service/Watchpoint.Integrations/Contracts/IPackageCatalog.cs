@@ -50,6 +50,13 @@ public interface IPackageCatalog
     /// <returns>The schema, or <c>irt.package.not_found</c>.</returns>
     Result<ConnectionSettingsSchema> GetSettingsSchema(PackageId id, SemVersion version, string serverType);
 
+    /// <summary>Gets the settings migrations of a connector (SCM §5.3).</summary>
+    /// <param name="id">The package id.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="serverType">The connector's server type.</param>
+    /// <returns>The migrations (empty when it declares none), or <c>irt.package.not_found</c>.</returns>
+    Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType);
+
     /// <summary>Raised after a package was added, changed state or was removed.</summary>
     event EventHandler<PackageChangedEventArgs>? Changed;
 }

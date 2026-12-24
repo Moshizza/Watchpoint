@@ -111,6 +111,9 @@ internal sealed class SessionEntity
 
     public bool WorkstationVerified { get; set; }
 
+    /// <summary>The name the client gave its workstation, not verified (spec IDN §12).</summary>
+    public string? WorkstationName { get; set; }
+
     /// <summary>The side of the site (<see cref="Contracts.SessionSide"/>); null in rows older than the column.</summary>
     public string? Side { get; set; }
 
@@ -396,6 +399,7 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
             b.Property(s => s.RevokedAt).HasColumnName("revoked_at");
             b.Property(s => s.RevokedReason).HasColumnName("revoked_reason");
             b.Property(s => s.WorkstationVerified).HasColumnName("workstation_verified").HasDefaultValue(false);
+            b.Property(s => s.WorkstationName).HasColumnName("workstation_name").HasMaxLength(Contracts.WorkstationNames.MaxLength);
             b.Property(s => s.Side).HasColumnName("side");
             b.Property(s => s.ChangedAt).HasColumnName("changed_at");
             b.HasIndex(s => s.UserId);
@@ -941,4 +945,21 @@ internal sealed class SessionChangesMigration : Migration
         migrationBuilder.DropColumn(name: "changed_at", schema: "wp_identity", table: "sessions");
         migrationBuilder.DropColumn(name: "side", schema: "wp_identity", table: "sessions");
     }
+}
+
+[DbContext(typeof(IdentityPostgresDbContext))]
+[Migration("20261225120000_SessionWorkstationName")]
+internal sealed class SessionWorkstationNameMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<string>(
+            name: "workstation_name",
+            schema: "wp_identity",
+            table: "sessions",
+            type: "character varying(100)",
+            maxLength: 100,
+            nullable: true);
+
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.DropColumn(name: "workstation_name", schema: "wp_identity", table: "sessions");
 }

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal.Storage;
 
@@ -46,6 +48,29 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore, 
         Changed?.Invoke(this, new GrantsChangedEventArgs([user]));
     }
 
+    public async Task<bool> TryReplaceAsync(UserId user, IReadOnlyList<RightGrant> grants, IReadOnlyDictionary<UserId, IReadOnlyList<RightGrant>> basedOn, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(grants);
+        ArgumentNullException.ThrowIfNull(basedOn);
+        using (await LockAsync(ct).ConfigureAwait(false))
+        {
+            try
+            {
+                await persistence.SaveGrantsAsync(user, grants, basedOn, ct).ConfigureAwait(false);
+            }
+            catch (StorageException ex) when (ex.Error.Code.Value == StorageErrors.ConcurrencyConflictCode)
+            {
+                await ReloadAllAsync(ct).ConfigureAwait(false);
+                return false;
+            }
+
+            _byUser[user] = grants;
+        }
+
+        Changed?.Invoke(this, new GrantsChangedEventArgs([user]));
+        return true;
+    }
+
     /// <summary>Sets grants already persisted (configuration publish, after the commit) and raises <see cref="Changed"/>.</summary>
     /// <param name="changes">The new grants per user.</param>
     public void SetCommitted(IReadOnlyList<(UserId User, IReadOnlyList<RightGrant> Grants)> changes)
@@ -71,6 +96,25 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore, 
         ArgumentNullException.ThrowIfNull(users);
         var all = (await persistence.LoadGrantsAsync(ct).ConfigureAwait(false)).ToLookup(g => g.User);
         SetCommitted([.. users.Select(u => (u, (IReadOnlyList<RightGrant>)[.. all[u]]))]);
+    }
+
+    /// <summary>Reads all grants again and raises <see cref="Changed"/> for the users whose grants differ. The caller holds the lease.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task ReloadAllAsync(CancellationToken ct)
+    {
+        var stored = (await persistence.LoadGrantsAsync(ct).ConfigureAwait(false)).ToLookup(g => g.User);
+        var changes = new List<(UserId User, IReadOnlyList<RightGrant> Grants)>();
+        foreach (var user in stored.Select(g => g.Key).Union(_byUser.Keys))
+        {
+            IReadOnlyList<RightGrant> now = [.. stored[user]];
+            if (GrantsObjectType.VersionOf(now) != GrantsObjectType.VersionOf(GetGrants(user)))
+            {
+                changes.Add((user, now));
+            }
+        }
+
+        SetCommitted(changes);
     }
 
     public void Dispose() => _gate.Dispose();

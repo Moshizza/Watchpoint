@@ -4,7 +4,13 @@ import { memoryJsonFiles } from '../system/files.ts';
 import { commonNameOid, csrPem, ecdsaWithSha256, generateWorkstationKey, keyMatches, subjectName } from './csr.ts';
 import { readDer, readOid, type DerNode } from './der.ts';
 import { issue, testCa } from './testCertificates.ts';
-import { normaliseCode, Workstation, WorkstationStore, type PostJson } from './Workstation.ts';
+import {
+  normaliseCode,
+  unverifiedWorkstationName,
+  Workstation,
+  WorkstationStore,
+  type PostJson,
+} from './Workstation.ts';
 
 const at = (nodes: DerNode[], index: number): DerNode => {
   const node = nodes[index];
@@ -51,6 +57,14 @@ describe('workstation key and CSR', () => {
     expect(keyMatches(generateWorkstationKey('other').privateKey, key.publicKey)).toBe(false);
     const scalar = createPrivateKey({ key: key.privateKey, format: 'der', type: 'pkcs8' }).export({ format: 'jwk' }).d;
     expect(key.csr.includes(Buffer.from(scalar ?? '', 'base64url'))).toBe(false);
+  });
+
+  it('DSK-U-036 the name of the computer is sent as a short plain text, or not at all', () => {
+    expect(unverifiedWorkstationName('OPS-PC-01')).toBe('OPS-PC-01');
+    expect(unverifiedWorkstationName(' a\u202Eb\u200B\nc\u2028 ')).toBe('abc');
+    expect(unverifiedWorkstationName('x'.repeat(300))).toHaveLength(100);
+    expect(unverifiedWorkstationName('x'.repeat(99) + '\u{1F5A5}')).toBe('x'.repeat(99));
+    expect(unverifiedWorkstationName(' \u200B')).toBeUndefined();
   });
 
   it('DSK-U-030 each enrolment gets a new key; the subject is a clean, bounded machine name', () => {

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
@@ -42,7 +43,7 @@ internal sealed class PublishHarness : IDisposable
 
     /// <summary>A publisher over the same data with nothing in memory: after a restart, or on another node.</summary>
     public DraftPublisher NewPublisher(IConfigScheduler scheduler) => new(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval,
-        Store, Time, _loggers.CreateLogger<DraftPublisher>(), scheduler, Audit);
+        Store, Time, _loggers.CreateLogger<DraftPublisher>(), scheduler, Audit, new FakeStepUp());
 
     public static Guid Node { get; } = Guid.Parse("0f000000-0000-0000-0000-000000000001");
 
@@ -384,6 +385,8 @@ internal sealed class FakeAudit : IConfigAudit
 
     public ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => Other("exported", actor, format, objects);
 
+    public ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct) => Other("changedDirectly", actor, comment ?? "", objects);
+
     private ValueTask Other(string what, UserId actor, string detail, IReadOnlyList<ConfigObjectRef> objects)
     {
         if (Fail)
@@ -401,6 +404,12 @@ internal sealed class FakeAudit : IConfigAudit
         Steps.Add((auditStep, actor, reason, draft.Approval));
         return ValueTask.CompletedTask;
     }
+}
+
+/// <summary>Accepts the proof "fresh".</summary>
+internal sealed class FakeStepUp : IPublishStepUp
+{
+    public Result Validate(PublishProof proof) => proof.StepUpToken == "fresh" ? Result.Success() : IdentityErrors.StepUpInvalid();
 }
 
 /// <summary>Schedules kept until the test fires them.</summary>

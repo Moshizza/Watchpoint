@@ -70,7 +70,9 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
         {entry.actorUser === null
           ? null
           : ` · ${t('alarms.timeline.by', { name: entry.actorUserName ?? t('alarms.unknownUser') })}`}
-        {workstation === undefined ? null : ` · ${t('alarms.timeline.workstation', { name: workstation })}`}
+        {workstation === undefined
+          ? null
+          : ` · ${t(entry.actorWorkstationVerified === true ? 'alarms.timeline.workstation' : 'alarms.timeline.workstationUnverified', { name: workstation })}`}
       </span>
       <span className="text-sm font-medium">{label}</span>
       {detail === undefined ? null : (
