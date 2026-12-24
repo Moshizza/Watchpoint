@@ -38,6 +38,7 @@ Watchpoint.Pipeline/
 │   ├── LogRecord.cs, LogEnvelope.cs, LogStream.cs, RecordKinds.cs, RecordBodies.cs, RecordCorrelation.cs, RecordOrigin.cs
 │   ├── ILogRecordTypeRegistry.cs
 │   ├── IPartitionSubscriber.cs (subscriber, IPartitionDispatcher, ILastValueSource, IIngestFloodingListener, IPipelineLifecycle), PartitionContext.cs
+│   ├── IPartitionFollower.cs (partitions of other nodes, §7.5)
 │   ├── IEventLogWriter.cs, IEventLogReader.cs, ILogConsumerFactory.cs, IEventLogSetup.cs, EventLogEndpoint.cs
 │   ├── LogConsumerExtensions.cs (consumer helper), ISideEffectQueue.cs, Partitioning.cs
 │   └── PipelineErrors.cs, PipelineException.cs
@@ -47,7 +48,7 @@ Watchpoint.Pipeline/
 │   ├── Nats/NatsConnectionProvider.cs, NatsLogBroker.cs (JetStream behind ILogBroker), NatsObservationTransport.cs (§8.1), StreamProvisioner.cs
 │   ├── Ingest/IngestService.cs, ObservationValidator.cs, ConnectionQuota.cs, CoalescingBuffer.cs, IngestItem.cs, IIngestDirectory.cs (REG + MOD lookups)
 │   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs (§8.1)
-│   ├── Partitions/PartitionRouter.cs (workers, dispatcher, recovery, lifecycle), PartitionWorker.cs, LastValueCache.cs
+│   ├── Partitions/PartitionRouter.cs (workers, dispatcher, recovery, lifecycle), PartitionWorker.cs, PartitionFollower.cs (§7.5), LastValueCache.cs
 │   ├── SideEffects/SideEffectQueue.cs
 │   ├── RegistryOutboxPublisher.cs (§5.5), PipelineMetrics.cs, PipelineLogHealthCheck.cs, PipelineJsonContext.cs
 │   └── PipelineOptions.cs (Log), IngestOptions.cs (Ingest, SideEffects)
@@ -609,7 +610,8 @@ public interface IPartitionSubscriber
 // Used for registry changes (STA membership updates), snapshots, timers of modules.
 public interface IPartitionDispatcher
 {
-    ValueTask PostAsync(int partition, Func<PartitionContext, ValueTask> work, CancellationToken ct);
+    ValueTask PostAsync(int partition, Func<PartitionContext, ValueTask> work, CancellationToken ct);         // the partition runs here, else pipeline.partition.not_owned
+    ValueTask PostLocalAsync(int partition, Func<PartitionContext, ValueTask> work, CancellationToken ct);    // what this node holds of it, whichever node runs it (§7.5)
     ValueTask<T> InvokeAsync<T>(int partition, Func<PartitionContext, ValueTask<T>> work, CancellationToken ct);
 }
 
@@ -716,6 +718,33 @@ Log 1610 is written per partition that replayed at least one record.
 If the replay start sequence is older than `GetFirstAvailableSequenceAsync` (log retention
 passed), PIP logs 1650 Error and continues from the first available sequence; STA marks all
 values `uncertain` until refreshed (connections resync anyway on start).
+
+### 7.5 The partitions of other nodes (T9.02b)
+
+In a cluster every node shows every device, whichever node runs its partition. Each node therefore follows the whole `WP_LOG`
+(`PartitionFollower`): it looks for new records every 50 ms and gives those of the partitions it does not run to the
+subscribers that also implement `IPartitionFollower`. A single node has no follower and reads nothing.
+
+```csharp
+public interface IPartitionFollower : IPartitionSubscriber
+{
+    void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records);   // in order, each record once
+    void OnFollowing(IReadOnlyCollection<int> partitions);                         // they are up to date and followed from here
+}
+```
+
+- **Showing only.** Follow-up records and side effects of a follower are ignored: the node that runs the partition does the work.
+- **One writer.** One loop serves all followed partitions, in turn with the work posted by `PostLocalAsync`. A partition is either in this
+  loop or at its worker, never both. While it changes over, `PostLocalAsync` waits; after the stop it fails.
+- **Start.** A follower with a checkpoint (`GetRecoveryCheckpoint`) gets the records after it. Those older than the start of the node have
+  `IsRecovering = true`. A follower without a checkpoint gets only what comes after the start.
+- **A partition is gained.** The loop first hands out what the log has of it, then lets it go; then its recovery begins (§7.4). A live view
+  misses nothing of the time between.
+- **A partition is lost.** It is followed from the last record its worker handed out.
+- **The log does not answer.** Log 1675, again after 1 s, on from the same position: late, never with a gap.
+
+Followed today: the state of the devices (STA §8.5) and the live events (EVT §8). Measured with 10,000 devices, three NATS servers and up to
+2,000 records/s: 1 to 5 % of one core and 2 MB more per node; from the owner's time stamp to the state on the other node p50 55 ms, p95 84 ms.
 
 ## 8. Back-pressure, quotas, coalescing
 
@@ -896,6 +925,7 @@ contracts return values, not `Result`.
 | 1672 | Information | Observations of connection {ConnectionId} are taken again by partition {Partition} after {Seconds} s |
 | 1673 | Warning | Observations of another node could not be answered; that node asks again |
 | 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
+| 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
 | 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,

@@ -38,9 +38,9 @@ internal sealed class ConfigHarness
         Stored = new NotifyingDraftRepository(Repository, Feed);
         var secrets = new DraftSecrets(Vault);
         Validator = new DraftValidator(Types, Licence);
-        Locks = new SoftLockService(LockStore, Types, Authorizer, Settings, Time, Notifier);
+        Locks = new SoftLockService(LockStore, Types, Authorizer, Settings, Time, Notifier, null, Audit);
         Drafts = new DraftService(Stored, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System, Locks);
-        ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time);
+        ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time, null, Audit);
         Approval = new TestApproval(Settings);
         Quick = new QuickEdit(Drafts, Types, Authorizer, Approval, Publisher, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Audit);
     }

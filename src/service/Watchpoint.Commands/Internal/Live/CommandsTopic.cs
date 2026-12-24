@@ -38,6 +38,8 @@ internal sealed class CommandsTopic : ILiveTopic
 
     public PermissionCode? Permission => null;
 
+    public bool OperationRead => true;
+
     public bool Coalescable => false;
 
     public int? MaxPerConnection => null;

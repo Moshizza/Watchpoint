@@ -229,4 +229,64 @@ public sealed class HistoryQueryTests
         _store.EventQuery = (_, _) => throw new HistoryQueryTimeoutException();
         (await queries.QueryEventsAsync(Events(), new PageRequest(10), Ct)).ShouldFailWith("history.query.timeout").Kind.ShouldBe(ErrorKind.Unavailable);
     }
+
+    [Theory]
+    [InlineData(0, 31, false, null, null)]
+    [InlineData(0, 32, false, "history.query.range_too_large", 31)]
+    [InlineData(0, 366, true, null, null)]
+    [InlineData(0, 367, true, "history.query.range_too_large", 366)]
+    [InlineData(5, 5, true, "history.query.invalid", "to")]
+    [InlineData(5, 4, true, "history.query.invalid", "to")]
+    [InlineData(400, 401, false, "history.query.invalid", "from")]
+    public void HIS_U_059_A_history_request_gives_a_range_within_its_limit(int fromDay, int toDay, bool devices, string? code, object? named)
+    {
+        var error = HistoryRange.Check(_from.AddDays(fromDay), _from.AddDays(toDay), _from.AddDays(390), devices);
+
+        (error?.Code.Value).ShouldBe(code);
+        if (named is not null)
+        {
+            error!.Args.Values.ShouldContain(named);
+        }
+    }
+
+    [Fact]
+    public async Task HIS_U_060_A_cursor_belongs_to_its_reader_and_filters_not_to_their_scope()
+    {
+        var alice = Watchpoint.Testing.Ids.TestIds.User(1);
+        var door = Watchpoint.Testing.Ids.TestIds.Device(1);
+        _store.CommandQuery = _ => [.. Enumerable.Range(0, 2).Select(i => new HistoryCommandRow(_from.AddHours(5 - i), Watchpoint.Testing.Ids.TestIds.Uuid(i + 1), 1, null, door.Value,
+            "Door", null, "openable.open", "{}", "{}", alice.Value, null, 0, 2, 5, null, null, null, null, null, 1, null, null))];
+        var query = new CommandHistoryQuery(_from, _from.AddDays(1), [door], Scope: new HistoryScope(null, [door]), Reader: alice);
+        var cursor = (await Queries().QueryCommandsAsync(query, new PageRequest(1), Ct)).ShouldBeSuccess().NextCursor.ShouldNotBeNull();
+        var next = new PageRequest(1, cursor);
+
+        // The same request, also after the rights of the reader changed.
+        (await Queries().QueryCommandsAsync(query, next, Ct)).ShouldBeSuccess();
+        (await Queries().QueryCommandsAsync(query with { Scope = null }, next, Ct)).ShouldBeSuccess();
+        _store.CommandFilters.Last().After.ShouldNotBeNull().Time.ShouldBe(_from.AddHours(5));
+
+        // Another reader, other filters, or no binding at all.
+        var calls = _store.CommandFilters.Count;
+        (await Queries().QueryCommandsAsync(query with { Reader = Watchpoint.Testing.Ids.TestIds.User(2) }, next, Ct)).ShouldFailWith("common.cursor.invalid");
+        (await Queries().QueryCommandsAsync(query with { Devices = null }, next, Ct)).ShouldFailWith("common.cursor.invalid");
+        (await Queries().QueryCommandsAsync(query with { To = query.To.AddMinutes(1) }, next, Ct)).ShouldFailWith("common.cursor.invalid");
+        (await Queries().QueryCommandsAsync(query with { States = [CommandHistoryState.Failed] }, next, Ct)).ShouldFailWith("common.cursor.invalid");
+        (await Queries().QueryCommandsAsync(query with { Reader = null }, next, Ct)).ShouldFailWith("common.cursor.invalid");
+        _store.CommandFilters.Count.ShouldBe(calls);
+    }
+
+    [Fact]
+    public async Task HIS_U_061_Alarms_of_no_visible_rule_are_not_searched_and_system_alarms_need_their_right()
+    {
+        var query = new AlarmHistoryQuery(_from, _from.AddDays(1), Scope: new HistoryScope(null, []));
+        (await Queries().QueryAlarmsAsync(query, new PageRequest(10), Ct)).ShouldBeSuccess().Items.ShouldBeEmpty();
+        (await Queries().QueryAlarmsAsync(query with { Scope = null, VisibleRules = [] }, new PageRequest(10), Ct)).ShouldBeSuccess().Items.ShouldBeEmpty();
+        _store.AlarmFilters.ShouldBeEmpty();
+
+        // No device visible, but system alarms are: the query runs, and is still restricted.
+        (await Queries().QueryAlarmsAsync(query with { Scope = new HistoryScope(null, [], WithoutSource: true) }, new PageRequest(10), Ct)).ShouldBeSuccess();
+        var scope = _store.AlarmFilters.ShouldHaveSingleItem().Scope;
+        scope.EntityIds.ShouldNotBeNull().ShouldBeEmpty();
+        scope.WithoutEntity.ShouldBeTrue();
+    }
 }

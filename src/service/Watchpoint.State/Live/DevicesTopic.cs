@@ -53,6 +53,9 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
     public PermissionCode? Permission => PermissionCode.FromTrusted(ViewPermission);
 
     /// <inheritdoc />
+    public bool OperationRead => true;
+
+    /// <inheritdoc />
     public bool Coalescable => true;
 
     /// <inheritdoc />

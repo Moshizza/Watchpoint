@@ -24,6 +24,9 @@ Make one site run on **several nodes** as one system:
 
 Not in scope: multi-site links (FED).
 
+**Not to be used yet:** until T9.02m (rights and published configuration) and T9.02n (registry) are done, a node does not learn
+of these changes made on another node before it restarts, so a right taken away still counts there (#386).
+
 ## 2. Dependencies
 
 | Uses | Used by |
@@ -115,7 +118,8 @@ public interface IClusterMembership
   to the `QuorumMonitor`. As built: isolation drops every held lease (their work stops), the readiness check
   `cluster` turns Degraded (reason `noQuorum`), and the API refuses mutating requests with `cluster.no_quorum`
   (503) through `IApiWriteGate` (API §4); every response then carries `Wp-Read-Only: cluster.no_quorum`, which
-  clients show as the banner. Reads and sign-in stay up.
+  clients show as the banner. Reads and sign-in stay up, also the reads of the operation side that are sent with POST
+  (`.OperationRead()`, API §5.1). A node that cannot reach the database has its own rule (IDN §6.2).
 - **Start of a node** (T9.02e, CLU-U-085…088): a node that had no acknowledged write yet has no quorum after
   `QuorumLossTimeout` either (same health, same refusals, state still `Joining`), but it lost nothing: it logs 3507 once
   instead of 3502, and its first quorum is not logged as regained (3503).
@@ -245,7 +249,8 @@ Sequence on node loss (A owns partitions P and connections C):
 
 **Work of one device on two nodes (T9.02b).** A connection and its devices' partitions can be on different nodes. The rule: requests
 go to the owner, everything shown is read from the log. Observations go from the node of the connection to the owner of the partition
-(PIP §8.1).
+(PIP §8.1). Every node follows the whole log and so has the state and the live events of every device it knows (PIP §7.5, STA §8.5).
+Alarms and commands follow in the next parts of the task.
 
 As built (T9.02):
 

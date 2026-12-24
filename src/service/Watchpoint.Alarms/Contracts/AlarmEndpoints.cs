@@ -42,9 +42,9 @@ public static class AlarmEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1/alarms").WithTags("Alarms");
-        g.MapGet("/", ListAsync).RequirePermission(AlarmPermissions.View).WithName("Alarms_List").WithSummary("Active alarms");
-        g.MapGet("/counters", CountersAsync).RequirePermission(AlarmPermissions.View).WithName("Alarms_Counters").WithSummary("Counters of active alarms");
-        g.MapGet("/{id:guid}", GetAsync).RequirePermission(AlarmPermissions.View).WithName("Alarms_Get").WithSummary("An alarm with its timeline");
+        g.MapGet("/", ListAsync).RequirePermission(AlarmPermissions.View).OperationRead().WithName("Alarms_List").WithSummary("Active alarms");
+        g.MapGet("/counters", CountersAsync).RequirePermission(AlarmPermissions.View).OperationRead().WithName("Alarms_Counters").WithSummary("Counters of active alarms");
+        g.MapGet("/{id:guid}", GetAsync).RequirePermission(AlarmPermissions.View).OperationRead().WithName("Alarms_Get").WithSummary("An alarm with its timeline");
         g.MapPost("/acknowledge", AcknowledgeManyAsync).RequirePermission(AlarmPermissions.Acknowledge).WithName("Alarms_AcknowledgeMany").WithSummary("Acknowledge several alarms");
         g.MapPost("/{id:guid}/acknowledge", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.AcknowledgeAsync(AlarmId.From(id), a, ct)))
             .RequirePermission(AlarmPermissions.Acknowledge).WithName("Alarms_Acknowledge").WithSummary("Acknowledge an alarm");
@@ -66,6 +66,7 @@ public static class AlarmEndpoints
         g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
             .RequirePermission(AlarmPermissions.View).WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+        AlarmHistoryEndpoints.Map(endpoints);
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
         rules.MapGet("/", (AlarmRuleService s) => Results.Json(s.List(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_List").WithSummary("List rules");

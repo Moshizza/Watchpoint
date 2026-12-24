@@ -3,7 +3,8 @@ namespace Watchpoint.Storage.Contracts;
 /// <summary>The scope restriction of a history query: at most one of the two lists is set; both <see langword="null"/> means unrestricted.</summary>
 /// <param name="LocationIds">Rows whose <c>location_ids</c> overlap these locations.</param>
 /// <param name="EntityIds">Rows about these devices (<c>entity_id</c>, <c>source_id</c> or <c>device_id</c>).</param>
-public sealed record HistoryScopeClause(IReadOnlyList<Guid>? LocationIds, IReadOnlyList<Guid>? EntityIds)
+/// <param name="WithoutEntity">With a list set: also the rows about no device or server (system alarms).</param>
+public sealed record HistoryScopeClause(IReadOnlyList<Guid>? LocationIds, IReadOnlyList<Guid>? EntityIds, bool WithoutEntity = false)
 {
     /// <summary>No restriction.</summary>
     public static HistoryScopeClause Unrestricted { get; } = new(null, null);
@@ -62,6 +63,10 @@ public sealed record HistoryEventFilter(
 /// <param name="Scope">The scope restriction.</param>
 /// <param name="Descending">Newest first.</param>
 /// <param name="After">The keyset position.</param>
+/// <param name="Id">One alarm.</param>
+/// <param name="MaxPriority">The highest number of the final priority (the least urgent).</param>
+/// <param name="VisibleRules">Only alarms of these rules, whatever <paramref name="RuleIds"/> asks for.</param>
+/// <param name="HiddenRules">No alarm of these rules.</param>
 public sealed record HistoryAlarmFilter(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -74,7 +79,11 @@ public sealed record HistoryAlarmFilter(
     IReadOnlyList<Guid>? LocationsSubtree,
     HistoryScopeClause Scope,
     bool Descending,
-    HistoryKeyset? After);
+    HistoryKeyset? After,
+    Guid? Id = null,
+    int? MaxPriority = null,
+    IReadOnlyList<Guid>? VisibleRules = null,
+    IReadOnlyList<Guid>? HiddenRules = null);
 
 /// <summary>Filters of a commands query.</summary>
 /// <param name="From">Inclusive start of the request time.</param>
@@ -88,6 +97,7 @@ public sealed record HistoryAlarmFilter(
 /// <param name="Scope">The scope restriction.</param>
 /// <param name="Descending">Newest first.</param>
 /// <param name="After">The keyset position.</param>
+/// <param name="OwnUser">Also the commands this user issued, outside <paramref name="Scope"/>.</param>
 public sealed record HistoryCommandFilter(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -99,7 +109,8 @@ public sealed record HistoryCommandFilter(
     IReadOnlyList<Guid>? LocationsSubtree,
     HistoryScopeClause Scope,
     bool Descending,
-    HistoryKeyset? After);
+    HistoryKeyset? After,
+    Guid? OwnUser = null);
 
 /// <summary>A property series request.</summary>
 /// <param name="DeviceId">The device.</param>

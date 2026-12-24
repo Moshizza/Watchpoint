@@ -381,6 +381,9 @@
       "limit_reached": "Vous avez atteint le maximum de {max} sessions ouvertes ; fermez-en une d'abord.",
       "not_found": "La session {sessionId} est introuvable."
     },
+    "sessions": {
+      "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que votre session est toujours valide. Vous pouvez consulter, mais rien modifier."
+    },
     "signin": {
       "client_not_allowed": "Ce compte ne peut pas se connecter depuis cette application.",
       "disabled": "Ce compte est désactivé.",
