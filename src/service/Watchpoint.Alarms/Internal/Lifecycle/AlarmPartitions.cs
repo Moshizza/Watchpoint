@@ -78,4 +78,7 @@ internal sealed class RuntimeSink(AlarmRuntime runtime) : IAlarmRequestSink
 
     /// <inheritdoc />
     public void Replay(PartitionContext context, LogRecord record) => runtime.Replay(context.Partition, record);
+
+    /// <inheritdoc />
+    public void Recovered() => runtime.OnRecovered();
 }

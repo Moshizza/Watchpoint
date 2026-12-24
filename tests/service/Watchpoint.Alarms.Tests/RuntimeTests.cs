@@ -7,6 +7,7 @@ using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
 using AlarmActor = Watchpoint.Alarms.Contracts.AlarmActor;
@@ -14,6 +15,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Live;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -444,6 +446,28 @@ public sealed class SystemAlarmTests : AlarmRig
         node.Runtime.Find(alarm.Id)!.AcknowledgedBy.ShouldBe(_op.User);
         node.Written(1).ShouldBeEmpty();
         node.Snapshot().SelectMany(s => s.Item2).Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ALM_U_166_System_alarms_restored_from_the_stream_reach_a_list_that_is_already_open()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        SystemRule(Locked, "locked");
+        SystemRule(Locked, "locked.too");
+        var live = new Run(this);
+        var raised = SysEvent(1, "identity.accountLocked", 1);
+        await live.EventsAsync(raised);
+        var node = new Run(this);
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
+        await using var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
+        await subscription.StartAsync(ct);
+
+        await node.RecoverAsync([raised, .. live.Written(2)]);
+
+        await subscription.SettledAsync();
+        client.View.Values.Cast<AlarmDto>().Select(a => a.RuleKey).ShouldBe(["locked", "locked.too"], ignoreOrder: true);
+        client.Snapshots.ShouldBe(2, "one when the list was opened, one for the replay");
     }
 
     [Fact]

@@ -319,9 +319,13 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
     `drafts`), so a right taken away also stops the changes already queued.
   - When the announcement of a change can hold an older state than the data (`jobs`, `hosts`: announced outside the lock of
     the item), the change carries the id and the state is read when the delta is sent.
+  - Data restored by a recovery (failover, start) also reaches the lists already open (T1.25g): `commands`, `approvals` and
+    `commandGroups` publish every change it makes (CMD §11); `alarms` sends one fresh snapshot when it is complete (ALM §9).
+    `devices` publishes the replayed records, but not yet the states of the stored snapshot nor a `ServerUnavailable`
+    recomputed at the end (open point). `events` sends no replayed record.
 - **How a topic does it**: it owns a `LiveFeed<T>` and calls `Publish` for every change; its subscription derives from
   `LiveSubscription<T>` and only says what the snapshot holds (`ReadSnapshotAsync`) and what a change means for the
-  subscriber (`DeliverAsync`, at most one delta). The base keeps the rules: a task per subscription, snapshots, filter
+  subscriber (`DeliverAsync`, at most one delta, or `SendFreshSnapshotAsync` when the change does not say which items it touched). The base keeps the rules: a task per subscription, snapshots, filter
   changes and deltas in turn, nothing sent twice. A subscription more than 10,000 changes behind, or one that fails to
   deliver a change (event 2015), gets `Resync("sequenceGap")` and a fresh snapshot. While that snapshot
   cannot be read it is asked again after 1, 2, 4… 60 s, or with the next change. ARCH-14 (TST §6) refuses a subscription
