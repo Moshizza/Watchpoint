@@ -503,7 +503,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         ArgumentNullException.ThrowIfNull(request);
         var now = _clock.GetUtcNow();
         var factors = new[] { request.Password is not null, request.Totp is not null, request.Assertion is not null }.Count(f => f);
-        if (factors != 1 || !_sessionRegistry.Get(session).TryGetValue(out var current, out _) ||
+        if (factors != 1 || !(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) ||
             current.RevokedAt is not null || _sessionRegistry.IsRevoked(session) || current.ExpiresAt <= now ||
             !_userDirectory.Get(current.UserId).TryGetValue(out var user, out _) || !user.Enabled)
         {
@@ -557,14 +557,14 @@ internal sealed class AuthenticationService : IAuthenticationService
         return new StepUpProof(token, now + StepUpLifetime);
     }
 
-    public Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)
+    public async Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)
     {
-        if (!_sessionRegistry.Get(session).TryGetValue(out var current, out _) || current.RevokedAt is not null || _sessionRegistry.IsRevoked(session))
+        if (!(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) || current.RevokedAt is not null || _sessionRegistry.IsRevoked(session))
         {
-            return Task.FromResult<Result<WebAuthnCeremony>>(IdentityErrors.StepUpInvalid());
+            return IdentityErrors.StepUpInvalid();
         }
 
-        return _mfa.BeginAssertionAsync(current.UserId, ct);
+        return await _mfa.BeginAssertionAsync(current.UserId, ct).ConfigureAwait(false);
     }
 
     public Result ValidateStepUp(string stepUpToken, SessionId session)

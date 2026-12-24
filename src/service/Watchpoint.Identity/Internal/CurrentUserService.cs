@@ -16,7 +16,7 @@ internal sealed class CurrentUserService(
     public async Task<Result<CurrentUser>> GetAsync(AccessTokenClaims claims, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(claims);
-        if (!sessions.Get(claims.SessionId).TryGetValue(out var session, out _) || session.RevokedAt is not null ||
+        if (!(await sessions.GetAsync(claims.SessionId, ct).ConfigureAwait(false)).TryGetValue(out var session, out _) || session.RevokedAt is not null ||
             sessions.IsRevoked(claims.SessionId) || session.ExpiresAt <= clock.GetUtcNow())
         {
             return IdentityErrors.TokenRevoked();

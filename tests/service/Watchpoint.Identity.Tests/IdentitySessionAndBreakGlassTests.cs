@@ -53,7 +53,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
 
         // Desktop with a reason: signed in, session limited to two hours, access token too.
         var signed = (await auth.SignInLocalAsync(new SignInRequest("breakglass", BreakGlassPassword, _desktop, "Directory down, door 7 stuck"), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
-        var session = _harness.SessionRegistry.Get(signed.Tokens.Session).Value;
+        var session = (await _harness.SessionRegistry.GetAsync(signed.Tokens.Session, Ct)).Value;
         session.ExpiresAt.ShouldBe(_harness.Clock.GetUtcNow().AddHours(2));
         signed.Tokens.RefreshExpiresAt.ShouldBeLessThanOrEqualTo(session.ExpiresAt);
         _harness.Clock.Advance(TimeSpan.FromHours(2) - TimeSpan.FromMinutes(5));
@@ -135,7 +135,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         (await _harness.TokenService.ValidateAccessTokenAsync(web.Tokens.AccessToken)).Value.ClientKind.ShouldBe(ClientKind.Web);
         var desktop = (await auth.SignInLocalAsync(new SignInRequest("kinds.user", Password, _desktop), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
         (await _harness.TokenService.ValidateAccessTokenAsync(desktop.Tokens.AccessToken)).Value.ClientKind.ShouldBe(ClientKind.Desktop);
-        _harness.SessionRegistry.Get(desktop.Tokens.Session).Value.WorkstationVerified.ShouldBeFalse();
+        (await _harness.SessionRegistry.GetAsync(desktop.Tokens.Session, Ct)).Value.WorkstationVerified.ShouldBeFalse();
 
         // A request made by a browser (origin present) may only be the Web client: desktop, mobile and API are refused.
         foreach (var kind in new[] { ClientKind.Desktop, ClientKind.Mobile, ClientKind.Api })
@@ -159,7 +159,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         var verified = _desktop with { WorkstationId = "WKS-7", WorkstationVerified = true };
 
         var signed = (await auth.SignInLocalAsync(new SignInRequest("wks.user", Password, verified), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
-        var session = _harness.SessionRegistry.Get(signed.Tokens.Session).Value;
+        var session = (await _harness.SessionRegistry.GetAsync(signed.Tokens.Session, Ct)).Value;
         session.WorkstationVerified.ShouldBeTrue();
         session.WorkstationId.ShouldBe("WKS-7");
         var claims = (await _harness.TokenService.ValidateAccessTokenAsync(signed.Tokens.AccessToken)).Value;
@@ -171,7 +171,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         (await _harness.TokenService.ValidateAccessTokenAsync(refreshed.AccessToken)).Value.WorkstationVerified.ShouldBeTrue();
         var reloaded = new SessionRegistry(_harness.DbFactory, _harness.Clock);
         await reloaded.LoadAsync(Ct);
-        reloaded.Get(signed.Tokens.Session).Value.WorkstationVerified.ShouldBeTrue();
+        (await reloaded.GetAsync(signed.Tokens.Session, Ct)).Value.WorkstationVerified.ShouldBeTrue();
 
         // Only the desktop client can be verified: the flag is ignored for the others; an unverified desktop stays false.
         var mobile = (await auth.SignInLocalAsync(new SignInRequest("wks.user", Password, new ClientContext(ClientKind.Mobile, "m-1", WorkstationVerified: true)), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
@@ -260,7 +260,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         // Revocation takes effect at the next refresh and for the access token at once.
         (await auth.RefreshAsync(bobTokens.RefreshToken, _desktop with { ClientInstanceId = "bob-1" }, Ct)).Error.Code.Value.ShouldBe("identity.token.revoked");
         (await _harness.TokenService.ValidateAccessTokenAsync(bobTokens.AccessToken)).Error.Code.Value.ShouldBe("identity.token.revoked");
-        _harness.SessionRegistry.Get(bobTokens.Session).Value.RevokedReason.ShouldBe("Workstation stolen");
+        (await _harness.SessionRegistry.GetAsync(bobTokens.Session, Ct)).Value.RevokedReason.ShouldBe("Workstation stolen");
         var record = _harness.Audit.Of("identity.sessionRevoked").Single(r => r.Outcome == IdentityAuditOutcome.Success);
         record.Actor.ShouldBe(admin.Id);
         record.Subject.ShouldBe(bob.Id);
@@ -293,7 +293,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         _harness.SessionRegistry.IsRevoked(aliceWeb.Session).ShouldBeTrue();
         _harness.SessionRegistry.IsRevoked(bobWeb.Session).ShouldBeTrue();
         _harness.SessionRegistry.IsRevoked(aliceDesktop.Session).ShouldBeFalse();
-        _harness.SessionRegistry.Get(bobWeb.Session).Value.RevokedReason.ShouldBe("Maintenance mode");
+        (await _harness.SessionRegistry.GetAsync(bobWeb.Session, Ct)).Value.RevokedReason.ShouldBe("Maintenance mode");
         (await auth.RefreshAsync(aliceDesktop.RefreshToken, _desktop, Ct)).IsSuccess.ShouldBeTrue();
 
         // Already revoked sessions are not counted again.

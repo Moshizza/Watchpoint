@@ -43,12 +43,15 @@ internal static class HealthEventKinds
     private static readonly (string Name, string Type)[] _fields =
         [("item", "string"), ("metric", "string"), ("value", "number"), ("from", "string"), ("to", "string"), ("threshold", "number"), ("unit", "string")];
 
+    // The id of a node item names its node.
+    private static readonly string[] _subject = ["item", "metric"];
+
     /// <summary>Gets the definitions the module declares to the system event catalogue.</summary>
     public static SystemEventDefinition[] Definitions =>
     [
-        SystemEventDefinition.Create(Warning, Severity.Warning, [], _fields),
-        SystemEventDefinition.Create(Error, Severity.Fault, [], _fields),
-        SystemEventDefinition.Create(Recovered, Severity.Normal, [], _fields),
+        SystemEventDefinition.Create(Warning, Severity.Warning, [], _fields).About(_subject),
+        SystemEventDefinition.Create(Error, Severity.Fault, [], _fields).About(_subject),
+        SystemEventDefinition.Create(Recovered, Severity.Normal, [], _fields).About(_subject),
     ];
 }
 

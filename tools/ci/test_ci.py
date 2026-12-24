@@ -114,7 +114,9 @@ class ScenarioFiles(unittest.TestCase):
 
 class Changes(unittest.TestCase):
     def decide(self, *files, event="pull_request"):
-        return tuple(changes.decide(event, list(files)).values())
+        decided = changes.decide(event, list(files))
+        self.assertFalse(decided.pop("quick"))
+        return tuple(decided.values())
 
     def test_decisions(self):
         self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks.md"), (False, False, False))
@@ -125,10 +127,15 @@ class Changes(unittest.TestCase):
         self.assertEqual(self.decide("README.md", event="push"), (True, False, True))
         self.assertEqual(self.decide(), (True, False, True))
 
+    def test_draft_is_quick_and_still_says_what_it_needs(self):
+        self.assertEqual({"code": True, "specs": False, "e2e": True, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
+        for event in ("push", "workflow_dispatch"):
+            self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
+
 
 class CiOk(unittest.TestCase):
-    def problems(self, changes_result="success", code="true", **results):
-        needs = {"changes": {"result": changes_result, "outputs": {"code": code, "e2e": code, "specs": "false"}}}
+    def problems(self, changes_result="success", code="true", quick="false", **results):
+        needs = {"changes": {"result": changes_result, "outputs": {"code": code, "e2e": code, "specs": "false", "quick": quick}}}
         needs.update({job: {"result": result, "outputs": {}} for job, result in results.items()})
         return ci_ok.problems(needs)
 
@@ -140,6 +147,26 @@ class CiOk(unittest.TestCase):
         self.assertEqual(self.problems(code="false", integration="failure"), ["integration: failure"])
         self.assertEqual(self.problems(code="false", semgrep="skipped"), ["semgrep: skipped"])
         self.assertEqual(self.problems(changes_result="failure", code="", unit="skipped"), ["changes: failure", "unit: skipped"])
+
+    def test_draft_is_never_green_without_the_full_run(self):
+        waiting = dict.fromkeys(ci_ok.FULL_ONLY, "skipped")
+        text, = self.problems(quick="true", unit="success", **waiting)
+        self.assertIn("Mark the pull request ready for review", text)
+        for job in ci_ok.FULL_ONLY:
+            self.assertIn(job, text)
+            self.assertEqual(1, len(self.problems(quick="true", **{job: "skipped"})), job)
+        self.assertEqual(["unit: failure"], self.problems(quick="true", unit="failure", **waiting)[:1])
+        self.assertEqual(["unit: skipped"], self.problems(quick="true", unit="skipped"), "a quick job is never left out")
+        self.assertEqual([], self.problems(quick="true", code="false", **waiting), "documentation needs none of them")
+
+    def test_workflow_skips_exactly_these_jobs(self):
+        workflow = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = dict(re.findall(r"^  ([a-z0-9-]+):\n((?:(?:    .*)?\n)+)", workflow.split("\njobs:\n")[1], re.MULTILINE))
+        conditions = {job: "".join(re.findall(r"^    if: (.*)$", body, re.MULTILINE)) for job, body in jobs.items()}
+        self.assertLessEqual({*ci_ok.CONDITIONS, "changes", "ci-ok"}, set(jobs))
+        self.assertEqual(set(ci_ok.FULL_ONLY), {job for job, condition in conditions.items() if "outputs.quick != 'true'" in condition})
+        for job, output in ci_ok.CONDITIONS.items():
+            self.assertIn(f"needs.changes.outputs.{output} == 'true'", conditions[job], job)
 
 
 class E2ePorts(unittest.TestCase):

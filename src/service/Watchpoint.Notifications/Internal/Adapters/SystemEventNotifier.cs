@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -45,7 +47,8 @@ internal sealed class SystemEventOptions
 
 /// <summary>
 /// Notifications from system events (spec NOT §1): maintenance events go to the period's notify group (reminders also to the initiator,
-/// MNT §5); other events (health, quota, modem…) follow the configured rules, at most once per kind and entity in the deduplication window.
+/// MNT §5); other events (health, quota, modem…) follow the configured rules, at most once per kind and subject in the deduplication window
+/// (the related entity, and the payload fields the event declares as its subject).
 /// </summary>
 internal sealed class SystemEventNotifier(
     INotificationService notifications,
@@ -106,7 +109,9 @@ internal sealed class SystemEventNotifier(
             yield break;
         }
 
-        var severity = catalogue?.Find(kind)?.Severity ?? Severity.Normal;
+        var definition = catalogue?.Find(kind);
+        var severity = definition?.Severity ?? Severity.Normal;
+        var subject = Subject(definition, payload);
         foreach (var rule in rules.Value.Rules.Where(r => r.Matches(kind, severity)))
         {
             var recipients = rule.Groups.Select(g => (RecipientRef)new RecipientRef.Group(UserGroupId.From(g)))
@@ -131,8 +136,23 @@ internal sealed class SystemEventNotifier(
             yield return new NotificationRequest(NotificationKind.SystemEvent, recipients, rule.Channels?.ToList(), null, NotificationsJson.Element(model),
                 severity >= Severity.Fault ? NotificationPriority.High : NotificationPriority.Normal,
                 new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Events"), Category: kind),
-                DeduplicationKey: $"sys:{kind}:{related}:{rules.Value.Rules.IndexOf(rule)}");
+                DeduplicationKey: $"sys:{kind}:{related}:{subject}:{rules.Value.Rules.IndexOf(rule)}");
         }
+    }
+
+    /// <summary>
+    /// The subject of an event for its deduplication key: a hash of the values of its subject fields, so that a long value fits and no personal
+    /// data is stored with the request.
+    /// </summary>
+    private static string Subject(SystemEventDefinition? definition, IReadOnlyDictionary<string, WpValue> payload)
+    {
+        if (definition is not { SubjectFields.Count: > 0 })
+        {
+            return string.Empty;
+        }
+
+        var values = new JsonArray([.. definition.SubjectFields.Select(f => payload.TryGetValue(f, out var value) ? JsonValue.Create(Text(value)) : null)]);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(values.ToJsonString())).AsSpan(0, 16));
     }
 
     private NotificationRequest? Maintenance(string kind, IReadOnlyDictionary<string, WpValue> payload)
