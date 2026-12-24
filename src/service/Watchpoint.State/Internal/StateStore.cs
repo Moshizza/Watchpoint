@@ -641,6 +641,33 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
     public bool HasServers(int partition) => _partitions[partition].Snapshot().Any(s => s.Kind == EntityKind.Server);
 
     /// <summary>
+    /// Replaces the state of an entity by the stored one on a running node (spec STA §8.3) and tells the change feed what is
+    /// different: views that are open here follow it. Nothing when the stored state is the older one: the replay goes past what
+    /// they show, and tells them. Runs while the partition's worker does not run.
+    /// </summary>
+    public void ReloadEntity(EntityInfo info, PersistedEntity? persisted, DateTimeOffset now, long checkpoint)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var store = PartitionOf(info.Id);
+        store.TryGet(info.Id, out var before);
+        RestoreEntity(info, persisted, now);
+        if (checkpoint <= store.Sequence || before is null || !store.TryGet(info.Id, out var after))
+        {
+            return;
+        }
+
+        var properties = after.Properties
+            .Where(p => !before.Properties.TryGetValue(p.Key, out var old) || old.Sequence != p.Value.Sequence || old.Quality != p.Value.Quality)
+            .Select(p => p.Key).ToList();
+        var health = (after.Health.Connectivity, after.Health.Since, after.Health.LastContact) != (before.Health.Connectivity, before.Health.Since, before.Health.LastContact);
+        var overall = after.Summary.State != before.Summary.State;
+        if (properties.Count > 0 || health || overall)
+        {
+            EmitChange(info.Id, properties, health, overall ? after.Summary.State : null, now, checkpoint);
+        }
+    }
+
+    /// <summary>
     /// Recomputes <see cref="DeviceState.ServerUnavailable"/> of every device of a partition from the health of its
     /// server chain (spec STA §8.2 step 3), after the replay of every partition. A server is unavailable when it is
     /// offline, or unknown after it was heard from (the classification the runtime cascade reaches, STA §6.1).
@@ -709,10 +736,21 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         var target = envelope.Dev?.Value ?? envelope.Srv!.Value.Value;
         if (!store.TryGet(target, out var current))
         {
-            return null;
+            // The connection of a new device can report before the notice of the device reaches this partition (spec STA §6.3).
+            // Dropped, the value would never come: the pipeline has it as the last one and takes its repetitions as unchanged.
+            var info = envelope.Dev is { } device
+                ? _registry.GetDevice(device).TryGetValue(out var d, out _) ? EntityInfo.Of(d) : null
+                : _registry.GetServer(envelope.Srv!.Value).TryGetValue(out var s, out _) ? EntityInfo.Of(s) : null;
+            if (info is null)
+            {
+                return null;
+            }
+
+            InitializeEntity(info, now);
+            store.TryGet(target, out current);
         }
 
-        var properties = current.Properties;
+        var properties = current!.Properties;
         var lastEvents = current.LastEvents;
         var health = current.Health;
         PropertyPath? changedProperty = null;

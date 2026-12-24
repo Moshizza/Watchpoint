@@ -92,6 +92,9 @@ internal sealed class ConfigHarness
 
     public static ConfigObjectRef Ref(string type, long n) => new(type, Id(n));
 
+    /// <summary>The permissions of a test type.</summary>
+    public static ObjectTypePermissions Permissions(string prefix) => new(PermissionCode.FromTrusted(prefix + ".view"), PermissionCode.FromTrusted(prefix + ".edit"));
+
     public static JsonElement Doc(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     public async Task<Draft> NewDraftAsync(UserId? owner = null)

@@ -77,6 +77,7 @@ internal sealed class LiveHub(
 
     public Task<long> Ping(long clientTime) => Task.FromResult(time.GetUtcNow().ToUnixTimeMilliseconds());
 
+    // A connection that is being closed does no more work for its session.
     private LiveConnection Current() =>
-        connections.Get(Context.ConnectionId) ?? throw new HubException("api.live.connection_closed");
+        connections.Get(Context.ConnectionId) is { IsClosing: false } connection ? connection : throw new HubException("api.live.connection_closed");
 }

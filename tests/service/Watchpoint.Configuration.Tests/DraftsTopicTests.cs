@@ -72,7 +72,7 @@ public sealed class DraftsTopicTests
 
         // An approver without the publish permission of every type does not see it.
         var dave = TestIds.User(4);
-        config.Authorizer.Denied.Add((dave, "config.registry.publish"));
+        config.Authorizer.Denied.Add((dave, "config.publish"));
         var daves = new Sink();
         await using (var other = (await topic.CreateAsync(new User(dave), Filter("{}"), null, daves, _ct)).Value)
         {

@@ -10,13 +10,22 @@ namespace Watchpoint.Configuration.Adapters;
 /// <param name="TargetType">The object type, e.g. <c>registry.location</c>.</param>
 public sealed record ReferenceRule(string FieldPath, string TargetType);
 
+/// <summary>The permissions of an object type: codes of the catalogue (spec RGT §4.1), written out so that ARCH-11 finds them.</summary>
+/// <param name="View">Reading.</param>
+/// <param name="Edit">Changing in a draft.</param>
+public sealed record ObjectTypePermissions(PermissionCode View, PermissionCode Edit)
+{
+    /// <summary>Publishing: one permission for all types.</summary>
+    public static readonly PermissionCode Publish = PermissionCode.FromTrusted("config.publish");
+}
+
 /// <summary>The description of a configurable object type of a module: permissions, schema, references, and the module-specific validator.</summary>
 /// <param name="Type">The type name.</param>
 /// <param name="Module">The module.</param>
-/// <param name="PermissionPrefix">The permission prefix: <c>&lt;prefix&gt;.view</c>, <c>.edit</c>, <c>.publish</c>.</param>
+/// <param name="Permissions">The permissions to view and edit; publishing is <see cref="ObjectTypePermissions.Publish"/> for every type.</param>
 /// <param name="SchemaJson">The document schema (subset of <c>DocumentSchema</c>).</param>
 /// <param name="References">The references the document makes.</param>
-public sealed record ObjectTypeDefinition(string Type, string Module, string PermissionPrefix, string SchemaJson, IReadOnlyList<ReferenceRule> References)
+public sealed record ObjectTypeDefinition(string Type, string Module, ObjectTypePermissions Permissions, string SchemaJson, IReadOnlyList<ReferenceRule> References)
 {
     /// <summary>Gets a value indicating whether the type needs soft locks (large documents).</summary>
     public bool SupportsSoftLock { get; init; }
@@ -35,9 +44,6 @@ public sealed record ObjectTypeDefinition(string Type, string Module, string Per
 
     /// <summary>Gets the rule of the module on all its entries together, or <see langword="null"/>.</summary>
     public Func<IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>>? DraftRule { get; init; }
-
-    /// <summary>Gets the permission to publish, or <see langword="null"/> for <c>&lt;prefix&gt;.publish</c>.</summary>
-    public string? PublishPermission { get; init; }
 }
 
 /// <summary>
@@ -84,8 +90,12 @@ public sealed class DocumentObjectType : IConfigurableObjectType
     public JsonElement? Schema { get; }
 
     /// <inheritdoc />
-    public PermissionCode PermissionFor(ConfigAccess access) =>
-        PermissionCode.FromTrusted(access == ConfigAccess.Publish && _definition.PublishPermission is { } publish ? publish : $"{_definition.PermissionPrefix}.{access.ToString().ToLowerInvariant()}");
+    public PermissionCode PermissionFor(ConfigAccess access) => access switch
+    {
+        ConfigAccess.View => _definition.Permissions.View,
+        ConfigAccess.Edit => _definition.Permissions.Edit,
+        _ => ObjectTypePermissions.Publish,
+    };
 
     /// <inheritdoc />
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => _source.LoadAsync(Type, id, ct);

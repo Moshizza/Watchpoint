@@ -208,6 +208,11 @@ the value read first is reported after that:
 
 A value that is left out is not lost: the later read has reported the property.
 
+The platform does **not** refuse a value because its `sourceTime` is older than the one it holds (decided for #413). When the clock of a
+source is set back, that would refuse a real change, and the door would show the wrong state until its next change: the same
+fault again. The order is kept where it is known, in the connector. The platform only counts source times that go back, per
+connection, so that a connector which breaks this rule shows up in the connection's diagnostics (IRT §8.2).
+
 ## 7. Connector context
 
 ```csharp

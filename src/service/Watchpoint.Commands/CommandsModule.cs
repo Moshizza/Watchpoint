@@ -43,6 +43,7 @@ public static class CommandsModule
         services.AddSingleton<CommandProcessor>();
         services.TryAddSingleton<ICommandSysRecords, LogSysRecords>();
         services.AddSingleton<GroupCommandCoordinator>();
+        services.AddSingleton<GroupClientKeys>();
         services.AddSingleton<PendingCommandSnapshot>();
         services.AddSingleton<DispatchServices>();
         services.AddSingleton<CommandDispatch>();
