@@ -791,6 +791,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-164 | Alarms restored by a replay or a stored snapshot reach a list already open: one fresh snapshot per recovery, one for recoveries that wait together (T1.25g) |
 | ALM-U-165 | An alarm closed on another node leaves the open list when its partition comes back (T1.25g) |
 | ALM-U-166 | System alarms restored from `WP_SYS` reach a list already open, with one fresh snapshot (T1.25g), also those of a partition gained while the node runs (T9.02g) |
+| ALM-U-180 | A `Popup` action reads rights again: the right ended since the last message → no `alarm.popup` |
 | ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
