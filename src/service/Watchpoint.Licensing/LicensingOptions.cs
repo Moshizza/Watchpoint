@@ -14,9 +14,15 @@ public sealed class LicensingOptions
     /// <summary>The local file the clock guard mirrors its signed record to (spec LIC §7.6), alongside the database row.</summary>
     public string ClockGuardFilePath => Path.Join(DataDirectory, "licensing", "clock-guard.json");
 
+    /// <summary>The local file holding the last known status (spec LIC §7).</summary>
+    public string LastStatusFilePath => Path.Join(DataDirectory, "licensing", "last-status.json");
+
     /// <summary>How often validation re-runs after the start-up check (spec LIC §7).</summary>
     public TimeSpan ValidationInterval { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>The local file this installation's id is persisted to (spec LIC §4 <c>site.installationId</c>).</summary>
+    /// <summary>The id of the site (<c>Site:Id</c>), the installation id of spec LIC §4.</summary>
+    public Guid SiteId { get; set; }
+
+    /// <summary>The file in which older versions kept a per-node installation id; only read.</summary>
     public string InstallationIdFilePath => Path.Join(DataDirectory, "licensing", "installation-id");
 }

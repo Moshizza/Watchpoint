@@ -113,7 +113,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     {
         ArgumentNullException.ThrowIfNull(body);
         var id = AlarmId.From(body.Id);
-        var state = (AlarmState)(int)body.State;
+        var state = AlarmRecordCodec.State(body.EffectiveState);
         var existing = Alarms.GetValueOrDefault(id);
         var alarm = (existing ?? new Alarm
         {

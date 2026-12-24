@@ -16,14 +16,14 @@ internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Si
 /// <summary>The outcome of a clock guard check (spec LIC §7.6).</summary>
 /// <param name="MaxSeenUtc">The maximum UTC time observed across all checks (including this one).</param>
 /// <param name="RolledBack">Whether the current time is more than 24h before <paramref name="MaxSeenUtc"/>.</param>
-/// <param name="Tampered">Whether the database row and the local file disagree, or either fails to verify.</param>
+/// <param name="Tampered">Whether the database row or the local file fails to verify.</param>
 internal sealed record ClockGuardResult(DateTimeOffset MaxSeenUtc, bool RolledBack, bool Tampered);
 
 /// <summary>
 /// Detects a rolled-back or tampered system clock (spec LIC §7.6): persists the maximum UTC time ever observed,
 /// signed (HMAC-SHA256, a key generated once and kept alongside the value), in both the database and a local
-/// file. A mismatch between the two (or a signature that does not verify) means one of them was reset or edited
-/// without the other, which is flagged as tampering rather than silently trusted.
+/// file of each node. The two are merged by taking the larger value, so resetting one of them does not turn the
+/// clock back; a record whose signature does not verify is flagged as tampering.
 /// </summary>
 /// <param name="dbFactory">Factory for the licensing database context.</param>
 /// <param name="filePath">The local file path (see <see cref="LicensingOptions.ClockGuardFilePath"/>).</param>
@@ -45,41 +45,35 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         var dbRecord = await db.ClockGuard.AsTracking().FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
         var fileRecord = ReadFile();
 
-        byte[] key;
-        DateTimeOffset maxSeen;
+        // The row is shared by the nodes of a site, the file belongs to one node, and the two are not written at once: they
+        // differ on a second node, after a restore of the database and after a stop between the writes. None of that is
+        // tampering, so the largest value that verifies counts. Only a record that does not verify was edited.
+        byte[]? key = null;
+        DateTimeOffset? seen = null;
         var tampered = false;
-
-        if (dbRecord is null && fileRecord is null)
+        foreach (var (signingKey, max, signature) in new[]
         {
-            key = RandomNumberGenerator.GetBytes(32);
-            maxSeen = now;
-        }
-        else if (dbRecord is null || fileRecord is null)
+            dbRecord is null ? default : (dbRecord.SigningKey, dbRecord.MaxSeenUtc, dbRecord.Signature),
+            fileRecord is null ? default : (fileRecord.SigningKey, fileRecord.MaxSeenUtc, fileRecord.Signature),
+        })
         {
-            var source = dbRecord is not null ? (dbRecord.SigningKey, dbRecord.MaxSeenUtc, dbRecord.Signature) : (fileRecord!.SigningKey, fileRecord.MaxSeenUtc, fileRecord.Signature);
-            key = Convert.FromBase64String(source.Item1);
-            maxSeen = Verify(key, source.Item2, source.Item3) ? source.Item2 : now;
-            tampered = !Verify(key, source.Item2, source.Item3);
-        }
-        else
-        {
-            var dbKey = Convert.FromBase64String(dbRecord.SigningKey);
-            var fileKey = Convert.FromBase64String(fileRecord.SigningKey);
-            var dbValid = Verify(dbKey, dbRecord.MaxSeenUtc, dbRecord.Signature);
-            var fileValid = Verify(fileKey, fileRecord.MaxSeenUtc, fileRecord.Signature);
-            var agree = dbValid && fileValid && dbRecord.SigningKey == fileRecord.SigningKey && dbRecord.MaxSeenUtc == fileRecord.MaxSeenUtc;
-            if (agree)
+            if (signingKey is null)
             {
-                key = dbKey;
-                maxSeen = dbRecord.MaxSeenUtc;
+                continue;
             }
-            else
+
+            if (!TryVerify(signingKey, max, signature, out var verifiedKey))
             {
                 tampered = true;
-                key = dbValid ? dbKey : fileKey;
-                maxSeen = Max(dbValid ? dbRecord.MaxSeenUtc : DateTimeOffset.MinValue, fileValid ? fileRecord.MaxSeenUtc : DateTimeOffset.MinValue);
+                continue;
             }
+
+            key ??= verifiedKey;
+            seen = seen is { } other && other > max ? other : max;
         }
+
+        key ??= RandomNumberGenerator.GetBytes(32);
+        var maxSeen = seen ?? now;
 
         var rolledBack = now < maxSeen - RollbackTolerance;
         var newMax = now > maxSeen ? now : maxSeen;
@@ -102,7 +96,15 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
             existing.SigningKey = keyBase64;
         }
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException) when (existing is null)
+        {
+            // Another node created the row first; the next check reads it.
+        }
+
         WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64));
     }
 
@@ -131,7 +133,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
             Directory.CreateDirectory(directory);
         }
 
-        File.WriteAllText(filePath, JsonSerializer.Serialize(record, LicensingJsonContext.Default.ClockGuardFileRecord));
+        AtomicFile.Write(filePath, JsonSerializer.Serialize(record, LicensingJsonContext.Default.ClockGuardFileRecord));
     }
 
     private static string Sign(byte[] key, DateTimeOffset maxSeen)
@@ -140,17 +142,17 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         return Convert.ToBase64String(bytes);
     }
 
-    private static bool Verify(byte[] key, DateTimeOffset maxSeen, string signature)
+    private static bool TryVerify(string signingKey, DateTimeOffset maxSeen, string signature, out byte[] key)
     {
         try
         {
+            key = Convert.FromBase64String(signingKey);
             return CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen)), Convert.FromBase64String(signature));
         }
         catch (FormatException)
         {
+            key = [];
             return false;
         }
     }
-
-    private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 }

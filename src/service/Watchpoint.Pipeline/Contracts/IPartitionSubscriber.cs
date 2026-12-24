@@ -121,6 +121,17 @@ public interface IPartitionDispatcher
     /// <param name="ct">Cancels waiting; work that already started still completes.</param>
     /// <returns>The result of the work.</returns>
     ValueTask<T> InvokeAsync<T>(int partition, Func<PartitionContext, ValueTask<T>> work, CancellationToken ct);
+
+    /// <summary>
+    /// Queues work on what this node holds of a partition, whichever node owns it (spec PIP §7.5): on its worker when it runs here, else in
+    /// turn with the records that are followed. For what every node shows, such as registry changes; there, follow-up records and side
+    /// effects are ignored. While the partition moves the work waits.
+    /// </summary>
+    /// <param name="partition">The partition, 0…63.</param>
+    /// <param name="work">The work.</param>
+    /// <param name="ct">Cancels waiting; work that already started still completes.</param>
+    /// <returns>A task completing when the work ran; faulted with the exception of the work.</returns>
+    ValueTask PostLocalAsync(int partition, Func<PartitionContext, ValueTask> work, CancellationToken ct) => PostAsync(partition, work, ct);
 }
 
 /// <summary>

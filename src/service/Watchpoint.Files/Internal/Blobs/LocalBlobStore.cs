@@ -119,6 +119,109 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
         FlushDirectories(folder);
     }
 
+    /// <summary>Removes a blob; the bytes freed.</summary>
+    public long Delete(string sha256)
+    {
+        var file = new System.IO.FileInfo(PathOf(sha256));
+        if (!file.Exists)
+        {
+            return 0;
+        }
+
+        var length = file.Length;
+        file.Delete();
+        return length;
+    }
+
+    /// <summary>Every blob on the disk with the time it was written.</summary>
+    public IEnumerable<(string Sha256, DateTimeOffset Written)> Enumerate()
+    {
+        var folder = Path.Combine(root, "blobs");
+        if (!Directory.Exists(folder))
+        {
+            yield break;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(path);
+            if (name.Length == 64 && name.All(char.IsAsciiHexDigitLower))
+            {
+                yield return (name, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            }
+        }
+    }
+
+    /// <summary>The file a resumable upload is assembled in; it survives a restart, unlike <c>tmp</c>.</summary>
+    public string UploadPath(Guid session) => Path.Combine(root, "uploads", session.ToString("N"));
+
+    /// <summary>Writes one chunk in place: exactly <paramref name="length"/> bytes, or nothing is counted.</summary>
+    public async Task<Result> WriteChunkAsync(Guid session, long offset, long length, Stream content, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.Combine(root, "uploads"));
+        if (!HasRoomFor(length))
+        {
+            return Error.Unavailable(FileErrors.DiskFull);
+        }
+
+        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        try
+        {
+            var file = new FileStream(UploadPath(session), FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite, BufferSize, useAsync: true);
+            await using (file.ConfigureAwait(false))
+            {
+                file.Position = offset;
+                var left = length;
+                int read;
+                while (left > 0 && (read = await content.ReadAsync(buffer.AsMemory(0, (int)Math.Min(left, BufferSize)), ct).ConfigureAwait(false)) > 0)
+                {
+                    await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    await file.FlushAsync(ct).ConfigureAwait(false);
+                    left -= read;
+                }
+
+                if (left > 0 || await content.ReadAsync(buffer.AsMemory(0, 1), ct).ConfigureAwait(false) > 0)
+                {
+                    return Error.Unprocessable(FileErrors.UploadRangeInvalid);
+                }
+
+                file.Flush(flushToDisk: true);
+            }
+
+            return Result.Success();
+        }
+        catch (IOException ex) when (IsDiskFull(ex))
+        {
+            return Error.Unavailable(FileErrors.DiskFull);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    public void DeleteUpload(Guid session)
+    {
+        // A session that never received a byte has no folder to delete from.
+        if (File.Exists(UploadPath(session)))
+        {
+            File.Delete(UploadPath(session));
+        }
+    }
+
+    /// <summary>The assembled files on the disk, with the time each was last written.</summary>
+    public IEnumerable<(Guid Session, DateTimeOffset Written)> EnumerateUploads()
+    {
+        var folder = Path.Combine(root, "uploads");
+        foreach (var path in Directory.Exists(folder) ? Directory.GetFiles(folder) : [])
+        {
+            if (Guid.TryParseExact(Path.GetFileName(path), "N", out var session))
+            {
+                yield return (session, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            }
+        }
+    }
+
     public bool Exists(string sha256) => File.Exists(PathOf(sha256));
 
     public FileStream? TryOpen(string sha256)

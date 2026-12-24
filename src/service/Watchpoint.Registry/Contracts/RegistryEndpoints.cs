@@ -37,28 +37,28 @@ public static class RegistryEndpoints
         var api = endpoints.MapGroup("/api/v1");
 
         var site = api.MapGroup(string.Empty).WithTags("Site").RequirePermission(ViewPermission);
-        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).WithName("Site_GetSite");
+        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).OperationRead().WithName("Site_GetSite");
 
         var locations = api.MapGroup("/locations").WithTags("Locations").RequireAuthentication();
-        locations.MapGet("/", ListLocationsAsync).WithName("Locations_ListLocations")
+        locations.MapGet("/", ListLocationsAsync).OperationRead().WithName("Locations_ListLocations")
             .WithSummary("The visible tree (view=configuration: the whole tree), flat, ordered by path");
-        locations.MapGet("/{id:guid}", GetLocationAsync).WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
+        locations.MapGet("/{id:guid}", GetLocationAsync).OperationRead().WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
 
         var tags = api.MapGroup(string.Empty).WithTags("Tags").RequireAuthentication();
-        tags.MapGet("/tags", ListTagsAsync).WithName("Tags_ListTags");
-        tags.MapGet("/tag-families", ListTagFamiliesAsync).WithName("Tags_ListTagFamilies");
+        tags.MapGet("/tags", ListTagsAsync).OperationRead().WithName("Tags_ListTags");
+        tags.MapGet("/tag-families", ListTagFamiliesAsync).OperationRead().WithName("Tags_ListTagFamilies");
 
         var servers = api.MapGroup("/servers").WithTags("Servers").RequireAuthentication();
-        servers.MapGet("/", ListServersAsync).WithPaging().WithName("Servers_ListServers");
-        servers.MapGet("/{id:guid}", GetServerAsync).WithName("Servers_GetServer");
+        servers.MapGet("/", ListServersAsync).WithPaging().OperationRead().WithName("Servers_ListServers");
+        servers.MapGet("/{id:guid}", GetServerAsync).OperationRead().WithName("Servers_GetServer");
 
         var devices = api.MapGroup("/devices").WithTags("Devices");
         var read = devices.MapGroup(string.Empty).RequirePermission(ViewPermission);
-        read.MapGet("/", ListDevicesAsync).WithPaging().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
-        read.MapGet("/{id:guid}", GetDeviceAsync).WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
+        read.MapGet("/", ListDevicesAsync).WithPaging().OperationRead().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
+        read.MapGet("/{id:guid}", GetDeviceAsync).OperationRead().WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
         var related = devices.MapGroup(string.Empty).RequireAuthentication();
-        related.MapGet("/{id:guid}/children", ListChildrenAsync).WithName("Devices_ListChildren");
-        related.MapGet("/{id:guid}/links", ListLinksAsync).WithName("Devices_ListLinks");
+        related.MapGet("/{id:guid}/children", ListChildrenAsync).OperationRead().WithName("Devices_ListChildren");
+        related.MapGet("/{id:guid}/links", ListLinksAsync).OperationRead().WithName("Devices_ListLinks");
         devices.MapPatch("/{id:guid}", PatchDeviceAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Versioned()
             .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes (If-Match)");
 

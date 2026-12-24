@@ -36,10 +36,13 @@ internal sealed class PublishHarness : IDisposable
         Orchestrator = new PublishOrchestrator(Config.Stored, Config.Drafts, Config.Types, Appliers.Values, Store, Time,
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
         { Node = Node };
-        Publisher = new DraftPublisher(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval, Store, Time,
-            _loggers.CreateLogger<DraftPublisher>(), Scheduler, Audit);
+        Publisher = NewPublisher(Scheduler);
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
+
+    /// <summary>A publisher over the same data with nothing in memory: after a restart, or on another node.</summary>
+    public DraftPublisher NewPublisher(IConfigScheduler scheduler) => new(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval,
+        Store, Time, _loggers.CreateLogger<DraftPublisher>(), scheduler, Audit);
 
     public static Guid Node { get; } = Guid.Parse("0f000000-0000-0000-0000-000000000001");
 
