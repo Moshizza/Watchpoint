@@ -88,6 +88,25 @@ public sealed class ClusterStreamStartupTests
         node.Logs.WithEventId(1604).ShouldNotBeEmpty();
     }
 
+    /// <summary>
+    /// The meta leader learns up to a second later what a server has reserved. Streams placed meanwhile reserved more than there is, and
+    /// then the last one fitted at no size, for good (#461).
+    /// </summary>
+    [Fact]
+    public async Task PIP_I_025_Streams_of_a_cluster_never_reserve_more_than_there_is()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        await nats.ReportStorageAsync(Ct);
+
+        await using var node = await PipelineNode.StartAsync(nats.Urls, Options(1L << 50, 8 * Mb), Ct).WaitAsync(TimeSpan.FromSeconds(90), Ct);
+
+        for (var i = 0; i < nats.Size; i++)
+        {
+            var (reserved, max) = await nats.StorageAsync(i, Ct);
+            reserved.ShouldBeInRange(1, max, $"server {i}");
+        }
+    }
+
     /// <summary>Starts a node whose log entries can be read while it starts.</summary>
     private static Task<PipelineNode> StartAsync(string urls, PipelineOptions options, LogCollector logs) =>
         PipelineNode.StartAsync(urls, options, Ct, services => services.AddLogging(b => b.AddProvider(logs)));

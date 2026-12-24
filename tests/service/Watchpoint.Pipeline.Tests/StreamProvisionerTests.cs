@@ -232,6 +232,41 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Logs.WithEventId(1616).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PIP_U_073_Streams_of_a_cluster_never_reserve_more_than_there_is(bool otherNodeCreatedTheFirst)
+    {
+        _harness.Broker.StorageLimit = 11 * Gb;
+        _harness.Broker.ReservationDelay = TimeSpan.FromSeconds(1);
+        var options = new PipelineOptions
+        {
+            SubjectPrefix = "t1.wp",
+            StreamPrefix = "T1_",
+            Replicas = 3,
+            MaxBytes = 32 * Gb,
+            GlobalMaxBytes = 32 * Gb,
+        };
+        var provisioner = Provisioner(options);
+        if (otherNodeCreatedTheFirst)
+        {
+            await _harness.Broker.CreateStreamAsync(provisioner.DesiredStreams()[0] with { MaxBytes = 8 * Gb }, Ct);
+        }
+
+        await _harness.PumpAsync(provisioner.EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
+
+        provisioner.Ready.ShouldBeTrue();
+        _harness.Broker.Streams.Values.Sum(s => s.MaxBytes).ShouldBeLessThanOrEqualTo(11 * Gb);
+        _harness.Broker.Streams["T1_WP_CFG"].MaxBytes.ShouldBe(8 * Gb);
+        _harness.Broker.Streams["T1_WP_SYS"].MaxBytes.ShouldBe(2 * Gb);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(1 * Gb);
+
+        // The next start finds the streams and does not wait.
+        var started = _harness.Time.GetTimestamp();
+        await Provisioner(options).EnsureStreamsAsync(Ct);
+        _harness.Time.GetElapsedTime(started).ShouldBe(TimeSpan.Zero);
+    }
+
     private static BrokerPlacementException Refused() => new("no suitable peers for placement (10005)");
 
     private static NatsJSApiException ApiError(int code, string description) =>
