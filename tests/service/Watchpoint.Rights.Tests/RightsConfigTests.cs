@@ -165,14 +165,14 @@ public sealed class RightsConfigTests : IDisposable
 
         // Someone else takes it away and brings it back later (a rollback): it is still the first publisher's grant.
         var publisher = _h.NewUser("publisher", admin: true);
-        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Delete, 1, null)], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Delete, GrantsObjectType.VersionOf([stored]), null)], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
         H.Time.Advance(TimeSpan.FromHours(1));
         (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Create, null, GrantsObjectType.ToContent([stored]))], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
         (_h.GrantsOf(user).Single().CreatedBy, _h.GrantsOf(user).Single().CreatedAt).ShouldBe((_h.Admin, stored.CreatedAt));
 
         // The same id with another content, or another creator, is a new grant.
         var widened = stored with { Permission = PermissionCode.FromTrusted("alarms.view") };
-        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Update, 1, GrantsObjectType.ToContent([widened]))], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Update, GrantsObjectType.VersionOf([stored]), GrantsObjectType.ToContent([widened]))], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
         (_h.GrantsOf(user).Single().CreatedBy, _h.GrantsOf(user).Single().CreatedAt).ShouldBe((publisher, H.Time.GetUtcNow()));
     }
 
@@ -190,7 +190,11 @@ public sealed class RightsConfigTests : IDisposable
         public IConfigurableObjectType? Find(string name) => name == "identity.user" ? Users : null;
     }
 
-    private static DraftEntry Entry(string type, Guid id, EntryOperation operation, JsonElement? content) => new(Guid.NewGuid(), new ConfigObjectRef(type, id), operation, null, content, default);
+    /// <summary>An entry made on top of the object as it is now.</summary>
+    private DraftEntry Entry(string type, Guid id, EntryOperation operation, JsonElement? content) => new(Guid.NewGuid(), new ConfigObjectRef(type, id), operation,
+        operation == EntryOperation.Create ? null
+            : type == GrantsObjectType.TypeName ? GrantsObjectType.VersionOf(_h.GrantsOf(UserId.From(id)))
+            : _h.Groups.Get(UserGroupId.From(id)).Value.Version, content, default);
 
     private static JsonElement Json(string json)
     {

@@ -580,6 +580,7 @@
       "bulk_not_supported": "Cette action ne peut pas être appliquée à tout un groupe ({action})."
     },
     "outside_schedule": "Vous ne pouvez pas faire cela à ce moment.",
+    "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que vos droits sont toujours les mêmes. Vous pouvez consulter, mais rien modifier.",
     "permission": {
       "unknown": "La permission {permission} n'existe pas."
     },
