@@ -390,6 +390,7 @@ public sealed class MqttDiagnosticsTests
             host = "127.0.0.1",
             port,
             allowPlain = true,
+            tls = new { enabled = false },
             maxMessagesPerSecond,
             auth = new { username },
             mappings = new object[]

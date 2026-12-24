@@ -36,4 +36,7 @@ internal static partial class MqttLog
 
     [LoggerMessage(EventId = 5311, Level = LogLevel.Warning, Message = "Too many messages of devices not imported yet: acknowledged {Topic} before it is stored; a crash or stop within the next seconds loses it")]
     public static partial void MqttAcknowledgedWhileHeld(ILogger logger, string topic);
+
+    [LoggerMessage(EventId = 5312, Level = LogLevel.Warning, Message = "The broker keeps the session {Seconds} s only, not {Asked} s: messages of a longer interruption are lost")]
+    public static partial void MqttSessionShortened(ILogger logger, uint seconds, uint asked);
 }

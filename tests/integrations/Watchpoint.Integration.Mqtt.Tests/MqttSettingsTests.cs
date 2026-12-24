@@ -113,12 +113,11 @@ public sealed class MqttSettingsTests
     }
 
     [Theory]
-    [InlineData(true, null, false, 1883)] // What every working connection made before T4.06c looks like.
+    [InlineData(false, null, true, 8883)]
+    [InlineData(true, null, true, 8883)] // allowPlain permits plain TCP, it does not choose it: the form shows TLS ticked.
     [InlineData(true, "{}", true, 8883)]
     [InlineData(true, """{ "enabled": false }""", false, 1883)]
-    [InlineData(false, """{ "mode": "system" }""", true, 8883)]
-    [InlineData(false, null, true, 8883)]
-    public async Task MQTT_U_029_Plain_TCP_only_with_allowPlain(bool allowPlain, string? tls, bool expectedTls, int expectedPort)
+    public async Task MQTT_U_029_TLS_is_on_unless_switched_off(bool allowPlain, string? tls, bool expectedTls, int expectedPort)
     {
         var settings = Minimal(("allowPlain", allowPlain));
         if (tls is not null)
@@ -158,6 +157,7 @@ public sealed class MqttSettingsTests
     public async Task MQTT_U_031_The_rate_limit_loses_no_event()
     {
         var settings = Minimal(("allowPlain", true), ("maxMessagesPerSecond", 2));
+        settings["tls"] = new JsonObject { ["enabled"] = false };
         settings["mappings"] = new JsonArray(
             new JsonObject { ["id"] = "r_state", ["topic"] = "site/{id}/alert", ["property"] = "measurement.value" },
             new JsonObject { ["id"] = "r_event", ["topic"] = "site/{id}/alert", ["event"] = "alarm" });

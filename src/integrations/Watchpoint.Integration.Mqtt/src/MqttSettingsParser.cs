@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Xml;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Integration.Mqtt;
@@ -12,6 +13,7 @@ namespace Watchpoint.Integration.Mqtt;
 /// </summary>
 internal static class MqttSettingsParser
 {
+    public const string PlainNotAllowedCode = "mqtt.settings.plain_not_allowed";
     private const int DefaultPort = 1883;
     private const int DefaultTlsPort = 8883;
     private const int PinLength = 64;
@@ -41,10 +43,10 @@ internal static class MqttSettingsParser
 
         var allowPlain = Flag(settings, "allowPlain", "/allowPlain", false, errors);
         var port = Number(settings, "port", "/port", 1, 65535, errors);
-        var tls = ParseTls(settings, allowPlain, port, errors);
+        var tls = ParseTls(settings, errors);
         if (!tls.Enabled && !allowPlain)
         {
-            errors.Add(CommonErrors.InvalidFormatAt("/allowPlain", "allowPlain=true for a connection without TLS"));
+            errors.Add(FieldError.Create("/allowPlain", ErrorCode.FromTrusted(PlainNotAllowedCode)));
         }
 
         var clientId = Text(settings, "clientId", "/clientId", errors);
@@ -86,15 +88,12 @@ internal static class MqttSettingsParser
         });
     }
 
-    /// <summary>
-    /// TLS is on unless switched off. A connection with <c>allowPlain</c> and no <c>tls</c> at all stays without it: that is
-    /// every connection made while <c>tls</c> could not be set.
-    /// </summary>
-    private static MqttTlsSettings ParseTls(JsonElement settings, bool allowPlain, int? port, List<FieldError> errors)
+    /// <summary>TLS is on unless <c>tls.enabled</c> is <c>false</c>; without it, <c>allowPlain</c> is needed too.</summary>
+    private static MqttTlsSettings ParseTls(JsonElement settings, List<FieldError> errors)
     {
         if (!Object(settings, "tls", "/tls", ["enabled", "mode", "customCaCertificate", "pinnedCertificateThumbprint"], errors, out var tls))
         {
-            return new MqttTlsSettings { Enabled = !allowPlain || port == DefaultTlsPort };
+            return new MqttTlsSettings { Enabled = true };
         }
 
         var enabled = Flag(tls, "enabled", "/tls/enabled", true, errors);

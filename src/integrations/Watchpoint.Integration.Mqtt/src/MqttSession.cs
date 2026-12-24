@@ -49,7 +49,7 @@ public sealed record MqttAvailabilitySettings
 public sealed class MqttSession
 {
     /// <summary>How long an MQTT 5 broker keeps a persistent session of a connection that is away (a day).</summary>
-    private const uint SessionExpirySeconds = 86_400;
+    internal const uint SessionExpirySeconds = 86_400;
 
     private const string ServerAuthentication = "1.3.6.1.5.5.7.3.1";
     private readonly IMqttClient _client;

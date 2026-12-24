@@ -50,6 +50,9 @@
                 "not_connected": "Le connecteur n'est pas connecté au courtier.",
                 "publish_refused": "Le courtier a refusé le message ({reason}).",
                 "publish_failed": "Publication impossible : {reason}"
+              },
+              "settings": {
+                "plain_not_allowed": "Le TCP en clair exige « Autoriser le TCP en clair » (allowPlain = true) en plus de « Utiliser TLS » décoché. Cochez-le, ou utilisez TLS."
               }
             }
           },
@@ -68,7 +71,7 @@
             },
             "allowPlain": {
               "label": "Autoriser le TCP en clair",
-              "description": "Attention : sans TLS, le mot de passe et les messages circulent en clair. Si cette option est cochée et que les champs TLS restent tels quels, la connexion n’utilise pas TLS."
+              "description": "Attention : sans TLS, le mot de passe et les messages circulent en clair. Nécessaire, avec « Utiliser TLS » décoché, pour un broker sans TLS."
             },
             "tls": {
               "label": "TLS",
@@ -132,7 +135,7 @@
             },
             "mappings": {
               "label": "Règles de correspondance",
-              "description": "Comment les sujets deviennent des équipements, des valeurs et des événements."
+              "description": "Comment les sujets deviennent des équipements, des valeurs et des événements. Un événement qui ne doit pas être perdu exige qos 1 ou 2 : en qos 0, le broker peut l’abandonner et un flot de messages qos 0 s’accumule en mémoire."
             },
             "maxMessagesPerSecond": {
               "label": "Limite de messages par seconde",

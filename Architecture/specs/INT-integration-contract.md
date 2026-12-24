@@ -554,6 +554,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-U-042 | `ConnectorBase`: devices added to the map while connected are refreshed (T1.25) | Connected; map `Changed` with one added → `RefreshAsync` with exactly that device, no servers; nothing added → no refresh; unsubscribed at stop |
 | INT-U-043 | `ConnectorBase`: `RunConnectedAsync` returning without stop reports `Disconnected` (T1.25) | Session ended by the peer → Connecting, Connected, Disconnected (`connection.closed`), then reconnects; a stop adds no Disconnected |
 | INT-U-044 | `ConnectorBase`: root server `Unknown` (`connectionLost`) when lost, `Online` when reconnected after it, for `RootServerNativeId` (T1.25) | First connect reports nothing; overridden id used for both reports; Unknown then Online |
+| INT-U-045 | Every setting a connector reads is declared in its settings schema (T4.06c) | All packages under `src/integrations`; known gaps listed in the test |
 
 ## 14. Tasks
 
@@ -563,4 +564,5 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | T1.14 | §9, §10 | INT-U-011…INT-U-040 |
 | T1.16b | §10 (gate) | INT-U-041 |
 | T1.25 | §9 (refresh of added devices; Disconnected when the session ends; root server health) | INT-U-042…INT-U-044 |
+| T4.06c | §12 | INT-U-045 |
 | T4.03 | §12 | INT-C-001…INT-C-040 (run against C-SIM first) |

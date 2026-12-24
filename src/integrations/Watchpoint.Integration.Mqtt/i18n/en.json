@@ -50,6 +50,9 @@
                 "not_connected": "The connector is not connected to the broker.",
                 "publish_refused": "The broker refused the message ({reason}).",
                 "publish_failed": "Could not publish: {reason}"
+              },
+              "settings": {
+                "plain_not_allowed": "Plain TCP needs \"Allow plain TCP\" switched on as well as \"Use TLS\" switched off (allowPlain = true). Switch it on, or use TLS."
               }
             }
           },
@@ -68,7 +71,7 @@
             },
             "allowPlain": {
               "label": "Allow plain TCP",
-              "description": "Warning: without TLS, the password and the messages cross the network in clear. With this on and the TLS fields left as they are, the connection does not use TLS."
+              "description": "Warning: without TLS, the password and the messages cross the network in clear. Needed, together with \"Use TLS\" switched off, for a broker without TLS."
             },
             "tls": {
               "label": "TLS",
@@ -132,7 +135,7 @@
             },
             "mappings": {
               "label": "Mapping rules",
-              "description": "How topics become devices, values and events."
+              "description": "How topics become devices, values and events. An event that must not be lost needs qos 1 or 2: at qos 0 the broker may drop it, and a flood of qos 0 messages piles up in memory."
             },
             "maxMessagesPerSecond": {
               "label": "Messages per second limit",

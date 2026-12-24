@@ -200,6 +200,10 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         MqttLog.MqttConnected(Logger, _settings.Host, _settings.Port, _settings.ProtocolVersion, result.IsSessionPresent);
+        if (options.SessionExpiryInterval > 0 && result.SessionExpiryInterval is { } granted && granted < options.SessionExpiryInterval)
+        {
+            MqttLog.MqttSessionShortened(Logger, granted, options.SessionExpiryInterval);
+        }
 
         var filters = _rules.Select(r => new MqttTopicFilter
         {
