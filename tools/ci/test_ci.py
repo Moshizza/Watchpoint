@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import pathlib
@@ -12,6 +13,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
 import shards  # noqa: E402
@@ -188,6 +190,45 @@ class E2ePorts(unittest.TestCase):
         used = {int(port) for port in re.findall(r"(?:port: |127\.0\.0\.1:)(\d+)", harness)}
         self.assertEqual(2, len(used))
         self.assertLessEqual(used, self.ports("tests/e2e/compose/e2e.yml"))
+
+
+class Audit(unittest.TestCase):
+    TODAY = datetime.date(2026, 1, 10)
+
+    def advisory(self, key, severity="high", module="lib", path="src__ui__packages__ui>lib"):
+        return {"github_advisory_id": key, "severity": severity, "module_name": module, "vulnerable_versions": "<2",
+                "patched_versions": ">=2", "findings": [{"paths": [path]}]}
+
+    def judge(self, everything, runtime=(), exceptions=()):
+        report = lambda advisories: {"advisories": {str(i): a for i, a in enumerate(advisories)}}
+        lines, failed = audit.judge(report(everything), report(runtime), list(exceptions), self.TODAY)
+        return "\n".join(lines), failed
+
+    def test_high_fails_in_what_ships_only(self):
+        a = self.advisory("A")
+        self.assertTrue(self.judge([a], [a])[1])
+        self.assertFalse(self.judge([a])[1], "a tool warns")
+        self.assertIn("::warning::high lib", self.judge([a])[0])
+        low = self.advisory("B", "moderate")
+        self.assertFalse(self.judge([low], [low])[1])
+
+    def test_electron_ships_and_tool_workspaces_do_not(self):
+        self.assertTrue(self.judge([self.advisory("A", module="electron")])[1])
+        for path in ("src__ui__packages__testing>happy-dom>ws", "src__ui__packages__eslint-plugin-watchpoint>eslint>cross-spawn"):
+            helper = self.advisory("B", path=path)
+            self.assertFalse(self.judge([helper], [helper])[1], path)
+
+    def test_an_exception_holds_until_its_date(self):
+        a = self.advisory("A")
+        entry = {"id": "A", "reason": "not reachable", "until": "2026-01-10"}
+        self.assertFalse(self.judge([a], [a], [entry])[1])
+        for wrong in ({"until": "2026-01-09"}, {"until": "2026-05-01"}, {"reason": " "}):
+            self.assertTrue(self.judge([a], [a], [entry | wrong])[1], wrong)
+
+    def test_the_file_of_exceptions_is_valid(self):
+        for entry in json.loads(audit.EXCEPTIONS.read_text(encoding="utf-8")):
+            self.assertEqual({"id", "reason", "until"}, set(entry))
+            datetime.date.fromisoformat(entry["until"])
 
 
 if __name__ == "__main__":

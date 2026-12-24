@@ -163,7 +163,7 @@ describe('system health dashboard', () => {
     expect(request?.url.searchParams.get('from')).not.toBeNull();
   });
 
-  it('HLT-U-052 an open dashboard says that access ended', async () => {
+  it('HLT-U-053 an open dashboard says that access ended', async () => {
     const h = await renderConfig({
       initialEntries: ['/config/health'],
       permissions: ['admin.health.view'],

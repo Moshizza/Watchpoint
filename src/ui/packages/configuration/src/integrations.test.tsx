@@ -764,7 +764,7 @@ describe('connection wizard', () => {
 });
 
 describe('connection details', () => {
-  it('UIF-U-123 an open connection says that access ended', async () => {
+  it('UIF-U-124 an open connection says that access ended', async () => {
     const h = await renderIntegrations({ initialEntries: [connectionPage] });
     await screen.findByTestId('connection-status');
 
