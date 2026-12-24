@@ -624,6 +624,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
+| 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
+| 2647 | Error | The rules limited to places could not be compiled again after a device change |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
