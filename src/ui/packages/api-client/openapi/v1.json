@@ -17533,6 +17533,13 @@
                 "format": "int64"
               }
             }
+          },
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

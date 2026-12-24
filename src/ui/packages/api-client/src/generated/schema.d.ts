@@ -4329,6 +4329,8 @@ export interface components {
             /** Format: date-time */
             expiresAt: unknown;
             received: number[][];
+            /** Format: uuid */
+            fileId?: null | string;
         };
         UserId: unknown;
         UserNotificationSettings: {
