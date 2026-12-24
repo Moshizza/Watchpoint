@@ -85,13 +85,15 @@ internal sealed class RecordingClient : ILiveHubClient
 }
 
 /// <summary>A scriptable topic; its subscriptions keep the sink so tests can push messages.</summary>
-internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode? permission = null, int? maxPerConnection = null) : ILiveTopic
+internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode? permission = null, int? maxPerConnection = null, bool operationRead = false) : ILiveTopic
 {
     public List<ScriptSubscription> Subscriptions { get; } = [];
 
     public string Name => name;
 
     public PermissionCode? Permission => permission;
+
+    public bool OperationRead => operationRead;
 
     public bool Coalescable => coalescable;
 

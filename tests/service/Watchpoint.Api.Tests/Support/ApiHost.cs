@@ -162,5 +162,7 @@ internal sealed class FakeSessions : ISessionRegistry
 
     public bool IsRevoked(SessionId id) => Revoked.Contains(id);
 
+    public bool MayMissRevocations { get; set; }
+
     public void Touch(SessionId id) => Interlocked.Increment(ref _touches);
 }

@@ -304,9 +304,24 @@ Sign-in algorithm:
 - Validation (API middleware): **algorithm pinned to ES256** (`none`, HMAC and any other
   algorithm are refused whatever the key), the key is the ring key named by `kid` (no `kid` → no
   key), signature, `iss`, `aud`, `exp` required, lifetime (clock skew 30 s), `ck` must be a known
-  client kind, and the session is **not revoked** (in-memory revocation set fed by
-  `session.revoked` records, checked per request — O(1)). The set is **loaded from the `sessions`
-  table at start-up** (sessions not yet ended; no token is checked before, §4), so a revocation survives a restart.
+  client kind, and the session is **not revoked** (in-memory revocation set, checked per request — O(1)).
+  The set is **loaded from the `sessions` table at start-up** (sessions not yet ended; no token is checked
+  before, §4), so a revocation survives a restart.
+- **Revocations of other nodes** (T9.02f): the `sessions` table is the only source; nothing goes over NATS. In a
+  cluster every node reads **every 2 s** the rows created or revoked since its last successful read, from
+  5 minutes before it (rows committed later than the time they carry). So a read covers all that was missed, however
+  long the node could not read. `changed_at` is written and compared with the **clock of the database**: the clocks
+  of the nodes do not matter. A session revoked on one node is refused on all within about 2 s, and its live
+  connections close. A **refresh** asks the table itself, and `RevokeWhereAsync` reads it before it chooses. A
+  single node makes every revocation itself and reads once.
+- **A node of a cluster that cannot read the table for 60 s** cannot know who was revoked (log 2752, error
+  `identity.sessions.unconfirmed`, 503). It goes on showing the operation side and refuses all else: every change,
+  command, configuration and administration request, step-up, refresh, and new live subscriptions beyond the
+  operation side. Reads of the operation side (`.OperationRead()`, API §4) and open live connections go on until the
+  access token ends (10 min by default). *Reason:* this is a supervision product, and an outage of the database is
+  when operators need their screens; a revoked session on a cut-off node can look for one token lifetime at most,
+  and never act. 60 s lets a failover of the database pass unnoticed. The node recovers with the first read
+  (log 2753); clients keep their session, because a refresh refused with 503 does not end it.
 - A refused token gives `identity.token.invalid` (or `expired` / `revoked`) **without detail**:
   the reason is not returned to the caller.
 - Rights are **not** in the token (they can change at any time); RGT evaluates per request.
@@ -364,9 +379,9 @@ public interface ISessionRegistry
 }
 ```
 
-Revocation publishes `session.revoked { sessionId, userId, reason }` to `WP_SYS`; the API hub
-closes the affected live streams with the reason (API §8.6). Revoking a session twice keeps the
-first instant and reason and publishes once. The registry loads the sessions that have not ended
+The API hub closes the live streams of a revoked session (API §8.6): at once on the node that revoked it, on the
+others with their next read (§6.2). Revoking a session twice keeps the
+first instant and reason and tells the hub once. The registry loads the sessions that have not ended
 from the database asynchronously when the node starts (retried every second, log 2751; an
 asynchronous method used first loads them itself), so `IsRevoked` and `ListActive` never open a
 connection (#272), and so `ListActive`, `RevokeWhereAsync` and the concurrent-session
@@ -483,7 +498,7 @@ User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, 
 |---|---|
 | `users` | id, login, login_norm (lower, unique where deleted_at is null), display_name, email, phone, language, time_zone, kind, enabled, administrator, auth_source, external_id, external_provider, valid_from, valid_until, allowed_clients text (JSON array), allowed_workstations text (JSON array), session_policy jsonb, mfa_policy varchar(32), password_hash null, password_changed_at, must_change_password, last_sign_in_at, notes, deleted_at null, row_version, created_at, updated_at |
 | `password_history` | user_id, hash, created_at (keep last N) |
-| `sessions` | id, user_id, client_kind, client_instance_id, workstation_id, remote_ip, user_agent, app_version, created_at, last_activity_at, expires_at, revoked_at, revoked_reason, workstation_verified (T3.08) |
+| `sessions` | id, user_id, client_kind, client_instance_id, workstation_id, remote_ip, user_agent, app_version, created_at, last_activity_at, expires_at, revoked_at, revoked_reason, workstation_verified (T3.08), side (T9.02f; null in older rows = operation), changed_at (T9.02f; created or revoked, clock of the database, indexed) |
 | `refresh_tokens` | token_hash (PK), session_id, created_at, expires_at, rotated_at null, replaced_by_hash null |
 | `lockouts` | user_id, failures jsonb (timestamps), locked_until null, lock_count_24h |
 | `mfa_totp` (T3.08) | user_id (PK), secret_id (vault secret, never the secret), created_at, confirmed_at null, last_used_step (concurrency token) |
@@ -744,6 +759,7 @@ public interface IWorkstationService
 | `identity.settings.invalid` / `unknown_key` | Validation | Start-up only (§7.1) |
 | `identity.token.invalid` / `expired` / `revoked` | Unauthenticated | No detail; `invalid` also for a bad or used change token |
 | `identity.refresh.invalid` / `reused` | Unauthenticated | `reused` revokes the session |
+| `identity.sessions.unconfirmed` | Unavailable | This node could not read the revoked sessions for 60 s (§6.2); only the operation side can be read |
 | `identity.user.not_found` | NotFound | |
 | `identity.user.login_taken` | Validation | |
 | `identity.user.login_invalid` | Validation | U1: login not 2–64 characters of `[A-Za-z0-9._@-]` (field `/login`) |
@@ -784,7 +800,9 @@ public interface IWorkstationService
 | 2742 | Warning | MFA verification failed for user {UserId} ({Method}) |
 | 2743 | Warning | MFA token of user {UserId} invalidated after too many wrong codes |
 | 2750 | Warning | User cache refresh failed; trying again (§4) |
-| 2751 | Warning | Session registry load failed; trying again (§6.3) |
+| 2751 | Warning | Sessions could not be read; trying again (§6.2, §6.3; once per outage) |
+| 2752 | Error | Revocations of the other nodes not read for {Seconds} s: only the operation side can be read (§6.2) |
+| 2753 | Information | Sessions read again; changes accepted again (§6.2) |
 | 2760 | Information | External account of provider {ProviderId} {Action} as user {UserId} (created / linked) |
 | 2761 | Warning | Directory server {Server} of provider {ProviderId} failed: {Reason} |
 | 2762 | Warning | Group mappings of provider {ProviderId} not applied to user {UserId}: {Code} |
@@ -855,7 +873,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-030 | U | Sliding idle and absolute session lifetimes |
 | IDN-I-001 | I | Users persisted; unique login_norm enforced by DB |
 | IDN-I-002 | I | Sign-in → refresh → sign-out through API host; cookie for web, body for desktop |
-| IDN-I-003 | I | Session revocation publishes `session.revoked` record |
+| IDN-I-003 | I | Two nodes on PostgreSQL (migration `SessionChanges`): a session revoked on one is refused on the other after its next read; `changed_at` by the clock of the database, `side` stored |
 | IDN-I-004 | I | Bootstrap admin from environment variable; MustChangePassword in Production |
 | IDN-I-005 | I | No administrator and no variable → log 2701 |
 | IDN-I-006 | I | Password change revokes other sessions |
@@ -971,6 +989,18 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-152 | U | Values, logins and versions of published accounts |
 | IDN-U-153 | U | Sessions end after the commit, direct changes wait for a publish, a rollback leaves nothing |
 | IDN-U-154 | U | Provider secrets: kept, exchanged at the commit, removed; never in an audit record; disabling the provider of the last administrator refused |
+| IDN-U-160 | U | Two nodes: a session created and revoked on one is known and refused on the other with its next read (T9.02f) |
+| IDN-U-161 | U | Reads that failed for hours: the first successful one brings the revocations made meanwhile |
+| IDN-U-162 | U | Node clocks hours behind the database, or moving: nothing is missed |
+| IDN-U-163 | U | `RevokeWhereAsync` reaches sessions just created on another node and knows their side |
+| IDN-U-164 | U | 60 s without a read: unconfirmed until the next read; logs 2751, 2752, 2753 once each |
+| IDN-U-165 | U | A single node reads once and is never unconfirmed |
+| IDN-U-166 | U | The reading loop picks up a revocation of another node by itself |
+| IDN-U-167 | U | Unconfirmed: marked reads (also with POST), anonymous reads and sign-out work; everything else, refresh included, is 503 with the banner header |
+| IDN-U-168 | U | Unconfirmed: open subscriptions go on until the token ends; new or changed ones only on the operation side |
+| IDN-U-169 | U | The endpoints and live topics of the operation side are exactly the listed ones |
+| IDN-U-170 | api-client | A refresh answered 503 keeps the session; a refusal ends it |
+| IDN-U-171 | U | A refresh on another node is refused before that node has read the revocation |
 
 ## 16. Tasks
 
@@ -987,3 +1017,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T3.14 | §3 U8–U9, §7.2 user administration and session endpoints used by the configuration UI | IDN-U-143…IDN-U-145 |
 | T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146…IDN-U-148 |
 | T3.02e | §4.1 | IDN-U-149…IDN-U-154, CFG-I-014, CFG-I-015 |
+| T9.02f | §6.2 (revocations of other nodes), §6.3 | IDN-U-160…IDN-U-171, IDN-I-003 |

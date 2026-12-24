@@ -69,6 +69,22 @@ public sealed class SessionsOfOtherNodesTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_171_A_refresh_on_another_node_is_refused_before_that_node_has_read_the_revocation()
+    {
+        await _b.LoadAsync(Ct);
+        var session = await SignInOnAAsync();
+        await ReadOnBAsync();
+        var refresh = new RefreshTokenStore(_harness.DbFactory, _b, _harness.Clock);
+        var (token, _) = await refresh.CreateRefreshTokenAsync(session, Ct);
+
+        await _a.RevokeAsync(session.Id, "Signed out", null, Ct);
+
+        _b.IsRevoked(session.Id).ShouldBeFalse("not read yet");
+        var refreshed = await refresh.RotateRefreshTokenAsync(token, new ClientContext(ClientKind.Desktop, session.ClientInstanceId), Ct);
+        refreshed.Error.Code.Value.ShouldBe("identity.token.revoked");
+    }
+
+    [Fact]
     public async Task IDN_U_161_Nothing_is_missed_after_reads_that_failed_for_hours()
     {
         await _b.LoadAsync(Ct);

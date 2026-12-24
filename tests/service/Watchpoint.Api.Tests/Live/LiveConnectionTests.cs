@@ -42,6 +42,28 @@ public sealed class LiveConnectionTests
     }
 
     [Fact]
+    public async Task IDN_U_168_While_sessions_cannot_be_confirmed_open_subscriptions_go_on_until_the_token_ends()
+    {
+        var (devices, drafts) = (new ScriptTopic("devices", true, operationRead: true), new ScriptTopic("drafts", true));
+        await using var h = new LiveHarness([devices, drafts]);
+        (await h.SubscribeAsync("devices", id: "d1")).Error.ShouldBeNull();
+        (await h.SubscribeAsync("drafts", id: "c1")).Error.ShouldBeNull();
+
+        h.Sessions.MayMissRevocations = true;
+
+        (await h.SubscribeAsync("devices", id: "d2")).Error.ShouldBeNull();
+        (await h.SubscribeAsync("drafts", id: "c2")).Error.ShouldNotBeNull().Code.ShouldBe("identity.sessions.unconfirmed");
+        var update = await h.Connection.UpdateAsync("c1", new SubscriptionRequest("drafts", "{}", null, "c1", LiveHarness.Epoch), TestContext.Current.CancellationToken);
+        update.Error.ShouldNotBeNull().Code.ShouldBe("identity.sessions.unconfirmed");
+        devices.Subscriptions[0].Push(2, "door", 1);
+        await h.Client.WaitForAsync(_ => h.Client.Deltas("d1").Length == 1, "an open subscription goes on");
+        h.Aborted.ShouldBeFalse();
+
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(10), () => h.Aborted, maxSteps: 90);
+        h.Client.Of<ClosingMessage>().ShouldHaveSingleItem().Reason.ShouldBe("tokenExpired");
+    }
+
+    [Fact]
     public async Task API_U_036_Fifty_subscriptions_per_connection()
     {
         await using var h = new LiveHarness([new ScriptTopic("devices", true)]);

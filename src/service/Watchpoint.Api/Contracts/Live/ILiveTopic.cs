@@ -129,7 +129,7 @@ public interface ILiveHubControl
     /// <param name="user">The user.</param>
     void RightsChanged(UserId user);
 
-    /// <summary>A session was revoked (<c>session.revoked</c>): its connections receive <c>Closing("sessionRevoked")</c> and close.</summary>
+    /// <summary>A session was revoked on this node (those of the other nodes are seen within seconds, IDN §6.2): its connections receive <c>Closing("sessionRevoked")</c> and close.</summary>
     /// <param name="session">The session.</param>
     void SessionRevoked(SessionId session);
 
