@@ -461,7 +461,7 @@ describe('device editor', () => {
     const h = await renderRegistry({ initialEntries: ['/config/custom-fields'], draft: draftOf() });
     const table = await screen.findByTestId('custom-fields-table');
     const row = within(table).getByTestId('custom-field-row-cf-state');
-    expect(plain(row.textContent)).toBe('StatestateChoice from a listNo');
+    expect(plain(row.textContent)).toBe('StateDevicestateChoice from a listNo');
     expectNoUntranslatedText(table);
 
     const user = userEvent.setup();
@@ -511,6 +511,37 @@ describe('device editor', () => {
       target: 'device',
       valueType: 'string',
       required: false,
+    });
+  });
+
+  it('UIF-U-135 a location shows and saves its custom fields, with a draft and without', async () => {
+    // Without a draft it is read through the module (`{ location, ancestors }`), and only shown.
+    await renderRegistry({ initialEntries: ['/config/locations/store'] });
+    let section = await screen.findByTestId('custom-fields');
+    expect(((await within(section).findByLabelText('Area')) as HTMLInputElement).value).toBe('12.5');
+    expect(screen.getByDisplayValue('Store')).toBeTruthy();
+    cleanup();
+
+    const h = await renderRegistry({ initialEntries: ['/config/locations/store'], draft: draftOf() });
+    section = await screen.findByTestId('custom-fields');
+    const area = (await within(section).findByLabelText('Area')) as HTMLInputElement;
+    expect(within(section).queryByLabelText('Floor')).toBeNull();
+    const user = userEvent.setup();
+    await waitFor(() => {
+      expect(area.value).toBe('12.5');
+    });
+    await user.clear(area);
+    await user.type(area, 'large');
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(area);
+    await user.type(area, '14');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.location', id: 'store' },
+      content: { customFields: { area: { k: 'dec', v: '14' } } },
     });
   });
 
@@ -657,6 +688,7 @@ describe('locations', () => {
       parentId: 'bldg',
       timeZone: 'Europe/Paris',
       address: '1 Main Street',
+      customFields: {},
     });
     expectNoUntranslatedText(editor);
   });

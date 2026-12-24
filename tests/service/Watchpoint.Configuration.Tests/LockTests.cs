@@ -71,7 +71,7 @@ public sealed class LockTests
         (await h.Locks.RenewAsync(bobs.Id, _ct)).ShouldFailWith("config.lock.not_found");
 
         // Only types that support soft locks, and only for users who may edit them.
-        (await h.Locks.AcquireAsync(Ref("registry.device", 2), Alice, _ct)).ShouldFailWith("config.lock.not_supported");
+        (await h.Locks.AcquireAsync(Ref("registry.tag", 2), Alice, _ct)).ShouldFailWith("config.lock.not_supported");
         h.Authorizer.Denied.Add((Bob, "config.synoptics.edit"));
         (await h.Locks.AcquireAsync(obj, Bob, _ct)).ShouldFailWith("common.forbidden");
     }

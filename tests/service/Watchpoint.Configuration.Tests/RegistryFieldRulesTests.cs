@@ -43,7 +43,7 @@ public sealed class RegistryFieldRulesTests
     /// <summary>The problems of the first entry, in a draft with all of them.</summary>
     private async Task<string[]> CheckAsync(params DraftEntry[] entries) =>
         [.. (await new RegistryFieldRules(_registry).ValidateAsync(entries[0], new View(entries), TestContext.Current.CancellationToken))
-            .Select(p => $"{(p.Severity == ProblemSeverity.Warning ? "(warning) " : "")}{p.Path} {p.Code}{(p.Args.TryGetValue("devices", out var n) ? " " + n : "")}")];
+            .Select(p => $"{(p.Severity == ProblemSeverity.Warning ? "(warning) " : "")}{p.Path} {p.Code}{(p.Args.TryGetValue("count", out var n) ? " " + n : "")}")];
 
     [Fact]
     public async Task CFG_U_114_The_custom_fields_and_geometry_of_a_device_document()
@@ -106,6 +106,29 @@ public sealed class RegistryFieldRulesTests
         (await CheckAsync(FieldEntry(3, "owner", "string"), Entry("registry.customField", 1, null, EntryOperation.Delete))).ShouldBe(["/key common.value.duplicate"]);
     }
 
+    [Fact]
+    public async Task CFG_U_118_The_same_rules_for_locations()
+    {
+        var zone = Field(4, "zone", CustomFieldKind.Enum, "red", "blue") with { Target = CustomFieldTarget.Location, Required = true };
+        _registry.Fields = [_owner, zone];
+        _registry.Locations = [new Location(LocationId.From(Id(20)), null, LocalizedName.Of("Site"), LocationKind.Site, "/Site", 0, null, null, null, 0, 1)
+        {
+            CustomFields = new Dictionary<CustomFieldId, WpValue> { [zone.Id] = WpValue.String("red") },
+        }];
+        DraftEntry Place(int n, string fields) => Entry("registry.location", n, $$"""{"name":{"default":"X"},"customFields":{{fields}}}""");
+
+        (await CheckAsync(Place(20, """{"zone":{"k":"str","v":"blue"}}"""))).ShouldBeEmpty();
+        (await CheckAsync(Place(20, """{"zone":{"k":"str","v":"green"},"owner":{"k":"str","v":"A"}}"""))).ShouldBe(
+            ["/customFields/zone common.value.not_allowed", "/customFields/owner registry.custom_field.not_found"]);
+        (await CheckAsync(Place(20, "{}"))).ShouldBe(["/customFields/zone common.value.required"]);
+        (await CheckAsync(Place(21, "{}"))).ShouldBe(["(warning) /customFields/zone common.value.required"]);
+
+        (await CheckAsync(Entry("registry.customField", 4, null, EntryOperation.Delete))).ShouldBe(["(warning)  registry.custom_field.values_deleted 1"]);
+        var onlyBlue = FieldEntry(4, "zone", "enum", ""","options":["blue"]""", "location");
+        (await CheckAsync(onlyBlue)).ShouldBe(["/options registry.custom_field.in_use 1"]);
+        (await CheckAsync(onlyBlue, Place(20, """{"zone":{"k":"str","v":"blue"}}"""))).ShouldBeEmpty();
+    }
+
     private sealed class View(IReadOnlyCollection<DraftEntry> entries) : IDraftView
     {
         public IReadOnlyCollection<DraftEntry> Entries => entries;
@@ -119,6 +142,8 @@ public sealed class RegistryFieldRulesTests
         public IReadOnlyList<CustomFieldDefinition> Fields { get; set; } = [];
 
         public IReadOnlyList<Device> Devices { get; set; } = [];
+
+        public IReadOnlyList<Location> Locations { get; set; } = [];
 
         public event EventHandler<RegistryChangedEventArgs>? Changed
         {
@@ -136,9 +161,9 @@ public sealed class RegistryFieldRulesTests
 
         public IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target) => [.. Fields.Where(f => f.Target == target)];
 
-        public Result<Location> GetLocation(LocationId id) => throw new NotSupportedException();
+        public Result<Location> GetLocation(LocationId id) => Locations.FirstOrDefault(l => l.Id == id) is { } location ? location : RegistryErrors.LocationNotFound(id.Value.ToString());
 
-        public IReadOnlyList<Location> GetLocationTree() => throw new NotSupportedException();
+        public IReadOnlyList<Location> GetLocationTree() => Locations;
 
         public IReadOnlyList<Location> GetAncestors(LocationId id) => throw new NotSupportedException();
 

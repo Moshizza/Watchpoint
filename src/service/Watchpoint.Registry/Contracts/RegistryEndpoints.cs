@@ -259,8 +259,8 @@ public static class RegistryEndpoints
     private static async Task<IResult> ListLocationsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
     {
         var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
-        return read.Refusal ?? ApiResults.Page(
-            read.Visible is { } v ? registry.GetLocationTree().Where(l => v.Locations.Contains(l.Id)).ToList() : registry.GetLocationTree(), null);
+        return read.Refusal ?? ApiResults.Page(registry.GetLocationTree().Where(l => read.Visible?.Locations.Contains(l.Id) != false)
+            .Select(l => LocationDto.Of(l, view is null ? null : registry)).ToList(), null);
     }
 
     private static async Task<IResult> GetLocationAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
@@ -278,7 +278,7 @@ public static class RegistryEndpoints
         }
 
         return HttpResults.From(registry.GetLocation(locationId),
-            l => HttpResults.Versioned(new { location = l, ancestors = registry.GetAncestors(l.Id) }, l.Version));
+            l => HttpResults.Versioned(new { location = LocationDto.Of(l, view is null ? null : registry), ancestors = registry.GetAncestors(l.Id).Select(a => LocationDto.Of(a, null)) }, l.Version));
     }
 
     private static async Task<IResult> ListTagsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)

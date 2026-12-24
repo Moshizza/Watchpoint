@@ -16,9 +16,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "in_use": "{target, select, location {{count, plural, one {# location has} other {# locations have}}} other {{count, plural, one {# device has} other {# devices have}}}} a value of the custom field {key} that the change would not allow. Clear or change those values first.",
       "not_found": "Custom field {id} was not found.",
-      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
+      "values_deleted": "After the publish, {target, select, location {{count, plural, one {# location loses its value} other {# locations lose their value}}} other {{count, plural, one {# device loses its value} other {# devices lose their value}}}} of the custom field {key}. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",

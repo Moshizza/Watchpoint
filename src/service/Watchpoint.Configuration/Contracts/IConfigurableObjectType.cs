@@ -67,8 +67,8 @@ public sealed record DraftObjectState(DraftObjectSource Source, ConfigDocument? 
 /// <param name="After">The document after.</param>
 public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After)
 {
-    /// <summary>Gets how many devices lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
-    public int? DevicesCleared { get; init; }
+    /// <summary>Gets how many devices or locations lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
+    public int? ValuesDeleted { get; init; }
 }
 
 /// <summary>
