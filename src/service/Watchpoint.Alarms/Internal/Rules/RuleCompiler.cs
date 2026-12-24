@@ -76,6 +76,9 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 {
     private static readonly TimeSpan _maxDelay = TimeSpan.FromHours(24);
 
+    /// <summary>The types a scope has now.</summary>
+    public IReadOnlyList<DeviceTypeDefinition> TypesInScope(RuleScope scope) => environment.TypesInScope(scope);
+
     /// <summary>Checks and compiles a rule.</summary>
     /// <param name="rule">The rule.</param>
     /// <param name="otherKeys">The keys of the other rules.</param>

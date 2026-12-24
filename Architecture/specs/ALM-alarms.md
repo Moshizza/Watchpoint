@@ -141,6 +141,13 @@ is refused when the calendar is being deleted (conflict). A **stored** rule whos
 run (2640); one that names it only in a condition still runs, with `inSchedule` false. Both are reported as faulty (SCH §8, HLT
 `configuration.calendars`), and the rules are compiled again as soon as the calendar exists.
 
+**Scopes limited to places (T1.25i).** When a scope names devices, locations, servers or tags, its types are those of the
+devices it matches (none yet: the catalogue's, narrowed by `types` and `categories`). The rules are compiled again when a
+device change gives such a scope other types. A new or changed rule must compile for all of them. A **stored** rule never
+stops because a device is added: it runs for the types that compile and is reported (2646,
+`alarms.rule.types_left_out` with `types`); with no type left it does not run. `GET /api/v1/alarm-rules/problems`
+(`config.alarms.view`) lists the stored rules with a problem, and the configuration UI shows it on the rule.
+
 ### 4.3 Rule index
 
 Built per rule-set version (atomic swap):
@@ -798,6 +805,10 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-163 | A reader never sees half an escalation: priority and level change together (T0.20f) |
 | ALM-U-168 | A node evaluates the system rules of its own partitions; a gained one, also one lost and gained again, is replayed before it is live; one lost meanwhile is no error (T9.02g) |
 | ALM-U-169 | The queued record of a system alarm is dropped when its partition was lost, or lost and gained again, and the next owner's record is applied (T9.02g) |
+| ALM-U-181 | A rule limited to places compiles against the types found there (T1.25i) |
+| ALM-U-182 | A stored rule goes on for the types that have its members and names the others |
+| ALM-U-183 | A stored rule with no type left is a problem |
+| ALM-U-184 | A device of another type recompiles the rule and reports the type left out |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -837,5 +848,6 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
 | T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168, ALM-U-169, ALM-I-023, ALM-I-024 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
+| T1.25i | §4.2 (places) | ALM-U-181…ALM-U-184 |
 | T0.20f | §11 (one change per escalation) | ALM-U-163 |
 | T1.25g | §9 (open lists after a recovery) | ALM-U-164…ALM-U-166 |

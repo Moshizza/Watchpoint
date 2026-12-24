@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -64,6 +65,26 @@ public sealed class PlaceScopeTests
         Add("ac.door");
 
         compiler.Compile(Measurement(new RuleScope(LocationsSubtree: [_room])), stored: true).Success.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ALM_U_184_A_device_of_another_type_recompiles_the_rule_and_reports_the_type_left_out()
+    {
+        using var provider = TemplateTests.StandardLibrary();
+        var store = new InMemoryAlarmRuleStore();
+        var set = new RuleSet();
+        using var service = new AlarmRuleService(store, Compiler(provider), set, new Harness().Overrides);
+        Add("generic.analog-input");
+        await store.SaveRuleAsync(Measurement(new RuleScope(LocationsSubtree: [_room])) with { Version = 1 }, TestContext.Current.CancellationToken);
+        (await service.LoadAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await service.PlacesChangedAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+
+        Add("ac.door");
+        var faults = await service.PlacesChangedAsync(TestContext.Current.CancellationToken);
+
+        faults.ShouldHaveSingleItem().Problems.Single().Code.ShouldBe(AlarmErrors.RuleTypesLeftOut);
+        service.Faults().ShouldBe(faults);
+        set.Index.Rules.ShouldHaveSingleItem();
     }
 
     private RuleCompiler Compiler(ServiceProvider provider) => new(
