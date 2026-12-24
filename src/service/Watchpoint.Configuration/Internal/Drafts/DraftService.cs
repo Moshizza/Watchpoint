@@ -329,10 +329,10 @@ internal sealed class DraftService(
     }
 
     /// <summary>Creates a draft (hidden for quick edits).</summary>
-    public async Task<Result<Draft>> CreateCoreAsync(LocalizedName name, UserId owner, bool hidden, CancellationToken ct)
+    public async Task<Result<Draft>> CreateCoreAsync(LocalizedName name, UserId owner, bool hidden, CancellationToken ct, DraftRollback? rollback = null)
     {
         var now = time.GetUtcNow();
-        var draft = new Draft(DraftId.New(), name, owner, [], DraftStatus.Open, [], [], now, now, null, null, 0);
+        var draft = new Draft(DraftId.New(), name, owner, [], DraftStatus.Open, [], [], now, now, null, null, 0) { Rollback = rollback };
         await repository.AddAsync(draft, hidden, ct).ConfigureAwait(false);
         return draft;
     }

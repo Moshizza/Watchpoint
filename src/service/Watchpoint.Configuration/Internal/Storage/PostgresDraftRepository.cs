@@ -138,7 +138,10 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
             row.UpdatedAt,
             row.PublishAt,
             row.Approval is { } approval ? ConfigJson.Read<ApprovalInfo>(approval) : null,
-            row.Version);
+            row.Version)
+        {
+            Rollback = row.RollbackVersion is { } undone ? new DraftRollback(undone, row.RollbackRestore == true) : null,
+        };
     }
 
     private static DraftRow Row(Draft draft, bool hidden) => new()
@@ -151,6 +154,8 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
         PublishAt = draft.PublishAt,
         Approval = draft.Approval is { } approval ? ConfigJson.Write(approval) : null,
         Hidden = hidden,
+        RollbackVersion = draft.Rollback?.Version,
+        RollbackRestore = draft.Rollback?.Restore,
         CreatedAt = draft.CreatedAt,
         UpdatedAt = draft.UpdatedAt,
         Version = draft.Version,

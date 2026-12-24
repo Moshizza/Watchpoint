@@ -397,6 +397,9 @@ WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.a
 `config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
 `approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, at most
 1,000; the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
+The publish of a rollback draft (`Draft.Rollback`) also writes `config.rolledBack` (`undoneVersion` or `restoredVersion`). `config.lockBroken` (`heldBy`), `config.imported` (into a
+draft; not a dry run) and `config.exported` have the objects and, for files, `format` (`bundle`, `csv`, `xlsx`) and the number per type. An export writes its record before the data
+leaves: when that fails, there is no export.
 
 Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `conflict`, `rejected`, `failed`).
 
@@ -551,7 +554,7 @@ problems. CSV is written with `,`; XLSX cells are text.
 
 | Table | Columns |
 |---|---|
-| `drafts` | id, name jsonb, owner, collaborators uuid[], status, publish_at, approval jsonb, hidden (quick edits), created_at, updated_at, version (the draft's compare-and-swap version) |
+| `drafts` | id, name jsonb, owner, collaborators uuid[], status, publish_at, approval jsonb, hidden (quick edits), rollback_version and rollback_restore (what a rollback draft undoes), created_at, updated_at, version (the draft's compare-and-swap version) |
 | `draft_entries` | id, draft_id, position, type, object_id, operation, base_version, content jsonb, updated_at — unique (draft_id, type, object_id) |
 | `draft_problems` | draft_id, position, severity, code, args jsonb, object_type, object_id, path, fixes jsonb — PK (draft_id, position) (rewritten on each validation) |
 | `draft_secrets` | draft_id, entry_id, field_path, secret_id — the vault references a draft holds (§6.3) |
@@ -588,7 +591,7 @@ in en, fr and ar (CFG-U-018).
 | 1306 | Error | Version {Version} committed but its config.published record or audit failed |
 | 1307 | Warning | Scheduled publish of draft {DraftId} failed: {Code} |
 | 1308 | Warning | The secrets of draft {DraftId}, published as version {Version}, could not be deleted from the vault |
-| 1309 | Error | Could not audit {Step} of draft {DraftId} |
+| 1309 | Error | Could not audit {Action} of {Id} |
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
@@ -657,7 +660,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-050 | U | Reload on other node from `config.published` (M9 path, unit with fake) |
 | CFG-U-051 | U | Soft lock acquire, renew, expire, release |
 | CFG-U-052 | U | Edit without lock refused; held-by error args |
-| CFG-U-053 | U | Break lock with permission and reason |
+| CFG-U-053 | U | Break lock with permission and reason, audited |
 | CFG-U-054 | U | Locks broadcast on live topic |
 | CFG-U-055 | U | Bundle export with dependencies under a location |
 | CFG-U-056 | U | Secrets never exported |
@@ -704,6 +707,8 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-103 | U | The audit says who asked for a publish and who approved or rejected it, also when it is published later or comes from a quick edit |
 | CFG-U-104 | U | A committed publish is audited although the caller left and WP_CFG is down |
 | CFG-U-105 | U | Audit records: actor, objects (at most 1,000 and their number), version, requester, approver; never a document |
+| CFG-U-107 | U | Exports and imports are audited with format and objects, refused exports and dry runs are not; no export without its record |
+| CFG-U-108 | U | Records of a rollback, a broken lock, an import and an export |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -720,7 +725,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-014 | I | IDN users with their group and grants in one publish: no password, reload, sign-in is no conflict, rollback, privileges and last administrators, sessions end, delete and restore, nothing left when a later applier refuses |
 | CFG-I-015 | I | IDN providers: secret moved to the vault and in no draft or version, kept, exchanged and removed; conflict, rollback, refused publish |
 | CFG-I-016 | I | A calendar used by an alarm rule and a grant goes only with both, which keep working until then; the rollback brings all three back (T3.02f) |
-| CFG-I-017 | I | The audit trail in the database: asked for, approved, a restart, published at the scheduled time (T3.02g) |
+| CFG-I-017 | I | The audit trail in the database: asked for, approved, a restart, published at the scheduled time; undone after another restart (T3.02g) |
 
 ## 14. Tasks
 
@@ -732,7 +737,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
 | T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
-| T3.02g (audit) | §7.1, §8 | CFG-U-103…CFG-U-105, CFG-I-017 |
+| T3.02g (audit) | §7.1, §8 | CFG-U-103…CFG-U-105, CFG-U-107, CFG-U-108, CFG-I-017 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |
