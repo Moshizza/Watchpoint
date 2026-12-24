@@ -235,7 +235,7 @@ public sealed class StreamProvisionerTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PIP_U_073_Streams_of_a_cluster_never_reserve_more_than_there_is(bool otherNodeCreatedTheFirst)
+    public async Task PIP_U_075_Streams_of_a_cluster_never_reserve_more_than_there_is(bool otherNodeCreatedTheFirst)
     {
         _harness.Broker.StorageLimit = 11 * Gb;
         _harness.Broker.ReservationDelay = TimeSpan.FromSeconds(1);

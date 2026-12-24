@@ -957,7 +957,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-063 | U | Placement refused while the cluster forms is retried | 10005 on creation (three times) and on update (once) → streams created / updated; log 1616 once per 5 s |
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
-| PIP-U-073 | U | Streams of a cluster reserve no more than there is (T9.02j) | Reservation known 1 s late, 11 GB: streams of 32 GB → 8, 2 and 1 GB, also when another node has just created the first; the next start does not wait |
+| PIP-U-075 | U | Streams of a cluster reserve no more than there is (T9.02j) | Reservation known 1 s late, 11 GB: streams of 32 GB → 8, 2 and 1 GB, also when another node has just created the first; the next start does not wait |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
 | PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
@@ -1006,4 +1006,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
 | T9.02g | §5.4 (follower), §12 (1618) | PIP-U-071, PIP-U-072 |
 | T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |
-| T9.02j | §5.1 (reservations in a cluster) | PIP-U-073, PIP-I-025 |
+| T9.02j | §5.1 (reservations in a cluster) | PIP-U-075, PIP-I-025 |
