@@ -44,6 +44,9 @@ internal sealed class RecordingClient : ILiveHubClient
 {
     private readonly List<object> _messages = [];
 
+    /// <summary>Gets or sets a client that does not read: every send waits for this task, as SignalR's do once the buffers are full.</summary>
+    public Task? Reads { get; set; }
+
     public IReadOnlyList<object> Messages
     {
         get
@@ -75,6 +78,11 @@ internal sealed class RecordingClient : ILiveHubClient
 
     private Task Add(object message)
     {
+        if (Reads is { IsCompleted: false } reads)
+        {
+            return reads;
+        }
+
         lock (_messages)
         {
             _messages.Add(message);
