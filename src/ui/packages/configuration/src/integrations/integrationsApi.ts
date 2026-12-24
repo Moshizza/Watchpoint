@@ -78,6 +78,8 @@ export interface ConnectionCounters {
   commandsSucceeded: number;
   commandsFailed: number;
   commandLatencyP95Ms: number;
+  /** Values whose source time was before that of the value before them: a connector or a clock to look at. */
+  sourceTimesBack: number;
 }
 
 export interface ConnectionStatusRecord {

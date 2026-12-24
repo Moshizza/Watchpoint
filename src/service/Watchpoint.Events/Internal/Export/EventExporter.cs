@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using ClosedXML.Excel;
 using Watchpoint.Events.Contracts;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 
@@ -19,21 +20,23 @@ internal enum ExportFormat
 }
 
 /// <summary>Writes the journal to CSV or XLSX (spec EVT §9). Personal data is masked unless the caller may see it.</summary>
-internal sealed class EventExporter(IEventJournal journal)
+internal sealed class EventExporter(IEventJournal journal, ITypeResources? types = null)
 {
     private static readonly string[] _headers =
-        ["Time (UTC)", "Kind", "Category", "Severity", "Source", "Location", "Title", "Payload", "Origin"];
+        ["Time (UTC)", "Kind", "Category", "Severity", "Source", "Location", "Title", "Title key", "Payload", "Origin"];
 
     /// <summary>Exports the events of a query to a stream.</summary>
     /// <param name="query">The query; its range is limited like an ordinary query.</param>
     /// <param name="format">The format.</param>
     /// <param name="output">The stream to write to.</param>
+    /// <param name="language">The language of the titles (the exporting user's).</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The number of rows, or an error.</returns>
-    public async Task<Result<int>> ExportAsync(Contracts.EventQuery query, ExportFormat format, Stream output, CancellationToken ct)
+    public async Task<Result<int>> ExportAsync(Contracts.EventQuery query, ExportFormat format, Stream output, string language, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(output);
+        using var titles = new EventTitles(types, language);
         List<string[]> rows = [];
         string? cursor = null;
         do
@@ -51,7 +54,7 @@ internal sealed class EventExporter(IEventJournal journal)
                     return EventErrors.TooManyRows(EventJournalLimits.MaxExportRows);
                 }
 
-                rows.Add(Row(PersonalDataMasker.Apply(e, query.CanViewPersonalData)));
+                rows.Add(Row(PersonalDataMasker.Apply(e, query.CanViewPersonalData), titles));
             }
 
             cursor = items.NextCursor;
@@ -70,7 +73,7 @@ internal sealed class EventExporter(IEventJournal journal)
         return rows.Count;
     }
 
-    private static string[] Row(JournalEvent e) =>
+    private static string[] Row(JournalEvent e, EventTitles titles) =>
     [
         e.ReceivedTime.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
         e.Kind,
@@ -78,6 +81,7 @@ internal sealed class EventExporter(IEventJournal journal)
         e.Severity.ToString(),
         e.Source?.DisplayName ?? string.Empty,
         e.Source is null ? string.Empty : string.Join(" / ", e.Source.LocationNames),
+        titles.Of(e),
         e.Title.Key,
         string.Join("; ", e.Payload.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + PayloadJson.Text(p.Value))),
         e.Origin.Type.ToString(),

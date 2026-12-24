@@ -21,7 +21,7 @@ public sealed class LockTests
             null,
             true,
             new DocumentObjectType(
-                new ObjectTypeDefinition(Synoptic, "Synoptics", "config.synoptics", """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"layers":{"type":"array"}}}""", [])
+                new ObjectTypeDefinition(Synoptic, "Synoptics", Permissions("config.synoptics"), """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"layers":{"type":"array"}}}""", [])
                 {
                     SupportsSoftLock = true,
                 },

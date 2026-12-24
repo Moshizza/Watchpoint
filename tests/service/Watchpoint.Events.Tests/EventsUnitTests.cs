@@ -12,6 +12,8 @@ using Watchpoint.Events.Internal.Live;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
@@ -377,6 +379,19 @@ public sealed class JournalTests
     }
 
     [Fact]
+    public void EVT_U_042_A_title_argument_named_as_a_personal_field_is_masked_too()
+    {
+        var row = JournalProjector.Project(T.Row("credential.rejected", personal: """{"name":{"k":"str","v":"Ana"}}"""));
+        var e = row with { Title = Message.Of("events.x.title", ("name", "Ana"), ("device", "Main door")) };
+
+        var masked = PersonalDataMasker.Apply(e, canViewPersonalData: false);
+
+        masked.Title.Args["name"].ShouldBe("•••");
+        masked.Title.Args["device"].ShouldBe("Main door");
+        PersonalDataMasker.Apply(e, canViewPersonalData: true).Title.Args["name"].ShouldBe("Ana");
+    }
+
+    [Fact]
     public async Task EVT_U_015_Person_filter_requires_personal_data_permission()
     {
         var denied = await Journal().QueryAsync(Query() with { PersonRef = "holder-1", CanViewPersonalData = false }, new PageRequest(), CancellationToken.None);
@@ -538,9 +553,27 @@ public sealed class JournalTests
 
 public sealed class ExportTests
 {
+    /// <summary>The standard library's translations, as the type catalogue serves them.</summary>
+    private sealed class TypeTexts : ITypeResources
+    {
+        public ReadOnlyMemory<byte> GetTranslationBundle(string culture, out string etag)
+        {
+            etag = culture;
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!Directory.Exists(Path.Combine(directory.FullName, "types", "i18n")))
+            {
+                directory = directory.Parent!;
+            }
+
+            return File.ReadAllBytes(Path.Combine(directory.FullName, "types", "i18n", culture + ".json"));
+        }
+
+        public Result<ReadOnlyMemory<byte>> GetSymbol(string symbolId, OverallState state) => throw new NotSupportedException();
+    }
+
     private readonly FakeHistory _history = new();
 
-    private EventExporter Exporter() => new(new EventJournal(_history, new OperatorNotes(new RecordingLog(), T.Registry(), new TestClock())));
+    private EventExporter Exporter() => new(new EventJournal(_history, new OperatorNotes(new RecordingLog(), T.Registry(), new TestClock())), new TypeTexts());
 
     [Fact]
     public async Task EVT_U_024_Csv_export_masks_personal_data_and_neutralises_formulas()
@@ -549,7 +582,7 @@ public sealed class ExportTests
         var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
         using var stream = new MemoryStream();
 
-        var rows = await Exporter().ExportAsync(query, ExportFormat.Csv, stream, CancellationToken.None);
+        var rows = await Exporter().ExportAsync(query, ExportFormat.Csv, stream, "en", CancellationToken.None);
 
         rows.Value.ShouldBe(1);
         var text = Encoding.UTF8.GetString(stream.ToArray());
@@ -560,6 +593,26 @@ public sealed class ExportTests
         text.ShouldStartWith("﻿Time (UTC)");
     }
 
+    [Theory]
+    [InlineData("en", "Sign-in failed", "Access denied (•••)")]
+    [InlineData("fr", "Échec de connexion", "Accès refusé (•••)")]
+    public async Task EVT_U_041_Export_titles_are_in_the_language_of_the_exporter_with_the_key_beside_them(string language, string system, string device)
+    {
+        _history.Events.Add(T.Row("identity.signInFailed") with { TitleKey = "events.identity.signInFailed.title" });
+        // `reason` is not in the title arguments (as for a personal field): it comes from the payload, masked or not.
+        _history.Events.Add(T.Row("accessEvents.denied", personal: """{"reason":{"k":"str","v":"Ana"}}""") with { TitleKey = "capabilities.accessEvents.events.denied.title" });
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
+        using var stream = new MemoryStream();
+
+        (await Exporter().ExportAsync(query, ExportFormat.Csv, stream, language, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+
+        var text = Encoding.UTF8.GetString(stream.ToArray());
+        text.ShouldContain(",Title,Title key,");
+        text.ShouldContain($",{system},events.identity.signInFailed.title,");
+        text.ShouldContain($",{device},capabilities.accessEvents.events.denied.title,");
+        text.ShouldNotContain("Ana");
+    }
+
     [Fact]
     public async Task EVT_U_025_Xlsx_export_can_be_read_back()
     {
@@ -567,7 +620,7 @@ public sealed class ExportTests
         var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
         using var stream = new MemoryStream();
 
-        (await Exporter().ExportAsync(query, ExportFormat.Xlsx, stream, CancellationToken.None)).Value.ShouldBe(1);
+        (await Exporter().ExportAsync(query, ExportFormat.Xlsx, stream, "en", CancellationToken.None)).Value.ShouldBe(1);
 
         stream.Position = 0;
         using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
