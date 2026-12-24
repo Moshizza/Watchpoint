@@ -35,6 +35,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     private DateTimeOffset _queueFullLogged = DateTimeOffset.MinValue;
     private DateTimeOffset _tooLargeLogged = DateTimeOffset.MinValue;
     private IncomingQueue _incoming = null!;
+    private MqttTrace _trace = null!;
+    private SecretMask _traceMask = new();
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMessageTime = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (WpValue Value, DateTimeOffset? Time)> _coalescedProperties = new(StringComparer.Ordinal);
@@ -77,6 +79,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         _inventory = new DynamicInventory(context, _settings.MaxDevices);
         _session = new MqttSession();
+        _trace = new MqttTrace(Logger, () => _traceMask);
         _incoming = new IncomingQueue(ProcessApplicationMessageAsync, _settings.MaxQueuedMessages, IncomingQueue.DefaultMaxBytes, OnQueueFull,
             ex => MqttLog.MqttMessageFailed(Logger, ex));
 
@@ -99,7 +102,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
                 clientCert,
                 clientKey);
 
-            var connResult = await client.ConnectAsync(options, ct).ConfigureAwait(false);
+            var connResult = await _trace.ConnectAsync(client, options, _settings, ct).ConfigureAwait(false);
 
             if (connResult.ResultCode == MqttClientConnectResultCode.Success)
             {
@@ -111,13 +114,13 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
                 if (filters.Count > 0)
                 {
-                    await client.SubscribeAsync(new MqttClientSubscribeOptions
+                    await _trace.SubscribeAsync(client, new MqttClientSubscribeOptions
                     {
                         TopicFilters = filters,
                     }, ct).ConfigureAwait(false);
                 }
 
-                await client.DisconnectAsync(new MqttClientDisconnectOptions(), ct).ConfigureAwait(false);
+                await _trace.DisconnectAsync(client, ct).ConfigureAwait(false);
 
                 return ConnectionTestResult.Succeeded(new ServerIdentity(
                     Model: "MQTTnet",
@@ -199,7 +202,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         _session!.Client.ApplicationMessageReceivedAsync += ReceiveAsync;
 
         OnConnecting();
-        var result = await _session.Client.ConnectAsync(options, ct).ConfigureAwait(false);
+        var result = await _trace.ConnectAsync(_session.Client, options, _settings, ct).ConfigureAwait(false);
         OnConnected(result.IsSessionPresent);
         if (result.ResultCode != MqttClientConnectResultCode.Success)
         {
@@ -233,7 +236,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 TopicFilters = filters,
             };
-            await _session.Client.SubscribeAsync(subOptions, ct).ConfigureAwait(false);
+            await _trace.SubscribeAsync(_session.Client, subOptions, ct).ConfigureAwait(false);
             var topicSummary = filters.Count.ToString(CultureInfo.InvariantCulture);
             MqttLog.MqttSubscribed(Logger, topicSummary);
         }
@@ -277,7 +280,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 try
                 {
-                    await _session.Client.DisconnectAsync(new MqttClientDisconnectOptions(), ct).ConfigureAwait(false);
+                    await _trace.DisconnectAsync(_session.Client, ct).ConfigureAwait(false);
                 }
                 catch (MQTTnet.Exceptions.MqttCommunicationException)
                 {
@@ -294,6 +297,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     internal async Task ReceiveAsync(MqttApplicationMessageReceivedEventArgs e)
     {
         e.AutoAcknowledge = false;
+        _trace.Message("RECEIVED", e.ApplicationMessage);
         if (e.ApplicationMessage.PayloadSegment.Count <= _settings.MaxPacketBytes)
         {
             _incoming.Add(e);
@@ -435,8 +439,10 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
             if (!PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var sourceTime, out var evtPayload, out var decodeError))
             {
-                MqttLog.MqttPayloadDecodeFailed(Logger, topic, decodeError ?? "Decode failed");
-                _counters.DecodeFailed(rule.Id, decodeError ?? "Decode failed");
+                // The error quotes the payload, where a device may echo a secret.
+                var error = _traceMask.Apply(decodeError ?? "Decode failed");
+                MqttLog.MqttPayloadDecodeFailed(Logger, topic, error);
+                _counters.DecodeFailed(rule.Id, error);
                 continue;
             }
 
@@ -622,7 +628,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             var tcs = new TaskCompletionSource<MqttApplicationMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingResponses[corrStr] = tcs;
 
-            await _session!.Client.PublishAsync(message, ct).ConfigureAwait(false);
+            await _trace.PublishAsync(_session!.Client, message, ct).ConfigureAwait(false);
 
             try
             {
@@ -640,7 +646,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
         else
         {
-            await _session!.Client.PublishAsync(message, ct).ConfigureAwait(false);
+            await _trace.PublishAsync(_session!.Client, message, ct).ConfigureAwait(false);
             return ConnectorCommandResult.Succeeded();
         }
     }
@@ -653,6 +659,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         {
             password = pwdSecret.UseAsString(s => s);
         }
+
+        // Before anything is sent: the trace masks what a peer echoes.
+        _traceMask = new(password);
 
         X509Certificate2? clientCert = null;
         string? clientKey = null;
@@ -671,6 +680,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 clientKey = keySecret.UseAsString(s => s);
             }
+
+            _traceMask = new(password, certPem, clientKey);
 
             if (clientKey != null)
             {
