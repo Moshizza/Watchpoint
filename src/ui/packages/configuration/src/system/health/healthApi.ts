@@ -1,4 +1,5 @@
 import type { ApiClient } from '@watchpoint/api-client';
+import type { JournalEventDto } from '@watchpoint/operation';
 
 /** Status of an item, a node or the site (HLT §4). */
 export type HealthStatus = 'ok' | 'warning' | 'error' | 'unknown';
@@ -117,6 +118,24 @@ export interface JobStatus {
   error?: { code: string } | null;
 }
 
+/** A threshold rule of `GET/PUT /health/thresholds` (HLT §5). */
+export interface ThresholdRule {
+  metric: string;
+  direction: 'above' | 'below';
+  warning?: number | null;
+  error?: number | null;
+  sustainSeconds: number;
+  /** The unit of the thresholds; null or absent for a count. */
+  unit?: string | null;
+}
+
+/** The site's overrides and the defaults they replace, with the version to save against. */
+export interface Thresholds {
+  rules: ThresholdRule[];
+  defaults: ThresholdRule[];
+  etag: string | null;
+}
+
 /** Display order of the categories (HLT §5 table). */
 export const healthCategories = [
   'node',
@@ -161,7 +180,21 @@ export function healthApi(api: ApiClient) {
   return {
     snapshot: () => get<HealthSnapshot>('/api/v1/health'),
     history: (item: string, from: string, to: string) =>
-      get<ItemHistory>(`/api/v1/health/items/${enc(item)}/history?from=${enc(from)}&to=${enc(to)}`),
+      get<ItemHistory>(`/api/v1/health/history?item=${enc(item)}&from=${enc(from)}&to=${enc(to)}`),
+    events: (from: string, to: string) =>
+      get<{ items: JournalEventDto[] }>(
+        `/api/v1/events?from=${enc(from)}&to=${enc(to)}&category=system&kind=health.error,health.warning,health.recovered&limit=200`,
+      ),
+    thresholds: async (): Promise<Thresholds> => {
+      const answer = await api.send<Omit<Thresholds, 'etag'>>('GET', '/api/v1/health/thresholds');
+      return { ...answer.body, etag: answer.headers.get('ETag') };
+    },
+    saveThresholds: async (rules: readonly ThresholdRule[], etag: string | null) => {
+      await api.send('PUT', '/api/v1/health/thresholds', {
+        body: { rules },
+        ...(etag === null ? {} : { headers: { 'If-Match': etag } }),
+      });
+    },
     preview: async (request: BundleRequest) =>
       (await api.send<BundlePreview>('POST', '/api/v1/health/bundles', { body: request })).body,
     confirm: async (id: string) =>

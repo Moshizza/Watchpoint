@@ -42,7 +42,7 @@ public sealed class DraftTests
         Should.Throw<InvalidOperationException>(() => h.Types.Register(first)).Message.ShouldContain(Location);
         first.Module.ShouldBe("Registry");
         first.PermissionFor(ConfigAccess.Edit).Value.ShouldBe("config.registry.edit");
-        first.PermissionFor(ConfigAccess.Publish).Value.ShouldBe("config.registry.publish");
+        first.PermissionFor(ConfigAccess.Publish).Value.ShouldBe("config.publish");
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class DraftTests
     public async Task CFG_U_005_Module_validators_are_aggregated_with_the_object_they_concern()
     {
         var rule = new Watchpoint.Configuration.Adapters.ObjectTypeDefinition(
-            "test.widget", "Test", "config.test", """{"type":"object","properties":{"size":{"type":"integer"}}}""", [])
+            "test.widget", "Test", Permissions("config.test"), """{"type":"object","properties":{"size":{"type":"integer"}}}""", [])
         {
             Rule = (entry, view, ct) => ValueTask.FromResult<IReadOnlyList<Problem>>(
             [
@@ -185,14 +185,14 @@ public sealed class DraftTests
         var h = new ConfigHarness();
         var draft = await h.NewDraftAsync();
         var edit = (Permission: "config.registry.edit", Allowed: true);
-        h.Authorizer.Denied.Add((Alice, "config.scheduling.edit"));
+        h.Authorizer.Denied.Add((Alice, "config.calendars.edit"));
         h.Authorizer.DeniedObjects.Add((edit.Permission, Ref(Location, 66)));
 
         // A type the user may not edit.
         var denied = (await h.Drafts.SetEntryAsync(draft.Id, Alice, draft.Version, new EntryRequest(Ref("scheduling.holidaySet", 1), EntryOperation.Create, null, Doc("""{"name":{"default":"H"}}""")), _ct))
             .ShouldFailWith("common.forbidden");
         denied.Kind.ShouldBe(ErrorKind.Forbidden);
-        denied.Args["permission"].ShouldBe("config.scheduling.edit");
+        denied.Args["permission"].ShouldBe("config.calendars.edit");
 
         // The same type, an object outside the user's scope (RGT scope rule) and one inside.
         (await h.Drafts.SetEntryAsync(draft.Id, Alice, draft.Version, new EntryRequest(Ref(Location, 66), EntryOperation.Create, null, Doc(LocationJson())), _ct)).ShouldFailWith("common.forbidden");
@@ -261,7 +261,7 @@ public sealed class DraftTests
     {
         var calls = new List<Guid>();
         var rule = new Watchpoint.Configuration.Adapters.ObjectTypeDefinition(
-            "test.node", "Test", "config.test", """{"type":"object","properties":{"next":{"type":"string","format":"uuid"}}}""", [new("/next", "test.node")])
+            "test.node", "Test", Permissions("config.test"), """{"type":"object","properties":{"next":{"type":"string","format":"uuid"}}}""", [new("/next", "test.node")])
         {
             Rule = (entry, view, ct) =>
             {
@@ -302,7 +302,7 @@ public sealed class DraftTests
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var seen = 0;
         var armed = false;
-        var rule = new Watchpoint.Configuration.Adapters.ObjectTypeDefinition("test.bulk", "Test", "config.test", """{"type":"object"}""", [])
+        var rule = new Watchpoint.Configuration.Adapters.ObjectTypeDefinition("test.bulk", "Test", Permissions("config.test"), """{"type":"object"}""", [])
         {
             Rule = async (entry, view, ct) =>
             {
@@ -486,8 +486,8 @@ public sealed class DraftTests
         h.Publisher.Published.Count.ShouldBe(1);
 
         // Rights: editing and publishing are both needed.
-        h.Authorizer.Denied.Add((Alice, "config.registry.publish"));
-        (await h.Quick.ApplyAsync([request], Alice, null, _ct)).ShouldFailWith("common.forbidden").Args["permission"].ShouldBe("config.registry.publish");
+        h.Authorizer.Denied.Add((Alice, "config.publish"));
+        (await h.Quick.ApplyAsync([request], Alice, null, _ct)).ShouldFailWith("common.forbidden").Args["permission"].ShouldBe("config.publish");
         (await h.Quick.ApplyAsync([new EntryRequest(new ConfigObjectRef("no.such", Id(1)), EntryOperation.Create, null, Doc("{}"))], Bob, null, _ct)).ShouldFailWith("config.entry.invalid");
     }
 

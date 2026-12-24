@@ -1,8 +1,9 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
 import type { ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useLiveSubscription } from '@watchpoint/live';
 import { useCallback, useRef, useState } from 'react';
+import { keptQuery } from '../shared/keptQuery.ts';
 import { decodeEventLiveItem, type JournalEventDto } from './model.ts';
 
 /** Rows kept in live mode (the snapshot is 200; older rows fall off). */
@@ -85,7 +86,7 @@ interface EventPage {
 /** History mode (UIO §11): `GET /api/v1/events` with the time range and filters, cursor paging. */
 export function useEventHistory(query: Record<string, string> | undefined) {
   const api = useApiClient();
-  return useInfiniteQuery<EventPage, ApiError>({
+  const list = useInfiniteQuery<EventPage, ApiError>({
     queryKey: ['/api/v1/events', query],
     enabled: query !== undefined,
     initialPageParam: null as string | null,
@@ -96,6 +97,14 @@ export function useEventHistory(query: Record<string, string> | undefined) {
       return (await get('/api/v1/events', { params })).data as EventPage;
     },
   });
+  const kept = keptQuery<InfiniteData<EventPage>>(list);
+  return {
+    ...kept,
+    // A list that was taken off the screen has no next page to offer.
+    hasNextPage: kept.data !== undefined && list.hasNextPage,
+    isFetchingNextPage: list.isFetchingNextPage,
+    fetchNextPage: list.fetchNextPage,
+  };
 }
 
 export interface JobStatus {

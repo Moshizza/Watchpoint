@@ -160,7 +160,8 @@ public sealed record ConnectionSample(Guid Id, string Name, IntegrationState Sta
 /// <param name="State">The state.</param>
 /// <param name="Since">Since when it is in that state.</param>
 /// <param name="Restarts">Restarts over the last hour.</param>
-public sealed record HostSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, int Restarts);
+/// <param name="Remote">Whether it is a remote host: every node lists it, and it is connected to one of them.</param>
+public sealed record HostSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, int Restarts, bool Remote = false);
 
 /// <summary>Lists the connections and integration hosts.</summary>
 public interface IIntegrationHealthSource

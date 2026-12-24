@@ -1,13 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
 import { accessEndedReason, decodeJsonItem, useLiveSubscription } from '@watchpoint/live';
-import { useOperation } from '@watchpoint/operation';
+import { useOperation, usePermissions } from '@watchpoint/operation';
 import { cn, STATE_ICONS, type OverallState } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { ConfigPage } from '../../shared/ConfigPage.tsx';
 import { Dialog, buttonClass } from '../../shared/Dialog.tsx';
 import { BundleWizard } from './BundleWizard.tsx';
+import { RelatedEvents } from './RelatedEvents.tsx';
+import { HealthPoint, Sparkline } from './Sparkline.tsx';
+import { ThresholdsEditor } from './ThresholdsEditor.tsx';
 import {
   applyDelta,
   healthApi,
@@ -138,14 +141,17 @@ export function useHealthSnapshot() {
   return { ...query, accessEnded };
 }
 
-/** `/config/health`: the system health dashboard (HLT §9). */
-export function HealthPage() {
+/** `/config/health`: the system health dashboard (HLT §9); on the operation side it is read-only. */
+export function HealthPage(props: { readOnly?: boolean }) {
   const t = useT('app');
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
   const snapshot = useHealthSnapshot();
   const [selected, setSelected] = useState<string>();
   const [bundle, setBundle] = useState(false);
+  const [thresholds, setThresholds] = useState(false);
+  const permissions = usePermissions();
+  const mayEdit = props.readOnly !== true && permissions.has('config.system.health');
   const data = snapshot.data;
   const nodes = data?.nodes ?? [];
   const text = useHealthText(nodes, data?.items ?? []);
@@ -157,9 +163,18 @@ export function HealthPage() {
       error={snapshot.error ?? undefined}
       accessEnded={snapshot.accessEnded}
       toolbar={
-        <button type="button" className={buttonClass} onClick={() => setBundle(true)}>
-          {t('health.ui.bundle.open')}
-        </button>
+        props.readOnly === true ? null : (
+          <>
+            {mayEdit ? (
+              <button type="button" className={buttonClass} onClick={() => setThresholds(true)}>
+                {t('health.ui.thresholds.open')}
+              </button>
+            ) : null}
+            <button type="button" className={buttonClass} onClick={() => setBundle(true)}>
+              {t('health.ui.bundle.open')}
+            </button>
+          </>
+        )
       }
     >
       {data === undefined ? null : (
@@ -184,7 +199,31 @@ export function HealthPage() {
       )}
       {item === undefined ? null : <ItemDrawer item={item} text={text} onClose={() => setSelected(undefined)} />}
       {bundle ? <BundleWizard onClose={() => setBundle(false)} /> : null}
+      {thresholds ? <ThresholdsEditor onClose={() => setThresholds(false)} /> : null}
     </ConfigPage>
+  );
+}
+
+const itemId = (node: NodeHealth, suffix: string) => `node.${node.nodeId.replaceAll('-', '')}.${suffix}`;
+
+/** The fullest data volume of a node: its free space and how it moved. */
+function DiskOf(props: { node: NodeHealth; items: readonly HealthItem[] }) {
+  const t = useT('app');
+  const value = useMetricValue();
+  const free = props.items
+    .filter((item) => item.id.startsWith(itemId(props.node, 'disk.')))
+    .flatMap((item) =>
+      item.metrics.filter((metric) => metric.name === 'node.diskFree').map((metric) => ({ id: item.id, metric })),
+    )
+    .sort((a, b) => a.metric.value - b.metric.value)[0];
+  return free === undefined ? null : (
+    <div className="flex flex-col text-xs">
+      <span className="flex justify-between">
+        <span>{t('health.metrics.node.diskFree')}</span>
+        <span>{value(free.metric.value, free.metric.unit)}</span>
+      </span>
+      <Sparkline item={free.id} metric="node.diskFree" unit={free.metric.unit} />
+    </div>
   );
 }
 
@@ -193,7 +232,7 @@ function NodesPanel(props: { nodes: readonly NodeHealth[]; items: readonly Healt
   const value = useMetricValue();
   const metricOf = (node: NodeHealth, suffix: string, metric: string) =>
     props.items
-      .find((item) => item.id === `node.${node.nodeId.replaceAll('-', '')}.${suffix}`)
+      .find((item) => item.id === itemId(node, suffix))
       ?.metrics.find((candidate) => candidate.name === metric);
   return (
     <section aria-labelledby="health-nodes" className="flex flex-col gap-2">
@@ -225,12 +264,18 @@ function NodesPanel(props: { nodes: readonly NodeHealth[]; items: readonly Healt
             ).map(([suffix, name]) => {
               const metric = metricOf(node, suffix, name);
               return metric === undefined ? null : (
-                <span key={name} className="flex justify-between text-xs">
-                  <span>{t(`health.metrics.${name}`)}</span>
-                  <span>{value(metric.value, metric.unit)}</span>
-                </span>
+                <div key={name} className="flex flex-col text-xs">
+                  <span className="flex justify-between">
+                    <span>{t(`health.metrics.${name}`)}</span>
+                    <span>{value(metric.value, metric.unit)}</span>
+                  </span>
+                  {suffix === 'load' ? null : (
+                    <Sparkline item={itemId(node, suffix)} metric={name} unit={metric.unit} />
+                  )}
+                </div>
               );
             })}
+            <DiskOf node={node} items={props.items} />
           </li>
         ))}
       </ul>
@@ -398,7 +443,11 @@ function ItemDrawer(props: {
       <MetricsList metrics={item.metrics} caption={t('health.ui.metrics')} />
       <section aria-label={t('health.ui.history')} className="flex flex-col gap-2">
         <h3 className="font-medium">{t('health.ui.history')}</h3>
-        {history.isPending ? null : series.length === 0 ? (
+        {history.isPending ? null : history.isError ? (
+          <p role="alert" className="text-sm text-wp-state-fault-fg">
+            {t('health.ui.historyFailed')}
+          </p>
+        ) : series.length === 0 ? (
           <p className="text-sm text-wp-text-muted">{t('health.ui.noHistory')}</p>
         ) : (
           series.map(([metric, points]) => (
@@ -411,6 +460,7 @@ function ItemDrawer(props: {
           ))
         )}
       </section>
+      <RelatedEvents item={item.id} />
       {item.helpKey === null || item.helpKey === undefined ? null : (
         <a
           href={`/docs/${item.helpKey.replaceAll('.', '/')}`}
@@ -441,8 +491,10 @@ export function HistoryChart(props: {
   const low = Math.min(...props.points.map((point) => point.min));
   const high = Math.max(...props.points.map((point) => point.max));
   const range = Math.max(high - low, 1e-9);
-  const x = (at: string) => ((new Date(at).getTime() - start) / span) * width;
-  const y = (v: number) => height - ((v - low) / range) * height;
+  // One point has no extent in time, nor maybe in value: it stands in the middle.
+  const single = props.points.length === 1;
+  const x = (at: string) => (single ? width / 2 : ((new Date(at).getTime() - start) / span) * width);
+  const y = (v: number) => (single && high === low ? height / 2 : height - ((v - low) / range) * height);
   const line = props.points.map((point) => `${x(point.at).toFixed(1)},${y(point.avg).toFixed(1)}`).join(' ');
   const band = [
     ...props.points.map((point) => `${x(point.at).toFixed(1)},${y(point.max).toFixed(1)}`),
@@ -468,6 +520,7 @@ export function HistoryChart(props: {
       >
         <polygon points={band} className="fill-current opacity-20" />
         <polyline points={line} className="fill-none stroke-current" strokeWidth={1.5} />
+        {props.points.map((point) => (single ? <HealthPoint key={point.at} x={x(point.at)} y={y(point.avg)} /> : null))}
       </svg>
     </figure>
   );

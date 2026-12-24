@@ -254,7 +254,7 @@ public sealed class LiveTopicTests
         var inA = f.AddDoor("A", location: floorA.Id);
         f.AddDoor("B", location: floorB.Id);
         f.Apply(inA, "closed");
-        var topic = new AggregatesTopic(f.Store, f.Store, f.Fanout);
+        var topic = new AggregatesTopic(new VisibleAggregates(f.Store, f.Fanout), f.Store, f.Fanout);
         var created = await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floorA.Id.Value}}}"},{"kind":"location","id":"{{{floorB.Id.Value}}}"}]}"""), null, f.Sink, Ct);
         var subscription = created.Value;
 
@@ -339,7 +339,7 @@ public sealed class LiveTopicTests
         f.Registry.SeedLocation(floorB);
         var inA = f.AddDoor("A", location: floorA.Id);
         using var feed = new HeldFeed(f.Fanout);
-        var topic = new AggregatesTopic(f.Store, f.Store, feed);
+        var topic = new AggregatesTopic(new VisibleAggregates(f.Store, f.Fanout), f.Store, feed);
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floorA.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
         await subscription.StartAsync(Ct);
 
@@ -362,7 +362,7 @@ public sealed class LiveTopicTests
         f.Registry.SeedLocation(floor);
         var door = f.AddDoor("A", location: floor.Id);
         using var feed = new HeldFeed(f.Fanout);
-        var topic = new AggregatesTopic(f.Store, f.Store, feed);
+        var topic = new AggregatesTopic(new VisibleAggregates(f.Store, f.Fanout), f.Store, feed);
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floor.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
         await subscription.StartAsync(Ct);
 
@@ -387,7 +387,7 @@ public sealed class LiveTopicTests
         f.Registry.SeedLocation(building);
         f.Registry.SeedLocation(floor);
         var door = f.AddDoor("A", location: floor.Id);
-        var topic = new AggregatesTopic(f.Store, f.Store, f.Fanout);
+        var topic = new AggregatesTopic(new VisibleAggregates(f.Store, f.Fanout), f.Store, f.Fanout);
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{building.Id.Value}}}"},{"kind":"location","id":"{{{floor.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
         await subscription.StartAsync(Ct);
 

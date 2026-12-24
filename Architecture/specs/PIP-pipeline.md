@@ -123,6 +123,16 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   (compared ignoring case). A server counts a peer it has not heard from under one of those two,
   never as short of storage, so a forming cluster never reduces the size. Any other text is waited
   for. PIP-I-021 pins the wording of the pinned `nats-server`;
+- **reservations in a cluster** (T9.02j, #461): the meta leader places a stream by what each server last reported, and a server reports
+  a changed reservation at most once a second. Streams created faster than that together reserved more than there is; nothing in
+  JetStream refuses it, and it does not go away: then `WP_LOG` fits at no size (10005 `insufficient storage`), the node does not start,
+  and an update to a smaller size is refused too (10047). So with `Log:Replicas` > 1 the node waits 2 s before it creates a stream after the first
+  one, also when another node created the one before. Only the first start of a cluster waits (4 s in all). The wait is fixed because the
+  state cannot be asked for: a client without the system account sees neither the limit of a server nor what the meta leader knows of it.
+  **A cluster that already has too much reserved** does not recover by waiting. The operator raises `max_file_store` on every NATS server
+  above the sum of the reservations (`reserved_storage` in `/jsz`) and restarts the servers; the streams and their records stay. The
+  bundled server takes its limit from the free disk at every start (20 %, HST §7.4): there the operator frees or adds disk space. The
+  error of the start says both;
 
 Tests use small streams for the same reason (many scopes share one server).
 
@@ -312,7 +322,7 @@ that open it under one name, so each record reaches one of them; a durable per n
   the last record; without an answer for `Log:AppendTimeout` the follower ends with `pipeline.log.unavailable`.
 - **Behind the retention**: when records it did not read yet were removed by the retention (a node was away, or too slow, for longer than the
   stream keeps them), it goes on with the oldest record there is and says so (log 1618). The records between are lost for this caller; waiting would
-  not bring them back.
+  not bring them back. A start below 1 means the oldest record there is: nothing is missing then and nothing is logged.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
 skips records at or below the last applied sequence (`LogProcessingOptions.LastAppliedSequence`:
@@ -582,6 +592,7 @@ public interface IPartitionSubscriber
     void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records);
     void OnTouched(PartitionContext context, TouchInfo touch) { }
     void OnClockDrift(PartitionContext context, ClockDriftHint hint) { }   // §7.1 step 6
+    ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct) => default;  // running node, before the recovery (§7.4); may do I/O
     void OnRecoveryStarting(int partition) { }
     long? GetRecoveryCheckpoint(int partition) => null;         // last sequence applied; null = no replay needed (§7.4)
     void OnRecoveryCompleted(int partition, long lastSequence) { }
@@ -673,7 +684,10 @@ not done.
 5. `OnRecoveryCompleted` for all subscribers, partition by partition; then `OnPartitionsRecovered` once per subscriber
    with all the partitions recovered together (T1.25g), for what concerns the node and not one partition (one fresh
    snapshot of the open live lists, not 64); workers start consuming new input. In a cluster the same steps run for the
-   partitions a node gains, while its other partitions work. At the start of a node the call also comes when it owns no
+   partitions a node gains, while its other partitions work. Before step 2 it then awaits `OnPartitionsGainedAsync` of every
+   subscriber, once for the partitions gained together (T9.02g): their modules load the stored snapshots again, because another node
+   had the partitions since the start (STA §8.3). One that fails keeps the state it has. A partition that was lost and gained
+   back before the changes were applied, seen by its other lease, is stopped and recovered like any other. At the start of a node the call also comes when it owns no
    partition: the modules restored their stored snapshots. It does not come for a recovery that failed.
 6. In a cluster the partitions of the node can change between `RecoverAsync` and `StartAsync`. `StartAsync` starts only
    the partitions that were recovered and stayed here since. One gained in between, or lost and gained back, is recovered
@@ -954,6 +968,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |
 | PIP-U-071 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
 | PIP-U-072 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
+| PIP-U-073 | U | Subscribers load a gained partition first (T9.02g) | The checkpoint loaded in `OnPartitionsGainedAsync` counts for the replay; one that throws does not stop the partition; not called at the start |
+| PIP-U-074 | U | Partition lost and gained back in one batch of changes (T9.02g) | Another node wrote to it meanwhile → recovered again, its record is replayed |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -992,5 +1008,5 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.25g | §7.3, §7.4 (`OnPartitionsRecovered`) | PIP-U-068 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
-| T9.02g | §5.4 (follower), §12 (1618) | PIP-U-071, PIP-U-072 |
+| T9.02g | §5.4 (follower), §7.4 (`OnPartitionsGainedAsync`), §12 (1618) | PIP-U-071…PIP-U-074 |
 | T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |

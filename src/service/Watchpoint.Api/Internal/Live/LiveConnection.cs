@@ -25,6 +25,12 @@ internal sealed record LiveDependencies(
 /// </summary>
 internal sealed class LiveConnection : IAsyncDisposable
 {
+    /// <summary>
+    /// How long a connection that is closed stays open for its <c>Closing</c> message to arrive. The cut comes then in any case: a client that
+    /// does not read holds up every send, and a revoked session must not stay connected for that.
+    /// </summary>
+    public static readonly TimeSpan ClosingGrace = TimeSpan.FromMilliseconds(250);
+
     private readonly LiveDependencies _deps;
     private readonly ILiveHubClient _client;
     private readonly Action _abort;
@@ -32,9 +38,12 @@ internal sealed class LiveConnection : IAsyncDisposable
     private readonly Dictionary<string, Subscription> _subscriptions = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
+    // Taken once: the source is disposed with the connection, while a hub method can still be running.
+    private readonly CancellationToken _ended;
     private readonly List<Task> _background = [];
     private DateTimeOffset _tokenExpiresAt;
     private int _closing;
+    private int _disposed;
     private Task? _sendLoop;
     private Task? _watchLoop;
 
@@ -46,6 +55,7 @@ internal sealed class LiveConnection : IAsyncDisposable
         _client = client;
         _abort = abort;
         _deps = deps;
+        _ended = _stop.Token;
         _queue = new OutboundQueue(deps.Options.OutboundQueueMax, deps.Options.MessagesPerSecond, deps.Time);
     }
 
@@ -84,6 +94,19 @@ internal sealed class LiveConnection : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
         var id = string.IsNullOrWhiteSpace(request.ClientSubscriptionId) ? Guid.NewGuid().ToString("N") : request.ClientSubscriptionId;
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, _ended);
+        try
+        {
+            return await SubscribeAsync(id, request, either.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsFromTheEnd(ex, either.Token))
+        {
+            return Gone(id);
+        }
+    }
+
+    private async Task<SubscribeResult> SubscribeAsync(string id, SubscriptionRequest request, CancellationToken ct)
+    {
         if (!_deps.Topics.TryGetValue(request.Topic ?? string.Empty, out var topic))
         {
             return Failed(id, ApiErrors.LiveTopicUnknown(request.Topic ?? string.Empty));
@@ -136,22 +159,38 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
 
         var entry = new Subscription(id, topic, subscription, sink);
+        bool ended;
         lock (_lock)
         {
-            _subscriptions[id] = entry;
+            // Under the lock that DisposeAsync takes them with: what is added here is released there.
+            ended = _ended.IsCancellationRequested;
+            if (!ended)
+            {
+                _subscriptions[id] = entry;
+                _deps.Metrics.Subscription(topic.Name, 1);
+            }
         }
 
-        _deps.Metrics.Subscription(topic.Name, 1);
+        if (ended)
+        {
+            await subscription.DisposeAsync().ConfigureAwait(false);
+            return Gone(id);
+        }
+
         try
         {
             var outcome = await subscription.StartAsync(ct).ConfigureAwait(false);
             return new SubscribeResult(id, outcome.Resumed, outcome.Sequence, null, _deps.FeedEpoch);
         }
 #pragma warning disable CA1031 // A failing topic must not take the connection down: the subscription is dropped and the error reported.
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
-            ApiLog.LiveFailed(_deps.Logger, Id, "subscribe", ex);
+            if (!IsFromTheEnd(ex, ct))
+            {
+                ApiLog.LiveFailed(_deps.Logger, Id, "subscribe", ex);
+            }
+
             await UnsubscribeAsync(id).ConfigureAwait(false);
             return Failed(id, Error.Unavailable("common.unavailable", ("dependency", topic.Name)));
         }
@@ -176,8 +215,16 @@ internal sealed class LiveConnection : IAsyncDisposable
             return Failed(subscriptionId, filterError);
         }
 
-        var result = await entry.Instance.UpdateFilterAsync(filter, ct).ConfigureAwait(false);
-        return result.IsSuccess ? new SubscribeResult(subscriptionId, false, 0, null, _deps.FeedEpoch) : Failed(subscriptionId, result.Error);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, _ended);
+        try
+        {
+            var result = await entry.Instance.UpdateFilterAsync(filter, either.Token).ConfigureAwait(false);
+            return result.IsSuccess ? new SubscribeResult(subscriptionId, false, 0, null, _deps.FeedEpoch) : Failed(subscriptionId, result.Error);
+        }
+        catch (Exception ex) when (IsFromTheEnd(ex, either.Token))
+        {
+            return Gone(subscriptionId);
+        }
     }
 
     public async Task UnsubscribeAsync(string subscriptionId)
@@ -261,7 +308,10 @@ internal sealed class LiveConnection : IAsyncDisposable
 
     public void Notice(NoticeMessage notice) => _queue.EnqueueNotice(notice);
 
-    /// <summary>Sends <c>Closing(reason)</c> ahead of everything else, then closes the connection.</summary>
+    /// <summary>
+    /// Sends <c>Closing(reason)</c> ahead of everything else and cuts the connection after <see cref="ClosingGrace"/>, whether the message
+    /// left or not; a client that disconnects on the message ends it sooner.
+    /// </summary>
     /// <param name="reason">The closing reason.</param>
     public void Close(string reason)
     {
@@ -269,11 +319,22 @@ internal sealed class LiveConnection : IAsyncDisposable
         {
             ApiLog.LiveClosed(_deps.Logger, Id, reason);
             _queue.EnqueueClosing(reason);
+            Background(
+                async () =>
+                {
+                    await Task.Delay(ClosingGrace, _deps.Time, _stop.Token).ConfigureAwait(false);
+                    _abort();
+                }, "close");
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         Volatile.Write(ref _closing, 1);
         await _stop.CancelAsync().ConfigureAwait(false);
         foreach (var task in new[] { _sendLoop, _watchLoop }.Concat(Tasks()))
@@ -284,13 +345,31 @@ internal sealed class LiveConnection : IAsyncDisposable
             }
         }
 
-        foreach (var entry in Snapshot())
+        // Taken out of the table: a hub method that is still running must not release them a second time.
+        Subscription[] left;
+        lock (_lock)
+        {
+            left = [.. _subscriptions.Values];
+            _subscriptions.Clear();
+        }
+
+        foreach (var entry in left)
         {
             await RemoveAsync(entry).ConfigureAwait(false);
         }
 
         _stop.Dispose();
     }
+
+    /// <summary>
+    /// Whether <paramref name="ex"/> only says that the connection ended, or that the node stops, while a hub method ran:
+    /// a cancellation of anything else (a read that timed out) is a failure like any other.
+    /// </summary>
+    private bool IsFromTheEnd(Exception ex, CancellationToken ct) =>
+        ex is OperationCanceledException && (ct.IsCancellationRequested || IsClosing);
+
+    // Nobody reads this answer: the connection is gone.
+    private static SubscribeResult Gone(string id) => Failed(id, Error.Unavailable("common.unavailable", ("dependency", "connection")));
 
     private static SubscribeResult Failed(string id, Error error) => new(id, false, 0, ToWire(error));
 
@@ -357,7 +436,10 @@ internal sealed class LiveConnection : IAsyncDisposable
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            ApiLog.LiveFailed(_deps.Logger, Id, "unsubscribe", ex);
+            if (!IsFromTheEnd(ex, _ended))
+            {
+                ApiLog.LiveFailed(_deps.Logger, Id, "unsubscribe", ex);
+            }
         }
     }
 
@@ -422,7 +504,7 @@ internal sealed class LiveConnection : IAsyncDisposable
                 await SendAsync(message).ConfigureAwait(false);
                 if (message.Kind == OutKind.Closing)
                 {
-                    _abort();
+                    // Close cuts the connection: handed over is not yet received.
                     return;
                 }
             }

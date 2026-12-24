@@ -185,6 +185,10 @@ in force (procedures first: a rule naming one compiles only when it exists), and
 public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After);
 ```
 
+Every type needs `config.publish` to be published; to view and edit it names codes of the catalogue (RGT §4.1): `config.registry.*` (REG), `config.integrations.*` (IRT),
+`config.calendars.*` (SCH), `config.users.*` (IDN, user groups), `config.history.*` (HIS), `config.alarms.*` (ALM), `config.rights.*` (grants), `config.notifications.*` (NOT). The codes are
+written out, not put together, so that ARCH-11 checks them (T3.02g).
+
 Modules register their object types at start-up (phase `Catalogue`) with `IConfigObjectTypeRegistry.Register`; registration order is
 the order publishing applies them in. T3.01 describes the types of the modules that exist (REG, IRT, SCH, IDN, HIS) in `Adapters/`: a
 `DocumentObjectType` is an object type declared by an `ObjectTypeDefinition` (schema, references by JSON pointer, optional module rule)
@@ -706,8 +710,6 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-103 | U | The audit says who asked for a publish and who approved or rejected it, also when it is published later or comes from a quick edit |
 | CFG-U-104 | U | A committed publish is audited although the caller left and WP_CFG is down |
 | CFG-U-105 | U | Audit records: actor, objects (at most 1,000 and their number), version, requester, approver; never a document |
-| CFG-U-107 | U | Exports and imports are audited with format and objects, refused exports and dry runs are not; no export without its record |
-| CFG-U-108 | U | Records of a rollback, a broken lock, an import and an export |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -736,7 +738,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
 | T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
-| T3.02g (audit) | §7.1, §8 | CFG-U-103…CFG-U-105, CFG-U-107, CFG-U-108, CFG-I-017 |
+| T3.02g (audit) | §7.1, §8 | CFG-U-103…CFG-U-105, CFG-I-017 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

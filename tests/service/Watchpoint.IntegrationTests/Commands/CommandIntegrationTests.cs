@@ -226,6 +226,8 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
                 }
             }
 
+            node.Connections.GetStatus(connection).Counters.SourceTimesBack.ShouldBe(0, "the simulator reports in order (INT §6.1)");
+
             // WP_SYS: requested, then progress records (throttled), then completed.
             var sys = await ReadSysAsync(node, group.Id);
             sys[0].Envelope.Kind.ShouldBe(CommandGroupRecordKinds.Requested);
