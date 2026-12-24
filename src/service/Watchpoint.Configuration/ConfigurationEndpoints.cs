@@ -195,7 +195,8 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/comment", CommonErrorCodes.ValueRequired)]));
             }
 
-            var result = await p.PublishDraftAsync(DraftId.From(id), http.CurrentUser().UserId, expected, body?.Comment, body?.PublishAt, http.RequestAborted).ConfigureAwait(false);
+            var result = await p.PublishDraftAsync(DraftId.From(id), http.CurrentUser().UserId, expected, body?.Comment, body?.PublishAt,
+                body?.StepUpToken is { Length: > 0 } token ? new PublishProof(token, http.CurrentUser().SessionId) : null, http.RequestAborted).ConfigureAwait(false);
             return await OutcomeAsync(http, id, result).ConfigureAwait(false);
         }).Config("Drafts_Publish", "Publish now, schedule (publishAt) or request approval, by settings (If-Match: draft version)").Versioned();
 

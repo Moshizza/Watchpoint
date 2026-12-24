@@ -136,6 +136,16 @@ public interface IConfigurableObjectType
     /// <returns>The problems.</returns>
     ValueTask<IReadOnlyList<Problem>> ValidateDraftAsync(IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
 
+    /// <summary>
+    /// Whether who publishes the entry must confirm it with a step-up proof (spec CFG §7.1), as for a critical command: an automation that
+    /// sends critical commands does it later without anybody. Asked for entries that are valid.
+    /// </summary>
+    /// <param name="entry">The entry.</param>
+    /// <param name="draft">The draft.</param>
+    /// <param name="ct">Cancels the check.</param>
+    /// <returns><see langword="true"/> when a proof is needed.</returns>
+    ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult(false);
+
     /// <summary>Returns the references a document makes to other configuration objects (for delete checks).</summary>
     /// <param name="content">The document.</param>
     /// <returns>The references.</returns>

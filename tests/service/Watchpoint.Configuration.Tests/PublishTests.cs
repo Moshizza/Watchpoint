@@ -1,7 +1,10 @@
 using Shouldly;
+using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Versions;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Xunit;
 using static Watchpoint.Configuration.Tests.ConfigHarness;
@@ -234,6 +237,34 @@ public sealed class PublishTests : IDisposable
         _h.Scheduler.Pending.Clear();
         await _h.Publisher.ResumeSchedulesAsync(Ct);
         _h.Scheduler.Pending.Keys.ShouldBe(["draft:" + later.Id.Value.ToString("D")]);
+    }
+
+    [Fact]
+    public async Task CFG_U_110_An_object_that_asks_for_it_is_published_only_with_a_step_up_proof()
+    {
+        var critical = new ObjectTypeDefinition("test.critical", "Registry", Permissions("config.registry"),
+            """{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":{"type":"string"}}}""", [])
+        {
+            StepUp = (entry, _, _) => ValueTask.FromResult(entry.Content?.ToString().Contains("Critical", StringComparison.Ordinal) == true),
+        };
+        using var h = new PublishHarness(null, new DocumentObjectType(critical, new FakeSource()));
+        var draft = await h.DraftAsync(("test.critical", 1, EntryOperation.Create, """{"name":"Critical"}""", null));
+        var session = SessionId.New();
+        Task<Result<PublishOutcome>> Publish(PublishProof? proof, DateTimeOffset? at = null) => h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, at, proof, Ct);
+
+        (await Publish(null)).ShouldFailWith("identity.stepup.required");
+        (await Publish(null, h.Time.GetUtcNow().AddHours(1))).ShouldFailWith("identity.stepup.required"); // nobody is there when its time comes
+        (await Publish(new PublishProof("old", session))).ShouldFailWith("identity.stepup.invalid");
+        (await h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
+
+        // A quick edit has no way to give a proof.
+        (await h.Config.Quick.ApplyAsync([new EntryRequest(ConfigHarness.Ref("test.critical", 2), EntryOperation.Create, null,
+            ConfigHarness.Doc("""{"name":"Critical"}"""))], Alice, null, Ct)).ShouldFailWith("identity.stepup.required");
+
+        (await Publish(new PublishProof("fresh", session))).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Published);
+
+        var harmless = await h.DraftAsync(("test.critical", 3, EntryOperation.Create, """{"name":"Harmless"}""", null));
+        (await h.Publisher.PublishDraftAsync(harmless.Id, Alice, harmless.Version, null, null, Ct)).ShouldBeSuccess();
     }
 
     [Fact]

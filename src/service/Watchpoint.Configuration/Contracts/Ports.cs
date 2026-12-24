@@ -169,4 +169,11 @@ public interface IConfigModuleDocuments : IConfigDocumentSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The problems, without an object.</returns>
     ValueTask<IReadOnlyList<Problem>> ValidateDraftAsync(IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+
+    /// <summary>Whether publishing the entry needs a step-up proof (see <see cref="IConfigurableObjectType.RequiresStepUpAsync"/>).</summary>
+    /// <param name="entry">The entry.</param>
+    /// <param name="draft">The draft.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="true"/> when a proof is needed.</returns>
+    ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult(false);
 }

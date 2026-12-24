@@ -379,6 +379,11 @@ the rights copy (per grant, skip), in `PUT /users/{id}/grants` and in `RightsCon
 CFG publish of `rights.grants`) on the grants **added** by the
 change.
 
+**Choosing an identity that acts for you** (`IRightsDelegation`, T8.01): an automation runs under a Script user, later, when nobody checks
+who chose it. So who chooses it must be able to give it every grant it has, by the rules above (permission, scope, schedule, constraints);
+`config.rights.edit` is not needed, because nothing is granted. Only an administrator may choose an administrator. The first grant that
+fails is named with its reason.
+
 ## 11. Data (`wp_rights`)
 
 | Table | Columns |

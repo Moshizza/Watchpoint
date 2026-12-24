@@ -9,6 +9,20 @@ namespace Watchpoint.Configuration.Contracts;
 /// <param name="Version">The configuration version, when published.</param>
 public sealed record PublishOutcome(DraftStatus Status, long? Version);
 
+/// <summary>A step-up proof given with a publish (spec CFG §7.1, IDN §5).</summary>
+/// <param name="StepUpToken">The proof.</param>
+/// <param name="Session">The session it belongs to.</param>
+public sealed record PublishProof(string StepUpToken, SessionId Session);
+
+/// <summary>Checks step-up proofs for a publish; identity implements it.</summary>
+public interface IPublishStepUp
+{
+    /// <summary>Checks a proof.</summary>
+    /// <param name="proof">The proof.</param>
+    /// <returns>Success, or <c>identity.stepup.invalid</c>.</returns>
+    Result Validate(PublishProof proof);
+}
+
 /// <summary>One change listed in the <c>config.published</c> record (spec CFG §7.1 step 6) for one changed object.</summary>
 /// <param name="Type">The object type.</param>
 /// <param name="Id">The object id.</param>
@@ -50,7 +64,23 @@ public interface IDraftPublisher
     /// <param name="publishAt">When to publish, if later.</param>
     /// <param name="ct">Cancels the wait.</param>
     /// <returns>The outcome, or the reason (<c>config.publish.invalid</c>, <c>config.publish.conflict</c>…).</returns>
-    Task<Result<PublishOutcome>> PublishDraftAsync(DraftId draft, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct);
+    Task<Result<PublishOutcome>> PublishDraftAsync(DraftId draft, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct) =>
+        PublishDraftAsync(draft, actor, expectedVersion, comment, publishAt, null, ct);
+
+    /// <summary>
+    /// The same with a step-up proof of the actor's session, needed when an entry asks for one
+    /// (<see cref="IConfigurableObjectType.RequiresStepUpAsync"/>), also when the publish then waits for approval or for its time.
+    /// </summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="actor">Who publishes.</param>
+    /// <param name="expectedVersion">The draft version the actor read.</param>
+    /// <param name="comment">The version comment.</param>
+    /// <param name="publishAt">When to publish, if later.</param>
+    /// <param name="proof">The proof, if any.</param>
+    /// <param name="ct">Cancels the wait.</param>
+    /// <returns>The outcome, or the reason (<c>identity.stepup.required</c>…).</returns>
+    Task<Result<PublishOutcome>> PublishDraftAsync(DraftId draft, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, PublishProof? proof,
+        CancellationToken ct);
 
     /// <summary>Approves a draft waiting for approval (not by who requested it) and publishes it (or schedules it).</summary>
     /// <param name="draft">The draft.</param>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
@@ -23,14 +24,18 @@ internal sealed class DraftPublisher(
     IPublishStore store,
     TimeProvider time,
     ILogger<DraftPublisher> logger,
-    IConfigScheduler? scheduler = null) : IDraftPublisher, IDisposable
+    IConfigScheduler? scheduler = null,
+    IPublishStepUp? stepUp = null) : IDraftPublisher, IDisposable
 {
     /// <summary>The comments of drafts waiting for approval or a scheduled time (kept until they are published).</summary>
     private readonly ConcurrentDictionary<DraftId, string?> _comments = new();
     private readonly ConcurrentDictionary<DraftId, IDisposable> _schedules = new();
 
+    public Task<Result<PublishOutcome>> PublishDraftAsync(DraftId id, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct) =>
+        PublishDraftAsync(id, actor, expectedVersion, comment, publishAt, null, ct);
+
     public async Task<Result<PublishOutcome>> PublishDraftAsync(DraftId id, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt,
-        CancellationToken ct)
+        PublishProof? proof, CancellationToken ct)
     {
         if (!(await OpenAsync(id, actor, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
@@ -40,6 +45,11 @@ internal sealed class DraftPublisher(
         if (await MayPublishAsync(draft, actor, ct).ConfigureAwait(false) is { } forbidden)
         {
             return forbidden;
+        }
+
+        if (await drafts.RequiresStepUpAsync(draft.Entries, actor, ct).ConfigureAwait(false) && ConfirmStepUp(proof) is { } unconfirmed)
+        {
+            return unconfirmed;
         }
 
         if (approval.RequiresApproval([.. draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
@@ -273,6 +283,17 @@ internal sealed class DraftPublisher(
         }
 
         return draft.Version == expectedVersion ? draft : ConfigurationErrors.VersionConflict(expectedVersion, draft.Version);
+    }
+
+    private Error? ConfirmStepUp(PublishProof? proof)
+    {
+        if (proof is null || stepUp is null)
+        {
+            return IdentityErrors.StepUpRequired();
+        }
+
+        var valid = stepUp.Validate(proof);
+        return valid.IsSuccess ? null : valid.Error;
     }
 
     private async Task<Error?> MayPublishAsync(Draft draft, UserId actor, CancellationToken ct)

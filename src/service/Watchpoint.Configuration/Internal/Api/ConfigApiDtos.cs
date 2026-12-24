@@ -162,7 +162,7 @@ internal sealed record CreateDraftBody(JsonElement Name);
 internal sealed record EntryBody(RefDto? Ref, EntryOperation? Operation, long? BaseVersion, JsonElement? Content);
 
 /// <summary>Body of <c>POST /drafts/{id}/publish</c>.</summary>
-internal sealed record PublishBody(string? Comment, DateTimeOffset? PublishAt);
+internal sealed record PublishBody(string? Comment, DateTimeOffset? PublishAt, string? StepUpToken = null);
 
 /// <summary>Body of <c>POST /drafts/{id}/reject</c> and of a lock break.</summary>
 internal sealed record ReasonBody(string? Reason);

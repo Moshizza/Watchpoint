@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
@@ -37,7 +38,7 @@ internal sealed class PublishHarness : IDisposable
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
         { Node = Node };
         Publisher = new DraftPublisher(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval, Store, Time,
-            _loggers.CreateLogger<DraftPublisher>(), Scheduler);
+            _loggers.CreateLogger<DraftPublisher>(), Scheduler, new FakeStepUp());
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
@@ -354,6 +355,12 @@ internal sealed class FakeAudit : IConfigAudit
         Records.Add((version, entries));
         return ValueTask.CompletedTask;
     }
+}
+
+/// <summary>Accepts the proof "fresh".</summary>
+internal sealed class FakeStepUp : IPublishStepUp
+{
+    public Result Validate(PublishProof proof) => proof.StepUpToken == "fresh" ? Result.Success() : IdentityErrors.StepUpInvalid();
 }
 
 /// <summary>Schedules kept until the test fires them.</summary>
