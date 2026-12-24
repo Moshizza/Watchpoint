@@ -363,6 +363,7 @@ public interface ILiveTopic
     PermissionCode Permission { get; }
     ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct);
     bool Coalescable { get; }            // true: deltas keyed by item id can replace pending ones
+    IReadOnlyList<Type> ItemTypes { get; } // every item type sent; each has a MessagePack form, the hub refuses others
     bool FiltersByRights { get; }        // false (default): the hub ends the subscription when Permission is lost
 }
 public interface ILiveSubscription : IAsyncDisposable
@@ -564,6 +565,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-080 | I | Devices follow a schedule | A grant's schedule begins and ends, no change of data → `rightsChanged` and a snapshot with the devices of that moment |
 | API-U-081 | I | Aggregates end with the last right | The schedule of the only grant ends → `Resync("common.forbidden")` |
 | API-U-082 | I | Aggregates resync when a schedule begins | `rightsChanged` and a new snapshot |
+| API-U-090 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |

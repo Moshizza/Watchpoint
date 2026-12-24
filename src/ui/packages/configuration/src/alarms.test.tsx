@@ -61,7 +61,7 @@ describe('alarm rules list', () => {
     expect(within(table).getByTestId('rule-r1')).toBeTruthy();
   });
 
-  it('UIF-U-125 the list shows the problem of a stored rule on that rule', async () => {
+  it('UIF-U-127 the list shows the problem of a stored rule on that rule', async () => {
     await renderAlarms({ initialEntries: ['/config/alarm-rules'], draft: draftOf() });
     const table = await screen.findByTestId('rules-table');
     const faulty = await within(table).findByTestId('rule-r2');

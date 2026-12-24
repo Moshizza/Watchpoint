@@ -32,7 +32,9 @@ export function PackagesCataloguePage() {
           texts.packageName(a.id).localeCompare(texts.packageName(b.id), culture) ||
           compareVersions(b.version, a.version),
       ),
-    [packages.data, texts, culture],
+    // `connections`: new rows when the counts arrive, so that a sorted grid orders them again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [packages.data, texts, culture, connections],
   );
   const columns = useMemo<DataGridColumn<PackageRecord>[]>(
     () => [
@@ -47,11 +49,12 @@ export function PackagesCataloguePage() {
         accessorFn: (record) => record.version,
         header: t('config.integrations.packages.version'),
         size: 100,
+        sortFn: (a, b) => compareVersions(a.original.version, b.original.version),
       },
       { id: 'vendor', accessorFn: (record) => record.vendor, header: t('config.integrations.packages.vendor') },
       {
         id: 'state',
-        accessorFn: (record) => record.state,
+        accessorFn: (record) => t(`config.integrations.packages.states.${shownState(record, rows)}`),
         header: t('config.integrations.packages.state'),
         cell: ({ row }) => <PackageStateMark state={shownState(row.original, rows)} />,
       },
@@ -102,6 +105,7 @@ export function PackagesCataloguePage() {
       <DataGrid
         data={rows}
         columns={columns}
+        sortRows
         isLoading={packages.isLoading}
         getRowId={(record) => `${record.id}@${record.version}`}
       />

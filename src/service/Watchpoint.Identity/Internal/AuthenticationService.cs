@@ -41,6 +41,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private readonly ClientBindingOptions _binding;
     private readonly AuthenticationOptions _options;
     private readonly ILogger<AuthenticationService>? _logger;
+    private readonly SignInFailureCounter? _signInFailures;
     private readonly DirectorySignIn? _directory;
 
     // Tokens of partial sign-ins (password change, MFA, MFA enrolment) and step-up proofs (spec IDN §6.1 step 7, §10).
@@ -63,8 +64,10 @@ internal sealed class AuthenticationService : IAuthenticationService
         ILogger<AuthenticationService>? logger = null,
         IPermissionSummaryProvider? permissions = null,
         ClientBindingOptions? binding = null,
-        DirectorySignIn? directory = null)
+        DirectorySignIn? directory = null,
+        SignInFailureCounter? signInFailures = null)
     {
+        _signInFailures = signInFailures;
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _userDirectory = userDirectory ?? throw new ArgumentNullException(nameof(userDirectory));
         _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
@@ -880,6 +883,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
     private void LogSignInFailed(string? login, ClientContext client, string code)
     {
+        _signInFailures?.Add();
         if (_logger is not null)
         {
             IdentityLog.SignInFailed(_logger, login ?? string.Empty, client.RemoteIp?.ToString() ?? "", code);
