@@ -78,6 +78,25 @@ describe('alarm details', () => {
     await waitFor(() => expect(within(screen.getByTestId('details-source')).getByText('Alarm')).toBeTruthy());
   });
 
+  it('UIO-U-100 details are marked stale while the live connection is lost', async () => {
+    const { h } = await openDetails();
+    const details = screen.getByTestId('alarm-details');
+    expect(within(details).queryByTestId('stale-note')).toBeNull();
+    act(() => h.liveStatus.set('reconnecting'));
+    expect(within(details).getByTestId('stale-note')).toBeTruthy();
+  });
+
+  it('UIO-U-103 details are read once, not again after every render', async () => {
+    const { h } = await openDetails();
+    const reads = () => h.server.requests.filter((r) => r.url.pathname === '/api/v1/alarms/al-1').length;
+    await screen.findByTestId('details-location');
+    const before = reads();
+    act(() => h.liveStatus.set('reconnecting'));
+    act(() => h.liveStatus.set('connected'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reads()).toBe(before);
+  });
+
   it('UIO-U-046 procedure: instruction and checklist steps saved', async () => {
     const { h } = await openDetails({
       procedure: procedure([

@@ -1,6 +1,9 @@
 import { useT } from '@watchpoint/i18n';
 
-/** Says that what is shown was loaded before the last, failed refetch ({@link keptQuery}); same look as the device flags. */
+/**
+ * Says that what is shown may not be current: the live connection is lost, or it was loaded before the last, failed
+ * refetch ({@link keptQuery}). Same look as the device flags.
+ */
 export function StaleNote() {
   const t = useT('app');
   return (
