@@ -13,6 +13,7 @@ public sealed class MosquittoFixture : IAsyncLifetime
     public const string MosquittoImage = "eclipse-mosquitto:2.0.20@sha256:21421af7b32bf9ce508e9090c8eb13bb81f410ca778dc205506180a6f862d0eb";
 
     private IContainer? _container;
+    private IContainer? _secure;
     private string? _tempDir;
     private X509Certificate2? _caCert;
     private X509Certificate2? _serverCert;
@@ -20,9 +21,20 @@ public sealed class MosquittoFixture : IAsyncLifetime
 
     public int PlainPort => _container?.GetMappedPublicPort(1883) ?? 0;
     public int TlsPort => _container?.GetMappedPublicPort(8883) ?? 0;
+    /// <summary>TLS listener that asks for <see cref="UserName"/> and <see cref="Password"/>.</summary>
+    public int PasswordPort => _secure?.GetMappedPublicPort(8884) ?? 0;
+
+    /// <summary>TLS listener that asks for a client certificate of the test CA.</summary>
+    public int ClientCertificatePort => _secure?.GetMappedPublicPort(8885) ?? 0;
+
+    public const string UserName = "watchpoint";
+    public const string Password = "test-only-broker-password";
+
     public string Host => _container?.Hostname ?? "127.0.0.1";
     public X509Certificate2 CaCertificate => _caCert!;
     public X509Certificate2 ClientCertificate => _clientCert!;
+    public string ClientKeyPem { get; private set; } = "";
+    public string ServerFingerprint => Convert.ToHexString(SHA256.HashData(_serverCert!.RawData));
 
     public async ValueTask InitializeAsync()
     {
@@ -33,6 +45,9 @@ public sealed class MosquittoFixture : IAsyncLifetime
 
         _tempDir = Directory.CreateTempSubdirectory("mosquitto-tls-").FullName;
         GenerateCertificates(_tempDir);
+
+        var passwordPath = Path.Combine(_tempDir, "passwords");
+        File.WriteAllText(passwordPath, PasswordLine(UserName, Password));
 
         var config = $"""
             listener 1883 0.0.0.0
@@ -56,6 +71,7 @@ public sealed class MosquittoFixture : IAsyncLifetime
                 File.SetUnixFileMode(Path.Combine(_tempDir, "server.key"), UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
                 File.SetUnixFileMode(Path.Combine(_tempDir, "server.crt"), UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
                 File.SetUnixFileMode(Path.Combine(_tempDir, "ca.crt"), UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+                File.SetUnixFileMode(passwordPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
                 File.SetUnixFileMode(configPath, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
             }
             catch
@@ -74,6 +90,42 @@ public sealed class MosquittoFixture : IAsyncLifetime
             .Build();
 
         await _container.StartAsync();
+
+        // A broker of its own: allow_anonymous and the password file are settings of the whole broker.
+        var securePath = Path.Combine(_tempDir, "secure.conf");
+        File.WriteAllText(securePath, """
+            allow_anonymous false
+            password_file /mosquitto/config/passwords
+
+            listener 8884 0.0.0.0
+            cafile /mosquitto/config/ca.crt
+            certfile /mosquitto/config/server.crt
+            keyfile /mosquitto/config/server.key
+
+            listener 8885 0.0.0.0
+            cafile /mosquitto/config/ca.crt
+            certfile /mosquitto/config/server.crt
+            keyfile /mosquitto/config/server.key
+            require_certificate true
+            use_identity_as_username true
+            """);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(securePath, UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        }
+
+        _secure = new ContainerBuilder(MosquittoImage)
+            .WithPortBinding(8884, true)
+            .WithPortBinding(8885, true)
+            .WithBindMount(securePath, "/mosquitto/config/mosquitto.conf", AccessMode.ReadOnly)
+            .WithBindMount(passwordPath, "/mosquitto/config/passwords", AccessMode.ReadOnly)
+            .WithBindMount(Path.Combine(_tempDir, "ca.crt"), "/mosquitto/config/ca.crt", AccessMode.ReadOnly)
+            .WithBindMount(Path.Combine(_tempDir, "server.crt"), "/mosquitto/config/server.crt", AccessMode.ReadOnly)
+            .WithBindMount(Path.Combine(_tempDir, "server.key"), "/mosquitto/config/server.key", AccessMode.ReadOnly)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(8884))
+            .Build();
+
+        await _secure.StartAsync();
     }
 
     public async Task RestartAsync(CancellationToken ct = default)
@@ -83,6 +135,14 @@ public sealed class MosquittoFixture : IAsyncLifetime
             await _container.StopAsync(ct);
             await _container.StartAsync(ct);
         }
+    }
+
+    /// <summary>A line of a mosquitto password file, as <c>mosquitto_passwd</c> writes it (PBKDF2-SHA512).</summary>
+    private static string PasswordLine(string user, string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(12);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 101, HashAlgorithmName.SHA512, 64);
+        return $"{user}:$7$101${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}\n";
     }
 
     private void GenerateCertificates(string dir)
@@ -117,6 +177,7 @@ public sealed class MosquittoFixture : IAsyncLifetime
         clientReq.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.2")], false));
         var clientCertRaw = clientReq.Create(_caCert, caNotBefore, certNotAfter, Guid.NewGuid().ToByteArray());
         _clientCert = clientCertRaw.CopyWithPrivateKey(rsaClient);
+        ClientKeyPem = rsaClient.ExportPkcs8PrivateKeyPem();
 
         File.WriteAllText(Path.Combine(dir, "ca.crt"), _caCert.ExportCertificatePem());
         File.WriteAllText(Path.Combine(dir, "server.crt"), _serverCert.ExportCertificatePem());
@@ -125,6 +186,11 @@ public sealed class MosquittoFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        if (_secure is not null)
+        {
+            await _secure.DisposeAsync();
+        }
+
         if (_container is not null)
         {
             await _container.DisposeAsync();

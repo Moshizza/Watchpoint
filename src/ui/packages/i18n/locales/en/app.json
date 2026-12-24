@@ -1060,6 +1060,8 @@
     },
     "timeline": {
       "title": "Timeline",
+      "behind": "The history may be incomplete.",
+      "reload": "Reload",
       "empty": "Nothing yet",
       "by": "by {name}",
       "kinds": {

@@ -40,7 +40,7 @@ public sealed partial class ConnectionApiTests
         using var admin = api.Client(admin: true);
         using var user = api.Client(admin: false);
         var settings = $$"""
-            { "host": "127.0.0.1", "port": {{port}}, "allowPlain": true,
+            { "host": "127.0.0.1", "port": {{port}}, "allowPlain": true, "tls": { "enabled": false },
               "mappings": [ { "id": "r1", "topic": "sensors/{id}/temp", "property": "measurement.value" } ] }
             """;
         var created = await h.Manager.CreateAsync(h.NewConnection(settings: settings), ConnectionHarness.Ctx, Ct);
