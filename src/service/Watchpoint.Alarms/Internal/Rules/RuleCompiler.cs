@@ -59,7 +59,8 @@ internal sealed record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, 
 /// <summary>The outcome of compiling a rule.</summary>
 /// <param name="Compiled">The compiled rule, when there is no problem.</param>
 /// <param name="Problems">The problems.</param>
-internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<RuleProblem> Problems)
+/// <param name="Calendars">The keys of every calendar the rule names, whether they exist or not.</param>
+internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<RuleProblem> Problems, IReadOnlyList<string> Calendars)
 {
     /// <summary>Gets a value indicating whether the rule is valid.</summary>
     public bool Success => Compiled is not null && Problems.Count == 0;
@@ -75,10 +76,17 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     /// <summary>Checks and compiles a rule.</summary>
     /// <param name="rule">The rule.</param>
     /// <param name="otherKeys">The keys of the other rules.</param>
+    /// <param name="calendarExists">Whether a calendar exists; <see langword="null"/> asks for the calendars in force.</param>
+    /// <param name="stored">
+    /// The rule is stored already: a calendar that is missing in a condition is no reason to stop it (<c>inSchedule</c> is false, the rest of the
+    /// condition still counts); it is reported as faulty (SCH §8). A new or changed rule is refused.
+    /// </param>
     /// <returns>The compilation.</returns>
-    public RuleCompilation Compile(AlarmRule rule, IReadOnlySet<string>? otherKeys = null)
+    public RuleCompilation Compile(AlarmRule rule, IReadOnlySet<string>? otherKeys = null, Func<string, bool>? calendarExists = null, bool stored = false)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        calendarExists ??= environment.Calendars.Contains;
+        var calendars = new CalendarNames(calendarExists, stored);
         var problems = new List<RuleProblem>();
         var expressions = new Dictionary<string, CompiledExpression>(StringComparer.Ordinal);
         if (!KeyPattern().IsMatch(rule.Key))
@@ -107,14 +115,14 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
                 problems.Add(Problem(AlarmErrors.RulePriorityRange, $"/priorityByCalendar/{i}/priority", ("min", 1), ("max", 1000)));
             }
 
-            CheckCalendar(rule.PriorityByCalendar[i].Calendar, $"/priorityByCalendar/{i}/calendar", problems);
+            calendars.Check(rule.PriorityByCalendar[i].Calendar, $"/priorityByCalendar/{i}/calendar", problems);
         }
 
         CheckDelay(rule.StartDelay, "/startDelay", problems);
         CheckDelay(rule.EndDelay, "/endDelay", problems);
         if (rule.ActiveCalendar is { } calendar)
         {
-            CheckCalendar(calendar, "/activeCalendar", problems);
+            calendars.Check(calendar, "/activeCalendar", problems);
         }
 
         if (rule.Procedure is { } procedure && !environment.ProcedureExists(procedure))
@@ -167,25 +175,25 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         var plain = Env(types, null);
         if (rule.Condition is { } condition)
         {
-            Expression(condition, "/condition", plain, problems, expressions);
+            Expression(condition, "/condition", plain, problems, expressions, calendars);
         }
 
-        CheckTrigger(rule.Trigger, types, plain, problems, expressions);
-        return new RuleCompilation(problems.Count == 0 ? new CompiledRule(rule, expressions, types) : null, problems);
+        CheckTrigger(rule.Trigger, types, plain, problems, expressions, calendars);
+        return new RuleCompilation(problems.Count == 0 ? new CompiledRule(rule, expressions, types) : null, problems, calendars.Named);
     }
 
     private void CheckTrigger(RuleTrigger trigger, IReadOnlyList<DeviceTypeDefinition> types, ExpressionEnvironment plain, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions)
+        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
     {
         switch (trigger)
         {
             case RuleTrigger.OnEvent e:
                 Kinds(e.Kinds, "/trigger/kinds", types, problems);
-                Payload(e.PayloadCondition, "/trigger/payloadCondition", e.Kinds, types, problems, expressions);
-                End(e.End, "/trigger/end", types, plain, problems, expressions);
+                Payload(e.PayloadCondition, "/trigger/payloadCondition", e.Kinds, types, problems, expressions, calendars);
+                End(e.End, "/trigger/end", types, plain, problems, expressions, calendars);
                 break;
             case RuleTrigger.OnState s:
-                Expression(s.Condition, "/trigger/condition", plain, problems, expressions);
+                Expression(s.Condition, "/trigger/condition", plain, problems, expressions, calendars);
                 break;
             case RuleTrigger.OnHealth h:
                 if (h.Connectivity.Count == 0 && h.AnyFaults.Count == 0)
@@ -201,17 +209,18 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
                 }
 
                 Kinds(c.Kinds, "/trigger/kinds", types, problems);
-                Payload(c.PayloadCondition, "/trigger/payloadCondition", c.Kinds, types, problems, expressions);
-                End(c.End, "/trigger/end", types, plain, problems, expressions);
+                Payload(c.PayloadCondition, "/trigger/payloadCondition", c.Kinds, types, problems, expressions, calendars);
+                End(c.End, "/trigger/end", types, plain, problems, expressions, calendars);
                 break;
             case RuleTrigger.OnSequence q:
-                CheckSequence(q, types, problems, expressions);
-                End(q.End, "/trigger/end", types, plain, problems, expressions);
+                CheckSequence(q, types, problems, expressions, calendars);
+                End(q.End, "/trigger/end", types, plain, problems, expressions, calendars);
                 break;
         }
     }
 
-    private void CheckSequence(RuleTrigger.OnSequence q, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions)
+    private void CheckSequence(RuleTrigger.OnSequence q, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions,
+        CalendarNames calendars)
     {
         if (q.Steps.Count is < 2 or > 5 || q.Within <= TimeSpan.Zero)
         {
@@ -228,12 +237,12 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
             }
 
             Kinds(step.Kinds, $"/trigger/steps/{i}/kinds", types, problems);
-            Payload(step.PayloadCondition, $"/trigger/steps/{i}/payloadCondition", step.Kinds, types, problems, expressions);
+            Payload(step.PayloadCondition, $"/trigger/steps/{i}/payloadCondition", step.Kinds, types, problems, expressions, calendars);
         }
     }
 
     private void End(EndMode end, string path, IReadOnlyList<DeviceTypeDefinition> types, ExpressionEnvironment plain, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions)
+        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
     {
         switch (end)
         {
@@ -241,7 +250,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
                 Kinds(e.Kinds, path + "/kinds", types, problems);
                 break;
             case EndMode.OnCondition c:
-                Expression(c.Condition, path + "/condition", plain, problems, expressions);
+                Expression(c.Condition, path + "/condition", plain, problems, expressions, calendars);
                 break;
         }
     }
@@ -263,7 +272,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     }
 
     private void Payload(string? condition, string path, IReadOnlyList<string> kinds, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions)
+        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
     {
         if (condition is null)
         {
@@ -281,10 +290,11 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
             }
         }
 
-        Expression(condition, path, Env(types, definition), problems, expressions);
+        Expression(condition, path, Env(types, definition), problems, expressions, calendars);
     }
 
-    private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions)
+    private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions,
+        CalendarNames calendars)
     {
         var result = compiler.Compile(source, env, ExpectedType.Bool);
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
@@ -295,6 +305,18 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         if (result.Success)
         {
             expressions[path] = result.Expression!;
+            foreach (var calendar in result.Expression!.ReferencedCalendars.Distinct(StringComparer.Ordinal))
+            {
+                calendars.CheckInExpression(calendar, path, problems);
+            }
+        }
+        else
+        {
+            // Wrong for another reason (a type that changed): it still names its calendars.
+            foreach (Match call in InSchedulePattern().Matches(source))
+            {
+                calendars.Name(call.Groups[1].Value);
+            }
         }
     }
 
@@ -304,21 +326,12 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     /// <returns>The compilation.</returns>
     public CompileResult CompileExpression(string source, IReadOnlyList<DeviceTypeDefinition> types) => compiler.Compile(source, Env(types, null), ExpectedType.Any);
 
-    private ExpressionEnvironment Env(IReadOnlyList<DeviceTypeDefinition> types, EventDefinition? definition) => new()
+    private static ExpressionEnvironment Env(IReadOnlyList<DeviceTypeDefinition> types, EventDefinition? definition) => new()
     {
         DeviceTypes = types,
         Event = definition,
-        KnownCalendars = environment.Calendars,
         Functions = AlarmFunctions.Declared,
     };
-
-    private void CheckCalendar(string calendar, string path, List<RuleProblem> problems)
-    {
-        if (!environment.Calendars.Contains(calendar))
-        {
-            problems.Add(Problem(AlarmErrors.RuleCalendarUnknown, path, ("calendar", calendar)));
-        }
-    }
 
     /// <summary>
     /// Checks an override (spec ALM §4.1): it applies to devices, locations or tags only, and at least one of them; priority, delays and
@@ -371,6 +384,9 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     private static RuleProblem Problem(string code, string path, params (string Key, object? Value)[] args) =>
         new(code, path, args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal));
 
+    [GeneratedRegex("""inSchedule\s*\(\s*["']([^"']+)["']""")]
+    private static partial Regex InSchedulePattern();
+
     [GeneratedRegex(Watchpoint.Kernel.Text.Message.KeyPattern)]
     private static partial Regex TitleKeyPattern();
 
@@ -379,4 +395,41 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
     [GeneratedRegex("^[a-z][a-zA-Z0-9.-]{1,99}$")]
     private static partial Regex KeyPattern();
+
+    /// <summary>The calendars a rule names, checked where they stand.</summary>
+    private sealed class CalendarNames(Func<string, bool> exists, bool stored)
+    {
+        private readonly List<string> _named = [];
+
+        public IReadOnlyList<string> Named => _named;
+
+        public void Name(string calendar)
+        {
+            if (!_named.Contains(calendar, StringComparer.Ordinal))
+            {
+                _named.Add(calendar);
+            }
+        }
+
+        public void Check(string calendar, string path, List<RuleProblem> problems)
+        {
+            Name(calendar);
+            if (!exists(calendar))
+            {
+                problems.Add(Problem(AlarmErrors.RuleCalendarUnknown, path, ("calendar", calendar)));
+            }
+        }
+
+        public void CheckInExpression(string calendar, string path, List<RuleProblem> problems)
+        {
+            if (stored)
+            {
+                Name(calendar);
+            }
+            else
+            {
+                Check(calendar, path, problems);
+            }
+        }
+    }
 }

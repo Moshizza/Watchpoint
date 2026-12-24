@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Scheduling.Contracts;
+using Watchpoint.Scheduling.Internal;
 using Watchpoint.Scheduling.Internal.Configuration;
 using Watchpoint.Scheduling.Internal.Storage;
 using Watchpoint.Storage.Contracts;
@@ -63,6 +66,9 @@ public static class SchedulingServiceCollectionExtensions
 
         services.AddSingleton<CalendarService>();
         services.AddSingleton<ICalendarService>(sp => sp.GetRequiredService<CalendarService>());
+        services.AddSingleton(sp => new CalendarUses(sp.GetRequiredService<CalendarService>(), sp.GetServices<ICalendarReferenceProvider>, sp.GetRequiredService<ILogger<CalendarUses>>()));
+        services.AddSingleton<ICalendarUsage>(sp => sp.GetRequiredService<CalendarUses>());
+        services.AddSingleton<ICalendarFaults>(sp => sp.GetRequiredService<CalendarUses>());
         services.AddSingleton<ITriggerStateStore, InMemoryTriggerStateStore>();
         services.AddSingleton<ILocationGeoProvider, DefaultLocationGeoProvider>();
         services.AddSingleton<ITriggerDispatcher, DefaultTriggerDispatcher>();

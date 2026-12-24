@@ -4,7 +4,7 @@ using System.Reflection.PortableExecutable;
 namespace Watchpoint.ArchitectureTests;
 
 /// <summary>
-/// ARCH-13 (T1.25e): a subscription of a live topic derives from <c>LiveSubscription&lt;T&gt;</c>, which keeps deltas and
+/// ARCH-14 (T1.25e): a subscription of a live topic derives from <c>LiveSubscription&lt;T&gt;</c>, which keeps deltas and
 /// snapshots in order (API §8.4). One that implements <c>ILiveSubscription</c> itself can lose an update without any test
 /// noticing.
 /// </summary>

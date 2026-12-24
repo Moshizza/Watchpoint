@@ -91,6 +91,12 @@ internal static class SchedulingDocuments
         return Element(o);
     }
 
+    /// <summary>The key in a calendar document, whatever else the document holds.</summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The key, or <see langword="null"/>.</returns>
+    public static string? KeyOf(JsonElement? content) =>
+        content is { ValueKind: JsonValueKind.Object } document && document.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String ? key.GetString() : null;
+
     /// <summary>Reads a calendar document.</summary>
     /// <param name="id">The calendar.</param>
     /// <param name="version">The version to give it.</param>

@@ -44,7 +44,7 @@ public sealed class RuleViolationTests : IDisposable
     }
 
     [Fact]
-    public void TST_I_009_ARCH_13_detects_a_violation()
+    public void TST_I_009_ARCH_14_detects_a_violation()
     {
         var offender = Compile("Watchpoint.FixtureLive", """
             namespace Watchpoint.FixtureLive
@@ -81,6 +81,25 @@ public sealed class RuleViolationTests : IDisposable
         var violations = ArchitectureRules.Arch9(FixtureAssemblies(), root);
 
         violations.ShouldHaveSingleItem().ShouldContain("fixture.thing.not_documented");
+    }
+
+    [Fact]
+    public void TST_I_009_ARCH_13_detects_a_violation()
+    {
+        var root = FixtureRepository("## 9. Errors");
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            internal sealed record Shift(string Name, string? ShiftCalendar);
+            """);
+
+        CalendarRule.Violations(FixtureAssemblies(), root).ShouldHaveSingleItem().ShouldContain("ShiftCalendar");
+
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            internal sealed record Shift(string Name, string? ShiftCalendar);
+            internal sealed class ShiftCalendars : Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider;
+            """);
+        CalendarRule.Violations(FixtureAssemblies(), root).ShouldBeEmpty();
     }
 
     [Fact]

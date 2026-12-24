@@ -26,6 +26,9 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2643, Level = LogLevel.Warning, Message = "The default rules could not be installed; the next change of devices or types tries again")]
     public static partial void TemplateInstallFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2644, Level = LogLevel.Error, Message = "The rules could not be compiled again after a change of the calendars; the next change tries again")]
+    public static partial void CalendarRecompileFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 2630, Level = LogLevel.Warning, Message = "Alarm action {Kind} for {AlarmId} failed: {Error}")]
     public static partial void ActionFailed(ILogger logger, string kind, Guid alarmId, string error);
 

@@ -480,10 +480,10 @@
   },
   "scheduling": {
     "calendar": {
-      "in_use": "Calendar {id} is still used ({references}).",
+      "in_use": "Calendar {calendar} is still used by {count, plural, one {# object} other {# objects}} and can be neither deleted nor renamed.",
       "key_taken": "A calendar with the key {key} already exists.",
       "not_found": "Calendar {calendar} was not found.",
-      "references_unknown": "Calendar {calendar} may still be used: {modules} cannot say. What uses it becomes inactive."
+      "quiet_hours": "{count, plural, one {# user has} other {# users have}} quiet hours that follow the calendar {calendar}. Without it they have none and are notified at any time."
     },
     "cron": {
       "invalid": "The schedule {expression} is not valid ({reason})."
@@ -836,6 +836,9 @@
     },
     "preview": {
       "no_sample": "There is no alarm to preview with yet."
+    },
+    "calendar": {
+      "unknown": "The calendar {calendar} does not exist."
     }
   },
   "licensing": {

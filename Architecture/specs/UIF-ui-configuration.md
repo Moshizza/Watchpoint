@@ -153,7 +153,8 @@ every 60 s; if another user holds it, the editor opens read-only with "being edi
 - `ValidationPanel` ("Problems", opened from the draft bar's counts, above the bar): all problems of the active draft grouped by
   object, filter errors/warnings, click → navigates to the object editor and focuses the field
   (by JSON pointer → field id mapping in `SchemaForm`), **Fix** buttons apply `FixSuggestion`
-  JSON patches to the entry.
+  JSON patches to the entry. A problem about an object others use (CFG §5) lists them, kind and name with a link to the
+  editor, and says how many more there are; the refused publish (`409`) and approval show the same list (`ObjectUsers`, T3.02f).
 - Secret fields: write-only; sending `{ "$secret": value }`; displays "•••• (set)" for
   `$secretRef` / set markers.
 
@@ -509,6 +510,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-119 | Audit verification chip and verify now job |
 | UIF-U-120 | Audit CSV export |
 | UIF-U-121 | Workstations page: list and states, new enrolment code shown once, revoke with confirmation, actions hidden without `admin.workstations.manage` |
+| UIF-U-122 | What uses an object that cannot go: kind, name with a link to its editor, and how many more; in the refused publish and in the Problems panel (T3.02f) |
 
 ## 13. Tasks
 
@@ -519,3 +521,4 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | T3.12 | §8 | UIF-U-051…UIF-U-070 |
 | T3.13 | §9 | UIF-U-071…UIF-U-090 |
 | T3.14 | §10–§11 (WorkstationsPage on the T3.16b API) | UIF-U-091…UIF-U-121 |
+| T3.02f | §5.4, §6 (objects in use) | UIF-U-122 |

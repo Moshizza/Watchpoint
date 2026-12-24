@@ -324,7 +324,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
   subscriber (`DeliverAsync`, at most one delta). The base keeps the rules: a task per subscription, snapshots, filter
   changes and deltas in turn, nothing sent twice. A subscription more than 10,000 changes behind, or one that fails to
   deliver a change (event 2015), gets `Resync("sequenceGap")` and a fresh snapshot. While that snapshot
-  cannot be read it is asked again after 1, 2, 4… 60 s, or with the next change. ARCH-13 (TST §6) refuses a subscription
+  cannot be read it is asked again after 1, 2, 4… 60 s, or with the next change. ARCH-14 (TST §6) refuses a subscription
   that implements `ILiveSubscription` itself; `devices` and `aggregates` (resume, recount per batch; STA §6.5) and `events`
   (one sequence per subscription) keep the rules in their own way.
 - **Out-of-order deltas** (T1.25d): a delta at or below the sequence of the last **snapshot** is normal and ignored. A
@@ -571,4 +571,4 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
 | T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-060, API-U-064 |
 | T1.25d | §8.4, §8.5 (`devices`, `aggregates`) | API-U-061…API-U-063 |
-| T1.25e | §8.4, §8.5 (every other topic) | API-U-065…API-U-069, ARCH-13 |
+| T1.25e | §8.4, §8.5 (every other topic) | API-U-065…API-U-069, ARCH-14 |

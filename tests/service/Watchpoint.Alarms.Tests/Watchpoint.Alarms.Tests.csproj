@@ -21,6 +21,7 @@
   <ItemGroup>
     <Compile Include="../Shared/LiveClientModel.cs" Link="Shared/LiveClientModel.cs" />
     <Compile Include="../Shared/LiveDelivery.cs" Link="Shared/LiveDelivery.cs" />
+    <Compile Include="../Shared/FakeCalendarUsage.cs" Link="FakeCalendarUsage.cs" />
   </ItemGroup>
 
 </Project>

@@ -133,8 +133,13 @@ public sealed record RuleOverride(Guid Id, AlarmRuleId Rule, RuleScope AppliesTo
 of device types the scope can match (types listed, or all types present in REG within the scope);
 plain-language diagnostics are returned with paths (`/trigger/condition`). Other checks: priority
 range, delays range, event kinds exist (MOD event paths or registered system kinds), calendars
-exist, procedure exists, actions parameters valid (per kind schema), escalation steps ordered by
+exist, also those of `inSchedule` in a condition (`alarms.rule.calendar_unknown`, arg `calendar`; T3.02f), procedure exists, actions parameters valid (per kind schema), escalation steps ordered by
 `After`, `Count` 2–1000, sequence steps 2–5 with at most one `Absent` step not first.
+
+**Calendars (T3.02f).** The rules report every calendar they name (SCH §7.1), and a calendar is not deleted while a rule that names it is saved; the rule
+is refused when the calendar is being deleted (conflict). A **stored** rule whose `activeCalendar` or `priorityByCalendar` does not exist does not
+run (2640); one that names it only in a condition still runs, with `inSchedule` false. Both are reported as faulty (SCH §8, HLT
+`configuration.calendars`), and the rules are compiled again as soon as the calendar exists.
 
 ### 4.3 Rule index
 
@@ -563,7 +568,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 ## 16. Errors
 
 `alarms.rule.not_found`, `alarms.override.not_found`, `alarms.rule.key_taken`, `alarms.rule.invalid` (with diagnostics),
-`alarms.rule.scope_empty`, `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
+`alarms.rule.scope_empty`, `alarms.rule.calendar_unknown` (arg `calendar`), `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
 `alarms.transfer.target_invalid`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
@@ -595,6 +600,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2635 | Warning | The popup of alarm {AlarmId} could not be sent |
 | 2636 | Warning | The rights of session {SessionId} could not be read for a popup; the last known ones are used |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
+| 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
@@ -766,6 +772,9 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-157 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
 | ALM-U-158 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
 | ALM-U-159 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
+| ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
+| ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
+| ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -801,3 +810,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
+| T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |

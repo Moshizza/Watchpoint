@@ -24,8 +24,8 @@ public static class SchedulingErrors
     /// <summary><c>scheduling.calendar.in_use</c></summary>
     public const string CalendarInUseCode = "scheduling.calendar.in_use";
 
-    /// <summary><c>scheduling.calendar.references_unknown</c> (a warning)</summary>
-    public const string CalendarReferencesUnknownCode = "scheduling.calendar.references_unknown";
+    /// <summary><c>scheduling.calendar.quiet_hours</c> (a warning)</summary>
+    public const string CalendarQuietHoursCode = "scheduling.calendar.quiet_hours";
 
     /// <summary><c>scheduling.ics.invalid</c></summary>
     public const string IcsInvalidCode = "scheduling.ics.invalid";
@@ -60,13 +60,12 @@ public static class SchedulingErrors
     public static Error RangeInvalid(string start, string end) =>
         Error.Create(ErrorKind.Validation, RangeInvalidCode, ("start", start), ("end", end));
 
-    /// <summary>Calendar cannot be deleted because it is in use.</summary>
-    public static Error CalendarInUse(CalendarId id, IReadOnlyList<string> references) =>
-        Error.Create(ErrorKind.PreconditionFailed, CalendarInUseCode, ("id", id.ToString()), ("references", string.Join("; ", references)));
-
-    /// <summary>Whether a calendar that goes is in use cannot be told: these modules use calendars and do not say which.</summary>
-    public static Error CalendarReferencesUnknown(string key, IReadOnlyList<string> modules) =>
-        Error.Create(ErrorKind.PreconditionFailed, CalendarReferencesUnknownCode, ("calendar", key), ("modules", string.Join(", ", modules)));
+    /// <summary>Calendar can be neither deleted nor renamed: objects use it, or a change that starts to use it is being saved.</summary>
+    /// <param name="calendarKey">The calendar key.</param>
+    /// <param name="count">How many objects use it.</param>
+    /// <returns>The error.</returns>
+    public static Error CalendarInUse(string calendarKey, int count) =>
+        Error.Create(ErrorKind.Conflict, CalendarInUseCode, ("calendar", calendarKey), ("count", count));
 
     /// <summary>ICS data is invalid or empty.</summary>
     public static Error IcsInvalid(string reason) =>
