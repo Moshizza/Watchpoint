@@ -2051,7 +2051,8 @@
         "maintenance": "Maintenance",
         "integrations": "Integrations",
         "privacy": "Privacy",
-        "audit": "Audit"
+        "audit": "Audit",
+        "reports": "Reports"
       },
       "columns": {
         "occurredAt": "When",

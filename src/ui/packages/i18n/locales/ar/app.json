@@ -2051,7 +2051,8 @@
         "maintenance": "الصيانة",
         "integrations": "التكاملات",
         "privacy": "الخصوصية",
-        "audit": "التدقيق"
+        "audit": "التدقيق",
+        "reports": "التقارير"
       },
       "columns": {
         "occurredAt": "الوقت",
