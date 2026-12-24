@@ -80,6 +80,85 @@ public sealed class AbandonedInstanceTests
         h.Registry.ReconciledSnapshot().SelectMany(r => r.Report.Devices).ShouldNotContain(d => d.NativeId == "ghost");
     }
 
+    [Fact]
+    public async Task IRT_U_103_A_hosted_instance_is_ended_before_its_successor_starts_and_the_second_time_gets_its_own_process()
+    {
+        await using var h = new ConnectionHarness();
+        var never = new TaskCompletionSource();
+        var ended = new TaskCompletionSource<bool>();
+        h.Host.Modes.Add(HostMode.Isolated);
+        h.Host.Configure = c =>
+        {
+            c.OnStop = (_, _) => new ValueTask(never.Task);
+            c.OnAbandon = _ => ended.Task;
+        };
+        var id = await StartedIsolatedAsync(h);
+        var old = h.Host.Created.Single();
+
+        var restart = h.Manager.RestartAsync(id, Ct);
+        await h.WaitForAsync(id, ConnectionState.Stopping);
+        await h.AdvanceUntilAsync(() => old.AbandonCalls == 1, TimeSpan.FromSeconds(1), "the stop is abandoned");
+        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await h.Manager.Runtime(id)!.RecordedAsync();
+        h.Host.Created.Count.ShouldBe(1, "no successor while the old process has not ended");
+        old.Disposed.ShouldBeFalse("nothing more is asked of an abandoned instance");
+
+        ended.SetResult(true);
+        (await restart).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        h.Host.OwnProcess.ShouldBe([false, false]);
+
+        restart = h.Manager.RestartAsync(id, Ct);
+        await h.AdvanceUntilAsync(() => h.Host.Created.Count == 3, TimeSpan.FromSeconds(1), "abandoned again");
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 3);
+        h.Host.OwnProcess.ShouldBe([false, false, true]);
+        h.Manager.GetStatus(id).Reason!.Key.ShouldBe("irt.connection.isolatedDidNotStop");
+    }
+
+    [Fact]
+    public async Task IRT_U_104_A_hosted_instance_whose_start_never_returns_is_ended_though_it_stops()
+    {
+        await using var h = new ConnectionHarness();
+        var never = new TaskCompletionSource();
+        h.Host.Modes.Add(HostMode.Isolated);
+        h.Host.Configure = c => c.OnStart = (_, _) => new ValueTask(never.Task);
+        var id = await h.CreateIsolatedAsync();
+        await h.Manager.ActivateAsync(Ct);
+        await h.AdvanceUntilAsync(() => h.Manager.GetStatus(id).State == ConnectionState.Faulted, TimeSpan.FromSeconds(1), "the start is hung");
+        var first = h.Host.Created[0];
+
+        await h.AdvanceUntilAsync(() => first.AbandonCalls == 1, TimeSpan.FromSeconds(1), "ended by force");
+        first.StopCalls.ShouldBe(1, "asked to stop first");
+    }
+
+    [Fact]
+    public async Task IRT_U_105_A_connection_whose_old_instance_may_still_run_says_so()
+    {
+        await using var h = new ConnectionHarness();
+        var never = new TaskCompletionSource();
+        h.Host.Modes.Add(HostMode.Isolated);
+        h.Host.Configure = c =>
+        {
+            c.OnStop = (_, _) => new ValueTask(never.Task);
+            c.OnAbandon = _ => Task.FromResult(false);
+        };
+        var id = await StartedIsolatedAsync(h);
+
+        var restart = h.Manager.RestartAsync(id, Ct);
+        await h.AdvanceUntilAsync(() => h.Host.Created.Count == 2, TimeSpan.FromSeconds(1), "the stop is abandoned");
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        h.Manager.GetStatus(id).Reason!.Key.ShouldBe("irt.connection.oldInstanceMayRun");
+    }
+
+    private static async Task<ConnectionId> StartedIsolatedAsync(ConnectionHarness h)
+    {
+        var id = await h.CreateIsolatedAsync();
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        return id;
+    }
+
     private static InventorySnapshot Ghost() => new(
         [new InventoryServerItem("root", null, "acme.server", "1.0.0", "Acme", new Dictionary<string, WpValue>())],
         [new InventoryDeviceItem("ghost", "root", null, "ac.door", "1.0", "Ghost", new Dictionary<string, WpValue>(), [], [])],

@@ -28,6 +28,9 @@ public interface IIsolatedHosts
 public sealed record IsolatedConnectorSpec(Guid ConnectionId, string PackageId, string PackageVersion, string PackageDir, string ConnectorClass,
     JsonElement Settings, IReadOnlyList<string> SecretFields, IReadOnlySet<string> Permissions)
 {
+    /// <summary>Gets a value indicating whether the instance runs in a process of its own whatever its settings say (it did not stop before).</summary>
+    public bool OwnProcess { get; init; }
+
     /// <summary>Gets until when the protocol trace is on, if it is (later changes: <see cref="IHostedInstance.SetProtocolTrace"/>).</summary>
     public DateTimeOffset? ProtocolTraceUntil { get; init; }
 
@@ -105,7 +108,7 @@ public static class IsolationGroups
     public static string KeyOf(IsolatedConnectorSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var key = Of(spec.Settings) switch
+        var key = (spec.OwnProcess ? (IsolationGrouping.PerConnection, null) : Of(spec.Settings)) switch
         {
             (IsolationGrouping.PerConnection, _) => "conn:" + spec.ConnectionId.ToString("D"),
             (IsolationGrouping.Named, { } name) => "grp:" + name,

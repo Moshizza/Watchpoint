@@ -2439,7 +2439,9 @@
         "degraded": "Working with limits",
         "initializeRefused": "The connector refused to start ({code})",
         "faulted": "The connector failed ({operation}: {exception})",
-        "reconnectTimeout": "No connection for too long; still trying"
+        "reconnectTimeout": "No connection for too long; still trying",
+        "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
+        "oldInstanceMayRun": "The earlier instance on the remote host may still be running"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",

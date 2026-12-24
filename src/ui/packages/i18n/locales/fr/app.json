@@ -2439,7 +2439,9 @@
         "degraded": "Fonctionne avec des limites",
         "initializeRefused": "Le connecteur a refusé de démarrer ({code})",
         "faulted": "Le connecteur a échoué ({operation} : {exception})",
-        "reconnectTimeout": "Pas de connexion depuis trop longtemps ; nouvelles tentatives en cours"
+        "reconnectTimeout": "Pas de connexion depuis trop longtemps ; nouvelles tentatives en cours",
+        "isolatedDidNotStop": "Le connecteur ne s'est pas arrêté auparavant ; il s'exécute désormais dans son propre processus",
+        "oldInstanceMayRun": "L'ancienne instance sur l'hôte distant est peut-être encore en cours d'exécution"
       },
       "failures": {
         "unreachable": "Le système ne répond pas à cette adresse.",

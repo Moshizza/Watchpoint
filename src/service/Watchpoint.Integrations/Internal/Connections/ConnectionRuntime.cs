@@ -55,6 +55,9 @@ internal sealed class ConnectionRuntimeServices
 /// </summary>
 internal sealed class ConnectionRuntime : IAsyncDisposable
 {
+    /// <summary>Within this time a second abandonment gives an isolated connection a process of its own.</summary>
+    internal static readonly TimeSpan OwnProcessWindow = TimeSpan.FromHours(1);
+
     private static readonly TimeSpan _sinkDrain = TimeSpan.FromSeconds(5);
 
     private readonly ConnectionRuntimeServices _services;
@@ -77,6 +80,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private Instance? _instance;
     private Instance? _tearingDown;
     private Task _teardown = Task.CompletedTask;
+    private DateTimeOffset? _lastAbandonment;
+    private string? _abandonedSettings;
+    private KernelMessage? _note;
+    private bool _ownProcess;
     private int _generation;
     private bool _activated;
     private bool _blocked;
@@ -650,6 +657,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private void BeginStart()
     {
         var instance = new Instance(++_generation, _connection);
+        ForgetAbandonmentsOfOtherSettings(_connection);
+        instance.OwnProcess = _ownProcess;
         _instance = instance;
         Current = instance;
         _stopReason = null;
@@ -703,7 +712,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
-        var message = reason?.ToMessage(_connection.PackageId.Value);
+        // Without a reason of its own, a connection that was abandoned before says so.
+        var message = reason?.ToMessage(_connection.PackageId.Value) ?? _note;
         var services = instance.Services!;
         switch (status)
         {
@@ -1053,7 +1063,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         try
         {
             if (!_services.Packages.GetSettingsSchema(connection.PackageId, connection.PackageVersion, connection.ServerType).TryGetValue(out var schema, out var error)
-                || !(await ConnectorCall.RunAsync(() => Task.FromResult(_services.Host.Create(connection)), _options.InitializeTimeout, _time).ConfigureAwait(false))
+                || !(await ConnectorCall.RunAsync(() => Task.FromResult(_services.Host.Create(connection, instance.OwnProcess)), _options.InitializeTimeout, _time).ConfigureAwait(false))
                     .TryGetValue(out var hosted, out error))
             {
                 Post("launch", () => OnLaunchRefused(instance, error!));
@@ -1092,8 +1102,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 instance.InitializeCalled = true;
             }
 
-            var initialized = await ConnectorCall.RunAsync(() => hosted.Connector.InitializeAsync(instance.Services.Context, ct).AsTask(), _options.InitializeTimeout, _time)
-                .ConfigureAwait(false);
+            var initialized = await ConnectorCall.RunAsync(() =>
+            {
+                var call = hosted.Connector.InitializeAsync(instance.Services.Context, ct).AsTask();
+                instance.Call = call;
+                return call;
+            }, _options.InitializeTimeout, _time).ConfigureAwait(false);
             if (!initialized.IsSuccess)
             {
                 Post("launch", () => OnLaunchRefused(instance, initialized.Error));
@@ -1104,7 +1118,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             {
                 await ConnectorCall.RunAsync(async () =>
                 {
-                    await hosted.Connector.StartAsync(ct).ConfigureAwait(false);
+                    var call = hosted.Connector.StartAsync(ct).AsTask();
+                    instance.Call = call;
+                    await call.ConfigureAwait(false);
                     return true;
                 }, _options.StartTimeout, _time).ConfigureAwait(false);
             }
@@ -1165,9 +1181,19 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 IntegrationLog.ConnectorAbandoned(_logger, instance.Connection.Id.Value);
             }
 
+            services?.End.End();
+
+            // Out of process the instance is ended for certain: also one whose StartAsync or InitializeAsync never returned, though
+            // it then answered Stop and Dispose. The successor starts only after this (OnTornDown).
+            if (hosted?.Connector is IHostedInstance isolated && instance.Connection.HostMode != HostMode.InProcess
+                && (abandoned || !await HasReturnedAsync(instance.Call).ConfigureAwait(false)))
+            {
+                var gone = await isolated.AbandonAsync().ConfigureAwait(false);
+                Post("abandoned", () => OnAbandoned(instance.Connection, gone));
+            }
+
             if (services is not null)
             {
-                services.End.End();
                 await services.ReleaseAsync(_sinkDrain).ConfigureAwait(false);
             }
 
@@ -1185,6 +1211,58 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     }
 
     /// <summary>Runs a stop or dispose call within the stop timeout; <see langword="false"/> when it did not complete in time.</summary>
+    private async Task<bool> HasReturnedAsync(Task call)
+    {
+        if (!call.IsCompleted)
+        {
+            try
+            {
+                await call.WaitAsync(_options.StopTimeout, _time).ConfigureAwait(false);
+            }
+            catch (TimeoutException) when (!call.IsCompleted)
+            {
+                return false;
+            }
+#pragma warning disable CA1031 // How it ended was the launch's to handle; only that it ended matters here.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// An instance in a host did not end by itself (IRT §7.3). Twice within <see cref="OwnProcessWindow"/> and an isolated
+    /// connection gets a process of its own, so that it takes no other connection down again; a host that may still run it is
+    /// shown with the connection. Both until the settings change or the node restarts.
+    /// </summary>
+    private void OnAbandoned(Connection connection, bool gone)
+    {
+        var now = _time.GetUtcNow();
+        _abandonedSettings = connection.Settings.GetRawText();
+        if (!gone)
+        {
+            _note = KernelMessage.Of("irt.connection.oldInstanceMayRun");
+        }
+        else if (connection.HostMode == HostMode.Isolated && _lastAbandonment is { } last && now - last <= OwnProcessWindow)
+        {
+            _ownProcess = true;
+            _note = KernelMessage.Of("irt.connection.isolatedDidNotStop");
+        }
+
+        _lastAbandonment = now;
+    }
+
+    private void ForgetAbandonmentsOfOtherSettings(Connection connection)
+    {
+        if (_abandonedSettings is { } settings && !string.Equals(settings, connection.Settings.GetRawText(), StringComparison.Ordinal))
+        {
+            (_abandonedSettings, _lastAbandonment, _ownProcess, _note) = (null, null, false, null);
+        }
+    }
+
     private async Task<bool> BoundedAsync(Func<CancellationToken, Task> call, string operation)
     {
         using var timeout = new CancellationTokenSource(_options.StopTimeout, _time);
@@ -1480,6 +1558,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         public bool InitializeCalled { get; set; }
 
         public bool Abandoned { get; set; }
+
+        /// <summary>Gets or sets the InitializeAsync or StartAsync of the connector made last.</summary>
+        public Task Call { get; set; } = Task.CompletedTask;
+
+        public bool OwnProcess { get; set; }
 
         public bool SilenceWarned { get; set; }
 

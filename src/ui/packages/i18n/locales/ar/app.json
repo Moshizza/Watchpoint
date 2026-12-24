@@ -2439,7 +2439,9 @@
         "degraded": "يعمل بقيود",
         "initializeRefused": "رفض الموصل البدء ({code})",
         "faulted": "فشل الموصل ({operation}: {exception})",
-        "reconnectTimeout": "لا اتصال منذ مدة طويلة؛ المحاولات مستمرة"
+        "reconnectTimeout": "لا اتصال منذ مدة طويلة؛ المحاولات مستمرة",
+        "isolatedDidNotStop": "لم يتوقف الموصل سابقًا؛ وهو يعمل الآن في عملية خاصة به",
+        "oldInstanceMayRun": "قد تكون النسخة السابقة على المضيف البعيد لا تزال تعمل"
       },
       "failures": {
         "unreachable": "النظام لا يجيب على هذا العنوان.",
