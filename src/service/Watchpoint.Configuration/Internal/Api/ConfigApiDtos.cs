@@ -21,8 +21,9 @@ internal sealed record FixDto(string Code, IReadOnlyDictionary<string, object?> 
 /// <summary>A validation problem (data: code, arguments, object, JSON pointer, fixes).</summary>
 internal sealed record ProblemDto(string Severity, string Code, IReadOnlyDictionary<string, object?> Args, RefDto? Object, string? Path, IReadOnlyList<FixDto> Fixes)
 {
+    /// <remarks>Names only the objects <see cref="VisibleProblems"/> let through for the reader: a caller that forgot it shows none.</remarks>
     public static ProblemDto Of(Problem problem) =>
-        new(problem.Severity == ProblemSeverity.Error ? "error" : "warning", problem.Code, problem.Args, problem.Object is { } o ? RefDto.Of(o) : null, problem.Path,
+        new(problem.Severity == ProblemSeverity.Error ? "error" : "warning", problem.Code, VisibleProblems.Shown(problem.Args), problem.Object is { } o ? RefDto.Of(o) : null, problem.Path,
             [.. problem.Fixes.Select(FixDto.Of)]);
 }
 

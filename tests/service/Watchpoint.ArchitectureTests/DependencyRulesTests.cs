@@ -48,4 +48,7 @@ public sealed class DependencyRulesTests
 
     [Fact]
     public void TST_I_008_ARCH_12_Sqlite_test_contexts_do_not_track_like_production() => TrackingRule.Violations(RepositoryPaths.Root).ShouldBeEmpty();
+
+    [Fact]
+    public void TST_I_008_ARCH_13_Modules_that_store_calendars_report_their_uses() => CalendarRule.Violations(Solution, RepositoryPaths.Root).ShouldBeEmpty();
 }

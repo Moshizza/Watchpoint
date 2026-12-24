@@ -1309,6 +1309,16 @@
       "severity": {
         "error": "خطأ",
         "warning": "تحذير"
+      },
+      "usedBy": "مستخدم من قبل",
+      "usedByMore": "{count, plural, zero {و# آخر لا يظهر لك} one {وعنصر آخر لا يظهر لك} two {وعنصران آخران لا يظهران لك} few {و# عناصر أخرى لا تظهر لك} many {و# عنصرًا آخر لا يظهر لك} other {و# عنصر آخر لا يظهر لك}}",
+      "kinds": {
+        "alarms": {
+          "rule": "قاعدة إنذار"
+        },
+        "rights": {
+          "grants": "صلاحيات"
+        }
       }
     },
     "validation": {
@@ -2732,7 +2742,8 @@
       "files": "الملفات",
       "security": "الأمان",
       "licence": "الترخيص",
-      "backups": "النسخ الاحتياطية"
+      "backups": "النسخ الاحتياطية",
+      "configuration": "الإعدادات"
     },
     "items": {
       "auditChain": "سلسلة التدقيق",
@@ -2769,7 +2780,8 @@
       "pipelineLatency": "زمن استجابة خط المعالجة في {node}",
       "pipelineSideEffects": "قوائم التأثيرات الجانبية في {node}",
       "runtime": "بيئة التشغيل في {node}",
-      "scriptHost": "مضيف البرامج النصية"
+      "scriptHost": "مضيف البرامج النصية",
+      "calendars": "التقاويم المستخدمة"
     },
     "messages": {
       "auditChainBroken": "سلسلة التدقيق منقطعة: ربما عُدّلت بعض السجلات.",
@@ -2791,7 +2803,8 @@
       "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
       "licenceRestricted": "الترخيص يقيّد المنتج.",
-      "scriptHostDown": "مضيف البرامج النصية متوقف."
+      "scriptHostDown": "مضيف البرامج النصية متوقف.",
+      "calendarMissing": "لا تزال تقاويم غير موجودة مستخدمة: {calendars}. غير سارٍ لهذا السبب: قواعد الإنذار: {rules}، المستخدمون ذوو الصلاحيات المجدولة: {grants}. أعد إنشاء هذه التقاويم أو اختر غيرها."
     },
     "recommendations": {
       "pipeline": {

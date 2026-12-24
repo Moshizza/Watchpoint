@@ -70,6 +70,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, failed sign-ins rate | cert 30/7 days; chain failure → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
+| Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
 
 History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
 refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since
@@ -256,10 +257,11 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-041 | The report survives the JSON of the snapshot channel; the site-wide collectors |
 | HLT-I-001 | On a real cluster (lease, core NATS, `WP_SYS` R3) the events are in the log once, across the isolation and the return of the reporting node |
 | HLT-I-002 | A snapshot does not wait for a lost NATS connection |
+| HLT-U-045 | Objects whose calendar does not exist (T3.02f) |
 | HLT-U-042 | History jobs: thresholds on consecutive failures and missed runs |
 | HLT-U-043 | History jobs: the item shows its worst job, against that job's own schedule |
 | HLT-U-044 | History jobs: node passes are node items; unreadable or missing statistics are Unknown |
-| HLT-U-045 | History jobs: a job not due yet, and one catching up after an outage, are fine |
+| HLT-U-046 | History jobs: a job not due yet, and one catching up after an outage, are fine |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
@@ -269,4 +271,5 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | T9.05 | all | HLT-U-001…HLT-U-031 |
 | T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
 | T9.05e | §5, §6 site-wide events once per site | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 |
-| T9.05d | §5 | HLT-U-042…HLT-U-045, HIS-U-057, HIS-I-025, HIS-I-026 |
+| T3.02f | §5 (Configuration) | HLT-U-045 |
+| T9.05d | §5 | HLT-U-042…HLT-U-044, HLT-U-046, HIS-U-057, HIS-I-025, HIS-I-026 |

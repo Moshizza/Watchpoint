@@ -242,8 +242,10 @@ public sealed class DraftTests
         var inUse = draft.Problems.Single(p => p.Code == "config.reference.in_use");
         inUse.Object.ShouldBe(Ref(Location, 10));
         inUse.Args["count"].ShouldBe(12);
-        ((IReadOnlyList<string>)inUse.Args["referrers"]!).Count.ShouldBe(DraftValidator.MaxListedReferrers);
-        ((IReadOnlyList<string>)inUse.Args["referrers"]!)[0].ShouldBe(Ref(Device, 100).ToString());
+        var referrers = ((IEnumerable<object?>)inUse.Args["references"]!).Cast<IReadOnlyDictionary<string, object?>>().ToList();
+        referrers.Count.ShouldBe(12);
+        (referrers[0]["kind"], referrers[0]["id"]).ShouldBe((Device, Id(100).ToString("D")));
+        referrers[0]["permission"].ShouldBe(h.Types.Find(Device)!.PermissionFor(ConfigAccess.View).Value, "the API shows a reader only what they may see");
 
         // A referrer the draft deletes or changes no longer counts: the draft decides what it refers to.
         for (var i = 0; i < 12; i++)

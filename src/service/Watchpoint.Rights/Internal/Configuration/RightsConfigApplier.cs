@@ -18,7 +18,7 @@ namespace Watchpoint.Rights.Internal.Configuration;
 /// Direct writes of the entries' kind wait from the prepare to the complete or abort. Evaluator and group service see the changes after the commit.
 /// </summary>
 internal sealed class RightsConfigApplier(GrantStore store, UserGroupService groups, IRightsPersistence persistence, EscalationGuard guard, TimeProvider time,
-    Func<IVersionService?> versions) : IConfigApplier
+    Func<IVersionService?> versions, GrantCalendars? calendars = null) : IConfigApplier
 {
     private readonly ConcurrentDictionary<ChangeSetId, Prepared> _prepared = new();
 
@@ -85,6 +85,16 @@ internal sealed class RightsConfigApplier(GrantStore store, UserGroupService gro
                 }
 
                 applied.Add(done);
+            }
+
+            if (calendars is not null)
+            {
+                if (!calendars.Use(prepared.Grants.SelectMany(g => g.Grants), context.Entries, ErrorKind.Conflict).TryGetValue(out var use, out var gone))
+                {
+                    return gone;
+                }
+
+                prepared.Leases.Add(use);
             }
 
             await persistence.SaveGroupsAsync(prepared.Groups, prepared.DeletedGroups, connection, transaction, ct).ConfigureAwait(false);

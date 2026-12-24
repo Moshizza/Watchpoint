@@ -63,6 +63,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(sp.GetService<ISecurityHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new LicenceCollector(sp.GetService<ILicenceHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(sp.GetService<ICalendarHealthSource>()));
 
         services.TryAddSingleton<HealthThresholdsStore>();
         services.TryAddSingleton(sp => new ThresholdEvaluator(() => sp.GetRequiredService<HealthThresholdsStore>().Current));

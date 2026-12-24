@@ -7,7 +7,7 @@ using static Watchpoint.Health.Tests.Readings;
 
 namespace Watchpoint.Health.Tests;
 
-/// <summary>HLT-U-042…045: the history jobs item (spec HLT §5).</summary>
+/// <summary>HLT-U-042…044 and 046: the history jobs item (spec HLT §5).</summary>
 public sealed class HistoryJobsTests
 {
     private static readonly TimeSpan _day = TimeSpan.FromDays(1);
@@ -55,7 +55,7 @@ public sealed class HistoryJobsTests
     }
 
     [Fact]
-    public async Task HLT_U_045_a_job_not_due_yet_and_a_job_catching_up_after_an_outage_are_fine()
+    public async Task HLT_U_046_a_job_not_due_yet_and_a_job_catching_up_after_an_outage_are_fine()
     {
         // A new installation: never ran, not due.
         _source.Sample = new(true, [new(HistoryJobGroup.Retention, "events", true, _day, null, 0, null, null)]);
