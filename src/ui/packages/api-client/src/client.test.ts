@@ -30,6 +30,19 @@ describe('generated client', () => {
 });
 
 describe('api client', () => {
+  it.each(['https://wp.test', 'https://wp.test/', 'https://wp.test///', 'https://wp.test/node'])(
+    'UIC-U-068 the slashes at the end of the base URL %s are left out',
+    async (url) => {
+      const transport = scriptedTransport(json({ items: [] }));
+      const api = createApiClient({ baseUrl: url, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+      await api.GET('/api/v1/locations', {});
+
+      const base = url.endsWith('/node') ? url : 'https://wp.test';
+      expect(transport.requests[0]?.url).toBe(`${base}/api/v1/locations`);
+    },
+  );
+
   it('UIC-U-005 Authorization and Accept-Language headers are added', async () => {
     const transport = scriptedTransport(json({ items: [] }));
     const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'fr', fetch: transport.fetch });
