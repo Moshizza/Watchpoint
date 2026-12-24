@@ -284,6 +284,10 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Fails for a known hole of severity high in a package that ships (README §10.2); tools only warn.
+      - name: Package advisories
+        run: python3 tools/ci/audit.py
+
       - name: Lint
         run: pnpm run lint
 

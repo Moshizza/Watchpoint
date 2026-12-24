@@ -138,6 +138,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-nashira` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-zaurak` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
+| `claude-hamal` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-caph` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -190,6 +191,7 @@ spec that must exist and pass.
 | T0.29 | (fix) A node whose address is in use ends with an unhandled exception (exit code 134): one clear line, a defined exit code, and what had started is stopped in order | HST §6.1, §11 | — | HST-I-013 | — | claude-ezza5/T0.29-address-in-use | in review |
 | T0.26 | (fix) `DSK-U-029` never ran in CI: its scenario file matched no Playwright project; it runs, and CI fails for a scenario file that no project picks up | DSK §9, tests/e2e-scenarios §1 | T0.23 | DSK-U-029 | [#367](https://github.com/Moshizza/Watchpoint/issues/367) | claude-ezza1/T0.26-e2e-files-without-project | done |
 | T0.27 | CI: a draft pull request runs the quick jobs only; the full run starts when it is ready for review, and `ci-ok` is never green without it | README §10 | T0.23 | tools/ci/test_ci.py | [#431](https://github.com/Moshizza/Watchpoint/issues/431) | claude-ezza1/T0.27-quick-ci-for-drafts | done |
+| T0.31 | (fix) npm packages with known security holes: update or force the fixed versions, and CI notices new ones | README §10.2 | T0.23 | tools/ci/test_ci.py (`Audit`) | — | claude-hamal/T0.31-package-advisories | done |
 
 
 ### M1 — First device on screen
