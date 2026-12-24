@@ -215,6 +215,7 @@ requested resume point is older than the log retention).
 | 2501 | Information | System event catalogue: {Count} definitions |
 | 2510 | Debug | Derived {Kind} for {EntityId} |
 | 2520 | Information | Export {JobId} completed: {Rows} rows |
+| 2534 | Information | Privacy request {Action} finished: {Outcome}, {Rows} rows (HIS §12) |
 | 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
 | 2531 | Warning | Live system event feed stopped; restarting |
 | 2532 | Warning | Live events snapshot failed; sending an empty snapshot |
@@ -287,7 +288,7 @@ Where the implementation refines this spec (`docs-mismatch`):
   `admin.systemEvents.view`, masking `operate.personalData.view`. Hub subscriptions are **not resumable** (each gets its own sequence; device
   records and WP_SYS records have separate sequences): a reconnect gets a fresh snapshot, which the client merges by event id.
 - Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
-  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes. The *Title* column is the title
+  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour; then the file is deleted. CSV is UTF-8 with BOM and neutralises formula prefixes. The *Title* column is the title
   in the exporting user's language (English when it lacks a text): device events from the type translations, system events from
   the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value.
   *Title key* holds the translation key.

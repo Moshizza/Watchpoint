@@ -20,7 +20,7 @@ internal sealed class PrivacyPurger(
     TimeProvider time,
     IAuditSink audit,
     HistoryPassLog passes,
-    ILogger<PrivacyPurger> logger) : IHistoryPrivacy
+    ILogger<PrivacyPurger> logger)
 {
     /// <summary>Purges every <see cref="HistorySettings.PrivacyInterval"/> until <paramref name="ct"/> is cancelled.</summary>
     public async Task RunAsync(CancellationToken ct)
@@ -78,6 +78,7 @@ internal sealed class PrivacyPurger(
         }
     }
 
+    /// <summary>A dry run of the purge.</summary>
     public async Task<HistoryPurgePreview> PreviewPurgeAsync(CancellationToken ct)
     {
         var before = Midnight(await BeforeAsync(ct).ConfigureAwait(false));
@@ -127,6 +128,7 @@ internal sealed class PrivacyPurger(
             // Asked again: rows can have come for a day of a month that is otherwise done.
             var left = await session.PlanAsync(purged.Before, ct).ConfigureAwait(false);
             await keys.DestroyAsync(purged.Before, left.Days.Select(d => Month(d.Day)).ToHashSet(), ct).ConfigureAwait(false);
+            await session.ForgetDroppedDaysAsync(ct).ConfigureAwait(false);
             passes.Behind(HistoryJobKind.Privacy, TimeSpan.Zero);
         }
     }

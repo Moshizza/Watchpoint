@@ -450,7 +450,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Alice and Carol (operators), Bob (administrator); any other user is unknown.</summary>
-    private sealed class TestUsers : IUserDirectory, IUserNames
+    internal sealed class TestUsers : IUserDirectory, IUserNames
     {
         private readonly Dictionary<UserId, User> _users = [];
 

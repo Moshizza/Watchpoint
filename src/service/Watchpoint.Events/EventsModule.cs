@@ -50,9 +50,12 @@ public static class EventsModule
         services.AddSingleton<IPartitionSubscriber, LiveEventSubscriber>();
         services.AddHostedService<SystemStreamFeeder>();
         services.AddSingleton<EventExporter>();
+        services.AddSingleton(sp => new ExportFiles(exportDirectory, sp.GetRequiredService<TimeProvider>()));
+        services.AddHostedService(sp => sp.GetRequiredService<ExportFiles>());
         services.AddSingleton(sp => new EventExportService(
             sp.GetRequiredService<EventExporter>(), sp.GetRequiredService<IJobRegistry>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), exportDirectory));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), sp.GetRequiredService<ExportFiles>()));
+        services.AddSingleton<Internal.Privacy.SubjectRequests>();
         return services;
     }
 }

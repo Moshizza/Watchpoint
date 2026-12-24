@@ -158,7 +158,9 @@
       "privacy": {
         "personalDataViewed": "Personal data viewed",
         "personalDataPurged": "Personal data of the history purged",
+        "subjectSearched": "Subject data searched",
         "subjectExported": "Subject data exported",
+        "subjectEraseRequested": "Erasure of subject data requested",
         "subjectErased": "Subject data erased",
         "eventsExported": "Events exported"
       },
