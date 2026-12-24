@@ -361,19 +361,25 @@ public sealed class LiveConnectionTests
         await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
         var reads = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Client.Reads = reads.Task;
-        if (heldUpByDelta)
+        try
         {
-            topic.Subscriptions[0].Push(10, "k", 1);
+            if (heldUpByDelta)
+            {
+                topic.Subscriptions[0].Push(10, "k", 1);
+                await Real.PauseAsync();
+            }
+
+            h.Connection.Close("sessionRevoked");
             await Real.PauseAsync();
+            h.Time.Advance(LiveConnection.ClosingGrace);
+
+            await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "the cut does not wait for the client", ct: Ct);
+            h.Client.Of<ClosingMessage>().ShouldBeEmpty();
         }
-
-        h.Connection.Close("sessionRevoked");
-        await Real.PauseAsync();
-        h.Time.Advance(LiveConnection.ClosingGrace);
-
-        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "the cut does not wait for the client", ct: Ct);
-        h.Client.Of<ClosingMessage>().ShouldBeEmpty();
-        reads.SetCanceled(Ct); // what the abort does to a pending send
+        finally
+        {
+            reads.SetCanceled(Ct); // what the abort does to a pending send
+        }
     }
 
     [Fact]
