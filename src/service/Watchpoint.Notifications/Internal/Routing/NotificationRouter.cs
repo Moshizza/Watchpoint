@@ -245,9 +245,10 @@ internal sealed partial class NotificationRouter(
             }
         }
 
-        // 6. Enqueue (one transaction), wake the workers. Quiet hours are the recipient's own choice: they do not count as reaching nobody.
+        // 6. Enqueue (one transaction), wake the workers. Quiet hours are the recipient's own choice: they do not count as
+        // reaching nobody, unless a roster was asked, which has none.
         if (request.Kind.IsAlarm && !rows.Exists(r => r.Status == (short)MessageStatus.Queued)
-            && (rows.Count == 0 || rows.Exists(r => r.Status == (short)MessageStatus.Failed)))
+            && (rows.Count == 0 || rows.Exists(r => r.Status == (short)MessageStatus.Failed) || call is not null || request.Recipients.Any(r => r is RecipientRef.Roster)))
         {
             record.Unreached = resolved.Count == 0 ? UnreachedReport.NoRecipient : rows.Count == 0 ? UnreachedReport.NoAddress : UnreachedReport.NoChannel;
         }

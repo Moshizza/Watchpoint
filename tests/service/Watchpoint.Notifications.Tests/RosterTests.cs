@@ -187,6 +187,13 @@ public sealed class RosterTests : IDisposable
         var both = JsonOf($$"""{"recipients":[{"user":"{{ada.Value}}"},{"roster":"{{roster.Value}}"},{"roster":"{{roster.Value}}"}]}""");
         await Hook().NotifyAsync(new AlarmNotification(Guid.NewGuid(), alarm, "action", [], AlarmActionOn.Raised, now) { Parameters = both }, Ct);
         (await ToldAsync()).ShouldBe(["Ada"]);
+
+        // One who sleeps and a roster that reaches nobody: said, the quiet hours do not hide it.
+        _h.Rights.Scopes[eve] = [];
+        var nobody = await RosterAsync([], eve);
+        var quiet = JsonOf($$"""{"recipients":[{"user":"{{ada.Value}}"},{"roster":"{{nobody.Value}}"}]}""");
+        await Hook().NotifyAsync(new AlarmNotification(Guid.NewGuid(), Alarm(priority: 400), "action", [], AlarmActionOn.Raised, now) { Parameters = quiet }, Ct);
+        (await _h.RequestsAsync()).Count(r => r.Unreached is not null).ShouldBe(1);
     }
 
     [Fact]
