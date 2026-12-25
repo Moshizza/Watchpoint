@@ -345,9 +345,11 @@ Implementation rules (T1.16):
   - *In process*: it cannot be ended. A new instance starts beside it, and it records nothing (above).
   - *Isolated host*: its process is killed, and the successor starts only once that process has ended (IHO §6.2). The wait
     has no limit; after 30 s it is logged (1818) and the connection's reason says so (`irt.connection.oldInstanceStillEnding`).
-  - *Remote host*: the host is asked to dispose it, which the node cannot verify: the old instance may still run beside
-    the new one, and the connection's reason says so (`irt.connection.oldInstanceMayRun`, log 1974) until its settings
-    change or the node restarts (issue #558).
+  - *Remote host*: the host is asked to end it, restarting itself if it has to and can (IHO §9, "Ending an abandoned
+    instance"). The successor starts once the instance is gone. Where that is not known (an older host, a host that
+    cannot restart, no answer in 60 s), it starts and the connection's reason says that the old instance may still run
+    (`irt.connection.oldInstanceMayRun`, log 1974) until the host says it is gone, the settings change or the node
+    restarts. A host that still runs one says so again when the connection next starts there, also after a node restart.
 - The instance accepts calls (commands, reconciliation) before `Connected` or `Degraded` is visible, and stops
   accepting them before another state is: whoever reads the status can act on it (T4.05k).
 - `Starting` + connector reports `Connecting` stays `Starting`; `Starting` + `Disconnected` → `Reconnecting` (the
@@ -383,7 +385,7 @@ connector never delays the others:
 |---|---|---|
 | Hung command | A command call exceeded its deadline + 30 s (the caller already got `Timeout` at the deadline; the call stays tracked until it really ends) | Log 1860; restart connection |
 | Hung start | `StartAsync` not returned after 5 s (detected by the start's own timer, §7.2) | Log 1861; Faulted, restart with back-off |
-| Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: may still run, and says so |
+| Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: the host is asked to end it (IHO §9); where that fails, says that it may still run |
 | Silent connector | Connected, no health report and no observation for `Connections:SilenceTimeout` (default 30 min; the per connector type override is the manifest's `connectors[].limits.silenceTimeout`, an ISO 8601 duration > 0, which replaces the node setting for connections of that type) | Log 1862 (warning) once per silence |
 | Describe interval | Connected or Degraded and `DescribeInterval` elapsed since the last describe | Describe and reconcile |
 | Timeline retention | Once a day | `connection_events` older than 30 days deleted |

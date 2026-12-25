@@ -1,6 +1,6 @@
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Watchpoint.Integrations.HostProtocol;
-using Watchpoint.Integrations.Hosting.Contracts;
 
 namespace Watchpoint.Integrations.Hosting.Internal.Remote;
 

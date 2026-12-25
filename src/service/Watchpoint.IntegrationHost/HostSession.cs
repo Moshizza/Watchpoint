@@ -18,7 +18,7 @@ namespace Watchpoint.IntegrationHost;
 internal sealed partial class HostSession : IAsyncDisposable
 {
     // What a connector that honours the stop's cancellation has, past it, to be disposed.
-    private static readonly TimeSpan StopMargin = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan _stopMargin = TimeSpan.FromSeconds(2);
 
     private readonly HostOptions _options;
     private readonly ILogger _logger;
@@ -725,7 +725,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             i.Leaving = true;
             Retire(i);
-            return LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + StopMargin);
+            return LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + _stopMargin);
         })).ConfigureAwait(false);
     }
 

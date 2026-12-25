@@ -1,9 +1,9 @@
 using Shouldly;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Watchpoint.Integrations.Hosting.Tests.Harness;
 using Watchpoint.Integrations.HostProtocol;
-using Watchpoint.Integration.Testing.Logging;
 using Xunit;
 using Outcome = Watchpoint.Integrations.HostProtocol.EndInstanceReply.Types.Outcome;
 

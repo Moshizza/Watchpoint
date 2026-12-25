@@ -279,8 +279,7 @@ found by host id when its session arrives (two objects would refuse every sessio
   This is not a failure of the host: it does not count towards the restart delays or the crash loop, and the other
   instances of the process initialize and start again in a new one at once (they show `hostRestarted`). The abandoned
   instance is not initialized again. A connection abandoned twice within an hour is put in a group of its own
-  (`conn:<connectionId>`), so that it takes no other connection down again. Remote hosts (§9): the node can only ask
-  the host to dispose the instance.
+  (`conn:<connectionId>`), so that it takes no other connection down again. Remote hosts: §9.
 - Restart policy (only while instances are attached; a host without instances stays stopped until next use):
   delays 1, 2, 4, 8, 16, 32, 60 s; **crash loop** = 5 failures in 10 min (`Hosts:CrashLoop:*`) → host
   `Faulted` for 10 min (connections `Faulted` with reason `irt.host.crash_loop`), system event
@@ -426,7 +425,7 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    certificate, so a lost answer only means a later retry; audit `integrations.hostCertificateRenewed` (system actor
    `remote-host:<id>`). On disk: `host.key.next`, then `host.json`, then the key is moved; a cut between them is
    repaired at load (the key matching the stored certificate wins). Host logs 20/21.
-6. `run [--data <dir>]` runs the paired host (exit 5 when the folder is not paired); `service install` registers it:
+6. `run [--restarted-by-service] [--data <dir>]` runs the paired host (exit 5 when the folder is not paired); `service install` registers it:
    Linux a systemd unit (system user `watchpoint-host`, `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`,
    `ProtectHome`, `PrivateTmp`, `ReadWritePaths=<data>`, `UMask=0077`); Windows a service under the virtual account
    `NT SERVICE\WatchpointIntegrationHost` with failure actions (restart) and the data folder's ACL restricted to SYSTEM,
@@ -476,6 +475,30 @@ runs without remote hosts.
 - Both ends send HTTP/2 keepalive pings (20 s delay, 20 s timeout), so a link that dies silently (network cut, NAT
   timeout) is noticed within about 40 s: the node marks the host `Unavailable` (log 1962), the host starts reconnecting
   and buffers meanwhile (§10).
+
+**Ending an abandoned instance** (T4.01g). The node cannot kill a remote process, so it asks the host:
+`Request.end_instance {allow_host_restart}`, to hosts that say `ends_instances` in `Hello` (an older host gets `dispose` as
+before, and nothing it answers is read as "gone"; an older node sends only `dispose`, and the host never ends itself for it).
+
+- `GONE`: the instance is disposed and **every call into its connector has returned**, within 10 s, or the host has no
+  such instance. Known limit: a thread the connector started by itself is not seen and may go on (INT L7).
+- `RESTARTING`: it did not end, the node allowed a restart and the process is **certainly started again**: `run` has the
+  option `--restarted-by-service`, which only `service install` writes (beside `Restart=always` or the service's failure
+  actions), and systemd's `INVOCATION_ID` is set, or on Windows the process runs as a service. Never guessed: a host run by
+  hand, or a service installed before this option (run `service install` again), answers `STILL_RUNNING`. The host stops its
+  other instances as at a shutdown (what they report is kept in the durable buffer), and exits with code 7; after 30 s it
+  is ended whatever still runs. Not a crash: nothing counts it.
+- `STILL_RUNNING`: the host goes on. It remembers the instance as long as its process lives, and does not initialize
+  another instance of that connection for a node that sets `node_ends_instances`: it answers with
+  `predecessor_instance_id`, the node asks for that end again and, if it stays, initializes with `beside_predecessor`.
+
+The node allows a restart once per connection until its settings change or the node restarts, and at most once an hour per
+host, so bad connections cannot restart it in turn. It reports the restart as the host event `restartForAbandoned` (which
+connection, which others restarted with it; log 1975). After `RESTARTING`, and after any end that got no answer, the
+instance counts as gone once a `Hello` carries another `process_start_id`; the node waits 60 s, then lets the successor
+start with "may still run". An end without an answer (host cut off) is kept and sent when the host is back, before
+anything is initialized there. Only the node asks, on the host's authenticated session, and the host ends its process only
+for an instance that really did not end.
 
 **Cluster** (T9.02l). A remote host is paired, changed and deleted on the node that gets the request. Every node reads the remote
 hosts and the revoked certificates every 2 s, and before it changes one, as for connections (IRT §7.6): a host paired or renewed
