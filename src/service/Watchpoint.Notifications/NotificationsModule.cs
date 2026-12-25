@@ -137,6 +137,7 @@ public static class NotificationsModule
         services.TryAddSingleton<SubscriptionService>();
         services.TryAddSingleton(sp => new QuietCalendars(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<IUserDirectory>(), sp.GetService<ICalendarUsage>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, QuietCalendars>(sp => sp.GetRequiredService<QuietCalendars>()));
+        services.TryAddSingleton(sp => new ChannelSecrets(sp.GetService<ISecretVault>()));
         services.TryAddSingleton<ChannelValidator>(sp => new ChannelValidator(sp.GetService<ISecretVault>()));
         services.TryAddSingleton(sp => new AlarmModel(sp.GetService<IRegistryReader>()));
         services.TryAddSingleton(sp => new TemplateService(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<Contracts.Templates.ITemplateRenderer>(),

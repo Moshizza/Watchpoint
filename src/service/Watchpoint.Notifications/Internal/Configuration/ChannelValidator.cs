@@ -351,12 +351,12 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
     [GeneratedRegex("^https?://[^/{?#]+([/?].*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex HostRegex();
 
-    [GeneratedRegex("^[A-Za-z0-9-]{1,64}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9-]{1,64}\z")]
     private static partial Regex HeaderRegex();
 
     [GeneratedRegex("^[0-9a-fA-F]{64}$")]
     private static partial Regex PinRegex();
 
-    [GeneratedRegex(@"^\+[1-9][0-9]{6,14}$")]
+    [GeneratedRegex(@"^\+[1-9][0-9]{6,14}\z")]
     internal static partial Regex PhoneRegex();
 }

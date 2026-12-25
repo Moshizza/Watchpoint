@@ -10,19 +10,6 @@
     "low": "منخفضة",
     "info": "معلومات"
   },
-  "short": {
-    "open": "افتح Watchpoint",
-    "other": "رسالة من Watchpoint.",
-    "kinds": {
-      "alarm.raised": "إنذار ({{alarm.priorityLabel}}).",
-      "alarm.escalated": "تصعيد إنذار ({{alarm.priorityLabel}}).",
-      "alarm.acknowledged": "تم الإقرار بإنذار ({{alarm.priorityLabel}}).",
-      "alarm.resolved": "إنذار ({{alarm.priorityLabel}}): انتهى السبب.",
-      "alarm.closed": "تم إغلاق إنذار ({{alarm.priorityLabel}}).",
-      "alarm.reminder": "إنذار ({{alarm.priorityLabel}}) ما زال مفتوحاً.",
-      "alarm.summary": "عدد الإنذارات {{summary.count}}: {{summary.priorities}}."
-    }
-  },
   "neutral": {
     "unknownUser": "مستخدم غير معروف",
     "unknownGroup": "مجموعة غير معروفة",
@@ -180,6 +167,19 @@
         "تنتهي صلاحيته خلال {{verification.expiresInMinutes}} دقيقة. إذا لم تطلبه، تجاهل هذه الرسالة."
       ],
       "sms": "رمز Watchpoint: {{verification.code}} (صالح {{verification.expiresInMinutes}} دقيقة)"
+    }
+  },
+  "short": {
+    "open": "افتح Watchpoint",
+    "other": "رسالة من Watchpoint.",
+    "kinds": {
+      "alarm.raised": "إنذار ({{alarm.priorityLabel}}).",
+      "alarm.escalated": "تصعيد إنذار ({{alarm.priorityLabel}}).",
+      "alarm.acknowledged": "تم الإقرار بإنذار ({{alarm.priorityLabel}}).",
+      "alarm.resolved": "إنذار ({{alarm.priorityLabel}}): انتهى السبب.",
+      "alarm.closed": "تم إغلاق إنذار ({{alarm.priorityLabel}}).",
+      "alarm.reminder": "إنذار ({{alarm.priorityLabel}}) ما زال مفتوحاً.",
+      "alarm.summary": "عدد الإنذارات {{summary.count}}: {{summary.priorities}}."
     }
   }
 }

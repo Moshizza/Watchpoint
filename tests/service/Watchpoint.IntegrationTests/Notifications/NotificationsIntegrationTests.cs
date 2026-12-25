@@ -10,6 +10,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Webhook;
+using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Testing.Containers;
@@ -297,6 +299,43 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
         receiver.Accepted.Values.ShouldAllBe(n => n == 1);
         receiver.Calls.ShouldBe(120);
         (await RowsAsync(one)).ShouldAllBe(m => m.Status == (short)MessageStatus.Sent && m.Attempts == 1);
+    }
+
+    [Fact]
+    public async Task NOT_I_013_An_SMS_and_its_late_report_which_two_nodes_get_at_once()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var gateway = await Own(await SmsGateway.StartAsync(Ct));
+        var db = await DatabaseAsync(nameof(NOT_I_013_An_SMS_and_its_late_report_which_two_nodes_get_at_once));
+        var vault = new MemoryVault();
+        var one = await Own(await NotificationsNode.StartAsync(db, clock, Ct, vault: vault));
+        await one.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("email-default", ChannelKind.Email, Email: new EmailSettings("unused.test", "wp@watchpoint.test")), Ct);
+        await one.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("sms", ChannelKind.Sms,
+            Sms: gateway.Settings with { Secret = vault.Add("k-1"), SigningSecret = vault.Add(Encoding.UTF8.GetString(Secret)) }), Ct);
+        var guard = ContactId.New();
+        await one.Config.SaveContactAsync(guard, new ContactDocument("Guard", "guard@site.test", "+212600000001", "ar", "UTC", [ChannelKind.Sms], null), null, Ct);
+        var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct, vault: vault));
+        for (var i = 0; i < 10; i++)
+        {
+            await one.Notifications.SendAsync(Alarm([new RecipientRef.Contact(guard)], AlarmId.New()), Ct);
+        }
+
+        await Task.WhenAll(new[] { one, two }.Select(n => Task.Run(() => n.Worker.RunOnceAsync("sms", Ct), Ct)));
+        gateway.Taken.Count.ShouldBe(10);
+        gateway.Taken.ShouldAllBe(m => m["to"]!.GetValue<string>() == "+212600000001" && m["key"]!.GetValue<string>() == "k-1" && m["text"]!.GetValue<string>().Contains("Door forced", StringComparison.Ordinal));
+        var messages = await RowsAsync(two);
+        messages.ShouldAllBe(m => m.Status == (short)MessageStatus.Sent && m.ProviderMessageId == "G1");
+
+        // Each message is reported as not delivered, to both nodes at the same time: one e-mail each.
+        await Task.WhenAll(messages.SelectMany(m => new[] { one, two, one, two }.Select(n => Task.Run(async () =>
+        {
+            var body = JsonSerializer.Serialize(new { messageId = m.Id, status = "failed" });
+            var signature = WebhookSignature.Sign(Secret, body, clock.GetUtcNow());
+            (await n.Provider.GetRequiredService<DeliveryReports>().TakeAsync("generic", "sms", Guid.Empty, body, signature, Ct)).IsSuccess.ShouldBeTrue();
+        }, Ct))));
+        var rows = await RowsAsync(two);
+        rows.Count(m => m.Channel == (short)ChannelKind.Sms && m.Status == (short)MessageStatus.Failed).ShouldBe(10);
+        rows.Where(m => m.Channel == (short)ChannelKind.Email).Select(m => m.AlarmId).ShouldBe(messages.Select(m => m.AlarmId), ignoreOrder: true);
     }
 
     [Fact]

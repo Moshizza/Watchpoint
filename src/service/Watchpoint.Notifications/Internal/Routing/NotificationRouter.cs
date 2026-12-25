@@ -8,6 +8,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Rosters;
+using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Rosters;
@@ -349,7 +350,7 @@ internal sealed partial class NotificationRouter(
             var valid = address.Channel switch
             {
                 ChannelKind.Email => EmailRegex().IsMatch(address.Value),
-                ChannelKind.Sms => PhoneRegex().IsMatch(address.Value),
+                ChannelKind.Sms => ChannelValidator.PhoneRegex().IsMatch(address.Value),
                 ChannelKind.Webhook => address.Value.Length is > 0 and <= 64,
                 _ => false,
             };
@@ -387,7 +388,4 @@ internal sealed partial class NotificationRouter(
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
     private static partial Regex EmailRegex();
-
-    [GeneratedRegex(@"^\+[1-9][0-9]{6,14}$")]
-    private static partial Regex PhoneRegex();
 }

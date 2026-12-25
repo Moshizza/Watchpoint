@@ -476,7 +476,7 @@ internal sealed class FakeVault : ISecretVault
     }
 
     public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct) =>
-        throw new NotSupportedException();
+        Task.FromResult<Result<SecretId>>(Add(System.Text.Encoding.UTF8.GetString(value.Span)));
 
     public Task<Result> ReplaceAsync(SecretId id, SecretOwner caller, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
     {
@@ -487,7 +487,11 @@ internal sealed class FakeVault : ISecretVault
     public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
         Task.FromResult(Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : Error.NotFound("secrets.secret.not_found", ("id", id)));
 
-    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
+    {
+        Secrets.Remove(id);
+        return Task.FromResult(Result.Success());
+    }
 
     public Task<Result<SecretMetadata>> GetMetadataAsync(SecretId id, CancellationToken ct) =>
         Task.FromResult(Secrets.ContainsKey(id)

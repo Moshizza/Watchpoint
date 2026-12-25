@@ -81,30 +81,54 @@ public static class NotificationsEndpoints
             ApiResults.Ok(new { items = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels.Values.Select(ChannelDto.Of) }))
             .RequirePermission(View).ConfigurationEndpoint().WithName("NotificationChannels_List").WithSummary("Channel instances");
 
-        api.MapPost("/notification-channels", async (ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator) =>
-            await SaveChannelAsync(Guid.CreateVersion7(), body, null, http, store, validator).ConfigureAwait(false))
+        api.MapPost("/notification-channels", async (ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator, [FromServices] ChannelSecrets secrets) =>
+            await SaveChannelAsync(Guid.CreateVersion7(), body, null, http, store, validator, secrets).ConfigureAwait(false))
             .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Create").WithSummary("Creates a channel instance");
 
-        api.MapPut("/notification-channels/{id:guid}", async (Guid id, ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator) =>
-            await SaveChannelAsync(id, body, http.ExpectedVersion(), http, store, validator).ConfigureAwait(false))
+        api.MapPut("/notification-channels/{id:guid}", async (Guid id, ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator, [FromServices] ChannelSecrets secrets) =>
+            await SaveChannelAsync(id, body, http.ExpectedVersion(), http, store, validator, secrets).ConfigureAwait(false))
             .RequirePermission(Edit).ConfigurationEndpoint().Versioned().WithName("NotificationChannels_Update").WithSummary("Replaces a channel instance");
 
-        api.MapDelete("/notification-channels/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store) =>
+        api.MapDelete("/notification-channels/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelSecrets secrets) =>
         {
             var snapshot = await store.GetAsync(http.RequestAborted).ConfigureAwait(false);
-            if (!snapshot.Channels.Values.Any(c => c.Id == id))
+            if (snapshot.Channels.Values.FirstOrDefault(c => c.Id == id) is not { } channel)
             {
                 return HttpResults.Problem(Error.NotFound(NotificationErrors.ChannelNotFound, ("id", id)));
             }
 
             await store.DeleteChannelAsync(id, http.RequestAborted).ConfigureAwait(false);
+            await secrets.DeleteAsync(id, ChannelSecrets.Of(channel.Document), CancellationToken.None).ConfigureAwait(false);
             return Results.NoContent();
         }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Delete").WithSummary("Deletes a channel instance");
     }
 
-    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator)
+    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator, ChannelSecrets secrets)
+    {
+        List<SecretId> created = [];
+        try
+        {
+            return await SaveChannelAsync(id, body, expectedVersion, http, store, validator, secrets, created).ConfigureAwait(false);
+        }
+        finally
+        {
+            await secrets.DeleteAsync(id, created, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    // "created": new secrets that are to be deleted; none any more once the channel may have been stored with them.
+    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator,
+        ChannelSecrets secrets, List<SecretId> created)
     {
         var document = body.Document;
+        if (document is not null && body.Secrets is { Count: > 0 } values)
+        {
+            if (!(await secrets.StoreAsync(id, document, values, created, http.RequestAborted).ConfigureAwait(false)).TryGetValue(out document, out var error))
+            {
+                return HttpResults.Problem(error);
+            }
+        }
+
         var problems = (await validator.ValidateAsync(document, http.RequestAborted).ConfigureAwait(false)).ToList();
         var snapshot = await store.GetAsync(http.RequestAborted).ConfigureAwait(false);
         var existing = snapshot.Channels.Values.FirstOrDefault(c => c.Id == id);
@@ -125,8 +149,10 @@ public static class NotificationsEndpoints
                 existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
+        created.Clear();
         await store.SaveChannelAsync(id, document!, http.RequestAborted).ConfigureAwait(false);
         var saved = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels[document!.InstanceId!];
+        await secrets.DeleteAsync(id, ChannelSecrets.Of(existing?.Document).Except(ChannelSecrets.Of(document)), CancellationToken.None).ConfigureAwait(false);
         return existing is null
             ? HttpResults.CreatedVersioned("/api/v1/notification-channels/" + id, ChannelDto.Of(saved), saved.Version)
             : HttpResults.Versioned(ChannelDto.Of(saved), saved.Version);
@@ -299,7 +325,10 @@ public static class NotificationsEndpoints
 
     internal sealed record TestBody(string? ChannelInstance, string? Address);
 
-    internal sealed record ChannelBody(ChannelDocument? Document);
+    /// <summary>A channel to save.</summary>
+    /// <param name="Document">The document.</param>
+    /// <param name="Secrets">New values of secrets by field, e.g. <c>/sms/secret</c>; the others stay.</param>
+    internal sealed record ChannelBody(ChannelDocument? Document, IReadOnlyDictionary<string, string>? Secrets = null);
 
     internal sealed record ChannelDto(Guid Id, ChannelDocument Document, long Version)
     {
