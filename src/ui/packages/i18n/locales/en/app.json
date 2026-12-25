@@ -445,6 +445,10 @@
           }
         },
         "system": {
+          "cluster": {
+            "label": "Manage the cluster",
+            "description": "Create join tokens for new nodes and change the nodes. A node that joins gets every secret of the site: give this only to whoever may have them."
+          },
           "health": {
             "label": "Configure health thresholds",
             "description": "Change the thresholds of the system health dashboard."
@@ -3195,7 +3199,8 @@
       "calendars": "Calendars in use",
       "eventLogReplaced": "Event log {stream} was replaced",
       "historyArchiveNode": "Archive of old history on {node}",
-      "notificationsUnreached": "Alarm messages that reached nobody"
+      "notificationsUnreached": "Alarm messages that reached nobody",
+      "notificationsAlarms": "Alarm records read for messages"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -3238,7 +3243,8 @@
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
-      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why."
+      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
+      "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent."
     },
     "recommendations": {
       "pipeline": {

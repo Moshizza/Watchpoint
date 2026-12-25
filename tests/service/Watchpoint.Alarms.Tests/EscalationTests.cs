@@ -1,6 +1,9 @@
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Actions;
 using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Live;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
@@ -169,31 +172,24 @@ public sealed class EscalationTests : AlarmRig
     }
 
     [Fact]
-    public void ALM_U_084_Escalation_notifies_the_groups_through_the_hook()
+    public void ALM_U_084_Escalation_asks_for_the_notification_of_its_groups_in_its_record()
     {
+        _hook.Policy = "suppress";
         var rule = Rule(Step(_min, EscalationWhen.NotAcknowledged, groups: _guards), Step(2 * _min, EscalationWhen.NotAcknowledged));
         var alarm = Raise(rule, Ids.D1);
 
         Tick(Ids.D1, 60);
         Tick(Ids.D1, 120);
 
-        var sent = _hook.Sent.ShouldHaveSingleItem();     // the second step has no groups
-        sent.Reason.ShouldBe("escalated");
-        sent.UserGroups.ShouldBe([_guards]);
-        sent.EscalationLevel.ShouldBe(1);
-        sent.Alarm.Id.ShouldBe(alarm.Id);
-    }
-
-    [Fact]
-    public void ALM_U_084_No_notification_while_the_partition_recovers()
-    {
-        var rule = Rule(Step(_min, EscalationWhen.NotAcknowledged, groups: _guards));
-        var alarm = Raise(rule, Ids.D1);
-
-        Tick(Ids.D1, 60, recovering: true);
-
-        Current(alarm.Id).EscalationLevel.ShouldBe(1);
-        _hook.Sent.ShouldBeEmpty();
+        var asked = _partitions.Records.Where(r => r.Kind == "alarm.escalated")
+            .Select(r => r.Body.Deserialize<Watchpoint.History.Contracts.AlarmTransitionBody>(AlarmJson.Options)!.Notify).ToList();
+        asked.Count.ShouldBe(2);
+        asked[1].ShouldBeNull("the second step has no groups");
+        var notify = asked[0]!.Value.Deserialize(AlarmJson.Info<AlarmNotifications>())!;
+        (notify.Alarm.Id, notify.Alarm.EscalationLevel, notify.Policy).ShouldBe((alarm.Id, 1, "suppress"));
+        var item = notify.Items.ShouldHaveSingleItem();
+        item.Action.ShouldBeNull();
+        item.Groups.ShouldBe([_guards]);
     }
 
     [Fact]

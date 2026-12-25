@@ -100,9 +100,48 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
 
 internal sealed class RecordingHook : IAlarmNotificationHook
 {
+    private readonly Lock _gate = new();
+    private readonly HashSet<Guid> _known = [];
+    private int _tries;
+
     public List<AlarmNotification> Sent { get; } = [];
 
-    public void Notify(AlarmNotification notification) => Sent.Add(notification);
+    public List<(AlarmNotification Notification, AlarmNotificationSkip Why)> Skipped { get; } = [];
+
+    public string? Policy { get; set; }
+
+    public int Tries => _tries;
+
+    public Func<AlarmNotification, Exception?> Fails { get; set; } = _ => null;
+
+    public Func<AlarmNotification, Exception?> SkipFails { get; set; } = _ => null;
+
+    public string? PolicyNow(DeviceId? device) => Policy;
+
+    // As the outbox: one request per id.
+    public Task<bool> NotifyAsync(AlarmNotification notification, CancellationToken ct) => Store(notification, () => Sent.Add(notification), Fails);
+
+    public Task<bool> SkipAsync(AlarmNotification notification, AlarmNotificationSkip why, CancellationToken ct) => Store(notification, () => Skipped.Add((notification, why)), SkipFails);
+
+    private Task<bool> Store(AlarmNotification notification, Action add, Func<AlarmNotification, Exception?> fails)
+    {
+        Interlocked.Increment(ref _tries);
+        lock (_gate)
+        {
+            if (fails(notification) is { } error)
+            {
+                return Task.FromException<bool>(error);
+            }
+
+            if (!_known.Add(notification.Id))
+            {
+                return Task.FromResult(false);
+            }
+
+            add();
+            return Task.FromResult(true);
+        }
+    }
 }
 
 internal sealed class Scope(params DeviceId[] devices) : IVisibleScope

@@ -105,8 +105,9 @@ public static class AlarmsModule
     /// </summary>
     /// <param name="services">The services.</param>
     /// <param name="tickBudget">The most (rule, device) pairs a tick evaluates (<c>Alarms:TickBudget</c>).</param>
+    /// <param name="notifyMaxAge">After how long a notification of a closed alarm is no longer sent (<c>Alarms:NotifyMaxAge</c>); 1 h by default.</param>
     /// <returns>The same collection.</returns>
-    public static IServiceCollection AddWatchpointAlarms(this IServiceCollection services, int tickBudget = 5000)
+    public static IServiceCollection AddWatchpointAlarms(this IServiceCollection services, int tickBudget = 5000, TimeSpan? notifyMaxAge = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<RuleSet>();
@@ -148,6 +149,12 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPartitionOperationHandler, AlarmActionHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPartitionOperationHandler, Internal.Actions.AlarmNoteHandler>());
+        services.TryAddSingleton(new Internal.Actions.AlarmNotifierOptions(notifyMaxAge ?? Internal.Actions.AlarmNotifierOptions.Default.MaxAge));
+        services.TryAddSingleton<Watchpoint.Kernel.Time.ILeaseGate, Watchpoint.Kernel.Time.AlwaysHeldLeaseGate>();
+        services.TryAddSingleton<Internal.Actions.AlarmNotifier>();
+        services.TryAddSingleton<IAlarmNotifierStatus>(sp => sp.GetRequiredService<Internal.Actions.AlarmNotifier>());
+        services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<Internal.Actions.AlarmNotifier>());
         services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();
@@ -162,7 +169,6 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => new Internal.Actions.AlarmActionRunner(sp.GetServices<Internal.Actions.IAlarmActionHandler>, sp.GetRequiredService<IAlarmPartitions>,
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Internal.Actions.AlarmMetrics>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Internal.Actions.AlarmActionRunner>>()));
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.NotifyActionHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.PopupActionHandler>());
 
         // Command actions need CMD and the identity directory; without them the kind is ignored with a warning like the later modules' kinds.
@@ -245,11 +251,14 @@ internal sealed class DiscardingNoticeSender : IAlarmNoticeSender
     }
 }
 
-/// <summary>The notification hook until NOT (M5): logs what would be sent (event 2602).</summary>
+/// <summary>The notification hook without NOT: logs what would be sent (event 2602).</summary>
 internal sealed class LoggingNotificationHook(Microsoft.Extensions.Logging.ILogger<LoggingNotificationHook> logger) : IAlarmNotificationHook
 {
     /// <inheritdoc/>
-    public void Notify(AlarmNotification notification)
+    public string? PolicyNow(Watchpoint.Kernel.Ids.DeviceId? device) => null;
+
+    /// <inheritdoc/>
+    public Task<bool> NotifyAsync(AlarmNotification notification, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(notification);
         if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
@@ -257,5 +266,10 @@ internal sealed class LoggingNotificationHook(Microsoft.Extensions.Logging.ILogg
             var groups = string.Join(",", notification.UserGroups.Select(g => g.Value));
             AlarmsLog.NotificationLogged(logger, notification.Alarm.Id.Value, notification.Reason, groups);
         }
+
+        return Task.FromResult(true);
     }
+
+    /// <inheritdoc/>
+    public Task<bool> SkipAsync(AlarmNotification notification, AlarmNotificationSkip why, CancellationToken ct) => Task.FromResult(true);
 }

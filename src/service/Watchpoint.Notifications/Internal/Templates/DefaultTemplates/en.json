@@ -23,7 +23,8 @@
         "Alarm: {{alarm.title}}",
         "Source: {{source.name}} — {{source.locationPath}}",
         "Priority: {{alarm.priorityLabel}}",
-        "Raised at: {{alarm.raisedAt | time}}"
+        "Raised at: {{alarm.raisedAt | time}}",
+        "{{#alarm.since}}Sent late: this happened at {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "[{{alarm.priorityLabel}}] {{alarm.title}} - {{source.name}} - {{alarm.raisedAt | time}}"
     },
@@ -34,9 +35,10 @@
         "Source: {{source.name}} — {{source.locationPath}}",
         "Priority: {{alarm.priorityLabel}}",
         "Raised at: {{alarm.raisedAt | time}}",
-        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Sent late: this happened at {{alarm.since | time}}.{{/alarm.since}}"
       ],
-      "sms": "Escalated L{{escalation.level}}: {{alarm.title}} - {{source.name}}"
+      "sms": "Escalated L{{escalation.level}}: {{alarm.title}} - {{source.name}}{{#alarm.since}} (since {{alarm.since | time}}){{/alarm.since}}"
     },
     "alarm.acknowledged": {
       "subject": "Acknowledged: {{alarm.title}}",
@@ -45,7 +47,8 @@
         "Source: {{source.name}} — {{source.locationPath}}",
         "Priority: {{alarm.priorityLabel}}",
         "Acknowledged at: {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Sent late: this happened at {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "Acknowledged: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },
@@ -56,7 +59,8 @@
         "Source: {{source.name}} — {{source.locationPath}}",
         "Priority: {{alarm.priorityLabel}}",
         "Resolved at: {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Sent late: this happened at {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "Resolved: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },
@@ -67,7 +71,8 @@
         "Source: {{source.name}} — {{source.locationPath}}",
         "Priority: {{alarm.priorityLabel}}",
         "Closed at: {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Sent late: this happened at {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "Closed: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },

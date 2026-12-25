@@ -55,6 +55,7 @@ public static class CommandsModule
         services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
         services.TryAddSingleton<ICommandPartitions, PipelineCommandPartitions>();
         services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
+        services.AddSingleton<IPartitionOperationHandler, DispatchOperationHandler>();
         services.AddSingleton<CommandValidator>();
         services.AddSingleton<ICommandService, CommandService>();
         services.AddLiveTopic<Internal.Live.CommandsTopic>();

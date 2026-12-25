@@ -52,4 +52,13 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3541, Level = LogLevel.Warning, Message = "The NATS connection of the cluster did not close cleanly: {Reason}")]
     public static partial void ConnectionCloseFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 3550, Level = LogLevel.Information, Message = "Join token {Token} created by {User}, valid until {ExpiresAt}")]
+    public static partial void JoinTokenCreated(ILogger logger, Guid token, DateTimeOffset expiresAt, Guid user);
+
+    [LoggerMessage(EventId = 3551, Level = LogLevel.Information, Message = "Node {Node} ({Name}) at {Address} got its certificates and the secrets of the cluster")]
+    public static partial void JoinAnswered(ILogger logger, Guid node, string name, string address);
+
+    [LoggerMessage(EventId = 3552, Level = LogLevel.Warning, Message = "Request to join from {Address} refused: {Reason}")]
+    public static partial void JoinRefused(ILogger logger, string address, string reason);
 }
