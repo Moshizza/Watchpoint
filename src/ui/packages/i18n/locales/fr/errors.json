@@ -963,7 +963,7 @@
   },
   "reports": {
     "template": {
-      "invalid": "Le modèle de rapport n'est pas valide ({path} : {reason}).",
+      "invalid": "{reason, select, missing {Il manque une valeur ici.} format {Ce nom n’est pas valide : il commence par une minuscule et n’a que des lettres et des chiffres (une clé peut aussi avoir des points).} too_long {Ce texte est trop long.} too_many {Il y en a trop.} too_deep {Les groupes sont trop imbriqués.} duplicate {Ce nom est utilisé deux fois.} range {Ce nombre est hors des limites.} parameter_unknown {Aucune question ne porte le nom {name}.} placeholder_unknown {Le mot {name} entre doubles accolades n’est pas connu.} parameter_kind {La question est d’un autre type.} option_unknown {Cette valeur ne fait pas partie des choix.} column_unknown {Les données n’ont pas cette colonne.} column_not_numeric {Cette colonne n’a pas de nombres.} no_time_range {Ces données n’ont pas de période à comparer.} one_only {Choisissez une seule colonne de valeurs.} source_unknown {Ces données n’existent pas.} argument_unknown {Les données n’ont pas ce réglage.} standard {Les clés qui commencent par std. sont réservées aux rapports standard.} needs_operators {Un rapport sur le travail de personnes demande le droit correspondant.} calendar {Un modèle ne nomme pas de calendrier : il est choisi à la création du rapport.} content_invalid {Le modèle est illisible.} other {Cette valeur n’est pas valide ({reason}).}}",
       "not_found": "Le rapport {template} n'existe pas."
     },
     "datasource": {

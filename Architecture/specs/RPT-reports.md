@@ -79,7 +79,7 @@ public sealed record PageSetup(PaperSize Size /* A4 | Letter */, PageOrientation
   standard ones (`std.*`) ship with the product and are read-only: a copy is made to change one.
 - Validation, at every check of a draft and again before a run: sources, arguments and columns exist, numbers where something is measured,
   parameters exist, ids are unique, the key is free and not `std.*`, groups at most 3 deep, at most 100 blocks. A problem is
-  `reports.template.invalid` with the path and a stable reason. Unknown JSON members are refused.
+  `reports.template.invalid` with the path, a stable reason and, for some, the `name` it is about. Unknown JSON members are refused.
 
 ## 5. Data sources (T5.06)
 
@@ -283,9 +283,20 @@ Operation side (`operation/src/reports`): the entry **Reports** of the navigator
   somebody else saved meanwhile is not overwritten.
 - Parameters of the kinds `users` and `userGroups` cannot be chosen here yet; no standard report has one.
 
-- Configuration side: template editor — block list with drag-and-drop, block property forms,
-  data source picker with argument forms (schemas) and column pickers, live preview with sample
-  parameters, duplicate standard template.
+### 8.5 Template editor (T5.07)
+
+Configuration side (`configuration/src/reports`): **Report templates** (`/config/report-templates`, `config.reports.view`) lists the templates of the site and the
+standard ones. A standard one is changed as a copy, which gets a key of the site (`std.x` → `site.x`). Templates are changed in a draft (UIF §5), never by a quick edit.
+
+- **What is asked** (parameters), the **content** (blocks) and the paper. Blocks, figures, columns and parameters are ordered by dragging, with Alt+↑/↓ on the
+  handle or with buttons; a move is announced. A group holds blocks of its own, at most 3 deep.
+- **Data**: a source of the catalogue; each argument is taken from a parameter of its kind, has a fixed value or is not set. A new source takes the parameters of the
+  same name and kind, and what still fits stays. Columns are offered from the source, numbers only where something is measured. A sensitive source says so.
+- **The preview** is made again 0.8 s after the last change, one at a time, with values to try. It is the document of the server, made with the **rights of
+  who edits** and audited as any other run, in the frame of §8.4: a text of the template is never markup (§6.2). While the template is not complete, the last
+  preview stays and the reason is shown.
+- The problems of the server (§4) stand at the block, the data or the field they are about, in words.
+- Not yet: `property.series`, fixed `users` and `userGroups`.
 
 Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
@@ -300,6 +311,8 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
+| `GET /api/v1/report-template-documents`, `{id or key}` | `config.reports.view` | The templates of the site and the standard ones, as they are stored |
+| `POST /api/v1/report-template-documents/preview` `{ document, parameters?, culture?, timeZone? }` | `config.reports.edit` and `reports.run` | `{ html }` of a template that is not saved |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
 | `GET /api/v1/report-formats` | `reports.run` | `{ items: [{ format, available, reason? }] }` for this node |
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |

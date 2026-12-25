@@ -1315,7 +1315,8 @@
       "drafts": "Brouillons",
       "versions": "Versions",
       "workstations": "Postes de travail",
-      "health": "État du système"
+      "health": "État du système",
+      "reportTemplates": "Modèles de rapport"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -1328,7 +1329,8 @@
       "audit": "Audit",
       "history": "Brouillons et historique",
       "workstations": "Postes de travail",
-      "system": "Système"
+      "system": "Système",
+      "reports": "Rapports"
     },
     "home": {
       "title": "Configuration",
@@ -2904,6 +2906,132 @@
         "changes": "{count, plural, =0 {Aucun changement} one {# changement} other {# changements}}",
         "at": "Heure"
       }
+    },
+    "reports": {
+      "type": "Modèle de rapport",
+      "new": "Nouveau modèle",
+      "copy": "Copier",
+      "copyOf": "Copier {name}",
+      "copyName": "{name} (copie)",
+      "key": "Clé",
+      "origin": "Origine",
+      "standard": "Standard (modifiable en copie)",
+      "own": "Ce site",
+      "description": "Description",
+      "parameters": "Ce qui est demandé à la création du rapport",
+      "parametersHelp": "Une période nommée range est aussi celle que le rapport indique.",
+      "parameterName": "Nom",
+      "parameterKind": "Type",
+      "required": "Obligatoire",
+      "optionsLabel": "Valeurs, séparées par des virgules",
+      "default": "Valeur par défaut",
+      "addParameter": "Ajouter une question",
+      "label": "Libellé",
+      "kinds": {
+        "timeRange": "Période",
+        "scope": "Emplacements",
+        "priority": "Priorité",
+        "text": "Texte",
+        "number": "Nombre",
+        "boolean": "Oui ou non",
+        "enum": "Une valeur parmi plusieurs"
+      },
+      "content": "Contenu",
+      "placeholders": "Dans les textes, ces mots sont remplacés :",
+      "addBlock": "Ajouter",
+      "handle": "Déplacer {name} (position {position}) : Alt avec la flèche haut ou bas",
+      "moveUp": "Monter {name}",
+      "moveDown": "Descendre {name}",
+      "remove": "Retirer {name}",
+      "blocks": {
+        "title": "Titre",
+        "text": "Texte",
+        "kpi": "Chiffres clés",
+        "table": "Tableau",
+        "chart": "Graphique",
+        "group": "Répéter pour chaque valeur",
+        "pageBreak": "Nouvelle page"
+      },
+      "text": "Texte",
+      "level": "Niveau",
+      "markdown": "Texte (Markdown ; liens, images et HTML sont affichés en texte simple)",
+      "language": "Langue",
+      "source": "Données",
+      "sensitive": "Ces données sont sensibles : chaque rapport qui les contient est inscrit au journal d’audit et n’est pas envoyé aux contacts externes.",
+      "argument": {
+        "none": "Non défini",
+        "parameter": "Demandé : {name}",
+        "fixed": "Toujours pareil",
+        "value": "{name} : valeur"
+      },
+      "arguments": {
+        "range": "Période",
+        "period": "Une ligne par",
+        "locations": "Emplacements",
+        "groupBy": "Lignes par",
+        "thenBy": "Puis par",
+        "minSeverity": "À partir de cette gravité",
+        "kind": "Type d’événement",
+        "maxPriority": "Jusqu’à ce numéro de priorité",
+        "falseAlarms": "Fausses alarmes",
+        "action": "Action",
+        "calendar": "Calendrier (clé)"
+      },
+      "options": {
+        "hour": "Heure",
+        "day": "Jour",
+        "week": "Semaine",
+        "month": "Mois"
+      },
+      "figure": "Chiffre {position}",
+      "addFigure": "Ajouter un chiffre",
+      "column": "Colonne",
+      "aggregate": "Affiché comme",
+      "aggregates": {
+        "sum": "Somme",
+        "average": "Moyenne",
+        "min": "Plus petit",
+        "max": "Plus grand",
+        "first": "Première ligne"
+      },
+      "compare": "Comparer à la période précédente",
+      "title": "Titre",
+      "allColumns": "Toutes les colonnes",
+      "addColumn": "Ajouter une colonne",
+      "heading": "Autre intitulé",
+      "totals": "Somme à la fin",
+      "maxRows": "Nombre maximal de lignes",
+      "chartKind": "Type",
+      "chartKinds": {
+        "bar": "Barres",
+        "stackedBar": "Barres empilées",
+        "line": "Lignes",
+        "area": "Aire",
+        "pie": "Secteurs",
+        "heatmap": "Carte de chaleur"
+      },
+      "x": "Le long de l’axe",
+      "splitBy": "Une série par",
+      "noSplit": "Sans séparation",
+      "series": "Valeurs",
+      "groupBy": "Une partie par",
+      "groupHelp": "À l’intérieur, {placeholder} est la valeur. Les blocs avec les mêmes données n’en montrent que les lignes.",
+      "page": "Papier (PDF)",
+      "paper": "Format",
+      "papers": {
+        "a4": "A4",
+        "letter": "Letter"
+      },
+      "orientation": "Orientation",
+      "orientations": {
+        "portrait": "Portrait",
+        "landscape": "Paysage"
+      },
+      "footer": "Texte au bas de chaque page",
+      "period": "Période",
+      "noPreview": "Le droit de créer des rapports est nécessaire pour voir un aperçu.",
+      "emptyPreview": "Ajoutez un élément pour voir un aperçu.",
+      "making": "Création de l’aperçu…"
     }
   },
   "jobs": {
