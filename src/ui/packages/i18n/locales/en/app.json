@@ -542,6 +542,24 @@
           "label": "Test automations on real devices",
           "description": "Let a test of an automation send commands to chosen test devices."
         }
+      },
+      "video": {
+        "live": {
+          "label": "View live video",
+          "description": "See the live picture of cameras and take pictures."
+        },
+        "playback": {
+          "label": "View recordings",
+          "description": "Play recorded video and set bookmarks (optionally only for a limited time back)."
+        },
+        "ptz": {
+          "label": "Move cameras",
+          "description": "Turn and zoom cameras, and go to presets."
+        },
+        "export": {
+          "label": "Export video",
+          "description": "Take recorded video out of the system."
+        }
       }
     },
     "family": {
@@ -550,7 +568,8 @@
         "commands": "Commands",
         "devices": "Devices",
         "workspace": "Workspace",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "configuration": "Configuration",
       "administration": "Administration",

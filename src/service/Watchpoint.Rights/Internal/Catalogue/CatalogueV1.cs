@@ -35,6 +35,11 @@ internal static class CatalogueV1
 
         yield return Def("commands.priority.critical", "operation.commands", "commands", PermissionScopeKind.None, sensitive: true);
 
+        foreach (var code in new[] { "video.live", "video.playback", "video.ptz", "video.export" })
+        {
+            yield return Def(code, "operation.video", "video", PermissionScopeKind.Devices, code == "video.playback" ? ConstraintKind.MaxLookback : null, sensitive: code == "video.export");
+        }
+
         foreach (var code in new[] { "automations.view", "automations.run", "automations.control" })
         {
             yield return Def(code, "operation.automations", "automations", PermissionScopeKind.Locations);

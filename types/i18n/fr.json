@@ -310,6 +310,23 @@
         }
       }
     },
+    "ptz": {
+      "name": "PTZ",
+      "description": "Une caméra orientable avec zoom.",
+      "commands": {
+        "gotoPreset": {
+          "name": "Aller à la position prédéfinie",
+          "parameters": {
+            "preset": {
+              "name": "Position prédéfinie"
+            }
+          }
+        },
+        "home": {
+          "name": "Aller à la position initiale"
+        }
+      }
+    },
     "pulse": {
       "name": "Impulsion",
       "description": "Active une sortie pendant un court instant.",
@@ -360,6 +377,23 @@
         "tamperRestored": {
           "name": "Autoprotection rétablie",
           "title": "Autoprotection rétablie"
+        }
+      }
+    },
+    "video": {
+      "name": "Vidéo",
+      "description": "Vidéo en direct et enregistrée d'une caméra.",
+      "properties": {
+        "streaming": {
+          "name": "Vidéo",
+          "values": {
+            "available": "Disponible",
+            "failed": "En échec",
+            "unknown": "Inconnue"
+          }
+        },
+        "recording": {
+          "name": "Enregistrement"
         }
       }
     },
@@ -474,6 +508,12 @@
       "zone": {
         "name": "Zone d'intrusion",
         "description": "Une zone de détection d'une centrale d'intrusion."
+      }
+    },
+    "video": {
+      "camera": {
+        "name": "Caméra",
+        "description": "Une caméra d'un système vidéo, d'un enregistreur ou autonome."
       }
     }
   }

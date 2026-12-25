@@ -2,3 +2,364 @@
 Watchpoint.Integration.Abstractions.Context.UdpDatagram.Reply.get -> System.Func<System.ReadOnlyMemory<byte>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>?
 Watchpoint.Integration.Abstractions.Context.UdpDatagram.Reply.init -> void
 Watchpoint.Integration.Abstractions.Context.IObservationSink.FlushAsync(System.Collections.Generic.IReadOnlyCollection<Watchpoint.Integration.Abstractions.Model.DeviceKey>! devices, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Integration.Abstractions.Context.SinkFlushResult!>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.CreateBookmarkAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, System.DateTimeOffset at, System.TimeSpan? duration, string! text, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetCapabilitiesAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetExportStatusAsync(Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle! handle, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetLiveSourceAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, Watchpoint.Integration.Abstractions.Features.Video.StreamProfile profile, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.StreamSource!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetPlaybackSourceAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, System.DateTimeOffset start, double speed, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.StreamSource!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetPresetsAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.PtzPreset!>!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetSnapshotAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, System.DateTimeOffset? at, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.GetTimelineAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, System.DateTimeOffset from, System.DateTimeOffset until, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline!>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.PtzAsync(Watchpoint.Integration.Abstractions.Model.DeviceHandle! camera, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation! operation, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.ReadExportAsync(Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle! handle, long offset, int count, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<System.ReadOnlyMemory<byte>>>
+Watchpoint.Integration.Abstractions.Features.Video.IVideoProvider.StartExportAsync(Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest! request, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<Watchpoint.Kernel.Results.Result<Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle!>>
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.AreaZoom = 16 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.ClickToCentre = 8 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.ContinuousMove = 1 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.Focus = 32 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.Home = 4 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.Iris = 64 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.None = 0 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures.Presets = 2 -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.AreaZoom(double X, double Y, double Width, double Height) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Deconstruct(out double X, out double Y, out double Width, out double Height) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Height.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Height.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Width.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Width.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.X.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.X.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Y.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Y.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.ClickToCentre(double X, double Y, double? ZoomFactor) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.Deconstruct(out double X, out double Y, out double? ZoomFactor) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.X.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.X.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.Y.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.Y.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.ZoomFactor.get -> double?
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.ZoomFactor.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.ContinuousMove(double Pan, double Tilt, double Zoom, System.TimeSpan Limit) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Deconstruct(out double Pan, out double Tilt, out double Zoom, out System.TimeSpan Limit) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Limit.get -> System.TimeSpan
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Limit.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Pan.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Pan.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Tilt.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Tilt.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Zoom.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Zoom.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Deconstruct(out double Speed) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Focus(double Speed) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Speed.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Speed.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.Deconstruct(out string! PresetId) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.GotoPreset(string! PresetId) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.PresetId.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.PresetId.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.Home() -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Deconstruct(out double Speed) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Iris(double Speed) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Speed.get -> double
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Speed.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.PtzOperation(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation! original) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.Stop() -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzPreset!
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Deconstruct(out string! Id, out string! Name) -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzPreset? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Id.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Id.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Name.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Name.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.PtzPreset(string! Id, string! Name) -> void
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline!
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Bookmarks.get -> System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark!>!
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Bookmarks.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Deconstruct(out System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoRange!>! Recordings, out System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoRange!>! Motion, out System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark!>! Bookmarks) -> void
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Equals(Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Motion.get -> System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoRange!>!
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Motion.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.RecordingTimeline(System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoRange!>! Recordings, System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoRange!>! Motion, System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark!>! Bookmarks) -> void
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Recordings.get -> System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Features.Video.VideoRange!>!
+Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Recordings.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials!
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.Deconstruct(out string! User, out string! Password) -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.Equals(Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.Password.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.Password.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.StreamCredentials(string! User, string! Password) -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.User.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.User.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamProfile
+Watchpoint.Integration.Abstractions.Features.Video.StreamProfile.Auto = 2 -> Watchpoint.Integration.Abstractions.Features.Video.StreamProfile
+Watchpoint.Integration.Abstractions.Features.Video.StreamProfile.Main = 0 -> Watchpoint.Integration.Abstractions.Features.Video.StreamProfile
+Watchpoint.Integration.Abstractions.Features.Video.StreamProfile.Sub = 1 -> Watchpoint.Integration.Abstractions.Features.Video.StreamProfile
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.StreamSource!
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Audio.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Audio.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Codec.get -> string?
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Codec.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Credentials.get -> Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials?
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Credentials.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Deconstruct(out System.Uri! Url, out Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? Credentials, out System.DateTimeOffset? ExpiresAt, out string? Codec, out bool Audio) -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Equals(Watchpoint.Integration.Abstractions.Features.Video.StreamSource? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.ExpiresAt.get -> System.DateTimeOffset?
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.ExpiresAt.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.StreamSource(System.Uri! Url, Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? Credentials, System.DateTimeOffset? ExpiresAt, string? Codec, bool Audio) -> void
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Url.get -> System.Uri!
+Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Url.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark!
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.At.get -> System.DateTimeOffset
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.At.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Deconstruct(out System.DateTimeOffset At, out System.TimeSpan? Duration, out string! Text) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Duration.get -> System.TimeSpan?
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Duration.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Text.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Text.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.VideoBookmark(System.DateTimeOffset At, System.TimeSpan? Duration, string! Text) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities!
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Audio.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Audio.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Bookmarks.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Bookmarks.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.ExportFormats.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.ExportFormats.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.ExportPassword.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.ExportPassword.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Live.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Live.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Playback.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Playback.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.PlaybackSpeeds.get -> System.Collections.Generic.IReadOnlyList<double>!
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.PlaybackSpeeds.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.PrivacyMasks.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.PrivacyMasks.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Ptz.get -> Watchpoint.Integration.Abstractions.Features.Video.PtzFeatures
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Ptz.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Snapshot.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Snapshot.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.SubStream.get -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.SubStream.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.VideoCapabilities() -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle!
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.Deconstruct(out string! Id) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.Id.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.Id.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.VideoExportHandle(string! Id) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest!
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Cameras.get -> System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Model.DeviceHandle!>!
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Cameras.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Deconstruct(out System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Model.DeviceHandle!>! Cameras, out System.DateTimeOffset From, out System.DateTimeOffset To, out string! Format, out string? Password) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Format.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Format.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.From.get -> System.DateTimeOffset
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.From.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Password.get -> string?
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Password.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.To.get -> System.DateTimeOffset
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.To.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.VideoExportRequest(System.Collections.Generic.IReadOnlyList<Watchpoint.Integration.Abstractions.Model.DeviceHandle!>! Cameras, System.DateTimeOffset From, System.DateTimeOffset To, string! Format, string? Password) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportState
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportState.Failed = 2 -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportState
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportState.Ready = 1 -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportState
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportState.Running = 0 -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportState
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus!
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Bytes.get -> long?
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Bytes.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.ContentType.get -> string?
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.ContentType.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Deconstruct(out Watchpoint.Integration.Abstractions.Features.Video.VideoExportState State, out double? Progress, out long? Bytes, out string? ContentType, out Watchpoint.Integration.Abstractions.Model.ConnectorMessage? Message) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Message.get -> Watchpoint.Integration.Abstractions.Model.ConnectorMessage?
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Message.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Progress.get -> double?
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Progress.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.State.get -> Watchpoint.Integration.Abstractions.Features.Video.VideoExportState
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.State.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.VideoExportStatus(Watchpoint.Integration.Abstractions.Features.Video.VideoExportState State, double? Progress = null, long? Bytes = null, string? ContentType = null, Watchpoint.Integration.Abstractions.Model.ConnectorMessage? Message = null) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoRange!
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.Deconstruct(out System.DateTimeOffset From, out System.DateTimeOffset To) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoRange? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.From.get -> System.DateTimeOffset
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.From.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.To.get -> System.DateTimeOffset
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.To.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoRange.VideoRange(System.DateTimeOffset From, System.DateTimeOffset To) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot!
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.At.get -> System.DateTimeOffset
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.At.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.ContentType.get -> string!
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.ContentType.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.Deconstruct(out System.ReadOnlyMemory<byte> Image, out string! ContentType, out System.DateTimeOffset At) -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.Equals(Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot? other) -> bool
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.Image.get -> System.ReadOnlyMemory<byte>
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.Image.init -> void
+Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.VideoSnapshot(System.ReadOnlyMemory<byte> Image, string! ContentType, System.DateTimeOffset At) -> void
+abstract Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.MaxChunk = 1048576 -> int
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoRecording = "video.recording.none" -> string!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Offline = "video.camera.offline" -> string!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PresetNotFound = "video.preset.not_found" -> string!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.SourceFailed = "video.source.failed" -> string!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Unsupported = "video.capability.unsupported" -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.StreamSource.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.StreamSource.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.StreamSource.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoRange.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoRange.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoRange.ToString() -> string!
+override Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.Equals(object? obj) -> bool
+override Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.GetHashCode() -> int
+override Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.ToString() -> string!
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+override sealed Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ClickToCentre? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.ContinuousMove? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Focus? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.GotoPreset? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Home? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Iris? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Stop? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? left, Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.operator !=(Watchpoint.Integration.Abstractions.Features.Video.PtzPreset? left, Watchpoint.Integration.Abstractions.Features.Video.PtzPreset? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.PtzPreset.operator ==(Watchpoint.Integration.Abstractions.Features.Video.PtzPreset? left, Watchpoint.Integration.Abstractions.Features.Video.PtzPreset? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.operator !=(Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline? left, Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline.operator ==(Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline? left, Watchpoint.Integration.Abstractions.Features.Video.RecordingTimeline? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.operator !=(Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? left, Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials.operator ==(Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? left, Watchpoint.Integration.Abstractions.Features.Video.StreamCredentials? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.StreamSource.operator !=(Watchpoint.Integration.Abstractions.Features.Video.StreamSource? left, Watchpoint.Integration.Abstractions.Features.Video.StreamSource? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.StreamSource.operator ==(Watchpoint.Integration.Abstractions.Features.Video.StreamSource? left, Watchpoint.Integration.Abstractions.Features.Video.StreamSource? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark? left, Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark? left, Watchpoint.Integration.Abstractions.Features.Video.VideoBookmark? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities? left, Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities? left, Watchpoint.Integration.Abstractions.Features.Video.VideoCapabilities? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle? left, Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle? left, Watchpoint.Integration.Abstractions.Features.Video.VideoExportHandle? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest? left, Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest? left, Watchpoint.Integration.Abstractions.Features.Video.VideoExportRequest? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus? left, Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus? left, Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoRecordingError() -> Watchpoint.Kernel.Results.Error!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.OfflineError() -> Watchpoint.Kernel.Results.Error!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PresetNotFoundError(string! preset) -> Watchpoint.Kernel.Results.Error!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.SourceFailedError() -> Watchpoint.Kernel.Results.Error!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.UnsupportedError(string! feature) -> Watchpoint.Kernel.Results.Error!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoRange.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoRange? left, Watchpoint.Integration.Abstractions.Features.Video.VideoRange? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoRange.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoRange? left, Watchpoint.Integration.Abstractions.Features.Video.VideoRange? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot? left, Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot? right) -> bool
+static Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.operator ==(Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot? left, Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot? right) -> bool
+virtual Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.EqualityContract.get -> System.Type!
+virtual Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Equals(Watchpoint.Integration.Abstractions.Features.Video.PtzOperation? other) -> bool
+virtual Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.PrintMembers(System.Text.StringBuilder! builder) -> bool
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoProvider = "video.camera.no_provider" -> string!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoProviderError() -> Watchpoint.Kernel.Results.Error!
