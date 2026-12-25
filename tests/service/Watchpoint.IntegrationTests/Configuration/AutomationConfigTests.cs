@@ -1,6 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Engine;
+using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
@@ -130,13 +133,66 @@ public sealed partial class ModuleConfigIntegrationTests
         after.Take(3).ShouldBe(before);
     }
 
-    private static async Task<DeviceId> DoorAsync(ConnectionNode node)
+    [Fact]
+    [Trait("spec", "AUT")]
+    public async Task AUT_I_011_A_run_goes_on_after_the_node_stops_and_sends_its_command_once()
+    {
+        await using var node = await StartAsync("aut011", new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(),
+            new RightsModule(), new AlarmsModule(), new AutomationsModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var flow = Guid.CreateVersion7();
+        // A connection that is there and does not run: commands wait for it.
+        var connection = (await node.Connections.CreateAsync(ConnectionIntegrationTests.Relay(node, "Relay-Pa55word-2026", startNow: false), new(null, "test"), Ct)).Value;
+        var door = await DoorAsync(node, connection);
+        string Flow(string name) => $$$"""
+            {"key":"answer-forced","name":{"default":"{{{name}}}"},"identity":"{{{robot}}}","trigger":{"kind":"event","events":["doorPosition.forced"],"scope":{"types":["ac.door"]}},
+             "concurrency":{"policy":"queue"},
+             "nodes":[{"id":"open","type":"command","target":{"deviceId":"{{trigger.device}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"},"timeout":"PT5M"}]}
+            """;
+        await PublishAsync(node, admin,
+            ("identity.user", robot, EntryOperation.Create, """{"login":"door-robot","displayName":"Door robot","kind":"script","authSource":"none"}"""),
+            ("rights.grants", robot, EntryOperation.Create, """{"grants":[{"permission":"commands.doorMode.setMode","scope":{"everything":true}},{"permission":"operate.devices.view","scope":{"everything":true}}]}"""));
+        await PublishAsync(node, admin, ("automations.automation", flow, EntryOperation.Create, Flow("First")));
+
+        async Task<List<LogRecord>> RunsAsync() => await node.Services.GetRequiredService<IEventLogReader>().ReadGlobalAsync(LogStream.Aut, 1, Ct)
+            .Where(r => r.Envelope.Corr.AutomationRun is not null).ToListAsync(Ct);
+        async Task<List<string>> KindsAsync() => [.. (await RunsAsync()).Select(r => r.Envelope.Kind)];
+        await node.Services.GetRequiredService<IObservationIngest>().IngestAsync(
+            [new() { Id = Guid.CreateVersion7(), Kind = ObservationKind.Event, Device = door, Event = EventPath.FromTrusted("doorPosition.forced"), Connection = connection }], Ct);
+        await Eventually.UntilAsync(async () => (await KindsAsync()).Contains("automation.commandSent"), TimeSpan.FromSeconds(30), "the command waits for the connection", ct: Ct);
+
+        // Another version is published while it runs, the snapshot is stored, and the node stops.
+        await PublishAsync(node, admin, ("automations.automation", flow, EntryOperation.Update, Flow("Second")));
+        await node.Services.GetRequiredService<RunJournal>().SaveAsync(Ct);
+        await node.RestartAsync(Ct);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_automations.engine WHERE jsonb_array_length(state->'open') = 1", Ct)).ShouldBe(1);
+
+        var command = (await RunsAsync()).Single(r => r.Envelope.Kind == "automation.commandSent").BodyAs<CommandSentBody>(node.Services.GetRequiredService<ILogRecordTypeRegistry>()).Command.Id;
+        var commands = node.Services.GetRequiredService<ICommandService>();
+        await Eventually.UntilAsync(async () => (await commands.CancelAsync(command, new CommandIssuer.Automation(AutomationId.From(flow), AutomationRunId.New(), UserId.From(robot)), Ct)).IsSuccess,
+            TimeSpan.FromSeconds(30), "the command still waits", ct: Ct);
+        await Eventually.UntilAsync(async () => (await KindsAsync())[^1] == "automation.runFinished", TimeSpan.FromSeconds(30), "the run ends with what became of it", ct: Ct);
+
+        (await KindsAsync()).ShouldBe(["automation.runStarted", "automation.stepStarted", "automation.commandSent", "automation.runFinished"], node.Problems());
+        (await RunsAsync())[^1].Envelope.Body.GetProperty("error").GetString().ShouldBe(AutomationErrors.StepCommandFailed);
+        (await node.ReadLogAsync(Ct)).Count(r => r.Envelope.Kind == "command.requested").ShouldBe(1);
+
+        // The version it was on is kept while somebody can need it.
+        var store = node.Services.GetRequiredService<IAutomationStore>();
+        await store.PruneVersionsAsync(DateTimeOffset.UtcNow.AddHours(1), [(flow, 1)], Ct);
+        (await store.FindVersionAsync(flow, 1, Ct)).ShouldNotBeNull().ShouldContain("First");
+        await store.PruneVersionsAsync(DateTimeOffset.UtcNow.AddHours(1), [], Ct);
+        (await node.ScalarAsync<long>("SELECT sum(version)::bigint FROM wp_automations.versions", Ct)).ShouldBe(2, "only the one in force");
+    }
+
+    private static async Task<DeviceId> DoorAsync(ConnectionNode node, ConnectionId? connection = null)
     {
         var server = ServerId.New();
         var door = DeviceId.New();
         (await node.Services.GetRequiredService<IRegistryWriter>().ApplyAsync(new RegistryChangeBatch(
         [
-            new RegistryChange.UpsertServer(new Server(server, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), ConnectionId.New(), null, "srv-1", null, "Server",
+            new RegistryChange.UpsertServer(new Server(server, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), connection ?? ConnectionId.New(), null, "srv-1", null, "Server",
                 node.Root, [], new Dictionary<string, WpValue>(), true, false, 0)),
             new RegistryChange.UpsertDevice(new Device(door, new TypeRef(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), server, null, "door-1", null, "Door 1", node.Root, [],
                 new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false, default, 0)),

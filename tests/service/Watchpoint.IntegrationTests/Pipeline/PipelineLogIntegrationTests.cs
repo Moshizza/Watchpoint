@@ -36,6 +36,7 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
             (LogStream.Log, scope.SubjectPrefix + ".log.>", TimeSpan.FromDays(7), 64 * Mb),
             (LogStream.Cfg, scope.SubjectPrefix + ".cfg.>", TimeSpan.FromDays(30), 16 * Mb),
             (LogStream.Sys, scope.SubjectPrefix + ".sys.>", TimeSpan.FromDays(30), 16 * Mb),
+            (LogStream.Aut, scope.SubjectPrefix + ".aut.>", TimeSpan.FromDays(7), 16 * Mb),
         })
         {
             var config = (await js.GetStreamAsync(node.StreamName(stream), cancellationToken: Ct)).Info.Config;
@@ -87,7 +88,7 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
         async Task<List<(StreamConfig Config, DateTimeOffset Created)>> StreamsAsync(PipelineNode node)
         {
             var streams = new List<(StreamConfig, DateTimeOffset)>();
-            foreach (var stream in new[] { LogStream.Log, LogStream.Cfg, LogStream.Sys })
+            foreach (var stream in new[] { LogStream.Log, LogStream.Cfg, LogStream.Sys, LogStream.Aut })
             {
                 var info = (await js.GetStreamAsync(node.StreamName(stream), cancellationToken: Ct)).Info;
                 streams.Add((info.Config, info.Created));
@@ -125,7 +126,7 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
             var third = await StreamsAsync(node);
             third[0].Config.MaxAge.ShouldBe(TimeSpan.FromDays(3));
             third[0].Created.ShouldBe(first[0].Created);
-            node.Logs.WithEventId(1603).ShouldHaveSingleItem();
+            node.Logs.WithEventId(1603).Select(l => l.Properties["Stream"]).ShouldBe([node.StreamName(LogStream.Aut), node.StreamName(LogStream.Log)], "both keep their records as long");
             (await node.Reader.GetLastSequenceAsync(Ct)).ShouldBe(1);
         }
 

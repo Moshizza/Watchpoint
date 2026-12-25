@@ -38,7 +38,57 @@ const sources: DataSource[] = [
     columns: [{ name: 'action', labelKey: 'reports.columns.action', type: 'text', numeric: false }],
     sensitive: true,
   },
+  {
+    key: 'property.series',
+    labelKey: 'reports.sources.property.series.label',
+    arguments: [
+      { name: 'range', kind: 'timeRange', required: true },
+      { name: 'devices', kind: 'devices', required: true },
+      { name: 'property', kind: 'property', required: true },
+      { name: 'period', kind: 'enum', required: true, options: ['hour', 'day'] },
+    ],
+    columns: [
+      { name: 'period', labelKey: 'reports.columns.period', type: 'date', numeric: false },
+      { name: 'mean', labelKey: 'reports.columns.mean', type: 'number', numeric: true },
+    ],
+    sensitive: false,
+  },
+  {
+    key: 'commands.list',
+    labelKey: 'reports.sources.commands.list.label',
+    arguments: [
+      { name: 'range', kind: 'timeRange', required: true },
+      { name: 'users', kind: 'users' },
+      { name: 'userGroups', kind: 'userGroups' },
+    ],
+    columns: [{ name: 'command', labelKey: 'reports.columns.command', type: 'text', numeric: false }],
+    sensitive: false,
+  },
 ];
+
+const coldRoom = {
+  id: 'd1',
+  type: { id: 'env.sensor', version: '1.0.0' },
+  displayName: 'Cold room',
+  name: null,
+  vendorName: 'S1',
+};
+const property = (valueType: string, mode = 'everyChange') => ({ valueType, history: { mode } });
+const devices: Record<string, Handler> = {
+  'GET /api/v1/devices': () => ({ items: [coldRoom], nextCursor: null }),
+  'GET /api/v1/types/{id}/versions/{version}': () => ({
+    ref: coldRoom.type,
+    category: 'generic',
+    lineage: [],
+    capabilities: {},
+    properties: {
+      'climate.temperature': property('decimal'),
+      'climate.state': property('enum'),
+      'climate.raw': property('integer', 'none'),
+    },
+    events: {},
+  }),
+};
 
 const week: TemplateDocument = {
   key: 'site.week',
@@ -246,6 +296,110 @@ describe('report templates', () => {
     expect(within(data).getByText('A value is missing here.')).toBeTruthy();
     expect(screen.getAllByText('A value is missing here.')).toHaveLength(1);
     expect(screen.getByText('This name is used twice.')).toBeTruthy();
+  });
+
+  it('RPT-U-069 the values of a property are chosen by device, and only properties with numbers are offered', async () => {
+    const user = userEvent.setup();
+    const h = await open('/config/report-templates/w1', { routes: devices });
+    await screen.findByTestId('report-blocks-title1');
+    await user.selectOptions(screen.getByLabelText('Add'), 'chart');
+    const chart = await screen.findByTestId('report-blocks-chart1');
+    await user.selectOptions(within(chart).getByLabelText('Data'), 'property.series');
+    const offered = () =>
+      within(within(chart).getByLabelText('Property *'))
+        .getAllByRole('option')
+        .map((o) => (o as HTMLOptionElement).value)
+        .filter((v) => v !== '');
+    expect(offered()).toEqual([]);
+    await user.selectOptions(within(chart).getByLabelText('Devices *'), 'Always the same');
+    await user.click(within(within(chart).getByTestId('report-devices')).getByRole('searchbox'));
+    await user.click(await within(chart).findByRole('button', { name: 'Cold room' }));
+    await waitFor(() => expect(offered()).toEqual(['climate.temperature']));
+    await user.selectOptions(within(chart).getByLabelText('Property *'), 'climate.temperature');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(h.stored).toHaveLength(1));
+    const { blocks } = (h.stored[0] as unknown as { content: TemplateDocument }).content;
+    expect(blocks.at(-1)).toMatchObject({
+      data: {
+        source: 'property.series',
+        arguments: { range: '{{param.range}}', devices: ['d1'], property: 'climate.temperature' },
+      },
+    });
+  });
+
+  it('RPT-U-069 when the devices are asked, those of the preview say which properties there are', async () => {
+    const asked: TemplateDocument = {
+      ...week,
+      parameters: [...week.parameters, { name: 'devices', kind: 'devices', label: n('Which'), required: true }],
+      blocks: [
+        {
+          type: 'table',
+          id: 'table1',
+          data: { source: 'property.series', arguments: { devices: '{{param.devices}}' } },
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    await open('/config/report-templates/w1', {
+      routes: {
+        ...devices,
+        'GET /api/v1/drafts/{id}/objects/{type}/{objectId}': () => ({
+          source: 'live',
+          document: { ref: { type: 'reports.template', id: 'w1' }, content: asked, version: 2 },
+          liveVersion: 2,
+        }),
+      },
+    });
+    const preview = await screen.findByTestId('template-preview');
+    await user.click(await within(preview).findByRole('searchbox', { name: /Which/ }));
+    await user.click(await within(preview).findByRole('button', { name: 'Cold room' }));
+    const table = screen.getByTestId('report-blocks-table1');
+    await waitFor(() =>
+      expect(
+        within(within(table).getByLabelText('Property *')).getByRole('option', { name: 'climate.temperature' }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it('RPT-U-070 persons are chosen by name with the right for it, and the editor says what that means', async () => {
+    const user = userEvent.setup();
+    const routes: Record<string, Handler> = {
+      'GET /api/v1/report-people': () => ({ items: [{ id: 'u1', name: 'Ana Lopez' }], nextCursor: null }),
+      'GET /api/v1/report-people/groups': () => ({ items: [{ id: 'g1', name: 'Night shift' }], nextCursor: null }),
+    };
+    const add = async () => {
+      await screen.findByTestId('report-blocks-title1');
+      await user.selectOptions(screen.getByLabelText('Add'), 'table');
+      const table = await screen.findByTestId('report-blocks-table2');
+      await user.selectOptions(within(table).getByLabelText('Data'), 'commands.list');
+      expect(within(table).queryByText(/report about their work/)).toBeNull();
+      await user.selectOptions(within(table).getByLabelText('User groups'), 'Always the same');
+      return table;
+    };
+    const h = await open('/config/report-templates/w1', {
+      routes,
+      permissions: ['config.reports.view', 'config.reports.edit', 'reports.run', 'reports.operators'],
+    });
+    const table = await add();
+    await user.click(within(within(table).getByTestId('report-userGroups')).getByRole('searchbox'));
+    await user.click(await within(table).findByRole('button', { name: 'Night shift' }));
+    expect(within(table).getByText(/report about their work/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(h.stored).toHaveLength(1));
+    const { blocks } = (h.stored[0] as unknown as { content: TemplateDocument }).content;
+    expect(blocks.at(-1)).toMatchObject({ data: { arguments: { userGroups: ['g1'] } } });
+  });
+
+  it('RPT-U-070 without the right nobody is offered', async () => {
+    const user = userEvent.setup();
+    await open('/config/report-templates/w1');
+    await screen.findByTestId('report-blocks-title1');
+    await user.selectOptions(screen.getByLabelText('Add'), 'table');
+    const table = await screen.findByTestId('report-blocks-table2');
+    await user.selectOptions(within(table).getByLabelText('Data'), 'commands.list');
+    await user.selectOptions(within(table).getByLabelText('Users'), 'Always the same');
+    expect(within(table).getByText(/You need the right for reports about the work of persons/)).toBeTruthy();
+    expect(within(table).queryByRole('searchbox')).toBeNull();
   });
 
   it('RPT-U-065 a source takes its arguments from the questions, and keeps what still fits', () => {

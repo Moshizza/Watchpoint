@@ -17,6 +17,7 @@ internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
         LogStream.Log => "WP_LOG",
         LogStream.Cfg => "WP_CFG",
         LogStream.Sys => "WP_SYS",
+        LogStream.Aut => "WP_AUT",
         _ => throw new ArgumentOutOfRangeException(nameof(stream), stream, "Unknown stream."),
     };
 
@@ -124,6 +125,7 @@ internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
         LogStream.Log => ".log",
         LogStream.Cfg => ".cfg",
         LogStream.Sys => ".sys",
+        LogStream.Aut => ".aut",
         _ => throw new ArgumentOutOfRangeException(nameof(stream), stream, "Unknown stream."),
     };
 }

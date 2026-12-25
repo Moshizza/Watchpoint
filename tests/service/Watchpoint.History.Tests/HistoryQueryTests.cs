@@ -271,6 +271,7 @@ public sealed class HistoryQueryTests
         (await Queries().QueryCommandsAsync(query with { Devices = null }, next, Ct)).ShouldFailWith("common.cursor.invalid");
         (await Queries().QueryCommandsAsync(query with { To = query.To.AddMinutes(1) }, next, Ct)).ShouldFailWith("common.cursor.invalid");
         (await Queries().QueryCommandsAsync(query with { States = [CommandHistoryState.Failed] }, next, Ct)).ShouldFailWith("common.cursor.invalid");
+        (await Queries().QueryCommandsAsync(query with { Issuers = [Watchpoint.Testing.Ids.TestIds.User(2)] }, next, Ct)).ShouldFailWith("common.cursor.invalid");
         (await Queries().QueryCommandsAsync(query with { Reader = null }, next, Ct)).ShouldFailWith("common.cursor.invalid");
         _store.CommandFilters.Count.ShouldBe(calls);
     }

@@ -397,6 +397,13 @@ There is one mechanism for all of them, in the configuration database.
 - **A part that cannot be read** keeps its last good state, is tried again every 2 s and holds up no other part (log 1222). After
   60 s, or 60 s without the revisions, health says so (HLT §5, log 1223). Rights are stricter (RGT §11.1).
 - A publish uses the same revisions to notice what it did not know: CFG §7.1.
+- **A direct write**, without a publish, of alarm rules, overrides, procedures, alarm settings, channels, notification templates, contacts and
+  subscriptions does the same (`IConfigurationWriter`): it brings the node up to date with the part and holds it, checks and writes in one transaction,
+  and asks before the commit whether another node wrote the part since. If so, everything is rolled back and the check runs again (log 1225), three
+  times at most, then `common.version.conflict` (409). A node that cannot read what another one wrote refuses the write: `storage.unavailable`
+  (log 1226). What is in memory changes after the commit, never before. The writes of one part take turns on a node, also on a node on its own.
+- Other direct writes do not need it: users, grants, maintenance periods, history policies and health thresholds compare the stored version in the
+  database, and a user changes only their own notification settings.
 
 | Part | Tables | Does not count |
 |---|---|---|
@@ -426,6 +433,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_reports`: `schedules` | Read from the database when they are needed; SCH asks for their triggers every minute (RPT §8.2) |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
 | `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
+| `wp_automations`: `versions`, `engine` | A version never changes and is read when a run needs it; the snapshot of the engine is read once at the start, afterwards every node follows the log (AUT §7.1) |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m` | Data, not configuration |
 
 ## 8. Settings
@@ -475,6 +483,8 @@ There is one mechanism for all of them, in the configuration database.
 | 1222 | Warning | Configuration of {Part}, changed on another node, could not be read; tried again every 2 s (once per outage) |
 | 1223 | Error | Configuration of {Part} not up to date for 60 s: this node goes on with the last good state |
 | 1224 | Information | Configuration of {Part} up to date again |
+| 1225 | Information | A direct write of {Part} runs again: another node wrote it since the check (§7.4) |
+| 1226 | Warning | Direct write of {Part} refused: what another node changed could not be read (§7.4) |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

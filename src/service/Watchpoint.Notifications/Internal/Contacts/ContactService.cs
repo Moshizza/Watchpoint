@@ -30,23 +30,21 @@ internal sealed class ContactService(NotificationConfigStore store, OutboxStore 
             return Error.Validation(NotificationErrors.ContactInvalid, [.. problems.Select(p => FieldError.Create(p.Path, ErrorCode.FromTrusted(p.Code), ("reason", p.Reason)))]);
         }
 
-        var existed = (await store.GetAsync(ct).ConfigureAwait(false)).Contacts.ContainsKey(id);
-        if (await store.SaveContactAsync(id, document, expectedVersion, ct).ConfigureAwait(false) is null)
+        if (!(await store.SaveContactAsync(id, document, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var version, out var refused))
         {
-            return existed
-                ? CommonErrors.VersionConflict(expectedVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty, string.Empty)
-                : Error.NotFound(NotificationErrors.ContactNotFound, ("id", id.Value));
+            return refused;
         }
 
-        await AuditAsync(existed ? "notifications.contact.updated" : "notifications.contact.created", id, actor, ct).ConfigureAwait(false);
+        await AuditAsync(version > 1 ? "notifications.contact.updated" : "notifications.contact.created", id, actor, ct).ConfigureAwait(false);
         return await GetAsync(id, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> DeleteAsync(ContactId id, UserId actor, CancellationToken ct)
     {
-        if (!await store.DeleteContactAsync(id, ct).ConfigureAwait(false))
+        var deleted = await store.DeleteContactAsync(id, ct).ConfigureAwait(false);
+        if (!deleted.IsSuccess)
         {
-            return Error.NotFound(NotificationErrors.ContactNotFound, ("id", id.Value));
+            return deleted;
         }
 
         await AuditAsync("notifications.contact.deleted", id, actor, ct).ConfigureAwait(false);
@@ -54,10 +52,16 @@ internal sealed class ContactService(NotificationConfigStore store, OutboxStore 
     }
 
     /// <summary>Privacy erasure (HIS §12): deletes the contact and removes its personal data from the message history.</summary>
-    /// <returns>The number of history messages pseudonymised.</returns>
-    public async Task<int> EraseAsync(ContactId id, UserId actor, CancellationToken ct)
+    /// <returns>The number of history messages pseudonymised, or why the contact could not be deleted (then nothing is erased).</returns>
+    public async Task<Result<int>> EraseAsync(ContactId id, UserId actor, CancellationToken ct)
     {
-        await store.DeleteContactAsync(id, ct).ConfigureAwait(false);
+        // A contact that is gone already may still have its data in the history.
+        var deleted = await store.DeleteContactAsync(id, ct).ConfigureAwait(false);
+        if (!deleted.IsSuccess && deleted.Error.Kind != ErrorKind.NotFound)
+        {
+            return deleted.Error;
+        }
+
         var erased = await outbox.EraseRecipientAsync(id.Value, time.GetUtcNow(), ct).ConfigureAwait(false);
         await AuditAsync("notifications.contact.erased", id, actor, ct).ConfigureAwait(false);
         return erased;
