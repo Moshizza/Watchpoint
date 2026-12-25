@@ -516,7 +516,7 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
         {
         }
 
-        public void MaintenanceStarted(Func<SessionId, bool> keepsAccess) => MaintenanceStartedCalls++;
+        public void MaintenanceStarted(Func<SessionId, bool> losesAccess) => MaintenanceStartedCalls++;
     }
 
     private sealed class RecordingEventPublisher : ISystemEventPublisher

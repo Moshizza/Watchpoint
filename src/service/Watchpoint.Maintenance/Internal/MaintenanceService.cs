@@ -426,11 +426,11 @@ internal sealed class MaintenanceService(
     {
         // Closing("maintenance") first, so connected clients see the right reason before the session-revoked
         // event sink (fired by RevokeWhereAsync below) would otherwise close them with "sessionRevoked".
-        // A session that is not known here any more was closed for the same reason on another node.
+        // A session opened on another node a moment ago may not be known here yet: its connection stays until its revocation is read.
         var now = clock.GetUtcNow();
-        var keeping = sessions.ListActive(new SessionQuery())
-            .Where(s => s.Side != SessionSide.Operation || IsExemptSession(s, now)).Select(s => s.Id).ToHashSet();
-        live.MaintenanceStarted(keeping.Contains);
+        var losing = sessions.ListActive(new SessionQuery())
+            .Where(s => s.Side == SessionSide.Operation && !IsExemptSession(s, now)).Select(s => s.Id).ToHashSet();
+        live.MaintenanceStarted(id => losing.Contains(id) || sessions.IsRevoked(id));
         var closed = await sessions.RevokeWhereAsync(s => s.Side == SessionSide.Operation && !IsExemptSession(s, now), "maintenance", ct).ConfigureAwait(false);
         MaintenanceLog.SessionsClosed(logger, closed, id);
     }

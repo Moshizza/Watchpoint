@@ -214,10 +214,11 @@ public sealed class MaintenanceUnitTests
         await h.StartAsync(MaintenanceScope.Site, starter);
 
         h.Sessions.IsRevoked(starting).ShouldBeFalse();
-        h.Live.KeepsAccess.ShouldNotBeNull();
-        h.Live.KeepsAccess(starting).ShouldBeTrue();
-        h.Live.KeepsAccess(configuring).ShouldBeTrue();
-        h.Live.KeepsAccess(operating).ShouldBeFalse();
+        h.Live.LosesAccess.ShouldNotBeNull();
+        h.Live.LosesAccess(starting).ShouldBeFalse();
+        h.Live.LosesAccess(configuring).ShouldBeFalse();
+        h.Live.LosesAccess(operating).ShouldBeTrue();
+        h.Live.LosesAccess(SessionId.New()).ShouldBeFalse("opened on another node a moment ago: its revocation ends it, if it loses access");
         (await h.Admission.AdmitAsync(h.Users.Get(starter).Value, new ClientContext(ClientKind.Desktop, "inst1"), AdmissionPhase.SignIn, Ct))
             .IsSuccess.ShouldBeTrue();
     }

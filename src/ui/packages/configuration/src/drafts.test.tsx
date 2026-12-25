@@ -254,7 +254,7 @@ describe('drafts', () => {
     ['en', 'Publish…', 'Your licence allows 50 device units; these changes would use 82.6.'],
     ['fr', 'Publier…', 'Votre licence autorise 50 unités d’équipement ; ces modifications en utiliseraient 82,6.'],
     ['ar', 'نشر…', 'يسمح ترخيصك بـ 50 وحدة أجهزة؛ ستستخدم هذه التغييرات 82.6.'],
-  ] as const)('UIF-U-156 a draft over the licence says so in words (%s)', async (culture, publish, words) => {
+  ] as const)('UIF-U-160 a draft over the licence says so in words (%s)', async (culture, publish, words) => {
     const problem = {
       ...problemOf('l1', '/name'),
       code: 'config.licence.quota_exceeded',

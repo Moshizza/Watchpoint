@@ -358,8 +358,8 @@ public sealed class LiveConnectionTests
         connections.TryAdd(mine.Connection).ShouldBeTrue();
         connections.TryAdd(new LiveConnection("c2", other.User, DateTimeOffset.MaxValue, other.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), other.Options, other.Time, other.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, other.Metrics, LiveHarness.Epoch))).ShouldBeTrue();
 
-        connections.MaintenanceStarted(_ => true);
-        connections.MaintenanceStarted(session => session != closing);
+        connections.MaintenanceStarted(_ => false);
+        connections.MaintenanceStarted(session => session == closing);
 
         await mine.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
         mine.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("maintenance");

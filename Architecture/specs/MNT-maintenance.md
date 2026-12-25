@@ -102,7 +102,7 @@ public sealed record MaintenanceImpact(int OperationSessionsToClose, IReadOnlyLi
    `Maintenance`, STO §7.4; log 3754), extensions and ends too; what was read never replaces a newer version. A new period
    comes into force before an ended one goes, so a node may have both for a moment. Each node then:
    - **Site-wide**: `RevokeWhereAsync(s => s.Side == Operation && !Exempt(s.User))` with reason
-     `maintenance`; API sends `Closing("maintenance")` to the live connections of the sessions that do not keep access. A node that learns of the period does the same, for its own live
+     `maintenance`; API sends `Closing("maintenance")` to the live connections of the sessions that end by this. A session opened on another node a moment ago may not be known yet (IDN §6.2): it stays until its revocation is read. A node that learns of the period does the same, for its own live
      connections and for the sessions it let in before it knew; what fails is tried again.
    - **Location**: no session closed; RGT visible scopes of non-exempt users exclude the
      suspended subtrees (`MaintenanceScopeFilter` registered as an RGT scope post-filter), which
