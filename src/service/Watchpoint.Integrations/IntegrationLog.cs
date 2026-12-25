@@ -190,4 +190,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1817, Level = LogLevel.Warning, Message = "Connector {ConnectionId} still reports after its instance ended; refused and counted")]
     public static partial void EndedInstanceRefused(ILogger logger, Guid connectionId);
+
+    [LoggerMessage(EventId = 1818, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has")]
+    public static partial void InstanceStillEnding(ILogger logger, Guid connectionId, TimeSpan patience);
 }

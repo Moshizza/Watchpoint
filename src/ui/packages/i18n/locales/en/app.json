@@ -2488,7 +2488,8 @@
         "faulted": "The connector failed ({operation}: {exception})",
         "reconnectTimeout": "No connection for too long; still trying",
         "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
-        "oldInstanceMayRun": "The earlier instance on the remote host may still be running"
+        "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",

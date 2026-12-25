@@ -58,6 +58,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// <summary>Within this time a second abandonment gives an isolated connection a process of its own.</summary>
     internal static readonly TimeSpan OwnProcessWindow = TimeSpan.FromHours(1);
 
+    /// <summary>How long an instance ended by force may take before the connection says so.</summary>
+    internal static readonly TimeSpan EndingPatience = TimeSpan.FromSeconds(30);
+
     private static readonly TimeSpan _sinkDrain = TimeSpan.FromSeconds(5);
 
     private readonly ConnectionRuntimeServices _services;
@@ -1188,7 +1191,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             if (hosted?.Connector is IHostedInstance isolated && instance.Connection.HostMode != HostMode.InProcess
                 && (abandoned || !await HasReturnedAsync(instance.Call).ConfigureAwait(false)))
             {
-                var gone = await isolated.AbandonAsync().ConfigureAwait(false);
+                var gone = await EndedAsync(isolated).ConfigureAwait(false);
                 Post("abandoned", () => OnAbandoned(instance.Connection, gone));
             }
 
@@ -1210,7 +1213,40 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Runs a stop or dispose call within the stop timeout; <see langword="false"/> when it did not complete in time.</summary>
+    /// <summary>
+    /// Ends an instance by force and waits for it however long it takes: the successor must not start before. A process the
+    /// system cannot end would leave the connection silent, so after <see cref="EndingPatience"/> the connection says it.
+    /// </summary>
+    private async Task<bool> EndedAsync(IHostedInstance instance)
+    {
+        var ending = instance.AbandonAsync();
+        try
+        {
+            return await ending.WaitAsync(EndingPatience, _time).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!ending.IsCompleted)
+        {
+            IntegrationLog.InstanceStillEnding(_logger, _connection.Id.Value, EndingPatience);
+        }
+
+        KernelMessage? before = null;
+        var stillEnding = KernelMessage.Of("irt.connection.oldInstanceStillEnding");
+        Post("still ending", () =>
+        {
+            before = _reason;
+            Transition(_state, stillEnding);
+        });
+        var gone = await ending.ConfigureAwait(false);
+        Post("ended", () =>
+        {
+            if (ReferenceEquals(_reason, stillEnding))
+            {
+                Transition(_state, before);
+            }
+        });
+        return gone;
+    }
+
     private async Task<bool> HasReturnedAsync(Task call)
     {
         if (!call.IsCompleted)
@@ -1263,6 +1299,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>Runs a stop or dispose call within the stop timeout; <see langword="false"/> when it did not complete in time.</summary>
     private async Task<bool> BoundedAsync(Func<CancellationToken, Task> call, string operation)
     {
         using var timeout = new CancellationTokenSource(_options.StopTimeout, _time);

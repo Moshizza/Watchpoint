@@ -151,6 +151,33 @@ public sealed class AbandonedInstanceTests
         h.Manager.GetStatus(id).Reason!.Key.ShouldBe("irt.connection.oldInstanceMayRun");
     }
 
+    [Fact]
+    public async Task IRT_U_108_An_instance_that_takes_long_to_end_is_said_and_still_waited_for()
+    {
+        await using var h = new ConnectionHarness();
+        var never = new TaskCompletionSource();
+        var ended = new TaskCompletionSource<bool>();
+        h.Host.Modes.Add(HostMode.Isolated);
+        h.Host.Configure = c =>
+        {
+            c.OnStop = (_, _) => new ValueTask(never.Task);
+            c.OnAbandon = _ => ended.Task;
+        };
+        var id = await StartedIsolatedAsync(h);
+        var old = h.Host.Created.Single();
+
+        var restart = h.Manager.RestartAsync(id, Ct);
+        await h.AdvanceUntilAsync(() => old.AbandonCalls == 1, TimeSpan.FromSeconds(1), "the stop is abandoned");
+        await h.AdvanceUntilAsync(() => h.Manager.GetStatus(id).Reason?.Key == "irt.connection.oldInstanceStillEnding", TimeSpan.FromSeconds(1), "said after 30 s");
+        h.Logs.WithEventId(1818).ShouldHaveSingleItem();
+        h.Host.Created.Count.ShouldBe(1, "still no successor");
+
+        ended.SetResult(true);
+        (await restart).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        h.Manager.GetStatus(id).Reason.ShouldBeNull();
+    }
+
     private static async Task<ConnectionId> StartedIsolatedAsync(ConnectionHarness h)
     {
         var id = await h.CreateIsolatedAsync();

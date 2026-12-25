@@ -343,7 +343,8 @@ Implementation rules (T1.16):
 - **An instance that does not end by itself** (its `StopAsync` or `DisposeAsync` is abandoned, or its `InitializeAsync`
   or `StartAsync` has still not returned `StopTimeout` after the teardown began), by where it runs:
   - *In process*: it cannot be ended. A new instance starts beside it, and it records nothing (above).
-  - *Isolated host*: its process is killed, and the successor starts only once that process has ended (IHO §6.2).
+  - *Isolated host*: its process is killed, and the successor starts only once that process has ended (IHO §6.2). The wait
+    has no limit; after 30 s it is logged (1818) and the connection's reason says so (`irt.connection.oldInstanceStillEnding`).
   - *Remote host*: the host is asked to dispose it, which the node cannot verify: the old instance may still run beside
     the new one, and the connection's reason says so (`irt.connection.oldInstanceMayRun`, log 1974) until its settings
     change or the node restarts (issue #558).
@@ -650,6 +651,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1815 | Information | Package {FileName} installed by {Actor} |
 | 1816 | Debug | Load context {Context} unloaded |
 | 1817 | Warning | Connector {ConnectionId} still reports after its instance ended; refused and counted |
+| 1818 | Warning | Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has |
 | 1820 (T1.16) | Information | Connection {ConnectionId} ({Name}) state {From} → {To}: {Reason} |
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
