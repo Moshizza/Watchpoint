@@ -21,12 +21,15 @@ const statusKeys: Record<string, string> = {
   delivered: 'delivered',
   failed: 'failed',
   nobodyReached: 'nobodyReached',
+  held: 'held',
 };
 const reasonKeys: Record<string, string> = {
   noRecipient: 'noRecipient',
   noAddress: 'noAddress',
   noChannel: 'noChannel',
   notDelivered: 'notDelivered',
+  quota: 'quota',
+  'notifications.quota.exceeded': 'quota',
 };
 
 /** Payload fields of the event that raised the alarm; personal fields stay hidden when the server masked them. */
@@ -85,14 +88,16 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
       if (status !== undefined) {
         label = t(`alarms.timeline.notification.${status}`);
       }
+      const reasonKey = reasonKeys[field(body, 'error') ?? ''];
+      const reason = reasonKey === undefined ? undefined : t(`alarms.timeline.notification.reasons.${reasonKey}`);
       if (status === 'nobodyReached') {
-        const reason = reasonKeys[field(body, 'error') ?? ''];
-        detail = reason === undefined ? undefined : t(`alarms.timeline.notification.reasons.${reason}`);
+        detail = reason;
       } else {
         const channel = channelKeys[field(body, 'channel') ?? ''];
         detail = [
           field(body, 'recipientLabel'),
           channel === undefined ? undefined : t(`alarms.timeline.notification.channels.${channel}`),
+          reason,
         ]
           .filter((part) => part !== undefined)
           .join(' · ');

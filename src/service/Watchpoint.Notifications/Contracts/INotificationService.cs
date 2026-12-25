@@ -27,6 +27,12 @@ public enum MessageStatus
 
     /// <summary>Not sent (quiet hours, maintenance).</summary>
     Suppressed,
+
+    /// <summary>Waiting for a summary: too many messages at once, or no room in the quota (spec NOT §11).</summary>
+    Held,
+
+    /// <summary>Part of a summary that is not sent yet; then it has the status of the summary.</summary>
+    Summarised,
 }
 
 /// <summary>Filters of the message history.</summary>

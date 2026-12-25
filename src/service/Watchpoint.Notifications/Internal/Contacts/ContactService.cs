@@ -5,6 +5,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 
 namespace Watchpoint.Notifications.Internal.Contacts;
@@ -13,7 +14,8 @@ namespace Watchpoint.Notifications.Internal.Contacts;
 /// External contacts (spec NOT §5): validated CRUD (quick edit) with optimistic versions; audit records name the contact but never carry its
 /// personal fields (name, e-mail, phone, notes); privacy erasure deletes the contact and blanks its addresses and bodies in the history.
 /// </summary>
-internal sealed class ContactService(NotificationConfigStore store, OutboxStore outbox, IAuditSink audit, TimeProvider time) : IExternalContacts
+internal sealed class ContactService(NotificationConfigStore store, OutboxStore outbox, IAuditSink audit, TimeProvider time)
+    : IExternalContacts
 {
     public async Task<IReadOnlyList<ExternalContact>> ListAsync(CancellationToken ct) =>
         [.. (await store.GetAsync(ct).ConfigureAwait(false)).Contacts.Values.OrderBy(c => c.Name, StringComparer.CurrentCulture)];
@@ -39,9 +41,11 @@ internal sealed class ContactService(NotificationConfigStore store, OutboxStore 
         return await GetAsync(id, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Deletes a contact that no roster names: whoever is on duty must not vanish from a roster unnoticed.</summary>
     public async Task<Result> DeleteAsync(ContactId id, UserId actor, CancellationToken ct)
     {
-        var deleted = await store.DeleteContactAsync(id, ct).ConfigureAwait(false);
+        // Checked with the write: another node may put them into a roster at the same moment.
+        var deleted = await store.DeleteContactAsync(id, stored => RosterService.Uses(stored, id, []) ? Error.Conflict(NotificationErrors.ContactInUse, ("id", id.Value)) : null, ct).ConfigureAwait(false);
         if (!deleted.IsSuccess)
         {
             return deleted;
@@ -51,7 +55,7 @@ internal sealed class ContactService(NotificationConfigStore store, OutboxStore 
         return Result.Success();
     }
 
-    /// <summary>Privacy erasure (HIS §12): deletes the contact and removes its personal data from the message history.</summary>
+    /// <summary>Privacy erasure (HIS §12), also of a contact that a roster names (health then says whose fallback is gone): deletes the contact and removes its personal data from the message history.</summary>
     /// <returns>The number of history messages pseudonymised, or why the contact could not be deleted (then nothing is erased).</returns>
     public async Task<Result<int>> EraseAsync(ContactId id, UserId actor, CancellationToken ct)
     {
