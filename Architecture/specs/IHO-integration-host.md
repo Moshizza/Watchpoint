@@ -487,7 +487,8 @@ before, and nothing it answers is read as "gone"; an older node sends only `disp
   actions), and systemd's `INVOCATION_ID` is set, or on Windows the process runs as a service. Never guessed: a host run by
   hand, or a service installed before this option (run `service install` again), answers `STILL_RUNNING`. The host stops its
   other instances as at a shutdown (what they report is kept in the durable buffer), and exits with code 7; after 30 s it
-  is ended whatever still runs. Not a crash: nothing counts it.
+  is ended whatever still runs. Not a crash: nothing counts it. The answer is written and the request stream completed
+  before the link closes (at most 5 s).
 - `STILL_RUNNING`: the host goes on. It remembers the instance as long as its process lives, and does not initialize
   another instance of that connection for a node that sets `node_ends_instances`: it answers with
   `predecessor_instance_id`, the node asks for that end again and, if it stays, initializes with `beside_predecessor`.
@@ -495,7 +496,8 @@ before, and nothing it answers is read as "gone"; an older node sends only `disp
 The node allows a restart once per connection until its settings change or the node restarts, and at most once an hour per
 host, so bad connections cannot restart it in turn. It reports the restart as the host event `restartForAbandoned` (which
 connection, which others restarted with it; log 1975). After `RESTARTING`, and after any end that got no answer, the
-instance counts as gone once a `Hello` carries another `process_start_id`; the node waits 60 s, then lets the successor
+instance counts as gone once a `Hello` carries another `process_start_id` (an end that allowed a restart and got no
+answer is then counted and told as that restart, and holds its place in both limits until an answer says otherwise); the node waits 60 s, then lets the successor
 start with "may still run". An end without an answer (host cut off) is kept and sent when the host is back, before
 anything is initialized there. Only the node asks, on the host's authenticated session, and the host ends its process only
 for an instance that really did not end.

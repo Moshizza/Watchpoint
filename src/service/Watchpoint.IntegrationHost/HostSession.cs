@@ -20,6 +20,9 @@ internal sealed partial class HostSession : IAsyncDisposable
     // What a connector that honours the stop's cancellation has, past it, to be disposed.
     private static readonly TimeSpan _stopMargin = TimeSpan.FromSeconds(2);
 
+    // How long a restarting host gives its last messages to reach the node.
+    private static readonly TimeSpan _flushBudget = TimeSpan.FromSeconds(5);
+
     private readonly HostOptions _options;
     private readonly ILogger _logger;
     private readonly Channel<HostToNode> _outgoing = Channel.CreateUnbounded<HostToNode>(new UnboundedChannelOptions { SingleReader = true });
@@ -28,6 +31,8 @@ internal sealed partial class HostSession : IAsyncDisposable
     private readonly ConcurrentDictionary<HostedInstance, bool> _ending = new();
     private readonly string _processStartId = Guid.NewGuid().ToString("N");
     private volatile bool _restarting;
+    private ITimer? _watchdog;
+    private TaskCompletionSource? _linkEnded;
     private readonly ConcurrentDictionary<ulong, CancellationTokenSource> _requests = new();
     private readonly ConcurrentDictionary<ulong, (ContextRequest Request, TaskCompletionSource<ContextReply> Reply)> _contextCalls = new();
     private readonly CancellationTokenSource _closed = new();
@@ -201,6 +206,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         using var link = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? writing = null, status = null;
         var welcomed = false;
+        var ended = _linkEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             await call.Writer.WriteAsync(new HostToNode { Hello = Hello(resuming) }, link.Token).ConfigureAwait(false);
@@ -280,6 +286,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             await link.CancelAsync().ConfigureAwait(false);
             await Quietly(writing).ConfigureAwait(false);
             await Quietly(status).ConfigureAwait(false);
+            ended.TrySetResult();
         }
     }
 
@@ -641,13 +648,32 @@ internal sealed partial class HostSession : IAsyncDisposable
         _restarting = true;
         _shutdown = true;
         LogRestarting(_logger, instanceId);
-        var watchdog = Time.CreateTimer(_ => ForceExit?.Invoke(), null, _options.RestartDeadline, Timeout.InfiniteTimeSpan);
+        // Held: it ends the process should this not, or a connector's thread keep it alive.
+        _watchdog = Time.CreateTimer(_ => ForceExit?.Invoke(), null, _options.RestartDeadline, Timeout.InfiniteTimeSpan);
         await StopAllAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
         Observations.Persist();
-        await _closed.CancelAsync().ConfigureAwait(false);
 
-        // The timer stays: it ends a process that a connector's thread would keep alive.
-        _ = watchdog;
+        // The node must have the answer: what is queued is written and the request stream completed, then the node ends the
+        // call once it has read it all. A link that does not do that in time is closed anyway.
+        var link = _linkEnded?.Task ?? Task.CompletedTask;
+        _outgoing.Writer.TryComplete();
+        try
+        {
+            await link.WaitAsync(_flushBudget, Time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Closed below.
+        }
+
+        try
+        {
+            await _closed.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The session ended by itself.
+        }
     }
 
     private async Task<Reply> ExecuteAsync(Request request, CancellationToken ct)

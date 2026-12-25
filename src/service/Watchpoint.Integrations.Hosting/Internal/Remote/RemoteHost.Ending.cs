@@ -128,6 +128,13 @@ internal sealed partial class RemoteHost
         {
             foreach (var end in _ends.Values.ToList())
             {
+                // A restart was allowed and the answer never came: the new process says it happened.
+                if (end.Reserved)
+                {
+                    end.Reserved = false;
+                    CountRestart(end);
+                }
+
                 Resolve(end, gone: true);
             }
 
@@ -181,18 +188,24 @@ internal sealed partial class RemoteHost
 
     private async Task AskCoreAsync(PendingEnd end, NodeHostSession session)
     {
+        // Nothing leaves on a link that is down: no restart is reserved for it.
+        if (session.HasEnded || !session.IsAttached)
+        {
+            return;
+        }
+
         bool allow;
-        DateTimeOffset? previous;
         lock (_lock)
         {
-            previous = _lastRestart;
             var now = Time.GetUtcNow();
-            allow = !(_restartedFor.TryGetValue(end.ConnectionId, out var settings) && string.Equals(settings, end.Settings, StringComparison.Ordinal))
-                && (previous is not { } last || now - last >= RestartInterval);
-            if (allow)
+            allow = end.Reserved
+                || (!(_restartedFor.TryGetValue(end.ConnectionId, out var settings) && string.Equals(settings, end.Settings, StringComparison.Ordinal))
+                    && (_lastRestart is not { } last || now - last >= RestartInterval));
+            if (allow && !end.Reserved)
             {
-                // Reserved while the answer is out: two bad connections do not restart the host in turn.
-                _lastRestart = now;
+                // Reserved until an answer says otherwise: two bad connections do not restart the host in turn, and a lost
+                // answer does not let one of them do it again.
+                (end.Reserved, end.Previous, _lastRestart) = (true, _lastRestart, now);
             }
         }
 
@@ -210,37 +223,39 @@ internal sealed partial class RemoteHost
             // Kept: asked again when the host is back.
         }
 
-        Guid[] others = [];
-        var restarting = outcome == EndInstanceReply.Types.Outcome.Restarting;
+        if (!answered)
+        {
+            return;
+        }
+
         lock (_lock)
         {
-            if (restarting)
+            var reserved = end.Reserved;
+            end.Reserved = false;
+            if (outcome == EndInstanceReply.Types.Outcome.Restarting)
             {
-                _restarting = true;
-                _restartedFor[end.ConnectionId] = end.Settings;
-                others = [.. _instances.Select(i => i.Spec.ConnectionId).Where(c => c != end.ConnectionId).Distinct()];
+                CountRestart(end);
+                return;
             }
-            else
+
+            if (reserved)
             {
-                if (allow)
-                {
-                    _lastRestart = previous;
-                }
-
-                if (answered)
-                {
-                    // Anything but "gone" leaves it running.
-                    Resolve(end, outcome == EndInstanceReply.Types.Outcome.Gone);
-                }
+                _lastRestart = end.Previous;
             }
-        }
 
-        if (restarting)
-        {
-            var list = string.Join(", ", others);
-            HostingLog.RestartingForInstance(env.Logger, Id, end.ConnectionId, list);
-            Record("restartForAbandoned", $"connection {end.ConnectionId} did not end; restarted with: {(list.Length == 0 ? "no other connection" : list)}", locked: false);
+            // Anything but "gone" leaves it running.
+            Resolve(end, outcome == EndInstanceReply.Types.Outcome.Gone);
         }
+    }
+
+    /// <summary>The host restarts for an end (locked): counted for its connection, and told with who restarts with it.</summary>
+    private void CountRestart(PendingEnd end)
+    {
+        _restarting = true;
+        _restartedFor[end.ConnectionId] = end.Settings;
+        var list = string.Join(", ", _instances.Select(i => i.Spec.ConnectionId).Where(c => c != end.ConnectionId).Distinct());
+        HostingLog.RestartingForInstance(env.Logger, Id, end.ConnectionId, list);
+        Record("restartForAbandoned", $"connection {end.ConnectionId} did not end; restarted with: {(list.Length == 0 ? "no other connection" : list)}");
     }
 
     private sealed class PendingEnd(string instanceId, Guid connectionId, string settings)
@@ -257,6 +272,12 @@ internal sealed partial class RemoteHost
         public Task? Asking { get; set; }
 
         public NodeHostSession? AskedOn { get; set; }
+
+        /// <summary>Gets or sets whether a host restart is reserved for this end: asked with it allowed, not answered yet.</summary>
+        public bool Reserved { get; set; }
+
+        /// <summary>Gets or sets the last restart before the reservation, restored when the host does not restart.</summary>
+        public DateTimeOffset? Previous { get; set; }
 
         /// <summary>Gets or sets whether the runtime stopped waiting: the successor was told that the old one may run.</summary>
         public bool GivenUp { get; set; }

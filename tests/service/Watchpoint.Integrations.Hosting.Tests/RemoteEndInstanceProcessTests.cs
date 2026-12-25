@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Shouldly;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.IntegrationHost;
 using Watchpoint.IntegrationHost.Remote;
 using Watchpoint.Integrations.Hosting.Contracts;
@@ -102,6 +104,25 @@ public sealed class RemoteEndInstanceProcessTests : IDisposable
         await Eventually.UntilAsync(async () => await TriesAsync(other), TimeSpan.FromSeconds(30), "the other connection runs in the new process", ct: Ct);
     }
 
+    [Fact]
+    public async Task IHO_I_020_A_real_host_with_nothing_else_to_stop_still_answers_before_it_restarts()
+    {
+        using var logs = new TestLogCollector();
+        using var loggers = new TestLoggerFactory(logs);
+        await using var run = await ProcessRun.StartAsync(_node, service: true, loggers);
+        var (stuck, _) = await run.InitializeAsync("vendor.stuck", SlowStop, """{"stopSeconds":0}""");
+        var process = run.Process;
+        _ = stuck.StopAsync(Ct).AsTask().ContinueWith(static t => _ = t.Exception, TaskScheduler.Default);
+
+        var ending = stuck.AbandonAsync();
+        await process.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+
+        // The answer reached the node from the process that ended: no other one has run yet.
+        await Eventually.UntilAsync(() => logs.Entries.Any(e => e.EventId == 1975), TimeSpan.FromSeconds(10), "the answer arrived: " + run.Output, ct: Ct);
+        run.Start();
+        (await ending.WaitAsync(TimeSpan.FromSeconds(60), Ct)).ShouldBeTrue(run.Output);
+    }
+
     private static async Task<bool> TriesAsync(RemoteConnector connector)
     {
         try
@@ -130,11 +151,11 @@ public sealed class RemoteEndInstanceProcessTests : IDisposable
 
         public string Output => string.Join(Environment.NewLine, _output);
 
-        public static async Task<ProcessRun> StartAsync(RemoteLinkTests tests, bool service)
+        public static async Task<ProcessRun> StartAsync(RemoteLinkTests tests, bool service, ILoggerFactory? loggers = null)
         {
             var run = new ProcessRun { _service = service, _host = Guid.CreateVersion7() };
             tests._trust.SitePackageKeys = [new PackageKey(run._key.KeyId, run._key.PublicKey, Development: false)];
-            run._link = await tests.LinkAsync();
+            run._link = await tests.LinkAsync(loggers: loggers);
 
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             using var certificate = tests._pki.ClientFor(key, run._host.ToString("D"));

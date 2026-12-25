@@ -96,6 +96,35 @@ public sealed partial class RemoteLinkTests
         known.ShouldBe([false], "the connection said it may run; now it is known gone");
     }
 
+    [Fact]
+    public async Task IHO_U_069_A_restart_allowed_and_not_answered_counts_once_another_process_says_hello()
+    {
+        using var logs = new TestLogCollector();
+        using var loggers = new TestLoggerFactory(logs);
+        await using var link = await LinkAsync(loggers: loggers);
+        var host = Guid.CreateVersion7();
+        using var certificate = _trust.Pair(host);
+        var spec = Spec("/nonexistent", string.Empty);
+        var first = (RemoteConnector)link.Hosts.CreateConnector(host, spec);
+        var before = await FakeHost.ConnectAsync(Channel(link, certificate), Ending(host, "p1"));
+        before.SilentEnd = true;
+        await first.InitializeAsync(HostHarness.Context(), Ct);
+
+        var ending = first.AbandonAsync();
+        await WaitUntilAsync(() => before.Requests.Any(r => r.KindCase == Request.KindOneofCase.EndInstance));
+        await before.DisposeAsync();
+        await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Unavailable);
+        await using var after = await FakeHost.ConnectAsync(Channel(link, certificate), Ending(host, "p2"));
+        (await ending).ShouldBeTrue("another process answers");
+        logs.Entries.Count(e => e.EventId == 1975).ShouldBe(1, "the restart is told though its answer was lost");
+
+        after.End = Outcome.StillRunning;
+        var again = (RemoteConnector)link.Hosts.CreateConnector(host, spec);
+        await again.InitializeAsync(HostHarness.Context(), Ct);
+        await again.AbandonAsync();
+        after.Requests.Single(r => r.KindCase == Request.KindOneofCase.EndInstance).EndInstance.AllowHostRestart.ShouldBeFalse();
+    }
+
     private static RemoteConnector Connector(Link link, Guid host) => (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty));
 
     private static Hello Ending(Guid host, string process)

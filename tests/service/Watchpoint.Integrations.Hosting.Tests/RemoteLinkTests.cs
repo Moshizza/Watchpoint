@@ -471,6 +471,9 @@ public sealed partial class RemoteLinkTests : IDisposable
         /// <summary>Gets or sets what <c>end_instance</c> is answered.</summary>
         public EndInstanceReply.Types.Outcome End { get; set; } = EndInstanceReply.Types.Outcome.Gone;
 
+        /// <summary>Gets or sets whether <c>end_instance</c> gets no answer.</summary>
+        public bool SilentEnd { get; set; }
+
         /// <param name="channel">The channel to the node.</param>
         /// <param name="hello">What the host says first.</param>
         /// <param name="initialize">When given, Initialize is answered once it completes; other requests meanwhile.</param>
@@ -529,6 +532,8 @@ public sealed partial class RemoteLinkTests : IDisposable
                         }
 
                         break;
+                    case Request.KindOneofCase.EndInstance when SilentEnd:
+                        continue;
                     case Request.KindOneofCase.EndInstance:
                         reply.Ended = new EndInstanceReply { Outcome = End };
                         break;
