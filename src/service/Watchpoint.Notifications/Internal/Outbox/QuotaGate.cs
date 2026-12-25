@@ -172,12 +172,9 @@ internal sealed class QuotaGate(
     /// <summary>Says that a quota is reached: once an hour for a channel in the whole site, and once more when it stops Critical messages.</summary>
     public async Task AnnounceAsync(string instance, string limit, bool critical, DateTimeOffset now, CancellationToken ct)
     {
-        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
+        if (!await OnceAnHourAsync(critical ? "saidCritical" : "said", instance, now, ct).ConfigureAwait(false))
         {
-            if (!await TakeAsync(db, Key(critical ? "saidCritical" : "said", instance), Start(now, TimeSpan.FromHours(1)), 1, ct).ConfigureAwait(false))
-            {
-                return;
-            }
+            return;
         }
 
         NotificationsLog.QuotaReached(logger, instance, limit, critical);
@@ -199,6 +196,13 @@ internal sealed class QuotaGate(
         {
             NotificationsLog.HookFailed(logger, ex, EventKind);
         }
+    }
+
+    /// <summary>Whether something is said now: once an hour for a channel, by one of the nodes.</summary>
+    public async Task<bool> OnceAnHourAsync(string what, string instance, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await TakeAsync(db, Key(what, instance), Start(now, TimeSpan.FromHours(1)), 1, ct).ConfigureAwait(false);
     }
 
     public async Task<QuotaUse> QuotaUseAsync(DateTimeOffset since, CancellationToken ct)
@@ -230,7 +234,7 @@ internal sealed class QuotaGate(
     private static async Task<bool> TakeAsync(NotificationsDbContext db, string scope, DateTimeOffset start, int? limit, CancellationToken ct)
     {
         var below = limit ?? int.MaxValue;
-        for (var insert = true; ; insert = false)
+        for (var there = false; ; there = true)
         {
             if (await db.QuotaCounters.Where(c => c.Scope == scope && c.WindowStart == start && c.Count < below)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.Count, c => c.Count + 1), ct).ConfigureAwait(false) == 1)
@@ -238,9 +242,14 @@ internal sealed class QuotaGate(
                 return true;
             }
 
-            if (!insert || await db.QuotaCounters.AnyAsync(c => c.Scope == scope && c.WindowStart == start, ct).ConfigureAwait(false))
+            if (there)
             {
                 return false;
+            }
+
+            if (await db.QuotaCounters.AnyAsync(c => c.Scope == scope && c.WindowStart == start, ct).ConfigureAwait(false))
+            {
+                continue; // It is full, or another node began it since the update: only a second update can tell.
             }
 
             if (db.IsPostgres)

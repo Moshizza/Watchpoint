@@ -94,6 +94,9 @@
 
     <!-- Licensing: Windows footprint collection (WMI); the registry APIs are in the shared framework already -->
     <PackageVersion Include="System.Management" Version="10.0.16" />
+
+    <!-- Notifications: serial port of a GSM modem (spec NOT §9.2) -->
+    <PackageVersion Include="System.IO.Ports" Version="10.0.16" />
     <!-- Spikes (tools/spikes) -->
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />

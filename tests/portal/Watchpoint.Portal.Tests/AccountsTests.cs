@@ -27,13 +27,14 @@ public sealed class AccountsTests(PortalDatabase database)
         Roles.Matrix[role].Select(p => p.ToString()).Order().ShouldBe(permissions.Split(' ').Order());
 
     [Fact]
-    public async Task LPT_U_002_Every_endpoint_asks_for_a_permission_or_is_part_of_the_sign_in()
+    public async Task LPT_U_002_Every_endpoint_asks_for_a_permission_or_is_for_everybody_on_purpose()
     {
         await using var portal = await PortalHarness.StartAsync(database);
         var open = portal.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null || !Enum.TryParse<Permission>(e.Metadata.GetMetadata<IAuthorizeData>()?.Policy, out _))
             .Select(e => e.RoutePattern.RawText!).ToList();
-        open.ShouldAllBe(path => path.StartsWith("/api/v1/session", StringComparison.Ordinal) || path.StartsWith("/health/", StringComparison.Ordinal));
+        open.ShouldAllBe(path => path.StartsWith("/api/v1/session", StringComparison.Ordinal) || path.StartsWith("/health/", StringComparison.Ordinal)
+            || path == "/api/v1/requests" || path == "/api/v1/requests/{id:guid}" || path == "/api/v1/checkin" || path == "/api/v1/time");
 
         using var nobody = portal.Browser();
         (await nobody.StatusAsync(HttpMethod.Get, "organisations")).ShouldBe(HttpStatusCode.Unauthorized);

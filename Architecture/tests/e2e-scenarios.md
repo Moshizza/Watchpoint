@@ -322,14 +322,16 @@ Seed `m2-site.json`; `op1` (English) and `op2` (Arabic) with confirmed addresses
 | 3 | Open the alarm's details | Timeline shows "Message sent" for op1 and for op2, also when it goes out after the details were opened |
 | 4 | Stop Mailpit, another door is forced; the last try of one message is brought forward in the database (the tries are up to 30 min apart); Mailpit starts again, that message is sent again by hand (*no page yet*) | Both messages tried again; one is given up (dead letter) and goes out when it is retried; the other goes out by itself |
 
-### E-041 — SMS via provider with flood summary and quota
+### E-041 — SMS through a provider with roster, flood summary and quota
+
+Seed `m2-site.json`; the provider (generic HTTP) is a server of the scenario; `op1` and `op2` with confirmed phones. API only (*no page yet* for channels and rosters).
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Configure fake SMS provider; roster "Night duty" with op1 22:00–06:00, fallback op2; escalation step at 2 min → roster | — |
-| 2 | Fake clock 23:00; raise an alarm, do not acknowledge | After 2 min SMS to op1 (provider received request, callback → delivered in timeline) |
-| 3 | Raise 15 alarms in 1 min | op1 gets 5 individual SMS then one summary SMS ("10 new alarms…") |
-| 4 | SMS quota set to 8/h | Further SMS suppressed; system event "quota reached" once |
+| 1 | Admin makes the SMS channel, the roster "Night duty" (`op1` at all times, fallback `op2`), an escalation of forced doors after 5 s that calls the roster, and a message to `op1` when a door is held open | `op1` is on duty |
+| 2 | A door is forced and nobody acknowledges; the provider reports the SMS as delivered | One SMS, to `op1`; the timeline shows sent, then delivered; a report about an unknown message is refused |
+| 3 | 15 doors are held open at once (window of a flood: 1 min) | `op1` gets 5 SMS, then one that sums up the other 10; `op2` none |
+| 4 | Quota of one SMS an hour for each recipient; 4 more doors | The messages wait (`held`, `quota`); system event `notifications.quotaReached` once |
 
 ### E-042 — Scheduled shift report
 

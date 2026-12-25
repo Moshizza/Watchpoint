@@ -800,6 +800,9 @@
       },
       "quotaReached": {
         "title": "بلغت حصة إرسال حدّها"
+      },
+      "modemFault": {
+        "title": "مودم GSM لا يستطيع الإرسال"
       }
     }
   },
@@ -3395,7 +3398,8 @@
       "notificationsUnreached": "رسائل الإنذارات التي لم تصل إلى أحد",
       "notificationsAlarms": "قراءة الإنذارات المطلوب الإبلاغ عنها",
       "notificationsRosters": "الجهة البديلة في جداول المناوبة",
-      "notificationsQuotas": "حصص الإرسال"
+      "notificationsQuotas": "حصص الإرسال",
+      "notificationsModem": "مودم الرسائل القصيرة"
     },
     "messages": {
       "auditChainBroken": "سلسلة التدقيق منقطعة: ربما عُدّلت بعض السجلات.",
@@ -3447,7 +3451,9 @@
       "rosterWithoutFallback": "لا يمكن تسليم أي رسالة إنذار عندما لا يكون أحد مناوبًا: لا تملك الجهة البديلة في {rosters} عنوانًا صالحًا للاستخدام.",
       "notificationsQuotaRefused": "{count, plural, zero {# رسالة حرجة} one {رسالة حرجة واحدة} two {رسالتان حرجتان} few {# رسائل حرجة} many {# رسالة حرجة} other {# رسالة حرجة}} لم تُرسل خلال آخر 24 ساعة: استُنفدت حصة اليوم. زِد الحصة أو اسمح للرسائل الحرجة بتجاوزها.",
       "notificationsQuotaExceeded": "أُرسلت عبر {channels} رسائل أكثر من حصة اليوم، لأن الرسائل الحرجة يُسمح لها بتجاوزها.",
-      "notificationsQuotaWaiting": "{count, plural, zero {# رسالة تنتظر} one {رسالة واحدة تنتظر} two {رسالتان تنتظران} few {# رسائل تنتظر} many {# رسالة تنتظر} other {# رسالة تنتظر}} توفّر مكان في حصة إرسال."
+      "notificationsQuotaWaiting": "{count, plural, zero {# رسالة تنتظر} one {رسالة واحدة تنتظر} two {رسالتان تنتظران} few {# رسائل تنتظر} many {# رسالة تنتظر} other {# رسالة تنتظر}} توفّر مكان في حصة إرسال.",
+      "notificationsModem": "مودم الرسائل القصيرة {channel} لا يستطيع الإرسال: {status, select, unreachable {تعذر فتح منفذه أو عنوانه} silent {لا يجيب} noSim {لا توجد فيه بطاقة SIM} pinMissing {تطلب بطاقة SIM رمز PIN} pinRefused {رُفض رمز PIN؛ لن يُجرَّب مجددًا حتى يُدخل رمز جديد} blocked {بطاقة SIM محظورة} noNetwork {لا يجد شبكة هاتف محمول} nodeAway {الخادم المتصل به غائب} other {{status}}}. تُرسل الرسائل الحرجة عبر قناة أخرى للشخص.",
+      "notificationsModemWeak": "إشارة مودم الرسائل القصيرة {channel} ضعيفة ({signal} %)."
     },
     "recommendations": {
       "pipeline": {
