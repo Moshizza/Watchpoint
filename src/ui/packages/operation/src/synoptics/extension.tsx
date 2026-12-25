@@ -9,7 +9,7 @@ export const synopticsExtension: OperationExtension = {
     { path: 'synoptics', element: <PlansPage /> },
     { path: 'synoptics/:id', element: <PlanPage /> },
   ],
-  journals: [
+  screens: [
     {
       id: 'synoptics',
       labelKey: 'navigator.synoptics',
@@ -17,5 +17,10 @@ export const synopticsExtension: OperationExtension = {
       permitted: (codes) => codes.includes('operate.devices.view'),
     },
   ],
-  tabTitle: (path, t) => (path === '/synoptics' ? t('synoptics.title') : undefined),
+  tabTitle: (path, t) => {
+    if (path === '/synoptics') {
+      return t('synoptics.title');
+    }
+    return path.startsWith('/synoptics/') ? t('synoptics.plan') : undefined;
+  },
 };

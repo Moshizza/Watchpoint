@@ -3739,6 +3739,7 @@
     "backgroundMissing": "The background is missing",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
-    "fit": "Whole plan"
+    "fit": "Whole plan",
+    "plan": "Plan"
   }
 }

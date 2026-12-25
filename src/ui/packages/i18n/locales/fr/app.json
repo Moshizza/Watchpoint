@@ -3739,6 +3739,7 @@
     "backgroundMissing": "Le fond de plan est absent",
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière",
-    "fit": "Plan entier"
+    "fit": "Plan entier",
+    "plan": "Plan"
   }
 }

@@ -11,7 +11,10 @@ const document = (name: string) => ({
   name: { en: name },
   canvas: { width: 100, height: 100 },
   layers: [{ id: 'l', name: {} }],
-  elements: [{ id: 'e', type: 'device', layer: 'l', device: 'd1', label: { en: 'Front door' } }],
+  elements: [
+    { id: 'e', type: 'device', layer: 'l', device: 'd1', label: { en: 'Front door' } },
+    { id: 'b', type: 'commandButton', layer: 'l', device: 'd1', command: 'lock.unlock', text: { en: 'Unlock' } },
+  ],
 });
 
 let reads = 0;
@@ -46,6 +49,10 @@ describe('plan pages', () => {
     const list = screen.getByRole('navigation', { name: 'On this plan' });
     expect(within(list).getByRole('link', { name: /Front door.*\(state unknown\)/ })).toBeDefined();
 
+    // A button that commands a device is not the device: no link, no state.
+    expect(within(list).getAllByRole('link')).toHaveLength(1);
+    expect(within(list).getByText('Unlock')).toBeDefined();
+
     act(() => app.live.emitDelta('synoptics', decode(item('b')), 2));
     expect(await screen.findByRole('heading', { name: 'Ground floor 2' })).toBeDefined();
 
@@ -78,6 +85,16 @@ describe('plan pages', () => {
     rows = [];
     act(() => app.live.emitResync('synoptics', 'rightsChanged'));
     expect(await screen.findByText('No plan to show')).toBeDefined();
+  });
+
+  it('SYN-U-156 offers the plans in the navigator, as a screen and not as a journal', async () => {
+    const app = await open('/explore', {
+      'GET /api/v1/me/permissions': () => ({ permissions: ['operate.devices.view'] }),
+    });
+    const navigator = await screen.findByRole('navigation', { name: 'Navigator' });
+    expect(await within(navigator).findByRole('button', { name: 'Synoptics' })).toBeDefined();
+    expect(within(navigator).queryByRole('group', { name: 'Journals' })).toBeNull();
+    app.unmount();
   });
 
   it('SYN-U-155 closes a plan the server does not give', async () => {

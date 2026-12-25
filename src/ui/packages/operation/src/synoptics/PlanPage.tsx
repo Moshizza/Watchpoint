@@ -190,13 +190,13 @@ function PlanView({ plan }: { plan: Plan }) {
 function ElementList({ items }: { items: readonly DrawItem[] }) {
   const t = useT('app');
   // Decoration without a text of its own says nothing to read.
-  const listed = items.filter((i) => i.device !== undefined || i.label !== '');
+  const listed = items.filter((i) => i.type === 'device' || i.label !== '');
   return (
     <nav aria-label={t('synoptics.elements')} className="w-56 shrink-0 overflow-auto border-s border-wp-border ps-2">
       <ul>
         {listed.map((item) => (
           <li key={item.id}>
-            {item.device === undefined ? (
+            {item.type !== 'device' || item.device === undefined ? (
               item.label
             ) : (
               <TabLink to={`/devices/${item.device}`} className="text-wp-accent hover:underline">
