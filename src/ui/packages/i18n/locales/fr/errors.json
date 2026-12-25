@@ -343,6 +343,9 @@
     }
   },
   "history": {
+    "series": {
+      "not_found": "Aucune valeur enregistrée à afficher."
+    },
     "query": {
       "invalid": "La requête d'historique n'est pas valide ({field} : {reason}).",
       "range_too_large": "La période est trop longue ({maxDays} jours au plus).",

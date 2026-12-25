@@ -850,7 +850,14 @@
       "reconnecting": "Reconnecting…",
       "disconnected": "Disconnected"
     },
-    "noSelection": "Select a device to see its summary"
+    "noSelection": "Select a device to see its summary",
+    "licence": {
+      "trial": "Trial licence.",
+      "trialEnding": "The trial ends soon. Import a licence.",
+      "grace": "The licence needs attention. The site keeps working meanwhile.",
+      "restricted": "The site is restricted: supervision continues, new configuration is refused.",
+      "unlicensed": "The site has no licence: supervision continues, new configuration is refused."
+    }
   },
   "search": {
     "label": "Global search",
@@ -1339,7 +1346,8 @@
       "versions": "Versions",
       "workstations": "Workstations",
       "health": "System health",
-      "reportTemplates": "Report templates"
+      "reportTemplates": "Report templates",
+      "licence": "Licence"
     },
     "groups": {
       "integrations": "Integrations",
@@ -3171,6 +3179,121 @@
       "making": "The preview is being made…",
       "people": "Choosing persons makes this a report about their work: it needs the right for it, and each report is written to the audit trail.",
       "noProperty": "Choose the devices first. Only properties with numbers are offered."
+    },
+    "licence": {
+      "id": "Licence",
+      "idVersion": "{id}, version {version}",
+      "edition": "Edition",
+      "model": "Model",
+      "validUntil": "Valid until",
+      "daysLeft": "{count, plural, one {# day left} other {# days left}}",
+      "usage": "Use and quotas",
+      "of": "{used} of {limit}",
+      "unlimited": "no limit",
+      "forecast": "Publishing the current draft adds {added} units → {projected} of {limit}.",
+      "nodes": "Nodes",
+      "match": "{matched} of 5 hardware parts match",
+      "features": "Features",
+      "noFeatures": "No optional feature is in use.",
+      "states": {
+        "trial": "Trial",
+        "licensed": "Licensed",
+        "grace": "Grace period",
+        "restricted": "Restricted",
+        "unlicensed": "No licence",
+        "unknown": "Not evaluated yet"
+      },
+      "issues": {
+        "quotaExceeded": "A quota is exceeded",
+        "temporaryOveruse": "Use is above a quota",
+        "supportExpired": "Support has ended",
+        "termExpired": "The licence term has ended",
+        "onlineValidationOverdue": "No check-in with the portal for some time",
+        "footprintMismatch": "This node’s hardware no longer matches",
+        "nodeNotLicensed": "A node is not licensed",
+        "missing": "There is no licence",
+        "tampered": "Licence data was altered",
+        "clockRollback": "The clock went backwards",
+        "featureMissing": "A feature in use is not licensed",
+        "trialEnding": "The trial ends soon",
+        "unverifiable": "This version cannot verify the licence"
+      },
+      "models": {
+        "perpetual": "Perpetual",
+        "subscription": "Subscription",
+        "trial": "Trial",
+        "demo": "Demonstration"
+      },
+      "quota": {
+        "deviceUnits": "Device units",
+        "desktopSeats": "Desktop seats",
+        "webSeats": "Web seats",
+        "mobileUsers": "Mobile users",
+        "nodes": "Nodes",
+        "remoteHosts": "Remote hosts"
+      },
+      "request": {
+        "title": "Ask for a licence",
+        "kind": "Request",
+        "code": "Activation code",
+        "country": "Country (two letters)",
+        "message": "Message to the licensing team",
+        "preview": "Preview",
+        "leaves": "This is everything that leaves the site.",
+        "fingerprint": "Fingerprint: {hash}",
+        "save": "Save request file",
+        "send": "Send online",
+        "stepUp": "Confirm who you are to send the request."
+      },
+      "kinds": {
+        "activation": "Activation",
+        "modification": "Change of licence",
+        "rehost": "Move to new hardware",
+        "renewal": "Renewal"
+      },
+      "history": {
+        "date": "Date",
+        "status": "Status",
+        "actions": "Actions",
+        "open": "Open",
+        "stop": "Stop waiting",
+        "stopConfirm": "The portal is asked about this request no more, and this cannot be undone. If the licence comes later, import its file here."
+      },
+      "statuses": {
+        "prepared": "Prepared, not sent",
+        "saved": "Saved or sending not confirmed",
+        "submitted": "Sent, waiting for the answer",
+        "issued": "Licence received",
+        "rejected": "Refused",
+        "needsCorrection": "Needs a correction",
+        "importRefused": "The licence received was not accepted",
+        "abandoned": "No longer waited for"
+      },
+      "import": {
+        "title": "Import a licence",
+        "drop": "Drop a licence file (.wplic) here, or choose one",
+        "tooLarge": "The licence file is too large.",
+        "stepUp": "Confirm who you are to import {file}.",
+        "done": "The licence was imported."
+      },
+      "integration": "Integration: {name}",
+      "inUse": "licensed, in use",
+      "included": "licensed",
+      "notLicensed": "In use without a licence",
+      "featureNames": {
+        "opt": {
+          "scripting": "Scripting",
+          "reports": {
+            "scheduled": "Scheduled reports"
+          }
+        }
+      },
+      "graceOver": "grace period over",
+      "editions": {
+        "essential": "Essential",
+        "professional": "Professional",
+        "enterprise": "Enterprise"
+      }
     }
   },
   "jobs": {

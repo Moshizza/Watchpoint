@@ -49,6 +49,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<IFootprintCollector>(new FakeFootprintCollector());
         services.AddSingleton<ILicenceGate>(new LicenceGate(_node.Validator, _node.Time));
         services.AddSingleton(_node.Importer);
+        services.AddSingleton(_node.Validator);
         services.AddSingleton(sp => new LicenceRequests(_node.Database,
             new NodeFootprints(_node.Database, new FakeFootprintCollector(), _node.Time, new LicensingOptions()),
             new UsageCalculator(new UsageCalculation.FakeRegistryReader(), new UsageCalculation.FakeLicenceClassResolver(),
@@ -110,8 +111,11 @@ public sealed class LicensingApiTests : IAsyncLifetime
         (await client.PostAsJsonAsync("/api/v1/licensing/licence", Body("proof"), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/licences", Ct)).GetProperty("items").GetArrayLength().ShouldBe(1);
         (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/footprints", Ct)).GetProperty("matches")[0].GetProperty("matchedCount").GetInt32().ShouldBe(5);
-        (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("licence").GetProperty("licenceId").GetString()
-            .ShouldBe("LIC-2026-000123");
+        var details = await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct);
+        details.GetProperty("licence").GetProperty("licenceId").GetString().ShouldBe("LIC-2026-000123");
+        details.GetProperty("quotas").ValueKind.ShouldBe(JsonValueKind.Object);
+        details.GetProperty("licensedFeatures").ValueKind.ShouldBe(JsonValueKind.Array);
+        details.GetProperty("nodeNames").ValueKind.ShouldBe(JsonValueKind.Object);
     }
 
     [Fact]

@@ -583,6 +583,7 @@
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
           "Parquet.Net": "[6.1.0, )",
+          "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",

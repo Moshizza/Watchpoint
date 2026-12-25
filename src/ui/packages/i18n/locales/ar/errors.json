@@ -343,6 +343,9 @@
     }
   },
   "history": {
+    "series": {
+      "not_found": "لا توجد قيم مسجلة لعرضها."
+    },
     "query": {
       "invalid": "استعلام السجل غير صالح ({field}: {reason}).",
       "range_too_large": "الفترة طويلة جدًا ({maxDays} يومًا كحد أقصى).",

@@ -2607,6 +2607,74 @@
         "x-wp-permission": "operate.devices.view"
       }
     },
+    "/api/v1/history/series": {
+      "post": {
+        "tags": [
+          "History"
+        ],
+        "summary": "Minimum, average and maximum per bucket of up to 100 properties",
+        "operationId": "History_Series",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SeriesRequestDto"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "operate.history.view"
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "tags": [
@@ -12800,6 +12868,126 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/licensing/requests/{id}/close": {
+      "post": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Stop waiting for the portal's answer",
+        "operationId": "Licensing_CloseRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/forecast": {
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Device units after publishing a draft",
+        "operationId": "Licensing_Forecast",
+        "parameters": [
+          {
+            "name": "draft",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitsForecastDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/notifications/messages": {
       "get": {
         "tags": [
@@ -21251,7 +21439,10 @@
           "issues",
           "evaluatedAt",
           "licence",
-          "usage"
+          "usage",
+          "quotas",
+          "licensedFeatures",
+          "nodeNames"
         ],
         "type": "object",
         "properties": {
@@ -21286,6 +21477,34 @@
                 "$ref": "#/components/schemas/Usage"
               }
             ]
+          },
+          "quotas": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsageQuotas"
+              }
+            ]
+          },
+          "licensedFeatures": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "nodeNames": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -23402,6 +23621,133 @@
           }
         }
       },
+      "SeriesItemDto": {
+        "required": [
+          "device",
+          "property"
+        ],
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "property": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SeriesLineDto": {
+        "required": [
+          "device",
+          "property",
+          "points",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "property": {
+            "type": "string"
+          },
+          "points": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SeriesPointDto"
+            }
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SeriesPointDto": {
+        "required": [
+          "time",
+          "min",
+          "avg",
+          "max",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "time": {
+            "format": "date-time"
+          },
+          "min": {
+            "type": "number",
+            "format": "double"
+          },
+          "avg": {
+            "type": "number",
+            "format": "double"
+          },
+          "max": {
+            "type": "number",
+            "format": "double"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SeriesRequestDto": {
+        "required": [
+          "items",
+          "from",
+          "to",
+          "bucket"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SeriesItemDto"
+            }
+          },
+          "from": {
+            "format": "date-time"
+          },
+          "to": {
+            "format": "date-time"
+          },
+          "bucket": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SeriesResponseDto": {
+        "required": [
+          "series"
+        ],
+        "type": "object",
+        "properties": {
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeriesLineDto"
+            }
+          }
+        }
+      },
       "SettingsDto": {
         "required": [
           "bands"
@@ -24266,6 +24612,36 @@
           }
         }
       },
+      "UnitsForecastDto": {
+        "required": [
+          "current",
+          "added",
+          "projected",
+          "limit"
+        ],
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "number",
+            "format": "double"
+          },
+          "added": {
+            "type": "number",
+            "format": "double"
+          },
+          "projected": {
+            "type": "number",
+            "format": "double"
+          },
+          "limit": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "UploadDto": {
         "required": [
           "uploadId",
@@ -24355,6 +24731,61 @@
           },
           "evaluatedAt": {
             "format": "date-time"
+          }
+        }
+      },
+      "UsageQuotas": {
+        "required": [
+          "deviceUnits",
+          "desktopSeats",
+          "webSeats",
+          "mobileUsers",
+          "nodes",
+          "remoteHosts"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceUnits": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "desktopSeats": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "webSeats": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "mobileUsers": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "nodes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "remoteHosts": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },

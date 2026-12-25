@@ -8,6 +8,9 @@ public static class HistoryErrors
     /// <summary><c>history.query.too_many_points</c>.</summary>
     public const string TooManyPointsCode = "history.query.too_many_points";
 
+    /// <summary>A line of <c>/history/series</c> that has nothing for the caller.</summary>
+    public const string SeriesNotFoundCode = "history.series.not_found";
+
     /// <summary><c>history.query.timeout</c>.</summary>
     public const string TimeoutCode = "history.query.timeout";
 
