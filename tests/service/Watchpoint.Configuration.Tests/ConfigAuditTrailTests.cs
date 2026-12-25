@@ -19,7 +19,7 @@ public sealed class ConfigAuditTrailTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task CFG_U_117_A_publish_that_deletes_a_custom_field_says_how_many_devices_lost_their_value()
+    public async Task CFG_U_130_A_publish_that_deletes_a_custom_field_says_how_many_devices_lost_their_value()
     {
         var sink = new Sink();
         var field = new ConfigObjectRef("registry.customField", Guid.CreateVersion7());

@@ -27,6 +27,8 @@ internal sealed class NotifyingDraftRepository(IDraftRepository inner, DraftChan
 
     public Task<Draft?> GetAsync(DraftId id, CancellationToken ct) => inner.GetAsync(id, ct);
 
+    public Task<bool> IsHiddenAsync(DraftId id, CancellationToken ct) => inner.IsHiddenAsync(id, ct);
+
     public async Task<bool> TryReplaceAsync(Draft draft, long expectedVersion, IReadOnlyList<DraftSecretRef>? secrets, CancellationToken ct)
     {
         var replaced = await inner.TryReplaceAsync(draft, expectedVersion, secrets, ct).ConfigureAwait(false);

@@ -249,14 +249,14 @@ internal sealed class DraftService(
     }
 
     /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
-    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct)
+    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, bool scheduled = false)
     {
         if (!(await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
             return error;
         }
 
-        if (draft.Status != DraftStatus.Open)
+        if (draft.Status != (scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
         {
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
@@ -274,7 +274,7 @@ internal sealed class DraftService(
         int Rank(DraftEntry e) => order.GetValueOrDefault(e.Ref.Type, int.MaxValue);
         var upserts = draft.Entries.Where(e => e.Operation != EntryOperation.Delete).OrderBy(Rank).ThenBy(e => e.Ref.Id);
         var deletes = draft.Entries.Where(e => e.Operation == EntryOperation.Delete).OrderByDescending(Rank).ThenBy(e => e.Ref.Id);
-        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]);
+        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = scheduled };
     }
 
     /// <summary>
@@ -410,10 +410,10 @@ internal sealed class DraftService(
             : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
 
     /// <summary>Marks a draft as waiting for approval (quick edit of a type that needs it).</summary>
-    public async Task<Result<Draft>> RequestApprovalAsync(Draft draft, UserId actor, CancellationToken ct)
+    public async Task<Result<Draft>> RequestApprovalAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var next = draft with { Status = DraftStatus.AwaitingApproval, Approval = new ApprovalInfo(actor, now), UpdatedAt = now, Version = draft.Version + 1 };
+        var next = draft with { Status = DraftStatus.AwaitingApproval, Approval = new ApprovalInfo(actor, now) { Comment = comment }, UpdatedAt = now, Version = draft.Version + 1 };
         return await repository.TryReplaceAsync(next, draft.Version, null, ct).ConfigureAwait(false) ? next : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
     }
 

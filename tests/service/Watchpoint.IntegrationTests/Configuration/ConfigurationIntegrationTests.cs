@@ -123,7 +123,7 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
-    public async Task CFG_I_020_Custom_fields_and_geometry_publish_roll_back_and_go_with_their_definition()
+    public async Task CFG_I_024_Custom_fields_and_geometry_publish_roll_back_and_go_with_their_definition()
     {
         await using var node = await StartAsync("i020");
         var (_, door) = await SeedAsync(node);
