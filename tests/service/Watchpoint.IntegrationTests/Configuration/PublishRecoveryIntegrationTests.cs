@@ -62,9 +62,14 @@ public sealed class PublishRecoveryIntegrationTests(PostgresContainerFixture pos
         var recovery = second.Services.GetRequiredService<PublishRecovery>();
         await recovery.RunAsync(Ct);
         (await StatusAsync(second, draft)).ShouldBe(DraftStatus.Publishing);
-        // It is gone.
-        (await second.ScalarAsync<long>("SELECT count(pg_terminate_backend(pid)) FROM pg_locks WHERE locktype = 'advisory' AND ((classid::bigint << 32) | objid::bigint) = @key", Ct,
-            ("key", PostgresPublishStore.PublishLockKey))).ShouldBe(1);
+
+        // It is gone. (Only in this database: other tests publish on the same server at the same time.)
+        const string Kill = """
+            SELECT count(pg_terminate_backend(pid)) FROM pg_locks
+            WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND ((classid::bigint << 32) | objid::bigint) = @key
+            """;
+        (await second.ScalarAsync<long>(Kill, Ct, ("key", PostgresPublishStore.PublishLockKey))).ShouldBe(1);
         await Eventually.UntilAsync(async () =>
         {
             await recovery.RunAsync(Ct);
