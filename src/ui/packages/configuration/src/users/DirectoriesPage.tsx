@@ -3,7 +3,7 @@ import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
@@ -139,6 +139,8 @@ function TextField(props: {
   technical?: boolean;
   rows?: number;
   type?: 'text' | 'password' | 'number';
+  /** Something about the part it is in was refused. */
+  invalid?: boolean;
   onChange(value: string): void;
 }) {
   const { readOnly, errors } = useContext(FormContext);
@@ -148,7 +150,7 @@ function TextField(props: {
         const common = {
           id,
           'aria-describedby': describedBy,
-          'aria-invalid': errors.has(props.path),
+          'aria-invalid': errors.has(props.path) || props.invalid === true,
           className: fieldClass,
           value: props.value,
           readOnly,
@@ -536,6 +538,7 @@ function Mappings(props: {
             <TextField
               label={label(props.kind === 'ldap' ? 'groupDn' : 'groupClaim')}
               path={`/mappings/${String(index)}/group`}
+              invalid={errors.has(`/mappings/${String(index)}`)}
               technical
               value={mapping.group}
               onChange={(group) => {
@@ -693,6 +696,8 @@ function ProviderForm(props: {
   });
   const [secret, setSecret] = useState('');
   const [asking, setAsking] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
   const body = bodyOf(fields, secret);
   const save = useMutation({
     mutationFn: () => (id === undefined ? api.create(body) : api.update(id, body, props.version)),
@@ -714,8 +719,15 @@ function ProviderForm(props: {
   });
   const change = (next: Partial<ProviderFields>) => {
     setFields((before) => ({ ...before, ...next }));
+    setTouched(true);
     save.reset();
   };
+  // The field that was refused may be far down the form.
+  useEffect(() => {
+    if (save.error !== null) {
+      form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [save.error]);
   const errors = new Map(
     save.error instanceof ApiError
       ? save.error.fieldErrors.map((error) => [error.path, codeText(error.code, error.args)] as const)
@@ -731,6 +743,7 @@ function ProviderForm(props: {
       value={secret}
       onChange={(text) => {
         setSecret(text);
+        setTouched(true);
         save.reset();
       }}
     />
@@ -772,9 +785,9 @@ function ProviderForm(props: {
       }
     >
       <FormContext.Provider value={{ readOnly: !editable, errors }}>
-        <div className="flex max-w-3xl flex-col gap-4" data-testid="directory-editor">
+        <div className="flex max-w-3xl flex-col gap-4" data-testid="directory-editor" ref={form}>
           {editable ? null : <p className="text-sm text-wp-text-muted">{t('config.users.adminOnly')}</p>}
-          {props.saved ? (
+          {props.saved && !touched ? (
             <p role="status" className="text-sm">
               {t('config.users.directories.saved')}
             </p>

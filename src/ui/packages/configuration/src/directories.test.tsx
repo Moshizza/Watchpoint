@@ -102,6 +102,7 @@ describe('directories', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(field('Service account').getAttribute('aria-invalid')).toBe('true'));
+    expect(document.activeElement, 'the first refused field').toBe(field('Service account'));
     expect(within(within(editor).getByTestId('provider-mapping')).getByRole('alert').textContent).toBe(
       'A mapping needs a template or at least one user group.',
     );
@@ -151,6 +152,7 @@ describe('directories', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'The client has a secret' }));
     expect(screen.queryByLabelText('Client secret')).toBeNull();
+    expect(screen.queryByText('Saved.'), 'the form is another one now').toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(puts[1]).toMatchObject({ ifMatch: '"3"', body: { secret: '', oidc: { confidentialClient: false } } });
