@@ -141,6 +141,11 @@ is refused when the calendar is being deleted (conflict). A **stored** rule whos
 run (2640); one that names it only in a condition still runs, with `inSchedule` false. Both are reported as faulty (SCH §8, HLT
 `configuration.calendars`), and the rules are compiled again as soon as the calendar exists.
 
+**Read again (T9.02m).** A node reads the rules again when another node changed any of the tables of `Alarms` (STO §7.4). What runs for a rule (delays,
+counts, sequences, open alarms) belongs to the rule and its device and stays. A changed rule may be read a moment before the calendar or the procedure
+it names: a rule that ran then goes on as it was before, is reported like the others above, and changes as soon as both are there (2648). A rule that is
+now disabled does not go on.
+
 **Scopes limited to places (T1.25i).** When a scope names devices, locations, servers or tags, its types are those of the
 devices it matches (none yet: the catalogue's, narrowed by `types` and `categories`). The rules are compiled again when a
 device change gives such a scope other types. A new or changed rule must compile for all of them. A **stored** rule never
@@ -646,6 +651,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
 | 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
+| 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

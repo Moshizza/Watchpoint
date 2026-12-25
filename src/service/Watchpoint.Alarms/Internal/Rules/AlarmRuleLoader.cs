@@ -42,6 +42,10 @@ internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller 
             {
                 AlarmsLog.RuleHasProblem(logger, rule.Value, codes);
             }
+            else if (rules.GoesOnAsBefore(rule))
+            {
+                AlarmsLog.RuleGoesOn(logger, rule.Value, codes);
+            }
             else
             {
                 AlarmsLog.RuleNotCompiled(logger, rule.Value, codes);
