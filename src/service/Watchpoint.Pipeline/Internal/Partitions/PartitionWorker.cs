@@ -53,6 +53,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private Task? _loop;
     private int _tickDue;
     private int _generation;
+    private LogAnchor? _applied; // the last record this partition applied, in the generation above
 
     public PartitionWorker(int partition, PartitionServices services)
     {
@@ -104,6 +105,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _context.IsRecovering = true;
         _context.Now = _services.Time.GetUtcNow();
         _context.CurrentSequence = Sequence = records[^1].Sequence;
+        _applied = new LogAnchor(Sequence, records[^1].Envelope.Id);
         foreach (var record in records)
         {
             Cache.Apply(record, _services.Registry);
@@ -545,6 +547,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         }
 
         List<LogRecord>? records = null;
+        await FollowLogAsync(sequences.Where(s => s > 0).DefaultIfEmpty(long.MaxValue).Min(), ct).ConfigureAwait(false);
         var applied = Sequence;
         var next = 0;
         for (var i = start; i < end; i++)
@@ -724,6 +727,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private async ValueTask DispatchAsync(List<LogRecord> records, int depth, CancellationToken ct)
     {
         Sequence = records[^1].Sequence;
+        _applied = new LogAnchor(Sequence, records[^1].Envelope.Id);
         _context.CurrentSequence = Sequence;
         _context.Now = _services.Time.GetUtcNow();
         Invoke(null, records[0].Envelope.Id, s => s.OnRecords(_context, records));
@@ -777,6 +781,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
 
         if (records.Count > 0)
         {
+            await FollowLogAsync(records.Min(r => r.Sequence), ct).ConfigureAwait(false);
             await DispatchAsync(records, depth, ct).ConfigureAwait(false);
         }
     }
@@ -834,6 +839,20 @@ internal sealed class PartitionWorker : IAsyncDisposable
         await FlushFollowUpsAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Before records appended just now are applied (spec PIP §5.6). A number the partition is already past belongs to a record sent
+    /// again, or to a log that was replaced and that nobody has looked at since: the latter is looked for, so that it is not skipped.
+    /// </summary>
+    private async ValueTask FollowLogAsync(long appended, CancellationToken ct)
+    {
+        FollowGeneration();
+        if (appended <= Sequence && _services.Identity is { } identity)
+        {
+            await identity.CheckAsync(LogStream.Log, _applied, ct).ConfigureAwait(false);
+            FollowGeneration();
+        }
+    }
+
     /// <summary>The log was replaced (spec PIP §5.6): no position of this partition stays past where the new stream is new.</summary>
     private void FollowGeneration()
     {
@@ -843,6 +862,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         }
 
         _generation = generation;
+        _applied = null;
         var position = identity.ResumeFrom(LogStream.Log) - 1;
         Sequence = Math.Min(Sequence, position);
         _context.CurrentSequence = Sequence;
