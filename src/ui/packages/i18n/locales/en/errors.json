@@ -1076,6 +1076,10 @@
       "symbols_overlap": "Two device symbols cover each other.",
       "translation_missing": "A text has no translation ({language}).",
       "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+    },
+    "background": {
+      "unsupported": "This file cannot be used as a background ({reason}, {type}).",
+      "too_large": "{limit, select, side {The picture is too long: {width} × {height} pixels, at most {maxSide, number} pixels a side.} pixels {The picture is too large: {width} × {height} pixels, at most {maxPixels, number} pixels in all.} other {The SVG drawing is too large: at most {maxBytes, number} bytes and {maxNodes, number} elements.}}"
     }
   }
 }

@@ -34,6 +34,7 @@ public sealed class HostEndpointConventionTests
                 "Devices_GetDevice", "Devices_ListChildren", "Devices_ListDevices", "Devices_ListLinks", "Events_Get", "Events_Query", "Events_Types", "Health_Get", "Health_ItemHistory",
                 "Locations_GetLocation", "Locations_ListLocations", "Rights_MyPermissions", "Servers_GetServer", "Servers_ListServers", "Site_GetSite",
                 "States_GetAggregates", "States_GetDeviceState", "States_GetStates", "States_QueryStates", "Synoptics_ForDevice", "Synoptics_ForLocation", "Synoptics_Get", "Synoptics_List",
+                "Synoptics_Symbols", "Synoptics_Thumbnail", "Synoptics_Tile", "Synoptics_Tiles",
                 "Tags_ListTagFamilies", "Tags_ListTags",
                 "Types_GetCapability", "Types_GetSymbol", "Types_GetType", "Types_ListTypes",
             ],
