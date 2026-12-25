@@ -36,6 +36,18 @@ public static class IntegrationErrors
     /// <summary>A settings migration of the target version does not apply (args <c>to</c>, <c>operation</c>, <c>op</c>).</summary>
     public const string UpgradeMigrationFailed = "irt.upgrade.migration_failed";
 
+    /// <summary>The connection is being upgraded: it cannot be changed until the upgrade ends (arg <c>connection</c>).</summary>
+    public const string UpgradeInProgress = "irt.upgrade.in_progress";
+
+    /// <summary>No upgrade of the connection is under way.</summary>
+    public const string UpgradeNotInProgress = "irt.upgrade.not_in_progress";
+
+    /// <summary>Connections change only through an approved publication (<c>Configuration:ApprovalRequiredFor</c>).</summary>
+    public const string UpgradeApprovalRequired = "irt.upgrade.approval_required";
+
+    /// <summary>A version a running upgrade may go back to cannot be disabled (args <c>package</c>, <c>version</c>).</summary>
+    public const string PackageInUpgrade = "irt.package.in_upgrade";
+
     /// <summary>The connection already runs the requested version.</summary>
     public const string UpgradeSameVersion = "irt.upgrade.same_version";
     public const string SecretRequired = "irt.connection.secret_required";

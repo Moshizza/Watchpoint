@@ -389,6 +389,11 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         }
 
         store.Set(target, current with { Properties = properties, Summary = summary, UpdatedAt = now });
+        if (restored)
+        {
+            store.StaleChanges?.Add((target, path));
+        }
+
         if (qualityChanged)
         {
             if (summary.State != current.Summary.State)
@@ -430,6 +435,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             }
 
             store.MarkStale(entityId, path, property.Quality);
+            store.StaleChanges?.Add((entityId, path));
             var properties = Clone(current.Properties, path, property with { Quality = Quality.Stale });
             var summary = Recompute(store, entityId, current, properties) ?? current.Summary;
             store.Set(entityId, current with { Properties = properties, Summary = summary, UpdatedAt = now });
@@ -445,6 +451,158 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 
             EmitChange(entityId, [path], false, summary.State != current.Summary.State ? summary.State : null, now);
         }
+    }
+
+    /// <summary>The stale marks that came or went in a partition since the last call; the first one starts the list.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The properties.</returns>
+    public IReadOnlyCollection<(Guid Entity, PropertyPath Path)> TakeStaleChanges(int partition)
+    {
+        var store = _partitions[partition];
+        var changes = store.StaleChanges;
+        if (changes is null || changes.Count > 0)
+        {
+            store.StaleChanges = [];
+        }
+
+        return changes ?? [];
+    }
+
+    /// <summary>What the event log does not tell about the entities of a partition (spec STA §8.5). A value seen again after it was stale is always among it.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The entities with something to tell.</returns>
+    public IEnumerable<SharedEntity> GetShared(int partition)
+    {
+        var store = _partitions[partition];
+        foreach (var state in store.Snapshot())
+        {
+            var properties = new List<SharedProperty>();
+            foreach (var (path, property) in state.Properties)
+            {
+                var stale = property.Quality == Quality.Stale && store.TryPeekPreStaleQuality(state.EntityId, path, out _);
+                if (property.LastSeen is { } seen && (stale || seen > property.ReceivedTime))
+                {
+                    properties.Add(new SharedProperty(path, property.Sequence, seen, stale));
+                }
+            }
+
+            var contact = state.Health.LastContact is { } last && last != state.Health.Since ? last : (DateTimeOffset?)null;
+            if (contact is not null || properties.Count > 0)
+            {
+                yield return new SharedEntity(state.EntityId, contact, properties);
+            }
+        }
+    }
+
+    /// <summary>The same for some properties only.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="changed">The properties.</param>
+    /// <returns>Their entities.</returns>
+    public IEnumerable<SharedEntity> GetShared(int partition, IReadOnlyCollection<(Guid Entity, PropertyPath Path)> changed)
+    {
+        var store = _partitions[partition];
+        foreach (var entity in changed.GroupBy(c => c.Entity))
+        {
+            if (!store.TryGet(entity.Key, out var state))
+            {
+                continue;
+            }
+
+            var properties = new List<SharedProperty>();
+            foreach (var (_, path) in entity)
+            {
+                if (state.Properties.TryGetValue(path, out var property) && property.LastSeen is { } seen)
+                {
+                    properties.Add(new SharedProperty(path, property.Sequence, seen, property.Quality == Quality.Stale && store.TryPeekPreStaleQuality(entity.Key, path, out _)));
+                }
+            }
+
+            yield return new SharedEntity(entity.Key, null, properties);
+        }
+    }
+
+    /// <summary>
+    /// Applies what the owner of a followed partition tells (spec STA §8.5): when things were last seen, and what is stale. A property whose
+    /// value is another one here than there is left out: the records tell which one is newer.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="shared">The message.</param>
+    /// <param name="now">The time.</param>
+    public void ApplyShared(int partition, SharedState shared, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        var store = _partitions[partition];
+        if (!store.Followed)
+        {
+            return;
+        }
+
+        foreach (var entity in shared.Entities)
+        {
+            ApplyShared(store, entity, now);
+        }
+    }
+
+    private void ApplyShared(PartitionStateStore store, SharedEntity entity, DateTimeOffset now)
+    {
+        if (!store.TryGet(entity.Id, out var current))
+        {
+            return;
+        }
+
+        Dictionary<PropertyPath, PropertyState>? properties = null;
+        List<PropertyPath> changed = [];
+        foreach (var shared in entity.Properties)
+        {
+            if (!current.Properties.TryGetValue(shared.Path, out var property) || property.Sequence != shared.Sequence)
+            {
+                continue;
+            }
+
+            var quality = property.Quality;
+            if (!shared.Stale)
+            {
+                quality = store.TryTakePreStaleQuality(entity.Id, shared.Path, out var before) ? before : quality;
+            }
+            else if (quality != Quality.Stale)
+            {
+                store.MarkStale(entity.Id, shared.Path, quality);
+                quality = Quality.Stale;
+            }
+
+            var seen = property.LastSeen is { } last && last > shared.LastSeen ? last : shared.LastSeen;
+            if (quality != property.Quality)
+            {
+                changed.Add(shared.Path);
+            }
+            else if (seen == property.LastSeen)
+            {
+                continue;
+            }
+
+            (properties ??= new(current.Properties))[shared.Path] = property with { LastSeen = seen, Quality = quality };
+        }
+
+        var health = entity.LastContact is { } contact && !(current.Health.LastContact >= contact) ? current.Health with { LastContact = contact } : current.Health;
+        if (properties is null && ReferenceEquals(health, current.Health))
+        {
+            return;
+        }
+
+        // A time alone is not announced, like a touch.
+        var summary = changed.Count > 0 ? Recompute(store, entity.Id, current, properties!) ?? current.Summary : current.Summary;
+        store.Set(entity.Id, current with { Properties = properties ?? current.Properties, Health = health, Summary = summary, UpdatedAt = now });
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        if (summary.State != current.Summary.State && store.GetMeta(entity.Id) is { } meta)
+        {
+            MoveAggregates(store, meta.Scopes, current.Summary.State, summary.State);
+        }
+
+        EmitChange(entity.Id, changed, false, summary.State != current.Summary.State ? summary.State : null, now);
     }
 
     /// <summary>Sets whether a device's hosting server is unavailable (spec STA §6.1); the cascade's unit of work.
@@ -765,6 +923,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                     var path = PropertyPath.FromTrusted(body.Path);
                     var property = new PropertyState(path, body.Value, body.Quality, envelope.Src, envelope.Ts, envelope.Ts, record.Sequence, envelope.Corr.Command);
                     properties = Clone(properties, path, property);
+                    store.TryTakePreStaleQuality(target, path, out _);
                     RescheduleStale(store, target, current.Type, path, envelope.Ts);
                     changedProperty = path;
                     break;

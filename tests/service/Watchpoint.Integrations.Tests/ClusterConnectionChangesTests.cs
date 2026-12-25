@@ -1,3 +1,4 @@
+using Watchpoint.Model.Documents;
 using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
@@ -56,6 +57,27 @@ public sealed class ClusterConnectionChangesTests : IAsyncLifetime
         var second = await _a.CreateAsync("Second");
         _ownsB.Gain(second, 5);
         await _b.WaitForAsync(second, ConnectionState.Connected);
+    }
+
+    [Fact]
+    public async Task IRT_U_102_An_upgrade_asked_on_another_node_is_carried_out_by_the_owner()
+    {
+        var id = await KnownToBothAsync();
+        _ownsA.Gain(id, 1);
+        await _a.WaitForAsync(id, ConnectionState.Connected);
+        SemVersion next = new(1, 5, 0);
+        _a.Packages.Others[next] = new OtherVersion();
+        _b.Packages.Others[next] = new OtherVersion();
+
+        var asked = await _b.Manager.StartUpgradeAsync(id, next, new Dictionary<string, string>(), ConnectionHarness.Ctx, Ct);
+        asked.IsSuccess.ShouldBeTrue(asked.IsSuccess ? null : asked.Error.Code.Value);
+        _b.Host.Created.ShouldBeEmpty("this node does not run the connection");
+
+        // Each node has its own clock: A has to look at the table, then wait out the trial.
+        await _a.AdvanceUntilAsync(() => _a.Repository.Latest(id) is { Phase: UpgradePhase.Upgraded }, Step, "A upgrades what it owns");
+        _a.Host.Connections[^1].PackageVersion.ShouldBe(next);
+        _b.Host.Created.ShouldBeEmpty();
+        await FollowedAsync(() => !_b.Manager.GetStatus(id).Upgrading, "B learns it ended");
     }
 
     [Fact]

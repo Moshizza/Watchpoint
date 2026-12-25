@@ -28,6 +28,9 @@ internal interface ICommandConnections
     /// <summary>The live state (an unknown connection reads as <see cref="ConnectionState.Disabled"/>).</summary>
     ConnectionState State(ConnectionId connection);
 
+    /// <summary>Whether the connection's package is being upgraded (IRT §11).</summary>
+    bool Upgrading(ConnectionId connection);
+
     /// <summary>The package of the connection's connector, which qualifies its messages (<c>packages.&lt;id&gt;.&lt;key&gt;</c>).</summary>
     string? PackageOf(ConnectionId connection);
 
@@ -51,6 +54,8 @@ internal sealed class RuntimeCommandConnections : ICommandConnections, IDisposab
     public bool Exists(ConnectionId connection) => _connections.Get(connection).IsSuccess;
 
     public ConnectionState State(ConnectionId connection) => _connections.GetStatus(connection).State;
+
+    public bool Upgrading(ConnectionId connection) => _connections.GetStatus(connection).Upgrading;
 
     public string? PackageOf(ConnectionId connection) =>
         _connections.Get(connection).TryGetValue(out var found, out _) ? found.PackageId.Value : null;

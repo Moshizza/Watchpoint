@@ -36,6 +36,7 @@ Watchpoint.State/
 ├── Internal/
 │   ├── PartitionStateStore.cs         per-partition map, single writer
 │   ├── StateSubscriber.cs             IPartitionSubscriber (Order 100)
+│   ├── StateSharing.cs, SharedState.cs  what the owner tells the other nodes (§8.5)
 │   ├── StaleTracker.cs                min-heap of stale deadlines per partition
 │   ├── AggregateCounters.cs, PartitionAggregates.cs, AggregateConsistencyService.cs
 │   ├── MembershipTracker.cs           reacts to registry changes
@@ -143,7 +144,8 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   recompute summary, emit `StateChange`. Staleness is **not** logged as a record (derived
   state; reproducible from times after recovery: recovery recomputes it on first tick).
 - In a cluster only the node that runs a partition decides on staleness: a value that comes in unchanged is not in the log, so the other nodes
-  cannot know (§8.5). A node that gains the partition schedules its deadlines again.
+  cannot know: it tells them (§8.5). A node that gains the partition schedules its deadlines again.
+- A new record replaces the stored quality too: the one from before the staleness does not come back with the next touch.
 
 ### 6.3 New and deleted entities
 
@@ -400,8 +402,17 @@ cover every device on every node.
   when every partition is recovered or followed, so a node without partitions gets ready too.
 - Snapshots are written for the partitions of the node only (§8.1).
 - Work that changes what a node shows (registry changes, the cascade) runs on what it holds (`PostLocalAsync`), on every node.
-- **Not covered yet**, for partitions that run elsewhere: `Stale` and `LastSeen` of an unchanged value (part 3), and devices registered on
-  another node since the start (#386): a node shows the devices it knows.
+- **What is not in the log** (`StateSharing`, PIP §8.2, topic `state`): the owner tells per partition what is `Stale` because of `StaleAfter`,
+  and the `LastSeen` and `LastContact` that are later than their record. All of it at once when it takes the partition and then every 10 s,
+  spread over the partitions; a stale mark that comes or goes also at the next tick. A follower applies it like a tick or a touch: a stale mark
+  is announced in the change feed, a time alone is not.
+- A property is only touched when both nodes hold the value of the same record. After a lost message the next complete one is right again: a value
+  seen again after it was stale has a later `LastSeen` than its record, so it is always in it.
+- Of two owners the one with the higher lease token is right. When nothing with it came for 30 s, a lower one counts again: the tokens start
+  lower after the lease store was lost or restored.
+- A node that takes a partition over goes on from the times it was told, so a value that came in unchanged does not become stale by the move,
+  also when the database is away.
+- **Not covered yet**: devices registered on another node since the start (#386): a node shows the devices it knows.
 
 ## 9. Settings
 
@@ -433,6 +444,8 @@ cover every device on every node.
 | 1725 | Error | The event log was lost or restored from a backup: stored positions are not in it, records may be missing. Gone on from: {Positions} |
 | 1726 | Warning | The end of {Stream} cannot be read: the stored positions are not checked against it |
 | 1727 | Warning | The journal entry about records missing from {Stream} could not be written |
+| 1728 | Debug | The other nodes were not told what is stale in partition {Partition}; the next message says it again |
+| 1729 | Debug | What the owner of partition {Partition} told was not applied; the next message says it again |
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |

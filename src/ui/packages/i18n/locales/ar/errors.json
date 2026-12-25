@@ -102,7 +102,8 @@
       "unreadable": "تعذّرت قراءة الحزمة ({reason}).",
       "file_missing": "ملف الحزمة {file} مفقود؛ لا تزال بعض الاتصالات تستخدم هذه النسخة.",
       "reserved_id": "معرّف الحزمة {package} محجوز لحزم Watchpoint.",
-      "file_name_invalid": "اسم الملف {fileName} غير مسموح؛ استخدم name.wpkg."
+      "file_name_invalid": "اسم الملف {fileName} غير مسموح؛ استخدم name.wpkg.",
+      "in_upgrade": "لا يمكن تعطيل الحزمة {package} {version} ما دامت ترقية قد تعود إليها."
     },
     "connection": {
       "action_unknown": "لا يوفّر هذا الموصّل الإجراء {action}.",
@@ -130,7 +131,10 @@
     },
     "upgrade": {
       "migration_failed": "تعذّر تحويل الإعدادات إلى الإصدار {to} (العملية {operation}، {op}).",
-      "same_version": "الاتصال يستخدم الإصدار {version} بالفعل."
+      "same_version": "الاتصال يستخدم الإصدار {version} بالفعل.",
+      "in_progress": "تجري ترقية هذا الاتصال؛ أعد المحاولة بعد انتهائها.",
+      "not_in_progress": "لا توجد ترقية جارية لهذا الاتصال.",
+      "approval_required": "تتطلب تغييرات الاتصالات موافقة: لا يُسمح بالترقية المباشرة."
     }
   },
   "commands": {
@@ -150,7 +154,8 @@
     },
     "connection": {
       "missing": "لا يوجد اتصال للجهاز {deviceId} لتنفيذ الأوامر.",
-      "down": "اتصال هذا الجهاز غير نشط ({state})."
+      "down": "اتصال هذا الجهاز غير نشط ({state}).",
+      "upgrading": "تجري ترقية اتصال هذا الجهاز."
     },
     "not_before": {
       "too_far": "يمكن جدولة الأمر قبل {maxHours} ساعة كحد أقصى."
