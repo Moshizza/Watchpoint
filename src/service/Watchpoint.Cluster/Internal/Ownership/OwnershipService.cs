@@ -3,6 +3,7 @@ using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
+using Watchpoint.Cluster.Internal.Placement;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
@@ -13,7 +14,7 @@ namespace Watchpoint.Cluster.Internal.Ownership;
 /// What this node owns (spec CLU §6): pipeline partitions on nodes with the <see cref="NodeRole.Pipeline"/> role,
 /// declared connections on nodes with the <see cref="NodeRole.Integration"/> role, and singletons acquired through the
 /// <see cref="ClusterLeaseGate"/>. A free partition or connection lease is acquired at once by its preferred node
-/// (<see cref="IPlacementProposal"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/> (counted from
+/// (<see cref="LeasePlacement"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/> (counted from
 /// the end of the preferred node's own settle delay when that one has just joined); nothing is
 /// acquired before <see cref="ClusterSettings.SettleDelay"/> after this node joined and read the members (the nodes that start
 /// with it appear meanwhile; the time of the process start says nothing, opening the buckets can take longer), without quorum
@@ -29,7 +30,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     private readonly ClusterSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
-    private readonly IPlacementProposal _placement;
+    private readonly LeasePlacement _placement;
     private readonly FailoverMonitor? _failover;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _freeSince = new(StringComparer.Ordinal);
@@ -44,10 +45,10 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         ClusterSettings settings,
         TimeProvider time,
         ILogger logger,
-        IPlacementProposal? placement = null,
+        LeasePlacement? placement = null,
         FailoverMonitor? failover = null)
     {
-        _placement = placement ?? RendezvousPlacement.Instance;
+        _placement = placement ?? new LeasePlacement(PlacementEngine.Instance);
         _failover = failover;
         _renewer = renewer;
         _leases = leases;
@@ -129,23 +130,24 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         }
 
         _failover?.Observe();
-        var members = _membership.Members;
-        var pipeline = Eligible(members, NodeRole.Pipeline);
-        for (var p = 0; p < Partitioning.PartitionCount; p++)
-        {
-            await ConsiderAsync(LeaseKey.Partition(p), pipeline, ct).ConfigureAwait(false);
-        }
-
         HashSet<ConnectionId> declared;
         lock (_gate)
         {
             declared = _connections;
         }
 
+        var members = _membership.Members;
+        var proposed = _placement.Propose(members, declared, Holder);
+        var pipeline = Eligible(members, NodeRole.Pipeline);
+        for (var p = 0; p < Partitioning.PartitionCount; p++)
+        {
+            await ConsiderAsync(LeaseKey.Partition(p), pipeline, proposed, ct).ConfigureAwait(false);
+        }
+
         var integration = Eligible(members, NodeRole.Integration);
         foreach (var connection in declared)
         {
-            await ConsiderAsync(LeaseKey.Connection(connection), integration, ct).ConfigureAwait(false);
+            await ConsiderAsync(LeaseKey.Connection(connection), integration, proposed, ct).ConfigureAwait(false);
         }
 
         foreach (var handle in _renewer.Held.ToList())
@@ -194,7 +196,13 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     private static List<NodeInfo> Eligible(IReadOnlyList<NodeInfo> members, NodeRole role) =>
         [.. members.Where(m => m.State is NodeState.Active or NodeState.Joining && m.Roles.Contains(role))];
 
-    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, CancellationToken ct)
+    /// <summary>Who holds a lease; a lease of this node that is not held any more, and one that expired beyond the clock skew allowance, is free.</summary>
+    private NodeId? Holder(LeaseKey key) =>
+        _renewer.Find(key) is not null ? _membership.Self
+        : _leases.Find(key) is { } current && current.Owner != _membership.Self && current.ExpiresAt >= _time.GetUtcNow() - _settings.MaxClockSkew ? current.Owner
+        : null;
+
+    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, IReadOnlyDictionary<LeaseKey, NodeId> proposals, CancellationToken ct)
     {
         if (_renewer.Find(key) is not null || !candidates.Exists(c => c.Id == _membership.Self))
         {
@@ -202,8 +210,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         }
 
         var now = _time.GetUtcNow();
-        // A lease of this node that is not held any more (dropped at isolation, before a restart) is taken over at once.
-        if (_leases.Find(key) is { } current && current.Owner != _membership.Self && current.ExpiresAt >= now - _settings.MaxClockSkew)
+        if (Holder(key) is not null)
         {
             lock (_gate)
             {
@@ -213,7 +220,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             return;
         }
 
-        var proposed = _placement.Propose(key, candidates);
+        NodeId? proposed = proposals.TryGetValue(key, out var to) ? to : null;
         if (proposed != _membership.Self)
         {
             // A node that has just joined acquires nothing during its own settle delay: its grace starts after it.

@@ -5,7 +5,6 @@ using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
-using Watchpoint.Cluster.Internal.Ownership;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
@@ -91,18 +90,14 @@ public sealed class FailoverTests
 
         await TestNodes.RunAsync(clock, [b, c], rounds: 12, _step, Ct);
 
-        // The proposal is made over the live candidates only: A is unreachable, so every key goes to b or c.
-        var live = new[] { b.Identity, c.Identity }.Select(i => Info(i)).ToList();
+        // The proposal is made over the live candidates only: A is unreachable, so every key goes to b or c, half to each.
         var firstTakeover = ofA.Min(p => gainedAt[p].At);
         foreach (var p in ofA)
         {
-            var proposed = RendezvousPlacement.Instance.Propose(LeaseKey.Partition(p), live);
-            gainedAt[p].Node.ShouldBe(proposed!.Value, $"partition {p} goes to the proposed node");
             gainedAt[p].At.ShouldBe(firstTakeover, $"partition {p}: the proposed node does not wait for the grace");
         }
 
-        ofA.Select(p => gainedAt[p].Node).Distinct().Count().ShouldBe(2, "the proposal spreads the partitions");
-        RendezvousPlacement.Instance.Propose(LeaseKey.Partition(0), []).ShouldBeNull();
+        (b.Ownership.OwnedPartitions.Count, c.Ownership.OwnedPartitions.Count).ShouldBe((32, 32));
     }
 
     [Fact]
