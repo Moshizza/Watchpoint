@@ -8,6 +8,7 @@ const run = promisify(execFile);
 export const infra = {
   postgres: { host: '127.0.0.1', port: 15432, user: 'watchpoint', password: 'watchpoint' },
   nats: { url: 'nats://127.0.0.1:14222', token: 'devtoken' },
+  mailpit: { host: '127.0.0.1', smtpPort: 11025, api: 'http://127.0.0.1:18025/api/v1' },
 } as const;
 
 export async function compose(...args: string[]): Promise<string> {
