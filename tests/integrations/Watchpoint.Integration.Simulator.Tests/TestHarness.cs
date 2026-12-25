@@ -120,11 +120,22 @@ internal sealed class TestConnectionStore : IConnectionStore
         return ValueTask.FromResult(val);
     }
 
-    public ValueTask SetAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
+    /// <summary>Gets or sets how long a write takes.</summary>
+    public TimeSpan WriteTime { get; set; }
+
+    /// <summary>Gets how many writes ended.</summary>
+    public int Writes { get; private set; }
+
+    public async ValueTask SetAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
     {
+        if (WriteTime > TimeSpan.Zero)
+        {
+            await Task.Delay(WriteTime, TimeProvider.System, ct);
+        }
+
         FlushCountAtLastSave = _sink.FlushCount;
         _storage[key] = value.ToArray();
-        return ValueTask.CompletedTask;
+        Writes++;
     }
 
     public ValueTask DeleteAsync(string key, CancellationToken ct)

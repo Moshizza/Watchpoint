@@ -13,6 +13,7 @@ using Serilog;
 using Serilog.Events;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Notifications;
+using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.SignIn;
 using Watchpoint.Portal.Storage;
 using Watchpoint.Portal.Web;
@@ -90,6 +91,8 @@ internal static class PortalApp
         services.AddScoped<SignInService>();
         services.AddScoped<StaffSignIn>();
         services.AddScoped<AccountService>();
+        services.AddScoped<ServiceAccounts>();
+        services.AddScoped<OrderService>();
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(provider => provider.GetRequiredService<MailQueue>());
@@ -106,7 +109,7 @@ internal static class PortalApp
         foreach (var permission in Enum.GetValues<Permission>())
         {
             authorization.AddPolicy(permission.ToString(), policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.Resource is HttpContext http && http.Features.Get<CurrentSession>()?.Actor?.May(permission) == true));
+                context.Resource is HttpContext http && http.Features.Get<Actor>()?.May(permission) == true));
         }
 
         services.AddAntiforgery(options =>
@@ -183,12 +186,14 @@ internal static class PortalApp
         app.MapHealthChecks("/health/live", new() { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
         app.MapPortal();
+        app.MapOrders();
     }
 
-    // Every change made with the browser's cookies needs the token that only the portal's own pages can read.
+    // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none.
     private static async Task CheckCsrfAsync(HttpContext context, RequestDelegate next)
     {
         if (context.GetEndpoint() is not null && !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            && context.Features.Get<Actor>() is not { IsService: true }
             && !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
         {
             await Problems.Csrf.ToResult().ExecuteAsync(context);

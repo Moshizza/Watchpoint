@@ -216,3 +216,58 @@ describe('plan pages', () => {
     expect(await screen.findByText('This plan is not available')).toBeDefined();
   });
 });
+
+describe('sparklines', () => {
+  it('SYN-U-039 asks once for the sparklines on the screen and appends live values without asking again', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const asked: unknown[] = [];
+    const line = (id: string, x: number) => ({
+      id,
+      layer: 'l1',
+      type: 'sparkline',
+      device: 'd1',
+      property: 'measurement.value',
+      x,
+      y: 10,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Trends'),
+          elements: [line('s1', 10), line('s2', 200), line('far', 90_000)],
+        },
+      }),
+      'POST /api/v1/history/series': async ({ request }) => {
+        asked.push(await request.json());
+        return { series: [{ device: 'd1', property: 'measurement.value', points: [] }] };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toMatchObject({ items: [{ device: 'd1', property: 'measurement.value' }], bucket: 864 });
+
+    await waitFor(() => expect(app.live.subscriptions.has('devices')).toBe(true));
+    const state = {
+      id: 'd1',
+      displayName: 'Probe',
+      typeId: 'generic.analog-input',
+      overall: 'normal',
+      serverUnavailable: false,
+      health: { connectivity: 'online' },
+      properties: { 'measurement.value': { value: { k: 'dec', v: '21.5' }, quality: 'good' } },
+    };
+    act(() => app.live.emitSnapshot('devices', [state], 1));
+    expect(asked).toHaveLength(1);
+
+    // What was missed while the connection was down is in the history: asked for again.
+    act(() => app.liveStatus.set('disconnected'));
+    act(() => app.liveStatus.set('connected'));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});

@@ -337,6 +337,7 @@ Workflows in `.github/workflows/`:
 |---|---|---|
 | `ci.yml` | Every pull request; pushes to `main`; nightly; by hand | See §10.1: one .NET build shared by unit, service (integration and contract tests, shards) and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
 | `e2e.yml` | Nightly, manual, PRs labelled `e2e` | Build images, start compose stack, run Playwright scenarios |
+| `cluster-nightly.yml` | Nightly, manual | The contract tests too long for a pull request ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)): failovers of complete nodes back and forth |
 | `perf.yml` | Nightly (self-hosted reference runner when available) | k6 scenarios, publish results |
 | `release.yml` | Tags `v*` | Build installers and images, SBOM, sign, publish |
 

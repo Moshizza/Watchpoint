@@ -73,11 +73,13 @@ def times_for(names, measured):
 
 
 def known_times():
-    """The times to plan with. Any doubt about those of main: the committed ones, which is only a less even plan."""
+    """The times to plan with: those of main, and the committed ones for a class that main has not measured yet.
+
+    Any doubt about those of main: only the committed ones, which is only a less even plan."""
     committed = json.loads(TIMINGS.read_text(encoding="utf-8"))
     try:
         measured = json.loads(MEASURED.read_text(encoding="utf-8"))
-        return {kind: {str(name): float(seconds) for name, seconds in measured[kind].items()} for kind in committed}
+        return {kind: times | {str(name): float(seconds) for name, seconds in measured[kind].items()} for kind, times in committed.items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"Planned with {TIMINGS.name} of the repository ({error!r}).", file=sys.stderr)
         return committed

@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../service/Watchpoint.Licensing.Format/Watchpoint.Licensing.Format.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Portal.Tests" />
   </ItemGroup>
 

@@ -33,7 +33,7 @@ internal sealed class RunHistoryWriter(IRunHistoryStore history, RunStore runs, 
     private static readonly IReadOnlyList<string> _kinds =
     [
         AutomationRecords.StartRequested, AutomationRecords.CancelRequested, AutomationRecords.RunStarted, AutomationRecords.RunQueued, AutomationRecords.StartSkipped,
-        AutomationRecords.StepStarted, AutomationRecords.CommandSent, AutomationRecords.StepCompleted, AutomationRecords.RunFinished,
+        AutomationRecords.StepStarted, AutomationRecords.RunHeld, AutomationRecords.RunResumed, AutomationRecords.CommandSent, AutomationRecords.StepCompleted, AutomationRecords.RunFinished,
     ];
 
     private long _written;
