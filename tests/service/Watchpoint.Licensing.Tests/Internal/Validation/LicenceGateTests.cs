@@ -33,7 +33,7 @@ public class LicenceGateTests : IDisposable
         var installationId = new InstallationIdProvider(Guid.Empty, Path.Combine(_tempDir, "installation-id"));
         var releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
         return new LicenceValidator(database ?? _dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance,
-            new LastKnownStatus(StatePath, NullLogger.Instance));
+            new LastKnownStatus(StatePath, NullLogger.Instance), LicenceDbFixtures.Trusted);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider
