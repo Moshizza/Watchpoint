@@ -1,5 +1,6 @@
 import Konva from 'konva';
 import type { DrawItem } from './drawList.ts';
+import { createGestures } from './gestures.ts';
 import { createItemNodes } from './itemNodes.ts';
 import type { LiveLook } from './looks.ts';
 import { createPictureNodes } from './pictureNodes.ts';
@@ -42,6 +43,8 @@ export interface StageOptions {
   readonly reducedMotion?: boolean;
   /** A click or tap on an element that does something; a double one on a device. */
   readonly onActivate?: (item: DrawItem, double: boolean) => void;
+  /** A right click or long press on a device: where on the drawing, in screen pixels. */
+  readonly onMenu?: (item: DrawItem, at: { x: number; y: number }) => void;
   /** Told after the view moved. */
   readonly onView?: () => void;
   readonly onBroken: (id: string, cause: unknown) => void;
@@ -64,11 +67,15 @@ export interface PlanStage {
   fit(): void;
   /** Zooms keeping `at` (screen pixels, default the middle) where it is. */
   zoomBy(factor: number, at?: { x: number; y: number }): void;
+  panBy(dx: number, dy: number): void;
+  /** Centres an item, close enough to read its label, and lets it pulse. */
+  reveal(id: string): void;
   destroy(): void;
 }
 
 const minScale = 0.02;
 const maxScale = 20;
+const pulseMs = 5_000;
 
 /**
  * The Konva drawing of a plan (spec SYN §7.1): a thin adapter that draws what the draw list says. One element that
@@ -173,6 +180,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     background.destroyChildren();
     elements.destroyChildren();
     hits.destroyChildren();
+    pulse?.stop();
     tiles.clear();
     looks.clear();
     drawn = scene.items.map(itemNode);
@@ -209,6 +217,94 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   });
   konva.on('dragend', viewed);
 
+  const panBy = (dx: number, dy: number) => {
+    konva.position({ x: konva.x() + dx, y: konva.y() + dy });
+    viewed();
+  };
+
+  let pulse: { ring: Konva.Circle; stop: () => void } | undefined;
+  const reveal = (id: string) => {
+    const found = drawn.find((d) => d.item.id === id);
+    if (found === undefined || scene === undefined) {
+      return;
+    }
+    const scale = Math.min(maxScale, Math.max(konva.scaleX(), scene.labelsFrom, found.item.minZoom));
+    const box = found.node.getClientRect({ relativeTo: elements });
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    konva.scale({ x: scale, y: scale });
+    konva.position({ x: konva.width() / 2 - at.x * scale, y: konva.height() / 2 - at.y * scale });
+    viewed();
+    pulse?.stop();
+    const radius = Math.max(box.width, box.height) / 2 + 8;
+    const ring = new Konva.Circle({
+      ...at,
+      radius,
+      stroke: options.colour('accent'),
+      strokeWidth: 4,
+      listening: false,
+    });
+    elements.add(ring);
+    // Asked for no motion: the ring stands still for as long.
+    const beat =
+      options.reducedMotion === true
+        ? undefined
+        : new Konva.Animation((frame) => {
+            ring.opacity(0.4 + 0.6 * Math.abs(Math.cos(((frame?.time ?? 0) * Math.PI) / 1_000)));
+          }, elements);
+    beat?.start();
+    const stop = () => {
+      clearTimeout(timer);
+      beat?.stop();
+      ring.destroy();
+      elements.batchDraw();
+    };
+    const timer = setTimeout(stop, pulseMs);
+    pulse = { ring, stop };
+    elements.batchDraw();
+  };
+
+  // Two fingers zoom; a finger held still asks for the menu of what is under it.
+  const gestures = createGestures({
+    zoomBy,
+    drag: (allowed) => {
+      konva.draggable(allowed);
+      if (!allowed) {
+        konva.stopDrag();
+      }
+    },
+    hold: (at) => {
+      const id = hits.getIntersection(at)?.getParent()?.name().slice('hit-'.length);
+      const found = drawn.find((d) => d.item.id === id);
+      if (found !== undefined) {
+        konva.stopDrag();
+        options.onMenu?.(found.item, at);
+      }
+    },
+  });
+  const touches = (event: TouchEvent) => {
+    const origin = container.getBoundingClientRect();
+    return [...event.touches].map((t) => ({ x: t.clientX - origin.left, y: t.clientY - origin.top }));
+  };
+  konva.on('touchstart', (e) => {
+    gestures.start(touches(e.evt));
+  });
+  konva.on('touchmove', (e) => {
+    e.evt.preventDefault();
+    gestures.move(touches(e.evt));
+  });
+  konva.on('touchend', (e) => {
+    gestures.end(touches(e.evt));
+  });
+  konva.on('contextmenu', (e) => {
+    e.evt.preventDefault();
+    const id = e.target.getParent()?.name().slice('hit-'.length);
+    const found = drawn.find((d) => d.item.id === id);
+    const at = konva.getPointerPosition();
+    if (found !== undefined && at !== null) {
+      options.onMenu?.(found.item, at);
+    }
+  });
+
   return {
     konva,
     show(next) {
@@ -233,7 +329,11 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     },
     fit,
     zoomBy,
+    panBy,
+    reveal,
     destroy() {
+      pulse?.stop();
+      gestures.end([]);
       looks.stop();
       pictures.reset();
       konva.destroy();
