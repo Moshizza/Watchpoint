@@ -51,6 +51,9 @@ public static class ReportsEndpoints
                 .Select(f => new FormatDto(f.Format, f.Reason is null, f.Reason))])))
             .RequirePermission(ReportPermissions.Run).Produces<FormatListDto>().WithName("ReportFormats_List").WithSummary("The formats of runs, and why one is not available on this node");
 
+        api.MapGet("/report-calendars", ([FromServices] IOpeningHours calendars) => ApiResults.Ok(new CalendarListDto(calendars.Calendars)))
+            .RequirePermission(ReportPermissions.Run).Produces<CalendarListDto>().WithName("ReportCalendars_List").WithSummary("The calendars that ranges and schedules can name");
+
         api.MapPost("/reports/preview", PreviewAsync).RequirePermission(ReportPermissions.Run).Heavy().Produces<PreviewDto>().WithName("Reports_Preview")
             .WithSummary("A report as an HTML document, tables cut at 200 rows");
 
@@ -93,6 +96,19 @@ public static class ReportsEndpoints
             HttpResults.From(await schedules.ListAsync(all == true, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false),
                 list => ApiResults.Ok(new ScheduleListDto([.. list.Select(s => ScheduleDto.Of(s, schedules))]))))
             .RequirePermission(ReportPermissions.Schedule).Produces<ScheduleListDto>().WithName("ReportSchedules_List").WithSummary("The schedules of the caller; with all=true those of everybody");
+
+        api.MapGet("/report-schedules/recipients", async (HttpContext http, [FromServices] ScheduleRecipients recipients, string? text, Guid[]? id) =>
+        {
+            if (!http.Paging().TryGetValue(out var paging, out var error))
+            {
+                return HttpResults.Problem(error);
+            }
+
+            return id?.Length > ScheduleRecipients.MaxIds
+                ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/id", 0, ScheduleRecipients.MaxIds)]))
+                : HttpResults.From(await recipients.ListAsync(text, id ?? [], paging.Page, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Page(p.Items, p.NextCursor));
+        }).RequirePermission(ReportPermissions.ScheduleManage).WithPaging().WithName("ReportSchedules_ListRecipients")
+            .WithSummary("The users and external contacts a schedule can be for: names only; with id only these");
 
         api.MapGet("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
             HttpResults.From(await schedules.GetAsync(id, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), s => HttpResults.Versioned(ScheduleDto.Of(s, schedules), s.Version)))
@@ -189,6 +205,8 @@ internal sealed record PreviewBody(string? Template, Dictionary<string, JsonElem
 /// <summary>A preview.</summary>
 /// <param name="Html">The document. Show it in a sandboxed frame.</param>
 internal sealed record PreviewDto(string Html);
+
+internal sealed record CalendarListDto(IReadOnlyList<ReportCalendar> Items);
 
 internal sealed record TemplateListDto(IReadOnlyList<TemplateDto> Items);
 

@@ -272,6 +272,12 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         (next.DayOfWeek, next.UtcDateTime.TimeOfDay).ShouldBe((DayOfWeek.Monday, TimeSpan.FromHours(18)));
         (await scheduler.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
+        // Who manages all schedules chooses people by name; nobody else gets the list. Everybody can choose a calendar.
+        (await scheduler.GetAsync("api/v1/report-schedules/recipients", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        JsonNode.Parse(await admin.GetStringAsync("api/v1/report-schedules/recipients?text=REPORT-SCHED&limit=5", Ct))!["items"]!.AsArray().ShouldHaveSingleItem()!["id"]!.GetValue<Guid>().ShouldBe(me);
+        JsonNode.Parse(await admin.GetStringAsync($"api/v1/report-schedules/recipients?id={me}&id={adminId}", Ct))!["items"]!.AsArray().Count.ShouldBe(2);
+        JsonNode.Parse(await scheduler.GetStringAsync("api/v1/report-calendars", Ct))!["items"]!.AsArray().Select(c => c!["key"]!.GetValue<string>()).ShouldContain("report-shift");
+
         // SCH knows it: a new trigger is stored at once.
         await using (var connection = new NpgsqlConnection(node.ConnectionString))
         {
