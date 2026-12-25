@@ -190,6 +190,33 @@ export class ApiDriver {
     await this.raw('PATCH', path, { body, headers: { 'if-match': etag } });
   }
 
+  /**
+   * Publishes changes through a draft of their own (CFG §5), for what has no page yet or is not what the scenario is
+   * about. Resolves with what the draft's check said: warnings do not hold a publish.
+   */
+  async publish(
+    name: string,
+    entries: readonly { ref: { type: string; id: string }; operation: string; content?: unknown }[],
+  ): Promise<{ code: string; args: Record<string, unknown> }[]> {
+    const created = await this.raw('POST', '/api/v1/drafts', { body: { name } });
+    const { id } = (await created.json()) as { id: string };
+    let etag = created.headers.get('etag') ?? '';
+    for (const entry of entries) {
+      // A change names the version it is made on, as the editor does.
+      const { liveVersion } = await this.get<{ liveVersion: number | null }>(
+        `/api/v1/drafts/${id}/objects/${entry.ref.type}/${entry.ref.id}`,
+      );
+      const body = { ...entry, baseVersion: liveVersion };
+      const stored = await this.raw('PUT', `/api/v1/drafts/${id}/entries`, { body, headers: { 'if-match': etag } });
+      etag = stored.headers.get('etag') ?? '';
+    }
+    const { problems } = (await (await this.raw('POST', `/api/v1/drafts/${id}/validate`)).json()) as {
+      problems: { code: string; args: Record<string, unknown> }[];
+    };
+    await this.raw('POST', `/api/v1/drafts/${id}/publish`, { body: { comment: name }, headers: { 'if-match': etag } });
+    return problems;
+  }
+
   /** Event journal entries of one entity in a time window (EVT), oldest first. */
   async events(entityId: string, from: Date, to: Date): Promise<JournalEvent[]> {
     const items: JournalEvent[] = [];
