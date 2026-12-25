@@ -75,6 +75,21 @@ public static class AutomationErrors
     /// <summary>The command needs the approval of a second person, which an automation cannot ask for (argument <c>command</c>).</summary>
     public const string ApprovalRequired = "aut.command.approval_required";
 
+    /// <summary>The flow ended with the status failed.</summary>
+    public const string FlowFailed = "aut.flow.failed";
+
+    /// <summary>A run took longer or more steps than its limits allow.</summary>
+    public const string LimitsExceeded = "aut.limits.exceeded";
+
+    /// <summary>A placeholder in the target of a step gave no device, place, server or tag.</summary>
+    public const string StepTargetInvalid = "aut.step.target_invalid";
+
+    /// <summary>The value for a variable is unknown or of another type.</summary>
+    public const string StepValueUnknown = "aut.step.value_unknown";
+
+    /// <summary>The condition of a property trigger names no property, so that nothing tells when it changes.</summary>
+    public const string TriggerNoProperty = "aut.trigger.no_property";
+
     /// <summary>Marking an automation as safety needs a permission (argument <c>permission</c>).</summary>
     public const string SafetyNotAllowed = "aut.safety.not_allowed";
 }

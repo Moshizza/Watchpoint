@@ -169,7 +169,8 @@ export function DeviceEditor() {
                   <AttributesForm parts={parts} fields={fields} pending={pending} onPending={setPending} />
                   <CustomFieldsForm
                     parts={parts}
-                    device={record}
+                    target="device"
+                    live={record.customFields}
                     pending={pendingFields}
                     onPending={setPendingFields}
                   />

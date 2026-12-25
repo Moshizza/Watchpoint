@@ -16,9 +16,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "in_use": "{target, select, location {{count, plural, one {# location has} other {# locations have}}} other {{count, plural, one {# device has} other {# devices have}}}} a value of the custom field {key} that the change would not allow. Clear or change those values first.",
       "not_found": "Custom field {id} was not found.",
-      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
+      "values_deleted": "After the publish, {target, select, location {{count, plural, one {# location loses its value} other {# locations lose their value}}} other {{count, plural, one {# device loses its value} other {# devices lose their value}}}} of the custom field {key}. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -980,7 +980,8 @@
     },
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
-      "scope_empty": "Choose which devices can start the automation."
+      "scope_empty": "Choose which devices can start the automation.",
+      "no_property": "Name at least one property of the device: only a change of a property can start the automation."
     },
     "flow": {
       "empty": "The automation has no step.",
@@ -988,7 +989,8 @@
       "cycle": "These steps lead back to themselves: {steps}.",
       "step_unknown": "The step {step} does not exist.",
       "branch_twice": "The step {step} has two next steps for the same outcome.",
-      "branch_unknown": "The step {step} does not have this outcome."
+      "branch_unknown": "The step {step} does not have this outcome.",
+      "failed": "The automation ended as failed, as its flow says."
     },
     "expression": {
       "invalid": "The expression is not valid at position {start}.",
@@ -1013,12 +1015,19 @@
     },
     "identity": {
       "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
-      "missing_rights": "{identity} is not allowed to do this on {count, plural, one {# device} other {# devices}}: the right {permission} is missing.",
+      "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
       "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
       "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
     },
     "safety": {
-      "not_allowed": "You need the right {permission} to mark an automation as safety."
+      "not_allowed": "{identity} needs the right {permission} so that an automation can be marked as safety."
+    },
+    "limits": {
+      "exceeded": "The automation reached its limit for steps or time."
+    },
+    "step": {
+      "target_invalid": "The value for the target names no device, place, server or tag.",
+      "value_unknown": "The value for the variable is unknown or of another type."
     }
   },
   "synoptics": {

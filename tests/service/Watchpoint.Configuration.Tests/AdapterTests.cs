@@ -145,7 +145,7 @@ public sealed class AdapterTests
         all.Select(t => t.Type).Distinct().Count().ShouldBe(all.Count);
         all.Select(t => t.Type).ShouldBe(
         [
-            "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.customField", "registry.device", "registry.link",
+            "registry.site", "registry.customField", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link",
             "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
             "automations.automation",
         ]);

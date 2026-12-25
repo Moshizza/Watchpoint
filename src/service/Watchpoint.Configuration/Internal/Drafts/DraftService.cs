@@ -60,7 +60,11 @@ internal sealed class DraftService(
             : [.. drafts.Concat(await repository.ListByStatusAsync(DraftStatus.AwaitingApproval, ct).ConfigureAwait(false)).DistinctBy(d => d.Id)];
     }
 
-    public async Task<Result<EntryResult>> SetEntryAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, CancellationToken ct)
+    public Task<Result<EntryResult>> SetEntryAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, CancellationToken ct) =>
+        SetEntryCoreAsync(id, actor, expectedVersion, request, quick: false, ct);
+
+    /// <summary>Sets an entry; one of a quick edit passes the lock of somebody else when it changes only what the type leaves free (CFG §9).</summary>
+    public async Task<Result<EntryResult>> SetEntryCoreAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, bool quick, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!(await OpenAsync(id, actor, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
@@ -78,7 +82,8 @@ internal sealed class DraftService(
             return forbidden;
         }
 
-        if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
+        if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError
+            && !(quick && await ChangesOnlyLockFreeAsync(type, request, ct).ConfigureAwait(false)))
         {
             return lockError;
         }
@@ -584,6 +589,19 @@ internal sealed class DraftService(
         }
 
         return Error.Create(ErrorKind.Conflict, ConfigurationErrors.LockHeldBy, ("user", held.User.Value), ("since", held.AcquiredAt));
+    }
+
+    /// <summary>Whether an update leaves every member of the live document as it is, but those a lock does not hold.</summary>
+    private static async Task<bool> ChangesOnlyLockFreeAsync(IConfigurableObjectType type, EntryRequest request, CancellationToken ct)
+    {
+        if (type.LockFreeMembers.Count == 0 || request is not { Operation: EntryOperation.Update, Content: { ValueKind: JsonValueKind.Object } content }
+            || (await type.LoadAsync(request.Ref.Id, ct).ConfigureAwait(false))?.Content is not { ValueKind: JsonValueKind.Object } live)
+        {
+            return false;
+        }
+
+        var names = content.EnumerateObject().Concat(live.EnumerateObject()).Select(p => p.Name).Distinct(StringComparer.Ordinal).Except(type.LockFreeMembers, StringComparer.Ordinal);
+        return names.All(n => content.TryGetProperty(n, out var after) && live.TryGetProperty(n, out var before) && JsonElement.DeepEquals(before, after));
     }
 
     private async Task<Result<Draft>> VisibleAsync(DraftId id, UserId actor, CancellationToken ct)
