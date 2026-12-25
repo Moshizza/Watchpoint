@@ -250,7 +250,11 @@ public sealed class OnlineTests : IDisposable
         sent.Path.ShouldBe("/api/v1/checkin");
         var body = JsonNode.Parse(sent.Body)!.AsObject();
         body.Select(p => p.Key).Order(StringComparer.Ordinal)
-            .ShouldBe("installationId licenceId nodePublicKey signature usage version".Split(' '));
+            .ShouldBe("installationId licenceId nodePublicKey sentAt signature usage version".Split(' '));
+        // In UTC, so that the portal can refuse an old or repeated one.
+        body["sentAt"]!.GetValue<string>().ShouldEndWith("Z");
+        DateTimeOffset.Parse(body["sentAt"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldBe(_node.Time.GetUtcNow() - TimeSpan.FromHours(20), TimeSpan.FromSeconds(1));
         var signature = Convert.FromBase64String(body["signature"]!.GetValue<string>());
         body.Remove("signature");
         using var signed = JsonDocument.Parse(body.ToJsonString());

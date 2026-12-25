@@ -35,8 +35,8 @@ public sealed class LicensingOptions
     /// <summary>The licensing portal (<c>Licensing:PortalUrl</c>, <c>https</c> only); empty: nothing is ever called.</summary>
     public string PortalUrl { get; set; } = string.Empty;
 
-    /// <summary>Base64 SHA-256 of the portal's public key (<c>Licensing:PortalPin</c>), checked on top of the system's trust.</summary>
-    public string PortalPin { get; set; } = string.Empty;
+    /// <summary>Base64 SHA-256 of the portal's public key (<c>Licensing:PortalKeyPin</c>), checked on top of the system's trust.</summary>
+    public string PortalKeyPin { get; set; } = string.Empty;
 
     /// <summary>The file in which older versions kept a per-node installation id; only read.</summary>
     public string InstallationIdFilePath => Path.Join(DataDirectory, "licensing", "installation-id");

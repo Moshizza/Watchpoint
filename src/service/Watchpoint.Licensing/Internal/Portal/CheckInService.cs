@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -89,6 +90,7 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
             ["installationId"] = installation.Current,
             ["licenceId"] = licence.LicenceId,
             ["version"] = licence.Version,
+            ["sentAt"] = time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
             ["usage"] = new JsonObject
             {
                 ["deviceUnits"] = used.DeviceUnits,

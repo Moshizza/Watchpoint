@@ -86,7 +86,7 @@ public static class LicensingModule
 
         // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
         services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),
-            PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalPin)));
+            PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalKeyPin)));
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<OnlineRequests>(sp));
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
         services.AddHostedService<PortalWorker>();

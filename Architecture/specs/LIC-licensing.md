@@ -195,7 +195,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (`licensing.request.node_unknown`, args nodes). No personal data (customer contacts come from the portal
   account, not the site).
 - **Online**, only when `Licensing:PortalUrl` is set (`https`): the user sends a previewed request by its SHA-256, with
-  a step-up. `POST {PortalUrl}/api/v1/requests` (system trust store, `Licensing:PortalPin` on top when set), body = the
+  a step-up. `POST {PortalUrl}/api/v1/requests` (system trust store, `Licensing:PortalKeyPin` on top when set), body = the
   signed `.wprq`; response `{ requestId }`, also for a `requestId` the portal already has. The request is `saved` before
   the call, so one whose answer is lost is kept and can be sent again. The request is then `submitted`; one node at a time asks
   `GET …/requests/{id}` every 15 minutes (backing off to 4 hours while the portal fails, with jitter; at most three per minute) until `issued`
@@ -232,8 +232,8 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (`licensing/installation-id`, now only read): a licence that matches it stays valid, and the licence row remembers it
   (`accepted_installation_id`) so that nodes without that file agree.
 - **Online-validated**: `CheckInService` every 24 h (an hour, then up to 6, after a failure) →
-  `POST …/api/v1/checkin { installationId, licenceId, version, usage, nodePublicKey, signature }` (signature over the
-  canonical JSON of the rest); a newer licence in the answer is imported. An answer flagging `revoked` or `duplicate` is
+  `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), usage, nodePublicKey, signature }` (signature
+  over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported. An answer flagging `revoked` or `duplicate` is
   audited and is not a successful check-in. Valid for 30 days from the last successful one (or the first import of that
   version), then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
@@ -350,8 +350,7 @@ imported_by, current bool, accepted_installation_id), `requests` (id, kind, docu
 | Key | Default |
 |---|---|
 | `Licensing:PortalUrl` | empty: no portal, nothing is ever called; `https` only |
-| `Licensing:PortalPin` | empty; base64 SHA-256 of the portal public key |
-| `Licensing:PortalKeyPin` | SHA-256 of the portal TLS public key (shipped) |
+| `Licensing:PortalKeyPin` | base64 SHA-256 of the portal TLS public key; empty until there is one to ship |
 | `Licensing:ValidationInterval` | 10 min |
 | `Licensing:CurrentLicenceCheckInterval` | 15 s |
 | `Licensing:RequestPollInterval` | 15 min |
