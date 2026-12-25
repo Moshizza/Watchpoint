@@ -142,6 +142,8 @@
     "not_supported": "This device does not support the command {path}.",
     "key_reused": "This request key was already used for another command; send the command again with a new key.",
     "outside_schedule": "You may not run this command at this time.",
+    "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
+    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it.",
     "client_kind_not_allowed": "This command cannot be run from this client ({clientKind}).",
     "reason": {
       "required": "A reason is required for this command."
@@ -931,6 +933,59 @@
     "url": {
       "invalid_signature": "This download link is not valid.",
       "expired": "This download link has expired."
+    }
+  },
+  "aut": {
+    "key": {
+      "duplicate": "Another automation already has the key {key}."
+    },
+    "block": {
+      "not_available": "“{type}” is not available in this version yet. Remove it to publish the automation."
+    },
+    "engine": {
+      "not_available": "This version stores automations but does not run them yet."
+    },
+    "trigger": {
+      "event_unknown": "No device of the chosen scope reports the event {kind}.",
+      "scope_empty": "Choose which devices can start the automation."
+    },
+    "flow": {
+      "empty": "The automation has no step.",
+      "start_unclear": "It is not clear which step comes first: {steps}. Connect all steps to one beginning.",
+      "cycle": "These steps lead back to themselves: {steps}.",
+      "step_unknown": "The step {step} does not exist.",
+      "branch_twice": "The step {step} has two next steps for the same outcome.",
+      "branch_unknown": "The step {step} does not have this outcome."
+    },
+    "expression": {
+      "invalid": "The expression is not valid at position {start}.",
+      "type": "This value is of the type {actual}, but {expected} is needed."
+    },
+    "placeholder": {
+      "unknown": "{name} does not exist at this point of the automation."
+    },
+    "calendar": {
+      "unknown": "The calendar {calendar} does not exist."
+    },
+    "variable": {
+      "unknown": "The automation has no variable {name}."
+    },
+    "command": {
+      "unsupported": "Not every chosen device knows the command {command}.",
+      "approval_required": "The command {command} needs the approval of a second person. An automation cannot send it."
+    },
+    "target": {
+      "empty": "No device matches this choice at the moment.",
+      "not_published": "This device is not published yet. Publish it first, then the automation."
+    },
+    "identity": {
+      "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
+      "missing_rights": "{identity} is not allowed to do this on {count, plural, one {# device} other {# devices}}: the right {permission} is missing.",
+      "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
+      "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
+    },
+    "safety": {
+      "not_allowed": "You need the right {permission} to mark an automation as safety."
     }
   }
 }

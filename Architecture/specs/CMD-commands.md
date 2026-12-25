@@ -207,7 +207,8 @@ Notes on the checks (T2.01):
   (+ `ApprovalWindow` with four-eyes); `Approval.RequestExpiresAt` = now + `ApprovalWindow`.
 - Approve/reject (in this order): `commands.command.not_found`, `commands.approval.not_pending`,
   `commands.approval.self_forbidden` (approver = requester identity), `commands.approval.expired` (window passed),
-  `common.forbidden` (`ICommandAuthorizer.CanApprove`). `command.approved` queues the command.
+  `common.forbidden` (`ICommandAuthorizer.CanApprove`), when approving also `commands.requester_right_lost` (§7.1). `command.approved` queues
+  the command.
 - Groups (T2.01 part of §10): targets deduplicated, more than 5,000 → `commands.group.too_large`; group risk and the
   once-for-the-group reason and step-up are decided before any child exists (failure → the request is refused,
   no record); children are then requested one by one with `GroupId` (reason and step-up not asked again). The
@@ -259,6 +260,7 @@ stateDiagram-v2
     Queued --> Dispatched
     Queued --> Expired
     Queued --> Cancelled
+    Queued --> Rejected: a right lost while it waited (§7.1)
     AwaitingApproval --> Cancelled
     Dispatched --> Succeeded
     Dispatched --> Failed
@@ -301,7 +303,7 @@ unless they end before the records the log still has and the ones held here are 
      A connection about to run (`Configured` before the `Connections` start-up phase, `Starting`) is not down: its
      commands wait, so commands requeued by the recovery (§8, which runs before the connections start) are dispatched
      once it is up.
-  4. Append `command.dispatched` (awaited, durable), lock device, call
+  4. Check the rights again (§7.1). Append `command.dispatched` (awaited, durable), lock device, call
      `IConnectionCommandChannel.ExecuteAsync` with `Deadline = now + Timeout` and the
      command's priority.
   5. Map the result: `Succeeded` → `command.succeeded`; `Failed` → `command.failed` with the
@@ -316,6 +318,25 @@ unless they end before the records the log still has and the ones held here are 
   connection (the connector's `RequestGate` also limits).
 - Cancellation: `CancelAsync` on Queued/AwaitingApproval → `command.cancelled`; on Dispatched →
   refused (`commands.cancel.too_late`).
+
+### 7.1 Rights of a command that waited (T9.02p)
+
+A command can wait for hours: for its approval, for `NotBefore`, for its connection. `CommandRights` therefore looks at the rights
+once more, when the command is approved and just before it is sent:
+
+- the requester may still give this command on this device, otherwise `commands.requester_right_lost`;
+- the approver, if there was one, may still approve it, otherwise `commands.approver_right_lost`.
+
+Either ends the command with `command.rejected`; it is not sent. An approver who approves such a command gets the same error (409).
+The refusal is audited as `commands.rejected`, outcome `Denied`, with the code, the command, the requester and the approver.
+The rights are those of now, asked for the time of the request and of the approval: a schedule that ended while the command waited
+does not stop it, a right that was taken away does. Whoever was disabled or deleted meanwhile has no rights left. A command already
+sent stays as it is.
+
+While the node has not read the rights for 60 s (RGT §11.1, `ICommandAuthorizer.MayMissChanges`), a command that a person asked for
+(also over a federation link) or approved stays in the queue, until the rights are read again (looked at every 2 s) or its own time is
+over; then it expires. What the service does by itself (automations, scripts, alarm actions) goes on with the rights read last: an
+outage of the database must not stop it.
 
 ## 8. Recovery and failover (T2.02)
 
@@ -488,6 +509,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.outside_schedule`, `commands.client_kind_not_allowed`, `commands.reason.required`,
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
+`commands.requester_right_lost`, `commands.approver_right_lost`,
 `commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
 `commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and

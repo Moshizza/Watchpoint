@@ -447,6 +447,38 @@
             "label": "Edit history settings",
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
+        },
+        "automations": {
+          "view": {
+            "label": "View automation configuration",
+            "description": "See the automations in the configuration."
+          },
+          "edit": {
+            "label": "Edit automations",
+            "description": "Create and change automations."
+          }
+        }
+      },
+      "automations": {
+        "view": {
+          "label": "View automations",
+          "description": "See automations, their runs and what they did."
+        },
+        "run": {
+          "label": "Start automations",
+          "description": "Start automations by hand."
+        },
+        "control": {
+          "label": "Control automations",
+          "description": "Pause, continue and cancel running automations."
+        },
+        "answer": {
+          "label": "Answer automations",
+          "description": "Answer the questions an automation asks operators."
+        },
+        "testReal": {
+          "label": "Test automations on real devices",
+          "description": "Let a test of an automation send commands to chosen test devices."
         }
       }
     },
@@ -455,7 +487,8 @@
         "alarms": "Alarms",
         "commands": "Commands",
         "devices": "Devices",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "automations": "Automations"
       },
       "configuration": "Configuration",
       "administration": "Administration"

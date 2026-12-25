@@ -206,7 +206,8 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 | SCH | `scheduling.calendar`, `scheduling.holidaySet` |
 | IDN / RGT | `identity.user`, `identity.provider`, `rights.userGroup`, `rights.grants` (one document per user: all grants) |
 | HIS | `history.settings`, `history.policyOverride` |
-| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `automations.automation` (M8), `scripts.script` (M8), `federation.link` (M9)… |
+| AUT | `automations.automation` (AUT §4) |
+| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `scripts.script` (M8), `federation.link` (M9)… |
 
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
