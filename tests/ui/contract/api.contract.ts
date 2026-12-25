@@ -40,6 +40,11 @@ const redirectOnly: ReadonlySet<string> = new Set([
   '/api/v1/auth/oidc/callback',
 ]);
 
+/** GETs of an object the seed cannot make (a bulk upgrade needs a second package version): an unknown id answers its code. */
+const unseeded: ReadonlyMap<string, string> = new Map([
+  ['/api/v1/connections/upgrades/{batchId}', 'irt.upgrade.batch_not_found'],
+]);
+
 interface Operation {
   readonly tags?: readonly string[];
   readonly parameters?: readonly { readonly name: string; readonly in: string }[];
@@ -175,6 +180,18 @@ test('X-UIC-API-C-001 generated client calls every M1 GET endpoint with seed dat
   for (const [path, operations] of Object.entries(document.paths)) {
     const operation = operations['get'];
     if (operation === undefined || redirectOnly.has(path) || !(operation.tags ?? []).some((tag) => m1Tags.has(tag))) {
+      continue;
+    }
+    const code = unseeded.get(path);
+    if (code !== undefined) {
+      const unknown = { batchId: '01900000-0000-7000-8000-000000000000' };
+      const error = await get(path, { params: { path: unknown }, parseAs: 'text' }).then(
+        () => 'no error',
+        (thrown: unknown) => (thrown instanceof ApiError ? `${thrown.status} ${thrown.code}` : String(thrown)),
+      );
+      if (error !== `404 ${code}`) {
+        failures.push(`${path}: ${error}`);
+      }
       continue;
     }
     const params: Record<string, string> = {};
