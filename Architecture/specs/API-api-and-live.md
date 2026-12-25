@@ -403,7 +403,8 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
   deltas dropped); if non-coalescable messages alone exceed 10,000 → `Closing("overloaded")` (the
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
-  connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`.
+  connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`. The resync is sent before the new data is read: when that
+  read fails, the client holds nothing and the snapshot follows with a later attempt.
 - **Permission lost** (topics with a `Permission` that do not filter by rights: `connections`, `hosts`, `health`): a
   user who no longer holds it gets `Resync("common.forbidden")`, the code a new `Subscribe` is refused with, and the
   subscription is over: nothing follows, and `UpdateSubscription` answers `api.live.subscription_unknown`. Checked on
