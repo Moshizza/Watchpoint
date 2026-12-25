@@ -23,7 +23,7 @@
 
 | Uses | Used by |
 |---|---|
-| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) + bundled `chrome-headless-shell` (BSD-3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
+| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) with an optional `chrome-headless-shell` (§6.3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
 
 ## 3. Layout
 
@@ -38,7 +38,8 @@ Watchpoint.Reports/
 │   ├── Model/ TemplateValidator.cs, ParameterValues.cs, ReportRange.cs (relative ranges), Placeholders.cs, ReportJson.cs
 │   ├── Providers/ (one class per data source), LocationNames.cs
 │   ├── Execution/ ReportExecutor.cs, ParameterResolver.cs, BindingKeys.cs
-│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, report.css
+│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, Paper.cs, report.css, Fonts/
+│   ├── Pdf/ PdfBrowser.cs, PdfCheck.cs
 │   ├── Standard/ (standard templates, JSON)
 │   ├── Configuration/ReportTemplateObjectType.cs, Storage/ (ReportsDbContext.cs, TemplateStore.cs, Migrations/)
 │   └── ReportService.cs
@@ -128,7 +129,7 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
   without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
-- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has
+- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML, 2,000 for PDF, 200 in a preview; what was cut says so in the output. A source has
   60 s. **One** time limit covers the wait, the queries and the rendering: 60 s for a preview, 10 min for a run.
 - A node makes two previews at a time and a person one (`reports.busy`).
 
@@ -136,22 +137,16 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 ### 6.1 Run
 
-```csharp
-public interface IReportService
-{
-    Task<Result<JobRef>> RunAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct);   // API job
-    Task<Result<ReportPreview>> PreviewAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct); // HTML, row limit 200
-}
-public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictionary<string, JsonElement> Parameters,
-    IReadOnlySet<ReportFormat> Formats /* Html | Pdf | Xlsx | Csv */, string? Culture, string? TimeZone);
-```
+A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes files in a job:
 
-1. Resolve parameters (relative ranges §8.1, defaults, validation).
-2. Execute data bindings (deduplicated identical bindings; parallel up to 4).
-3. Render requested formats; store each output in FIL category `report.output` (retention 90
-   days) with metadata (template key/version, parameters, identity, row counts).
-4. Record `report_runs` row (status, durations, outputs, warnings); audit `reports.run` for
-   templates containing `audit.list` or personal data.
+1. The request is checked: template, rights, parameters. A relative range is the one of the request. The run is a row of `runs`.
+2. It waits for its turn: one report at a time per node, at most 20 waiting (`reports.queue_full`), at most 3 of one person (`reports.busy`).
+3. When it is made, the rights are those of that moment: who was disabled, or lost a right, has none (`reports.datasource.forbidden`).
+4. The sources are read (a question asked twice is read once; 4 at a time), the formats are written to a temporary file, not to memory, and
+   stored in FIL (category `report.output`, 200 MB, 90 days, sensitive). One limit of 10 min covers reading and rendering.
+5. **A file is for the person the report was made for**, as long as that person holds `reports.run` and the permission of every source in it
+   (and `reports.operators` for a report by person). Nobody else can open it, not even an administrator.
+6. A run that the node could not end is `reports.interrupted` at its next start. Runs are forgotten with their files.
 
 ### 6.2 HTML
 
@@ -168,22 +163,34 @@ public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictio
 
 ### 6.3 PDF
 
-- `PdfRenderer` keeps a pool of 2 headless Chromium processes (`chrome-headless-shell` shipped in
-  `<install>/chromium/`, version pinned per release), launched with `--headless`, `--no-sandbox`
-  only on Linux containers where the sandbox is unavailable (otherwise sandbox on), no network:
-  request interception aborts every request that is not `data:` or the in-memory document.
-- `page.SetContentAsync(html)` then `PdfAsync` with page size/orientation, margins, header/footer
-  templates (site name, page x/y, generation time); timeout 120 s; process recycled after 50
-  renders or on crash.
-- Fonts: bundled Noto Sans, Noto Sans Arabic, Noto Kufi (OFL) — no system font dependency.
+The HTML document of §6.2 (2,000 rows per table, 12,000 values in all, which need about 600 MB) printed by a headless Chromium (`chrome-headless-shell`), with a page of its own (`Paper`):
+size and margins of the template, site and title above, the template's footer (else the time and the zone) and "page / pages" below. A chart is
+never higher than a page. Tables repeat their head.
+
+- **PDF is optional.** The browser is not part of the service: `Reports:Pdf:Browser` names it, `<install>/chromium/` otherwise. Without it there
+  is no PDF (`reports.pdf.unavailable`, reason `not_installed`), and `GET /report-formats` says why.
+- **We ship no browser**; the administrator installs one. The builds that Google offers for automation (Chrome for Testing) come under Google's
+  Terms of Service, not under a licence that lets us give them on, and a browser needs its security updates sooner than our releases come. The
+  tests download the version pinned in `deploy/versions.env`.
+- **The browser runs in its sandbox or not at all.** When it cannot start with it, there is no PDF (reason `sandbox`; `not_started` for
+  anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work.
+- **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
+- The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
+- Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
+- It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
+  `memory` or `browser`. The time limit of the run (§5) counts as well.
+- Fonts: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans Arabic (OFL) are in the document. Other scripts use the fonts of the server.
 
 ### 6.4 XLSX and CSV
 
-- XLSX: one sheet per table/chart data set (sheet names from block titles, ≤ 31 chars,
-  deduplicated), header styles, typed cells (numbers, dates in the time zone with format),
-  auto-filter, frozen header, column widths; a "Parameters" sheet; RTL sheets for Arabic.
-- CSV: one file per data set (zip if several), RFC 4180, UTF-8 with BOM (option), culture-
-  independent invariant numbers and ISO 8601 times with offset.
+Every data set is there once, whatever shows it, with the columns that have values; the key figures are a data set of their own.
+
+- XLSX: a sheet with the parameters and a sheet per data set (names from the titles, ≤ 31 characters, different), frozen header, filter, right
+  to left for Arabic. Numbers, times (in the report's zone) and durations are values with a format. **Text is always text**, whatever it begins
+  with. At most 250,000 values, because a workbook is held in memory (about 50 MB): what is left out is said.
+- CSV: a file per data set, a ZIP file for several; RFC 4180, UTF-8 with BOM, written row by row. For programs: numbers with a point,
+  durations in seconds, shares from 0 to 1, ISO 8601 times with offset. Text that a spreadsheet would run as a formula gets an apostrophe
+  (`CsvText.Field` in Kernel, also used by the exports of events and audit).
 
 ## 7. Standard templates and BI views (T5.06)
 
@@ -249,17 +256,17 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template_id, version, parameters,
-identity, formats, status, started_at, finished_at, outputs jsonb (file ids), warnings,
-error), `schedule_state` (schedule_id, last_run_at, next_run_at).
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template, template_version, reader, node, parameters,
+culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
+| `GET /api/v1/report-formats` | `reports.run` | `{ items: [{ format, available, reason? }] }` for this node |
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
-| `POST /api/v1/reports/runs` | `reports.run` | → job; result = run with outputs |
-| `GET /api/v1/reports/runs?mine=` / `{id}` | `reports.run` (own) / `admin.audit.view` (all) | |
+| `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
+| `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
 | `GET/POST/PATCH/DELETE /api/v1/report-schedules…` | `reports.schedule` (own) / `reports.schedule.manage` | |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
@@ -267,19 +274,22 @@ error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 ## 10. Errors, observability
 
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
-`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`,
-`reports.render.failed`, `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
+`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
+`reports.run.not_found`, `reports.interrupted`,
+`reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3250 | Information | Report {Template} run {RunId} by {Identity}: {Formats} in {ElapsedMs} ms ({Rows} rows) |
 | 3251 | Warning | Report run {RunId} failed: {Error} |
-| 3260 | Warning | Chromium process recycled ({Reason}) |
+| 3260 | Warning | The PDF browser does not start ({Reason}); there is no PDF. It said: {Words} |
+| 3261 | Warning | The PDF browser failed ({Reason}) |
+| 3262 | Warning | The PDF browser was ended ({Reason}) |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
-(histogram), `watchpoint.reports.pdf.pool.busy` (gauge).
+(histogram).
 
 ## 11. Tests
 
@@ -303,8 +313,8 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-016 | SVG charts: bar, stacked, line, area, pie, heatmap golden SVGs; RTL mirroring; accessibility titles |
 | RPT-U-017 | KPI comparison to previous period |
 | RPT-U-018 | Group blocks repeat per value |
-| RPT-U-019 | PDF renderer: network requests blocked (test page referencing external URL) |
-| RPT-U-020 | PDF pool recycling after N renders and on crash |
+| RPT-U-019 | PDF: nothing is loaded and nothing runs |
+| RPT-U-020 | PDF: a browser per document that leaves nothing; ended after its time or memory; not used without its sandbox |
 | RPT-U-021 | PDF page setup, header/footer, fonts embedded (Arabic shaping) |
 | RPT-U-022 | XLSX: sheets naming, typed cells, filters, frozen header, parameters sheet, RTL |
 | RPT-U-023 | CSV: RFC 4180 quoting, BOM option, zip for several data sets |

@@ -30,6 +30,9 @@ public sealed record ObjectTypeDefinition(string Type, string Module, ObjectType
     /// <summary>Gets a value indicating whether the type needs soft locks (large documents).</summary>
     public bool SupportsSoftLock { get; init; }
 
+    /// <summary>Gets the members a quick edit may change under somebody else's lock.</summary>
+    public IReadOnlyList<string> LockFreeMembers { get; init; } = [];
+
     /// <summary>Gets a value indicating whether CSV/XLSX import and export is supported.</summary>
     public bool Tabular { get; init; }
 
@@ -79,6 +82,9 @@ public sealed class DocumentObjectType : IConfigurableObjectType
 
     /// <inheritdoc />
     public bool SupportsSoftLock => _definition.SupportsSoftLock;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> LockFreeMembers => _definition.LockFreeMembers;
 
     /// <inheritdoc />
     public bool Tabular => _definition.Tabular;
