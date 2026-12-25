@@ -49,8 +49,10 @@ public sealed class AlarmsTopic : ILiveTopic
         _names = names;
         _logger = logger;
         _changes = new LiveFeed<Change>(Name, logger);
-        runtime.Transitioned += OnTransition;
+        runtime.Transitioned += t => _changes.Publish(new Change(t.Alarm, null)); // On the partition worker: matching and sending happen elsewhere.
+        runtime.Raised += OnRaised;
         runtime.Recovered += () => _changes.Publish(new Change(null, null));
+        runtime.PopupFollowed += popup => ThreadPool.UnsafeQueueUserWorkItem(static p => _ = p.Topic.OnPopup(p.Popup), (Topic: this, Popup: popup), preferLocal: false);
         if (popups is not null)
         {
             popups.Requested += OnPopup;
@@ -209,13 +211,12 @@ public sealed class AlarmsTopic : ILiveTopic
         }
     }
 
-    /// <summary>On the partition worker: numbers and queues the transition, nothing else (matching and sending happen elsewhere).</summary>
-    private void OnTransition(AlarmTransition t)
+    /// <summary>On the partition worker: numbers and queues the popup, nothing else.</summary>
+    private void OnRaised(Alarm alarm)
     {
-        _changes.Publish(new Change(t.Alarm, null));
-        if (t.Kind == "alarm.raised" && _runtime.Rule(t.Alarm.RuleId)?.Display.Popup == true)
+        if (_runtime.Rule(alarm.RuleId)?.Display.Popup == true)
         {
-            _popups.Enqueue((Interlocked.Increment(ref _popupsRaised), t.Alarm));
+            _popups.Enqueue((Interlocked.Increment(ref _popupsRaised), alarm));
             if (Interlocked.Exchange(ref _sendingPopups, 1) == 0)
             {
                 ThreadPool.UnsafeQueueUserWorkItem(static topic => _ = topic.SendPopupsAsync(), this, preferLocal: false);

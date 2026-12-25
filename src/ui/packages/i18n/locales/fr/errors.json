@@ -867,7 +867,8 @@
       "format_unsupported": "Le format de ce fichier de licence n'est pas pris en charge ({format}).",
       "footprint_mismatch": "Le matériel de ce nœud ne correspond suffisamment à aucun nœud de la licence.",
       "installation_mismatch": "L'identifiant de cette installation ne correspond pas à la licence.",
-      "expired": "La licence a expiré."
+      "expired": "La licence a expiré.",
+      "no_release_key": "Cette version ne contient aucune clé de publication : aucune licence ne peut être importée."
     },
     "quota": {
       "exceeded": "Un quota de licence est dépassé."

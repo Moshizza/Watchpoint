@@ -63,6 +63,9 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     private readonly HashSet<AlarmId> _changed = [];
     private readonly HashSet<AlarmId> _removed = [];
 
+    // Alarm changed by a transition that is not published yet → the alarm before it.
+    private readonly Dictionary<AlarmId, Alarm?> _before = [];
+
     /// <summary>Gets the partition.</summary>
     public int Partition => partition;
 
@@ -601,6 +604,18 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         }
     }
 
+    /// <summary>
+    /// The tick of a partition that another node runs: forgets what is too old to show. That node writes the snapshots; what changed here is
+    /// remembered as long as the closed alarms, for the case that this node gains the partition and keeps what it holds (spec STA §8.3).
+    /// </summary>
+    /// <param name="olderThan">Closed before this time.</param>
+    public void Forget(DateTimeOffset olderThan)
+    {
+        PurgeClosed(olderThan);
+        _changed.RemoveWhere(id => !Alarms.ContainsKey(id));
+        _removed.RemoveWhere(id => !Alarms.ContainsKey(id));
+    }
+
     /// <summary>Ends the shelving of the alarms whose time is up. A shelving without an end is over: an alarm must not stay hidden for ever.</summary>
     /// <param name="now">The time.</param>
     /// <returns>The transitions.</returns>
@@ -754,8 +769,35 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         return Store(new AlarmTransition("alarm.closed", closed, actor, at));
     }
 
+    /// <summary>Gets the transitions whose records are not in the log yet.</summary>
+    public UnloggedTransitions Unlogged { get; } = new();
+
+    /// <summary>The alarm of a transition as it was before the transitions made since the last call.</summary>
+    /// <param name="t">The transition.</param>
+    /// <returns>The alarm; <see langword="null"/> when they raised it.</returns>
+    public Alarm? TakeBefore(AlarmTransition t) => _before.Remove(t.Alarm.Id, out var before) ? before : t.Alarm;
+
+    /// <summary>Sets an alarm back to what the log says of it, without a transition.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="logged">The alarm; <see langword="null"/>: the log does not have it.</param>
+    public void Reset(AlarmId id, Alarm? logged)
+    {
+        if (logged is null && Alarms.TryGetValue(id, out var unknown))
+        {
+            // Out of the open alarms, then out of the list.
+            Store(unknown with { State = AlarmState.Closed });
+            Alarms = Alarms.Remove(id);
+            _changed.Remove(id);
+        }
+        else if (logged is not null)
+        {
+            Store(logged);
+        }
+    }
+
     private AlarmTransition Store(AlarmTransition t)
     {
+        _before.TryAdd(t.Alarm.Id, Alarms.GetValueOrDefault(t.Alarm.Id));
         Store(t.Alarm);
         return t;
     }
