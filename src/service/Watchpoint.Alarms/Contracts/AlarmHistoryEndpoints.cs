@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Watchpoint.Alarms.Internal.Audience;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
@@ -42,21 +41,20 @@ internal static class AlarmHistoryEndpoints
     /// <summary>An alarm in history with its timeline, oldest entry first.</summary>
     internal sealed record HistoryAlarmDetailDto(HistoryAlarmDto Alarm, IReadOnlyList<AlarmEndpoints.TimelineDto> Timeline);
 
-    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IHistoryQueries history, [FromServices] AlarmRuleService rules,
-        [FromServices] AudienceResolver audience, [FromServices] PriorityBands bands, [FromServices] IUserNames names, [FromServices] TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IAlarmHistoryReader alarms, [FromServices] AlarmRuleService rules,
+        [FromServices] PriorityBands bands, [FromServices] IUserNames names, [FromServices] TimeProvider time, CancellationToken ct)
     {
         if (!http.Paging().TryGetValue(out var paging, out var error) || !Bind(http.Request.Query, time.GetUtcNow()).TryGetValue(out var query, out error))
         {
             return HttpResults.Problem(error);
         }
 
-        var visible = await VisibleAsync(query, http, rules, audience, ct).ConfigureAwait(false);
-        var page = visible is null ? new Page<AlarmHistoryRow>([], null) : await history.QueryAlarmsAsync(visible, paging.Page, ct).ConfigureAwait(false);
+        var page = await alarms.QueryAsync(http.CurrentUser(), query, paging.Page, ct).ConfigureAwait(false);
         return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => ToDto(r, rules, bands, names))], p.NextCursor));
     }
 
-    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IHistoryQueries history, [FromServices] AlarmRuleService rules,
-        [FromServices] AudienceResolver audience, [FromServices] PriorityBands bands, [FromServices] IUserNames names, [FromServices] IWorkstationService workstations,
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmHistoryReader alarms, [FromServices] IHistoryQueries history, [FromServices] AlarmRuleService rules,
+        [FromServices] PriorityBands bands, [FromServices] IUserNames names, [FromServices] IWorkstationService workstations,
         CancellationToken ct)
     {
         var q = new QueryReader(http.Request.Query);
@@ -68,8 +66,7 @@ internal static class AlarmHistoryEndpoints
 
         // Times of the API are whole milliseconds.
         var query = new AlarmHistoryQuery(raisedAt, raisedAt.AddMilliseconds(1), Id: AlarmId.From(id));
-        var visible = await VisibleAsync(query, http, rules, audience, ct).ConfigureAwait(false);
-        var page = visible is null ? new Page<AlarmHistoryRow>([], null) : await history.QueryAlarmsAsync(visible, new PageRequest(1), ct).ConfigureAwait(false);
+        var page = await alarms.QueryAsync(http.CurrentUser(), query, new PageRequest(1), ct).ConfigureAwait(false);
         if (!page.TryGetValue(out var found, out var error))
         {
             return HttpResults.Problem(error);
@@ -114,40 +111,6 @@ internal static class AlarmHistoryEndpoints
         return HistoryRange.Check(from, to, now, devices is not null) is { } range
             ? range
             : new AlarmHistoryQuery(from, to, ruleIds, Sources: devices, States: states, MinPriority: min, FalseAlarm: falseAlarm, LocationsSubtree: locations, MaxPriority: max);
-    }
-
-    /// <summary>
-    /// Adds what the caller may see (ALM §13) to the query, so that the database applies it: the scope of <c>alarms.view</c>, its priority
-    /// range, and the audience. History does not keep the audience of an alarm: it is the one the rule has today, and the alarms of a
-    /// deleted rule are for users who see everything.
-    /// </summary>
-    /// <returns>The query, or <see langword="null"/> when nothing can be visible.</returns>
-    private static async Task<AlarmHistoryQuery?> VisibleAsync(AlarmHistoryQuery query, HttpContext http, AlarmRuleService rules, AudienceResolver audience, CancellationToken ct)
-    {
-        var user = http.CurrentUser();
-        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), ct).ConfigureAwait(false);
-        return Restrict(query with { Reader = user.UserId }, scope, audience.For(user.UserId), AlarmEndpoints.Workstation(user), rules.List());
-    }
-
-    /// <summary>The query within what a viewer may see.</summary>
-    internal static AlarmHistoryQuery? Restrict(AlarmHistoryQuery query, IVisibleScope scope, AlarmViewer viewer, WorkstationId? workstation, IReadOnlyList<AlarmRule> rules)
-    {
-        var min = Math.Max(query.MinPriority ?? 1, viewer.MinPriority);
-        var max = Math.Min(query.MaxPriority ?? 1000, viewer.MaxPriority);
-        if (min > max)
-        {
-            return null;
-        }
-
-        var byAudience = rules.ToLookup(r => AudienceResolver.Admits(viewer, workstation, r.Audience), r => r.Id.Value);
-        return query with
-        {
-            Scope = scope.IsEverything ? null : new HistoryScope(null, [.. scope.Devices ?? new HashSet<DeviceId>()], viewer.SystemAlarms),
-            MinPriority = min > 1 ? min : null,
-            MaxPriority = max < 1000 ? max : null,
-            VisibleRules = scope.IsEverything ? null : [.. byAudience[true]],
-            HiddenRules = scope.IsEverything ? [.. byAudience[false]] : null,
-        };
     }
 
     private static HistoryAlarmDto ToDto(AlarmHistoryRow r, AlarmRuleService rules, PriorityBands bands, IUserNames names) => new(
