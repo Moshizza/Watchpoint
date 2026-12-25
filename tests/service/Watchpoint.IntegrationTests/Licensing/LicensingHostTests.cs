@@ -16,6 +16,7 @@ using Watchpoint.IntegrationTests.Identity;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
@@ -69,6 +70,16 @@ public sealed class RestrictedModeTests(RestrictedNodeFixture node) : IClassFixt
     {
         using var admin = node.Client(node.AdminToken);
         JsonNode.Parse(await admin.GetStringAsync("api/v1/licensing/status", Ct))!["state"]!.GetValue<string>().ShouldBe("unlicensed");
+
+        // A restricted site still asks for a licence: the real vault makes the installation key and signs the file.
+        using var preview = await admin.PostAsJsonAsync("api/v1/licensing/requests", new { kind = "activation", activationCode = "ORDER-1" }, Ct);
+        preview.IsSuccessStatusCode.ShouldBeTrue(await preview.Content.ReadAsStringAsync(Ct));
+        var request = JsonNode.Parse(await preview.Content.ReadAsStringAsync(Ct))!;
+        using var saved = await admin.PostAsync($"api/v1/licensing/requests/{request["id"]!.GetValue<string>()}/file", null, Ct);
+        saved.IsSuccessStatusCode.ShouldBeTrue(await saved.Content.ReadAsStringAsync(Ct));
+        var signed = LicenceRequestFile.Verify(await saved.Content.ReadAsStringAsync(Ct));
+        signed.IsSuccess.ShouldBeTrue();
+        signed.Value.Document.ShouldBe(request["document"]!.GetValue<string>());
 
         // Supervision: a forced door raises its alarm, which is acknowledged.
         await ForceDoorAsync(admin);

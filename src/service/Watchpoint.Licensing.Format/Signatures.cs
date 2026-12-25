@@ -34,4 +34,12 @@ public static class Signatures
 
         return _algorithm.Verify(publicKey, payload, signature);
     }
+
+    /// <summary>A new Ed25519 key pair, as raw 32-byte keys.</summary>
+    /// <returns>The public key and the private key; the caller keeps the private key secret.</returns>
+    public static (byte[] PublicKey, byte[] PrivateKey) NewKeyPair()
+    {
+        using var key = Key.Create(_algorithm, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+        return (key.Export(KeyBlobFormat.RawPublicKey), key.Export(KeyBlobFormat.RawPrivateKey));
+    }
 }

@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -8,14 +9,28 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
 
 namespace Watchpoint.Licensing;
 
 /// <summary>The import of a licence: the text of the <c>.wplic</c> file and a step-up proof.</summary>
 public sealed record ImportLicenceBody(string? Licence, string? StepUpToken);
+
+/// <summary>What a licence request asks for; the country is its two-letter code.</summary>
+public sealed record LicenceRequestBody(RequestKind Kind, string? ActivationCode, string? Message, string? Country);
+
+/// <summary>A request with the very text that leaves the site.</summary>
+public sealed record LicenceRequestDto(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt);
+
+/// <summary>One line of the request history.</summary>
+public sealed record LicenceRequestSummaryDto(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy);
+
+/// <summary>The request history, newest first.</summary>
+public sealed record LicenceRequestListDto(IReadOnlyList<LicenceRequestSummaryDto> Items);
 
 /// <summary>One issue of the licence status.</summary>
 public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?>? Details);
@@ -37,6 +52,8 @@ public static class LicensingEndpoints
 
     // The file, escaped inside a JSON body.
     private const long MaxImportBytes = 1024 * 1024;
+
+    private const long MaxRequestBytes = 16 * 1024;
 
     /// <summary>Maps <c>/api/v1/licensing</c>.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -83,8 +100,38 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes))
             .WithName("Licensing_Import").WithSummary("Import a licence (step-up)");
 
+        group.MapPost("requests", async (LicenceRequestBody body, HttpContext http, [FromServices] LicenceRequests requests) =>
+        {
+            var form = new RequestForm(body.Kind, body.ActivationCode, body.Message, body.Country);
+            var result = await requests.PrepareAsync(form, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            return HttpResults.From(result, prepared => ApiResults.Ok(Dto(prepared)));
+        }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
+            .WithName("Licensing_PrepareRequest").WithSummary("Prepare a licence request; nothing is sent").Produces<LicenceRequestDto>();
+
+        group.MapGet("requests", async (HttpContext http, [FromServices] LicenceRequests requests) =>
+            {
+                var list = await requests.ListAsync(http.RequestAborted).ConfigureAwait(false);
+                return ApiResults.Ok(new LicenceRequestListDto(
+                    [.. list.Select(r => new LicenceRequestSummaryDto(r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy))]));
+            })
+            .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Requests").WithSummary("Licence request history")
+            .Produces<LicenceRequestListDto>();
+
+        group.MapGet("requests/{id:guid}", async (Guid id, HttpContext http, [FromServices] LicenceRequests requests) =>
+                HttpResults.From(await requests.GetAsync(id, http.RequestAborted).ConfigureAwait(false), r => ApiResults.Ok(Dto(r))))
+            .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Request").Produces<LicenceRequestDto>();
+
+        group.MapPost("requests/{id:guid}/file", async (Guid id, HttpContext http, [FromServices] LicenceRequests requests) =>
+        {
+            var result = await requests.SaveFileAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            return HttpResults.From(result, file => Results.File(Encoding.UTF8.GetBytes(file), "application/json", $"watchpoint-{id:N}.wprq"));
+        }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_RequestFile")
+            .WithSummary("The signed request file, to upload at the portal");
+
         return endpoints;
     }
+
+    private static LicenceRequestDto Dto(PreparedRequest r) => new(r.Id, r.Kind, r.Document, r.Sha256, r.Status, r.CreatedAt);
 
     private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate)
     {
