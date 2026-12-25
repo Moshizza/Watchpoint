@@ -117,21 +117,24 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     /// </summary>
     /// <param name="position">The position in the new stream.</param>
     /// <param name="ct">Cancels waiting.</param>
+    /// <param name="stream">Which stream it is, for the snapshot.</param>
     /// <returns>A task.</returns>
-    public async Task OnLogReplacedAsync(long position, CancellationToken ct)
+    public async Task OnLogReplacedAsync(long position, CancellationToken ct, long? stream = null)
     {
         foreach (var partition in Targets)
         {
-            if (_shown.ContainsKey(partition))
+            if (_shown.TryGetValue(partition, out var shown))
             {
-                _shown[partition] = position;
+                _shown[partition] = Math.Min(shown, position);
             }
 
             foreach (var held in (Dictionary<int, Hold>[])[_gained, _live])
             {
                 await RunAsync(held, partition, _ =>
                 {
-                    evaluators.For(partition).SystemSequence = position;
+                    var evaluator = evaluators.For(partition);
+                    evaluator.SystemSequence = Math.Min(evaluator.SystemSequence, position);
+                    evaluator.SystemStream = stream ?? evaluator.SystemStream;
                     return 0;
                 }, ct).ConfigureAwait(false);
             }
@@ -546,7 +549,7 @@ internal sealed class SystemAlarmWorker(
 
     private async Task ReplacedAsync(int generation, long position, CancellationToken ct)
     {
-        await processor.OnLogReplacedAsync(position, ct).ConfigureAwait(false);
+        await processor.OnLogReplacedAsync(position, ct, identity?.Stream(LogStream.Sys)).ConfigureAwait(false);
         _position = position;
         _generation = generation;
     }
