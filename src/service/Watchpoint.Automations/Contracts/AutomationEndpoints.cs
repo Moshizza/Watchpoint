@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
-using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Identity.Contracts;
@@ -180,27 +179,14 @@ public static class AutomationEndpoints
     }
 
     private static async Task<IResult> GetRunAsync(Guid id, HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
-        [FromServices] IRunHistoryStore history, [FromServices] RunStore runs, [FromServices] IUserNames names, CancellationToken ct)
+        [FromServices] IUserNames names, CancellationToken ct)
     {
-        var known = await history.FindAsync(id, ct).ConfigureAwait(false);
-        var run = known?.Run ?? Fresh(runs, id);
+        var known = await control.FindAsync(AutomationRunId.From(id), ct).ConfigureAwait(false);
+        var run = known?.Run;
         return run is not null && control.May(http.CurrentUser().UserId, AutomationPermissions.View, catalog.All.GetValueOrDefault(AutomationId.From(run.AutomationId)))
             ? ApiResults.Ok(new RunDetailDto(ToDto(run, catalog, names), [.. (known?.Steps ?? []).Select(s =>
                 new StepDto(s.Number, s.Step, s.Branch, s.Error, s.StartedAt, s.CompletedAt, s.CommandId, s.CommandGroup, s.Succeeded, s.Failed))]))
             : HttpResults.Problem(Error.NotFound(AutomationErrors.RunNotFound, ("id", id)));
-    }
-
-    /// <summary>A run that is so new that the database does not have it yet.</summary>
-    private static RunRow? Fresh(RunStore runs, Guid id)
-    {
-        var run = AutomationRunId.From(id);
-        return runs.Find(run) is { } open
-            ? new RunRow { Id = id, AutomationId = open.Automation.Value, Version = open.Version, Status = RunStage.Running, RequestedAt = open.RequestedAt, StartedAt = open.StartedAt }
-            : runs.Queued().FirstOrDefault(q => q.Run == run) is { } queued
-                ? new RunRow { Id = id, AutomationId = queued.Automation.Value, Version = queued.Version, Status = RunStage.Queued, RequestedAt = queued.RequestedAt }
-                : runs.Asked().FirstOrDefault(a => a.Run == run) is { } asked
-                    ? new RunRow { Id = id, AutomationId = asked.Automation.Value, Version = asked.Version, Status = RunStage.Requested, RequestedAt = asked.RequestedAt }
-                    : null;
     }
 
     private static DateTimeOffset? Time(string text) =>

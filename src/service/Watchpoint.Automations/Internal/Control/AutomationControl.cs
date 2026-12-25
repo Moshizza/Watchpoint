@@ -55,6 +55,8 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
     public const int MaxClientKey = 64;
 
     private static readonly TimeSpan _answerWithin = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _rowWithin = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan _rowPoll = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
     /// Whether a user may do something with an automation: they need the right for its whole place, or for the whole site when it has none or is gone. A right on
@@ -191,8 +193,55 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
         return done.TryGetValue(out _, out var error) ? Result.Success() : error;
     }
 
+    /// <summary>Finds a run, also one that is so new, or ended so fast, that the database does not have it yet.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The run with its steps, or <see langword="null"/>.</returns>
+    public async Task<(RunRow Run, IReadOnlyList<RunStepRow> Steps)?> FindAsync(AutomationRunId run, CancellationToken ct)
+    {
+        if (await history.FindAsync(run.Value, ct).ConfigureAwait(false) is { } known)
+        {
+            return known;
+        }
+
+        // Asked for on another node a moment ago: this one reads the log up to its end.
+        var found = await WithinAsync<bool>(async token =>
+        {
+            await journal.CatchUpAsync(token).ConfigureAwait(false);
+            return true;
+        }, ct).ConfigureAwait(false);
+        if (Fresh(run) is { } fresh)
+        {
+            return (fresh, []);
+        }
+
+        // It ended already: its row is on the way.
+        for (var until = time.GetUtcNow() + _rowWithin; found.IsSuccess && runs.Knows(run) && time.GetUtcNow() < until;)
+        {
+            await Task.Delay(_rowPoll, time, ct).ConfigureAwait(false);
+            if (await history.FindAsync(run.Value, ct).ConfigureAwait(false) is { } row)
+            {
+                return row;
+            }
+        }
+
+        return null;
+    }
+
+    private RunRow? Fresh(AutomationRunId run)
+    {
+        RunRow Row(RunStage stage, RunStart start) =>
+            new() { Id = run.Value, AutomationId = start.Automation.Value, Version = start.Version, Status = stage, RequestedAt = start.RequestedAt };
+
+        return runs.Find(run) is { } open
+            ? new RunRow { Id = run.Value, AutomationId = open.Automation.Value, Version = open.Version, Status = RunStage.Running, RequestedAt = open.RequestedAt, StartedAt = open.StartedAt }
+            : runs.Queued().FirstOrDefault(q => q.Run == run) is { } queued ? Row(RunStage.Queued, queued)
+            : runs.Asked().FirstOrDefault(a => a.Run == run) is { } asked ? Row(RunStage.Requested, asked)
+            : null;
+    }
+
     private async Task<AutomationId?> EndedAsync(AutomationRunId run, CancellationToken ct) =>
-        await history.FindAsync(run.Value, ct).ConfigureAwait(false) is { Run.AutomationId: var id } ? AutomationId.From(id) : null;
+        await FindAsync(run, ct).ConfigureAwait(false) is { Run.AutomationId: var id } ? AutomationId.From(id) : null;
 
     /// <summary>The engine waits for a log that is away as long as it takes; a person does not.</summary>
     private async Task<Result<T>> WithinAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken ct)
