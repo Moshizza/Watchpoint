@@ -230,7 +230,7 @@ internal sealed class QuotaGate(
     private static async Task<bool> TakeAsync(NotificationsDbContext db, string scope, DateTimeOffset start, int? limit, CancellationToken ct)
     {
         var below = limit ?? int.MaxValue;
-        for (var insert = true; ; insert = false)
+        for (var there = false; ; there = true)
         {
             if (await db.QuotaCounters.Where(c => c.Scope == scope && c.WindowStart == start && c.Count < below)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.Count, c => c.Count + 1), ct).ConfigureAwait(false) == 1)
@@ -238,9 +238,14 @@ internal sealed class QuotaGate(
                 return true;
             }
 
-            if (!insert || await db.QuotaCounters.AnyAsync(c => c.Scope == scope && c.WindowStart == start, ct).ConfigureAwait(false))
+            if (there)
             {
                 return false;
+            }
+
+            if (await db.QuotaCounters.AnyAsync(c => c.Scope == scope && c.WindowStart == start, ct).ConfigureAwait(false))
+            {
+                continue; // It is full, or another node began it since the update: only a second update can tell.
             }
 
             if (db.IsPostgres)
