@@ -7,6 +7,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Registry.Contracts;
@@ -111,8 +112,28 @@ public static class ReportsEndpoints
                 ? ApiResults.Ok(RunDto.Of(run, user.UserId))
                 : HttpResults.Problem(ReportErrors.RunNotFound(id));
         }).RequirePermission(ReportPermissions.Run).Produces<RunDto>().WithName("Reports_GetRun").WithSummary("One run with its files");
+        api.MapGet("/report-people", async (HttpContext http, [FromServices] ReportPeople people, string? text, Guid[]? id) =>
+            await NamesAsync(http, id, page => Task.FromResult(people.Users(text, id ?? [], page))).ConfigureAwait(false))
+            .RequirePermission(ReportPermissions.Operators).WithPaging().WithName("Reports_ListPeople").WithSummary("The users a report can be about: names only; with id only these");
+
+        api.MapGet("/report-people/groups", async (HttpContext http, [FromServices] ReportPeople people, string? text, Guid[]? id) =>
+            await NamesAsync(http, id, page => Task.FromResult(people.Groups(http.CurrentUser().Language, text, id ?? [], page))).ConfigureAwait(false))
+            .RequirePermission(ReportPermissions.Operators).WithPaging().WithName("Reports_ListPeopleGroups").WithSummary("The user groups a report can be about: names only; with id only these");
+
         MapSchedules(api);
         return endpoints;
+    }
+
+    private static async Task<IResult> NamesAsync<T>(HttpContext http, Guid[]? ids, Func<PageRequest, Task<Result<Page<T>>>> list)
+    {
+        if (!http.Paging().TryGetValue(out var paging, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        return ids?.Length > NameList.MaxIds
+            ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/id", 0, NameList.MaxIds)]))
+            : HttpResults.From(await list(paging.Page).ConfigureAwait(false), p => ApiResults.Page(p.Items, p.NextCursor));
     }
 
     private static void MapSchedules(RouteGroupBuilder api)
@@ -123,16 +144,8 @@ public static class ReportsEndpoints
             .RequirePermission(ReportPermissions.Schedule).Produces<ScheduleListDto>().WithName("ReportSchedules_List").WithSummary("The schedules of the caller; with all=true those of everybody");
 
         api.MapGet("/report-schedules/recipients", async (HttpContext http, [FromServices] ScheduleRecipients recipients, string? text, Guid[]? id) =>
-        {
-            if (!http.Paging().TryGetValue(out var paging, out var error))
-            {
-                return HttpResults.Problem(error);
-            }
-
-            return id?.Length > ScheduleRecipients.MaxIds
-                ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/id", 0, ScheduleRecipients.MaxIds)]))
-                : HttpResults.From(await recipients.ListAsync(text, id ?? [], paging.Page, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Page(p.Items, p.NextCursor));
-        }).RequirePermission(ReportPermissions.ScheduleManage).WithPaging().WithName("ReportSchedules_ListRecipients")
+            await NamesAsync(http, id, page => recipients.ListAsync(text, id ?? [], page, http.RequestAborted)).ConfigureAwait(false))
+            .RequirePermission(ReportPermissions.ScheduleManage).WithPaging().WithName("ReportSchedules_ListRecipients")
             .WithSummary("The users and external contacts a schedule can be for: names only; with id only these");
 
         api.MapGet("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>

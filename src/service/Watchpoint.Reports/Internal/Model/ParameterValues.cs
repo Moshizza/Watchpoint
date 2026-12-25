@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Reports.Contracts;
 
 namespace Watchpoint.Reports.Internal.Model;
@@ -8,6 +9,9 @@ internal static class ParameterValues
 {
     public const int MaxItems = 200;
     public const int MaxTextLength = 200;
+
+    /// <summary>The most devices of one value: each is a line of its own in a chart (spec RPT §5).</summary>
+    public const int MaxDevices = 8;
 
     /// <summary>Checks a value.</summary>
     /// <returns>A stable word for what is wrong, or <see langword="null"/>.</returns>
@@ -20,6 +24,8 @@ internal static class ParameterValues
         ParameterKind.Number => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n) && double.IsFinite(n) ? null : "number",
         ParameterKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "boolean",
         ParameterKind.Enum => value.ValueKind == JsonValueKind.String && options?.Contains(value.GetString()!, StringComparer.Ordinal) == true ? null : "option_unknown",
+        ParameterKind.Devices => Ids(value) switch { null => "ids", { Count: 0 } => "missing", { Count: > MaxDevices } => "too_many", _ => null },
+        ParameterKind.Property => value.ValueKind == JsonValueKind.String && PropertyPath.Parse(value.GetString()).IsSuccess ? null : "property",
         _ => "kind",
     };
 

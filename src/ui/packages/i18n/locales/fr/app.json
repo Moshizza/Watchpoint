@@ -3021,7 +3021,10 @@
         "text": "Texte",
         "number": "Nombre",
         "boolean": "Oui ou non",
-        "enum": "Une valeur parmi plusieurs"
+        "enum": "Une valeur parmi plusieurs",
+        "devices": "Équipements",
+        "users": "Utilisateurs",
+        "userGroups": "Groupes d’utilisateurs"
       },
       "content": "Contenu",
       "placeholders": "Dans les textes, ces mots sont remplacés :",
@@ -3062,7 +3065,11 @@
         "maxPriority": "Jusqu’à ce numéro de priorité",
         "falseAlarms": "Fausses alarmes",
         "action": "Action",
-        "calendar": "Calendrier (clé)"
+        "calendar": "Calendrier (clé)",
+        "devices": "Équipements",
+        "property": "Propriété",
+        "users": "Utilisateurs",
+        "userGroups": "Groupes d’utilisateurs"
       },
       "options": {
         "hour": "Heure",
@@ -3118,7 +3125,9 @@
       "period": "Période",
       "noPreview": "Le droit de créer des rapports est nécessaire pour voir un aperçu.",
       "emptyPreview": "Ajoutez un élément pour voir un aperçu.",
-      "making": "Création de l’aperçu…"
+      "making": "Création de l’aperçu…",
+      "people": "Choisir des personnes en fait un rapport sur leur travail : il faut le droit correspondant, et chaque rapport est inscrit dans le journal d’audit.",
+      "noProperty": "Choisissez d’abord les équipements. Seules les propriétés numériques sont proposées."
     }
   },
   "jobs": {
@@ -3509,7 +3518,12 @@
       "endedAt": "Fin",
       "duration": "Durée",
       "author": "Auteur",
-      "note": "Note"
+      "note": "Note",
+      "property": "Propriété",
+      "mean": "Moyenne",
+      "smallest": "Minimum",
+      "largest": "Maximum",
+      "unit": "Unité"
     },
     "sources": {
       "alarms": {
@@ -3576,6 +3590,11 @@
         "periods": {
           "label": "Périodes de maintenance"
         }
+      },
+      "property": {
+        "series": {
+          "label": "Valeurs d’une propriété"
+        }
       }
     },
     "denials": {
@@ -3599,7 +3618,9 @@
     "value": "Valeur",
     "valueBefore": "Période précédente",
     "notes": {
-      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses.",
+      "hiddenDevices": "Certains des équipements choisis ne sont pas inclus.",
+      "recordedMean": "La moyenne est celle des valeurs enregistrées, sans tenir compte de la durée de chacune."
     }
   },
   "reportPages": {
@@ -3616,7 +3637,6 @@
     "calendar": "Calendrier",
     "allLocations": "Tous les emplacements que vous pouvez voir",
     "missing": "Il manque encore : {names}.",
-    "notChoosable": "{name} ne peut pas encore être choisi ici ; le rapport utilise sa valeur par défaut.",
     "formats": "Formats",
     "format": {
       "html": "HTML",
@@ -3730,6 +3750,8 @@
       "template": "Pas de rapport : son modèle n’existe plus.",
       "timeout": "Pas de rapport : la création a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.",
       "busy": "Omis : les rapports de la fois précédente n’étaient pas encore tous créés."
-    }
+    },
+    "noPeople": "Il faut le droit sur les rapports du travail des personnes pour les choisir.",
+    "everybody": "Tout le monde"
   }
 }

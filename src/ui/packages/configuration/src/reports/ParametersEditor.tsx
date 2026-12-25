@@ -9,7 +9,18 @@ import { emptyName, freeName, type TemplateParameter } from './reportTypes.ts';
 import { Sortable } from './Sortable.tsx';
 
 /** The kinds a person can choose when the report runs (RPT §8.4). */
-const kinds: readonly ParameterKind[] = ['timeRange', 'scope', 'priority', 'text', 'number', 'boolean', 'enum'];
+const kinds: readonly ParameterKind[] = [
+  'timeRange',
+  'scope',
+  'devices',
+  'users',
+  'userGroups',
+  'priority',
+  'text',
+  'number',
+  'boolean',
+  'enum',
+];
 
 /** What is asked when the report runs. */
 export function ParametersEditor(props: {
@@ -107,7 +118,14 @@ export function ParametersEditor(props: {
         options={kinds.map((kind) => ({ value: kind, text: t(`config.reports.kinds.${kind}`) }))}
         onChange={(kind) => {
           const used = parameters.map((p) => p.name);
-          const first = kind === 'timeRange' ? 'range' : kind === 'scope' ? 'locations' : `${kind}1`;
+          const first =
+            kind === 'timeRange'
+              ? 'range'
+              : kind === 'scope'
+                ? 'locations'
+                : ['devices', 'users', 'userGroups'].includes(kind)
+                  ? kind
+                  : `${kind}1`;
           const name = used.includes(first) ? freeName(first.replace(/\d+$/, ''), used) : first;
           props.onChange([
             ...parameters,

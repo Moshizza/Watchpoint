@@ -82,7 +82,8 @@ internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateVali
 
     /// <summary>The locations a template names itself, not by a parameter.</summary>
     public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) =>
-        Read(content) is { Blocks: { } blocks } ? [.. Bindings(blocks).SelectMany(Locations).Distinct().Select(id => new ConfigObjectRef("registry.location", id))] : [];
+        Read(content) is { Blocks: { } blocks } ? 
+            [.. Bindings(blocks).SelectMany(b => Named(b, ParameterKind.Scope, "registry.location").Concat(Named(b, ParameterKind.Devices, "registry.device"))).Distinct()] : [];
 
     internal static ReportTemplate? Read(JsonElement? content)
     {
@@ -111,8 +112,8 @@ internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateVali
         _ => Enumerable.Empty<DataBinding>(),
     }).Where(b => b is not null);
 
-    private IEnumerable<Guid> Locations(DataBinding binding) => (catalogue.Find(binding.Source)?.Descriptor.Arguments ?? []).Where(a => a.Kind == ParameterKind.Scope)
-        .SelectMany(a => binding.Arguments?.TryGetValue(a.Name, out var value) == true ? ParameterValues.Ids(value) ?? [] : []);
+    private IEnumerable<ConfigObjectRef> Named(DataBinding binding, ParameterKind kind, string type) => (catalogue.Find(binding.Source)?.Descriptor.Arguments ?? []).Where(a => a.Kind == kind)
+        .SelectMany(a => binding.Arguments?.TryGetValue(a.Name, out var value) == true ? ParameterValues.Ids(value) ?? [] : []).Select(id => new ConfigObjectRef(type, id));
 
     private async Task<bool> TakenAsync(Guid id, string key, IDraftView draft, CancellationToken ct)
     {
