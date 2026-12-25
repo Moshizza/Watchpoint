@@ -30,6 +30,9 @@ internal sealed partial class PipelineOptions
     /// <summary><c>Log:Replicas</c>: 1, 3 or 5.</summary>
     public int Replicas { get; set; } = 1;
 
+    /// <summary>Whether <c>Log:Replicas</c> is set. Without it a cluster that grows by itself has <see cref="Contracts.EventLogCopies.Default"/> (CLU §4.4).</summary>
+    public bool ReplicasSet { get; set; }
+
     /// <summary>
     /// <c>Log:AppendTimeout</c>: how long an append (or a read or management call) is retried while JetStream is
     /// unreachable before <c>pipeline.log.unavailable</c> (PT1S–PT90S; must stay below <see cref="DuplicateWindow"/>).
@@ -152,7 +155,7 @@ internal sealed partial class PipelineOptions
         {
             if (int.TryParse(replicas, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
             {
-                options.Replicas = count;
+                (options.Replicas, options.ReplicasSet) = (count, true);
             }
             else
             {
