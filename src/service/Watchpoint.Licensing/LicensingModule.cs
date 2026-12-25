@@ -12,9 +12,11 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Enforcement;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Licensing;
@@ -75,6 +77,11 @@ public static class LicensingModule
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<ClockGuard>(),
             TrustedKeys.Embedded, sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LicenceImporter>>()));
         services.AddHostedService<LicenceWatch>();
+        services.TryAddSingleton(sp => new InstallationKey(
+            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<ISecretVault>(),
+            sp.GetRequiredService<IAuditSink>()));
+        services.TryAddSingleton<NodeFootprints>();
+        services.TryAddSingleton<LicenceRequests>();
 
         // The gates (spec LIC §10).
         services.TryAddSingleton<LicenceGuard>();
