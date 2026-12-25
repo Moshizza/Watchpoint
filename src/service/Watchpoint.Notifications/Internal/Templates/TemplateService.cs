@@ -37,8 +37,8 @@ internal sealed class TemplateService(NotificationConfigStore store, ITemplateRe
             return invalid;
         }
 
-        await store.SaveTemplateAsync(id, template, ct).ConfigureAwait(false);
-        return template;
+        var saved = await store.SaveTemplateAsync(id, template, ct).ConfigureAwait(false);
+        return saved.IsSuccess ? template : saved.Error;
     }
 
     public Result<IReadOnlyList<TemplatePreviewDto>> Preview(NotificationTemplate template, string? sample, JsonElement? model, IReadOnlyList<string> cultures)

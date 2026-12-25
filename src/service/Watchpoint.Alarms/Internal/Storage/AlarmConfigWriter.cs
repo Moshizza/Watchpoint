@@ -4,11 +4,12 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Alarms.Internal.Storage;
 
-/// <summary>The alarm configuration a publish writes (spec CFG §7.1): rules, overrides, procedure versions and the priority bands.</summary>
+/// <summary>The alarm configuration a publish or a direct write writes (spec CFG §7.1, STO §7.4): rules, overrides, procedure versions, bands, template states.</summary>
 /// <param name="Rules">The rules created or replaced.</param>
 /// <param name="DeletedRules">The rules deleted (with their overrides).</param>
 /// <param name="Overrides">The overrides created or replaced.</param>
@@ -16,6 +17,7 @@ namespace Watchpoint.Alarms.Internal.Storage;
 /// <param name="Procedures">The new procedure versions.</param>
 /// <param name="DeletedProcedures">The procedures deleted (their versions stay).</param>
 /// <param name="Bands">The priority bands JSON and the settings version, or <see langword="null"/>.</param>
+/// <param name="Templates">What changes in the states of the templates, by template key.</param>
 internal sealed record AlarmConfigWrite(
     IReadOnlyList<AlarmRule> Rules,
     IReadOnlyList<AlarmRuleId> DeletedRules,
@@ -23,9 +25,14 @@ internal sealed record AlarmConfigWrite(
     IReadOnlyList<Guid> DeletedOverrides,
     IReadOnlyList<Procedure> Procedures,
     IReadOnlyList<ProcedureId> DeletedProcedures,
-    (string Json, long Version)? Bands);
+    (string Json, long Version)? Bands,
+    IReadOnlyDictionary<string, TemplateState> Templates)
+{
+    /// <summary>Gets a write of nothing.</summary>
+    public static AlarmConfigWrite Nothing { get; } = new([], [], [], [], [], [], null, new Dictionary<string, TemplateState>());
+}
 
-/// <summary>Writes alarm configuration in the publish transaction (CFG §7.1).</summary>
+/// <summary>Writes alarm configuration in the transaction of a publish (CFG §7.1) or of a direct write (STO §7.4).</summary>
 internal interface IAlarmConfigWriter
 {
     /// <summary>Writes the changes within the given transaction.</summary>
@@ -80,6 +87,12 @@ internal sealed class StoreAlarmConfigWriter(IAlarmRuleStore rules, IProcedureSt
         {
             await rules.SetSettingAsync(Service.PriorityBands.SettingKey, bands.Json, ct).ConfigureAwait(false);
             await rules.SetSettingAsync(Service.PriorityBands.VersionKey, bands.Version.ToString(CultureInfo.InvariantCulture), ct).ConfigureAwait(false);
+        }
+
+        if (write.Templates.Count > 0)
+        {
+            var stored = await rules.GetSettingAsync(TemplateStates.SettingKey, ct).ConfigureAwait(false);
+            await rules.SetSettingAsync(TemplateStates.SettingKey, TemplateStates.Merge(stored, write.Templates), ct).ConfigureAwait(false);
         }
     }
 }
@@ -156,6 +169,13 @@ internal sealed class EfAlarmConfigWriter(IDbContextFactory<AlarmsDbContext> fac
         {
             await SetAsync(db, Service.PriorityBands.SettingKey, bands.Json, ct).ConfigureAwait(false);
             await SetAsync(db, Service.PriorityBands.VersionKey, bands.Version.ToString(CultureInfo.InvariantCulture), ct).ConfigureAwait(false);
+        }
+
+        if (write.Templates.Count > 0)
+        {
+            // One document for all templates: changed as it is stored, not as this node remembers it.
+            var stored = await db.Settings.Where(s => s.Key == TemplateStates.SettingKey).Select(s => s.Document).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            await SetAsync(db, TemplateStates.SettingKey, TemplateStates.Merge(stored, write.Templates), ct).ConfigureAwait(false);
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
