@@ -2192,7 +2192,8 @@
         "privacy": "Confidentialité",
         "audit": "Audit",
         "reports": "Rapports",
-        "licence": "Licence"
+        "licence": "Licence",
+        "automations": "Automatisations"
       },
       "columns": {
         "occurredAt": "Date",

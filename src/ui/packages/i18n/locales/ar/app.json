@@ -2192,7 +2192,8 @@
         "privacy": "الخصوصية",
         "audit": "التدقيق",
         "reports": "التقارير",
-        "licence": "الترخيص"
+        "licence": "الترخيص",
+        "automations": "الأتمتة"
       },
       "columns": {
         "occurredAt": "الوقت",
