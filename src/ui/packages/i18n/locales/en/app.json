@@ -1043,7 +1043,7 @@
       "empty": "No alarm closed in the last 30 days",
       "closed": "Closed",
       "loadMore": "Load more",
-      "limited": "The site is restricted: only alarms since {{date}} are shown. Older ones are kept."
+      "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
     "console": "Alarm console",
     "tab": "Alarms",

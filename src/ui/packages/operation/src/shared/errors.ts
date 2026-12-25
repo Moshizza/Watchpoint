@@ -22,7 +22,9 @@ export function useErrorText(): (error: unknown) => ErrorText {
         // A time among the arguments is worded as a date of the reader's language.
         const from =
           code === 'licensing.restricted.history' && typeof args['from'] === 'string'
-            ? new Intl.DateTimeFormat(culture, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(args['from']))
+            ? new Intl.DateTimeFormat(culture, { dateStyle: 'medium', timeStyle: 'short' }).format(
+                new Date(args['from']),
+              )
             : args['from'];
         const text = t(code, { ...args, ...(from === undefined ? {} : { from }) });
         return text.startsWith('⟦') ? code : text;

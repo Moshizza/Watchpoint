@@ -203,6 +203,10 @@ describe('alarm history of a device', () => {
     );
 
     expect(await screen.findByTestId('past-alarm-row')).toBeTruthy();
-    expect(plain(screen.getByRole('note').textContent)).toContain('only alarms since');
+    // The site's zone is UTC here: the note names the very date the server gave.
+    const since = new Intl.DateTimeFormat('en', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'UTC' }).format(
+      new Date(oldest),
+    );
+    expect(plain(screen.getByRole('note').textContent)).toContain(`only alarms since ${since} are shown`);
   });
 });
