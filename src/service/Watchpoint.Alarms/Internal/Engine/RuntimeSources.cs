@@ -48,39 +48,20 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
 }
 
 /// <summary>
-/// The current state of a device as expression variable <c>device</c>: <c>&lt;cap&gt;.&lt;prop&gt;</c> members, <c>health.*</c> and
-/// <c>overall</c>, the state summary STA computed (EXP §4: <c>"alarm"</c>, <c>"normalActive"</c>…, the names of the standard library).
+/// A device as expression variable <c>device</c> (EXP §4.5). From the state: <c>&lt;cap&gt;.&lt;prop&gt;</c> members, <c>health.*</c>, <c>quality()</c>,
+/// <c>changedAgo()</c> and <c>overall</c>, the state summary STA computed (<c>"alarm"</c>, <c>"normalActive"</c>…, the names of the standard library). From the
+/// registry and the type catalogue, also while there is no state yet: <c>tags</c>, <c>location</c>, <c>type</c>, <c>isA()</c>, <c>name</c>, <c>attributes.*</c>,
+/// <c>maintenance</c> and <c>enabled</c>.
 /// </summary>
-internal sealed class DeviceStateObject(DeviceState state) : IExprObject
+internal sealed class DeviceStateObject(DeviceState? state, Device? device, IRegistryReader registry, ITypeCatalog catalog, DateTimeOffset at) : IExprObject
 {
+    private const string AttributePrefix = "attributes.";
+
     public bool TryGetMember(string name, out WpValue value)
     {
-        if (name == "overall")
-        {
-            value = WpValue.String(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(state.Summary.State.ToString()));
-            return true;
-        }
-
-        if (name == "health.connectivity")
-        {
-            value = WpValue.String(state.Health.Connectivity.ToString().ToLowerInvariant());
-            return true;
-        }
-
-        if (name == "health.faults")
-        {
-            value = WpValue.List([.. state.Health.Faults.Select(WpValue.String)]);
-            return true;
-        }
-
-        if (PropertyPath.Parse(name).TryGetValue(out var path, out _) && state.Properties.TryGetValue(path, out var property) && property.Value is { } v)
-        {
-            value = v;
-            return true;
-        }
-
-        value = WpValue.Null;
-        return false;
+        var known = (state is null ? null : OfState(state, name)) ?? (device is null ? null : OfRegistry(device, name));
+        value = known ?? WpValue.Null;
+        return known is not null;
     }
 
     public bool HasMember(string name) => TryGetMember(name, out var v) && v.Kind != WpValueKind.Null;
@@ -88,14 +69,73 @@ internal sealed class DeviceStateObject(DeviceState state) : IExprObject
     public bool TryCallMethod(string name, IReadOnlyList<WpValue> arguments, out WpValue result)
     {
         result = WpValue.Null;
-        return false;
+        if (arguments is not [{ Kind: WpValueKind.String } argument])
+        {
+            return false;
+        }
+
+        switch (name)
+        {
+            case "isA":
+                // Without its type nothing is known; a type that is gone from the catalogue still is itself.
+                if ((device?.Type ?? state?.Type) is { } type)
+                {
+                    result = WpValue.Bool(type.Id.Value == argument.AsString()
+                        || (catalog.Get(type).TryGetValue(out var definition, out _) && definition.Lineage.Any(t => t.Id.Value == argument.AsString())));
+                }
+
+                return true;
+            case "quality":
+                if (Property(argument.AsString()) is { } property)
+                {
+                    result = WpValue.String((state!.ServerUnavailable ? Quality.Stale : property.Quality).ToString().ToLowerInvariant());
+                }
+
+                return true;
+            case "changedAgo":
+                if (Property(argument.AsString())?.ReceivedTime is { } changed)
+                {
+                    result = WpValue.Duration(at > changed ? at - changed : TimeSpan.Zero);
+                }
+
+                return true;
+            default:
+                return false;
+        }
     }
+
+    private static WpValue? OfState(DeviceState state, string name) => name switch
+    {
+        "overall" => WpValue.String(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(state.Summary.State.ToString())),
+        "health.connectivity" => WpValue.String(state.Health.Connectivity.ToString().ToLowerInvariant()),
+        "health.faults" => WpValue.List([.. state.Health.Faults.Select(WpValue.String)]),
+        _ => PropertyPath.Parse(name).TryGetValue(out var path, out _) && state.Properties.TryGetValue(path, out var property) ? property.Value : null,
+    };
+
+    private WpValue? OfRegistry(Device device, string name) => name switch
+    {
+        "tags" => WpValue.List([.. registry.GetEnrichment(device.Id).TagKeys.Select(WpValue.String)]),
+        "location" => WpValue.List([.. registry.GetAncestors(device.LocationId).Select(l => l.Id).Append(device.LocationId).Select(l => WpValue.String(l.Value.ToString("D")))]),
+        "type" => WpValue.String(device.Type.Id.Value),
+        "name" => WpValue.String(device.DisplayName?.Default ?? device.VendorName),
+        "maintenance" => WpValue.Bool(device.Maintenance),
+        "enabled" => WpValue.Bool(device.Enabled),
+        _ => name.StartsWith(AttributePrefix, StringComparison.Ordinal) && device.Attributes.TryGetValue(name[AttributePrefix.Length..], out var attribute) ? attribute : null,
+    };
+
+    private PropertyState? Property(string name) =>
+        state is not null && PropertyPath.Parse(name).TryGetValue(out var path, out _) ? state.Properties.GetValueOrDefault(path) : null;
 }
 
-/// <summary>Device state for expressions, from the state reader, and the linked state function over the registry links.</summary>
-internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry) : IAlarmDeviceSource
+/// <summary>Devices for expressions, from the state reader and the registry, and the linked state function over the registry links.</summary>
+internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog) : IAlarmDeviceSource
 {
-    public IExprObject? Find(DeviceId id) => states.Get(id.Value).TryGetValue(out var state, out _) ? new DeviceStateObject(state) : null;
+    public IExprObject? Find(DeviceId id, DateTimeOffset at)
+    {
+        var state = states.Get(id.Value).TryGetValue(out var known, out _) ? known : null;
+        var device = registry.GetDevice(id).TryGetValue(out var registered, out _) ? registered : null;
+        return state is null && device is null ? null : new DeviceStateObject(state, device, registry, catalog, at);
+    }
 
     /// <inheritdoc/>
     public bool IsServerUnavailable(DeviceId device) => states.Get(device.Value).TryGetValue(out var state, out _) && state.ServerUnavailable;

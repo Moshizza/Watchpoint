@@ -106,6 +106,21 @@ public interface IHistoryStore
     /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
     Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct);
 
+    /// <summary>Statistics of the alarms a filter selects, per period and group.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="timeout">The statement timeout.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>At most <see cref="HistoryAlarmStatsRequest.Limit"/> rows, by period, then the most alarms first.</returns>
+    /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+    Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>Counts events per period and group.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="timeout">The statement timeout.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The rows by period, the most frequent first.</returns>
+    Task<IReadOnlyList<HistoryEventStatsRow>> EventStatsAsync(HistoryEventStatsRequest request, TimeSpan timeout, CancellationToken ct);
+
     /// <summary>Counts rows per bucket and group.</summary>
     /// <param name="request">The request; columns must be whitelisted (<see cref="HistoryCountColumns"/>).</param>
     /// <param name="timeout">The statement timeout.</param>

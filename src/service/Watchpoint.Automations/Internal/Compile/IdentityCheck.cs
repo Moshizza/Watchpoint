@@ -30,6 +30,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     public static readonly PermissionCode Critical = PermissionCode.FromTrusted("commands.priority.critical");
 
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
+    private static readonly PermissionCode _viewAlarms = PermissionCode.FromTrusted("alarms.view");
 
     /// <summary>Checks an automation.</summary>
     /// <param name="automation">The automation.</param>
@@ -40,11 +41,6 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         ArgumentNullException.ThrowIfNull(automation);
         List<Problem> problems = [];
         var now = time.GetUtcNow();
-        if (automation.Safety && !(publisher is { } p && rights.HasPermission(p, Critical, now)))
-        {
-            problems.Add(Fields.Error(AutomationErrors.SafetyNotAllowed, "/safety", ("permission", Critical.Value)));
-        }
-
         // Life safety is as serious as a critical command: its commands go before all others.
         var stepUp = automation.Safety;
         if (Unusable(automation.Identity, now) is { } unusable)
@@ -60,6 +56,13 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
                 problems.Add(Fields.Error(AutomationErrors.IdentityDelegation, "/identity", ("identity", name), ("permission", refusal.Permission?.Value), ("reason", refusal.Reason)));
             }
 
+            // The identity keeps the right when whoever published leaves; the publisher has it too, because they hold every right of the identity.
+            if (automation.Safety && !rights.HasPermission(automation.Identity, Critical, now))
+            {
+                problems.Add(Fields.Error(AutomationErrors.SafetyNotAllowed, "/safety", ("identity", name), ("permission", Critical.Value)));
+            }
+
+            CheckTrigger(automation, name, now, problems);
             foreach (var step in automation.Steps.OfType<Step.Command>())
             {
                 stepUp |= CheckStep(automation, step, name, now, problems);
@@ -110,6 +113,30 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         }
 
         return risk;
+    }
+
+    /// <summary>What a run may see of its trigger (spec AUT §5.1): a flow can pass it on, so the identity needs the right to see it itself.</summary>
+    /// <param name="trigger">The trigger.</param>
+    /// <returns>The permissions, on the device of the trigger.</returns>
+    public static IReadOnlyList<PermissionCode> ViewPermissions(Trigger trigger) => trigger switch
+    {
+        Trigger.Manual => [],
+        Trigger.Alarm => [_view, _viewAlarms],
+        _ => [_view],
+    };
+
+    private void CheckTrigger(Automation automation, string identity, DateTimeOffset now, List<Problem> problems)
+    {
+        foreach (var permission in ViewPermissions(automation.Trigger))
+        {
+            var hidden = FlowCompiler.ScopeOf(automation.Trigger) is not { } scope ? []
+                : site.Devices(scope.Widest()).Where(d => !rights.Authorize(automation.Identity, permission, new AuthorizationTarget.Device(d.Id), now).Allowed).ToList();
+            if (hidden.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
+            {
+                problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, "/trigger", ("identity", identity), ("permission", permission.Value), ("count", hidden.Count),
+                    ("devices", Some(hidden))));
+            }
+        }
     }
 
     private bool CheckStep(Automation automation, Step.Command step, string identity, DateTimeOffset now, List<Problem> problems)

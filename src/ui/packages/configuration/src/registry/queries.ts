@@ -18,6 +18,7 @@ export const registryKeys = {
   locations: ['registry', 'locations'] as const,
   tags: ['registry', 'tags'] as const,
   tagFamilies: ['registry', 'tagFamilies'] as const,
+  customFields: ['registry', 'customFields'] as const,
   servers: ['registry', 'servers'] as const,
   type: (id: string, version: string | number) => ['registry', 'type', id, String(version)] as const,
 };
@@ -69,6 +70,15 @@ export function useTagRecords() {
 export function useTagFamilies() {
   const registry = useRegistryApi();
   return useQuery({ queryKey: registryKeys.tagFamilies, queryFn: async () => (await registry.tagFamilies()).items });
+}
+
+/** The custom fields of devices (REG §4), ordered by key. */
+export function useCustomFields() {
+  const registry = useRegistryApi();
+  return useQuery({
+    queryKey: registryKeys.customFields,
+    queryFn: async () => (await registry.customFields()).items,
+  });
 }
 
 export function useServerRecords() {

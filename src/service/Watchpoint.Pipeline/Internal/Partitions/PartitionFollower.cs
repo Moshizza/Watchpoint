@@ -38,8 +38,13 @@ internal sealed class PartitionFollower : IAsyncDisposable
     private int _ticking;
     private int _disposed;
 
-    public PartitionFollower(PartitionServices services, ILogConsumerFactory consumers, TimeSpan? pollInterval = null)
+    private readonly IEventLogIdentity? _identity;
+    private int _generation;
+
+    public PartitionFollower(PartitionServices services, ILogConsumerFactory consumers, TimeSpan? pollInterval = null, IEventLogIdentity? identity = null)
     {
+        _identity = identity;
+        _generation = identity?.Generation(LogStream.Log) ?? 0;
         _services = services;
         _consumers = consumers;
         _pollInterval = pollInterval ?? DefaultPollInterval;
@@ -241,8 +246,18 @@ internal sealed class PartitionFollower : IAsyncDisposable
             try
             {
                 await Enqueue(CatchUpAsync).ConfigureAwait(false);
+                if (_identity is not null && _identity.Generation(LogStream.Log) is var now && now != _generation)
+                {
+                    await Enqueue(() => Replaced(now, _identity.ResumeFrom(LogStream.Log) - 1)).ConfigureAwait(false);
+                }
+
                 await foreach (var batch in _consumers.FollowAsync(LogStream.Log, [], _position + 1, MaxBatch, _pollInterval, _stop.Token).ConfigureAwait(false))
                 {
+                    if (_identity is not null && batch.Generation != _generation)
+                    {
+                        await Enqueue(() => Replaced(batch.Generation, batch.Position)).ConfigureAwait(false);
+                    }
+
                     if (batch.Records.Count > 0)
                     {
                         await Enqueue(() => ApplyAsync(batch.Records)).ConfigureAwait(false);
@@ -263,6 +278,29 @@ internal sealed class PartitionFollower : IAsyncDisposable
                 await Task.Delay(_retryDelay, _services.Time, _stop.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
+    }
+
+    /// <summary>The log is another stream: the positions of the followed partitions start again.</summary>
+    private Task Replaced(int generation, long position)
+    {
+        _generation = generation;
+        _position = position;
+        for (var p = 0; p < Partitioning.PartitionCount; p++)
+        {
+            if (!_following[p])
+            {
+                _delivered[p] = null;
+                continue;
+            }
+
+            _delivered[p] = position;
+            foreach (var follower in _followers)
+            {
+                Guard(follower, Guid.Empty, () => follower.OnLogReplaced(p, position));
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     private void RetryLater(Exception reason)

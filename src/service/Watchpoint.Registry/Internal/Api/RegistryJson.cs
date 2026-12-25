@@ -87,6 +87,7 @@ internal static class RegistryJson
         ["upsertLink"] = typeof(RegistryChange.UpsertLink),
         ["deleteLink"] = typeof(RegistryChange.DeleteLink),
         ["upsertCustomField"] = typeof(RegistryChange.UpsertCustomField),
+        ["deleteCustomField"] = typeof(RegistryChange.DeleteCustomField),
         ["updateSite"] = typeof(RegistryChange.UpdateSite),
     };
 
@@ -123,6 +124,7 @@ internal static class RegistryJson
             null => null,
             RegistryChange.UpsertDevice d => d with { Device = Normalize(d.Device) },
             RegistryChange.UpsertServer s => s with { Server = s.Server with { Tags = s.Server.Tags ?? [], CustomFields = s.Server.CustomFields ?? new Dictionary<string, WpValue>() } },
+            RegistryChange.UpsertCustomField f => f with { Definition = f.Definition with { Options = f.Definition.Options ?? [] } },
             RegistryChange.UpsertLocation l => l with { Location = l.Location with { Path = l.Location.Path ?? string.Empty } },
             _ => change,
         };
@@ -140,8 +142,8 @@ internal static class RegistryJson
 
     /// <summary>
     /// JSON Merge Patch of a device (REG §11): <c>name</c> (null clears the override), <c>locationId</c>, <c>tags</c>
-    /// (replace), <c>tagsAdd</c>, <c>tagsRemove</c>, <c>enabled</c>, <c>maintenance</c>, <c>attributes</c> (merge; null
-    /// removes a key). Other members are refused.
+    /// (replace), <c>tagsAdd</c>, <c>tagsRemove</c>, <c>enabled</c>, <c>maintenance</c>, <c>attributes</c> and
+    /// <c>customFields</c> (by key) and <c>geometry</c> (merge; null removes a key). Other members are refused.
     /// </summary>
     public static DevicePatch? ParseDevicePatch(JsonElement body, string prefix, List<FieldError> errors)
     {
@@ -225,30 +227,21 @@ internal static class RegistryJson
 
                     break;
                 case "attributes":
-                    if (value.ValueKind != JsonValueKind.Object)
+                    if (Values(value, path, errors) is { } attributes)
                     {
-                        errors.Add(FieldError.Create(path, CommonErrorCodes.ValueInvalidFormat));
-                        break;
+                        patch = patch with { AttributesMerge = attributes };
                     }
 
-                    var merge = new Dictionary<string, WpValue>(StringComparer.Ordinal);
-                    foreach (var attribute in value.EnumerateObject())
+                    break;
+                case "customFields":
+                    if (Values(value, path, errors) is { } fields)
                     {
-                        if (attribute.Value.ValueKind == JsonValueKind.Null)
-                        {
-                            merge[attribute.Name] = WpValue.Null;
-                        }
-                        else if (TryDeserialize<WpValue>(attribute.Value, out var wp))
-                        {
-                            merge[attribute.Name] = wp;
-                        }
-                        else
-                        {
-                            errors.Add(FieldError.Create(path + "/" + attribute.Name, CommonErrorCodes.ValueInvalidFormat));
-                        }
+                        patch = patch with { CustomFieldsMerge = fields };
                     }
 
-                    patch = patch with { AttributesMerge = merge };
+                    break;
+                case "geometry":
+                    patch = patch with { GeometryMerge = new Optional<DeviceGeometryPatch?>(Geometry(value, path, errors)) };
                     break;
                 default:
                     errors.Add(FieldError.Create(path, CommonErrorCodes.ValueNotAllowed));
@@ -257,6 +250,86 @@ internal static class RegistryJson
         }
 
         return errors.Count > count ? null : patch;
+    }
+
+    /// <summary>A map of values to merge: <c>null</c> removes a key.</summary>
+    private static Dictionary<string, WpValue>? Values(JsonElement value, string path, List<FieldError> errors)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add(FieldError.Create(path, CommonErrorCodes.ValueInvalidFormat));
+            return null;
+        }
+
+        var merge = new Dictionary<string, WpValue>(StringComparer.Ordinal);
+        foreach (var member in value.EnumerateObject())
+        {
+            if (member.Value.ValueKind == JsonValueKind.Null)
+            {
+                merge[member.Name] = WpValue.Null;
+            }
+            else if (TryDeserialize<WpValue>(member.Value, out var wp))
+            {
+                merge[member.Name] = wp;
+            }
+            else
+            {
+                errors.Add(FieldError.Create(path + "/" + member.Name, CommonErrorCodes.ValueInvalidFormat));
+            }
+        }
+
+        return merge;
+    }
+
+    /// <summary>The members of a geometry to merge: numbers, or <c>null</c> to clear one; <c>null</c> as a whole clears the geometry.</summary>
+    private static DeviceGeometryPatch? Geometry(JsonElement value, string path, List<FieldError> errors)
+    {
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add(FieldError.Create(path, CommonErrorCodes.ValueInvalidFormat, ("expected", "JSON object")));
+            return null;
+        }
+
+        var patch = new DeviceGeometryPatch();
+        foreach (var member in value.EnumerateObject())
+        {
+            double number = 0;
+            if (member.Value.ValueKind != JsonValueKind.Null && (member.Value.ValueKind != JsonValueKind.Number || !member.Value.TryGetDouble(out number)))
+            {
+                errors.Add(FieldError.Create(path + "/" + member.Name, CommonErrorCodes.ValueInvalidFormat, ("expected", "number")));
+                continue;
+            }
+
+            var given = new Optional<double?>(member.Value.ValueKind == JsonValueKind.Null ? null : number);
+            switch (member.Name)
+            {
+                case "latitude":
+                    patch = patch with { Latitude = given };
+                    break;
+                case "longitude":
+                    patch = patch with { Longitude = given };
+                    break;
+                case "azimuth":
+                    patch = patch with { Azimuth = given };
+                    break;
+                case "fieldOfView":
+                    patch = patch with { FieldOfView = given };
+                    break;
+                case "range":
+                    patch = patch with { Range = given };
+                    break;
+                default:
+                    errors.Add(FieldError.Create(path + "/" + member.Name, CommonErrorCodes.ValueNotAllowed));
+                    break;
+            }
+        }
+
+        return patch;
     }
 
     private static List<TagId>? Tags(JsonElement value)
@@ -295,16 +368,23 @@ internal static class RegistryJson
     }
 }
 
-/// <summary>The JSON shape of a device (REG §11): <c>name</c> is the user override, <c>displayName</c> is resolved in the caller's culture.</summary>
+/// <summary>
+/// The JSON shape of a device (REG §11): <c>name</c> is the user override, <c>displayName</c> is resolved in the caller's culture,
+/// <c>customFields</c> has the values by the key of their definition.
+/// </summary>
 internal sealed record DeviceDto(Guid Id, TypeRefDto Type, Guid ServerId, Guid? ParentId, string NativeId, LocalizedName? Name, string VendorName,
     string DisplayName, Guid LocationId, IReadOnlyList<Guid> Tags, IReadOnlyDictionary<string, WpValue> Attributes,
     IReadOnlyDictionary<string, WpValue> CustomFields, DeviceGeometry? Geometry, bool Enabled, bool Maintenance, bool Orphaned,
     DateTimeOffset CreatedAt, long Version)
 {
-    public static DeviceDto Of(Device d, string culture) => new(d.Id.Value, TypeRefDto.Of(d.Type), d.ServerId.Value, d.ParentId?.Value, d.NativeId,
+    public static DeviceDto Of(Device d, string culture, IRegistryReader registry) => new(d.Id.Value, TypeRefDto.Of(d.Type), d.ServerId.Value, d.ParentId?.Value, d.NativeId,
         d.DisplayName, d.VendorName, d.DisplayName?.Resolve(culture) ?? d.VendorName, d.LocationId.Value, [.. d.Tags.Select(t => t.Value)],
-        d.Attributes, d.CustomFields.ToDictionary(c => c.Key.Value.ToString(), c => c.Value), d.Geometry, d.Enabled, d.Maintenance, d.Orphaned,
+        d.Attributes, ByKey(d, registry), d.Geometry, d.Enabled, d.Maintenance, d.Orphaned,
         d.CreatedAt, d.Version);
+
+    private static Dictionary<string, WpValue> ByKey(Device d, IRegistryReader registry) => d.CustomFields.Count == 0
+        ? []
+        : registry.GetCustomFields(CustomFieldTarget.Device).Where(f => d.CustomFields.ContainsKey(f.Id)).ToDictionary(f => f.Key, f => d.CustomFields[f.Id], StringComparer.Ordinal);
 }
 
 /// <summary>A type reference: <c>{ id, version }</c>.</summary>

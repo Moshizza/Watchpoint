@@ -1,0 +1,185 @@
+{
+  "key": "std.operatorPerformance",
+  "name": {
+    "default": "Work of the operators",
+    "translations": {
+      "fr": "Travail des opérateurs",
+      "ar": "عمل المشغلين"
+    }
+  },
+  "description": {
+    "default": "How many alarms each person acknowledged, and how fast. Each run is audited.",
+    "translations": {
+      "fr": "Combien d'alarmes chaque personne a acquittées, et en combien de temps. Chaque création est auditée.",
+      "ar": "عدد الإنذارات التي أقر بها كل شخص وسرعته. يتم تدقيق كل إنشاء."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousDays:30"
+      },
+      "required": true
+    },
+    {
+      "name": "locations",
+      "kind": "scope",
+      "label": {
+        "default": "Locations",
+        "translations": {
+          "fr": "Emplacements",
+          "ar": "المواقع"
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "kpi",
+      "id": "figures",
+      "items": [
+        {
+          "label": {
+            "default": "Alarms acknowledged",
+            "translations": {
+              "fr": "Alarmes acquittées",
+              "ar": "الإنذارات المُقر بها"
+            }
+          },
+          "data": {
+            "source": "alarms.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "acknowledged",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Mean time to acknowledge",
+            "translations": {
+              "fr": "Temps moyen d'acquittement",
+              "ar": "متوسط وقت الإقرار"
+            }
+          },
+          "data": {
+            "source": "alarms.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "acknowledgeMean",
+          "aggregate": "first",
+          "compare": true
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "id": "perOperator",
+      "title": {
+        "default": "Alarms acknowledged",
+        "translations": {
+          "fr": "Alarmes acquittées",
+          "ar": "الإنذارات المُقر بها"
+        }
+      },
+      "kind": "bar",
+      "x": "operator",
+      "series": [
+        "acknowledged"
+      ],
+      "data": {
+        "source": "operators.performance",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "chart",
+      "id": "times",
+      "title": {
+        "default": "Mean time to acknowledge",
+        "translations": {
+          "fr": "Temps moyen d'acquittement",
+          "ar": "متوسط وقت الإقرار"
+        }
+      },
+      "kind": "bar",
+      "x": "operator",
+      "series": [
+        "acknowledgeMean"
+      ],
+      "data": {
+        "source": "operators.performance",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "operators",
+      "title": {
+        "default": "Operators",
+        "translations": {
+          "fr": "Opérateurs",
+          "ar": "المشغلون"
+        }
+      },
+      "columns": [
+        {
+          "name": "operator"
+        },
+        {
+          "name": "acknowledged"
+        },
+        {
+          "name": "closed"
+        },
+        {
+          "name": "acknowledgeMean"
+        },
+        {
+          "name": "acknowledgeP90"
+        },
+        {
+          "name": "acknowledgeMax"
+        },
+        {
+          "name": "closeMean"
+        }
+      ],
+      "totals": [
+        "acknowledged",
+        "closed"
+      ],
+      "data": {
+        "source": "operators.performance",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "portrait"
+  }
+}

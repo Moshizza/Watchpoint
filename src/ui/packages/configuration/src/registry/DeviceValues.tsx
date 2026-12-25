@@ -2,17 +2,21 @@ import { useT } from '@watchpoint/i18n';
 import { useId } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
+import { fieldIdOf } from '../shared/problems.ts';
 import { fieldClass } from './fields.tsx';
-import type { RegistryValue } from './registryApi.ts';
+import { useCustomFields, useNameText } from './queries.ts';
+import type { CustomFieldRecord, DeviceRecord, RegistryValue } from './registryApi.ts';
+import { geometryDocument } from './registryTypes.ts';
 import {
+  geometryMembers,
   geometryProblems,
-  inputOf,
+  geometryTexts,
   inputText,
   isWpValue,
+  parseCustomField,
   parseValue,
-  pointOf,
   type AttributeField,
-  type GeoPoint,
+  type GeometryMember,
 } from './values.ts';
 
 const valueText = (value: RegistryValue): string =>
@@ -24,6 +28,9 @@ const valueText = (value: RegistryValue): string =>
         ? JSON.stringify(value)
         : String(value);
 
+/** The browser's calendar button is black unless it knows that the page is dark. */
+const darkPicker = 'in-data-[theme=dark]:[color-scheme:dark] in-data-[theme=high-contrast]:[color-scheme:dark]';
+
 /** Texts typed in attribute inputs that do not parse yet, by attribute key (save waits for them). */
 export type PendingTexts = Readonly<Record<string, string>>;
 
@@ -31,7 +38,9 @@ export type PendingTexts = Readonly<Record<string, string>>;
 function TypedInput(props: {
   label: string;
   input: AttributeField['input'];
-  options?: readonly string[] | undefined;
+  options?: readonly (string | { value: string; label: string })[] | undefined;
+  /** Id of the input, when a problem must be able to focus it. */
+  id?: string | undefined;
   required?: boolean;
   text: string;
   checked: boolean;
@@ -41,7 +50,8 @@ function TypedInput(props: {
   onText?(text: string): void;
   onChecked?(checked: boolean): void;
 }) {
-  const id = useId();
+  const ownId = useId();
+  const id = props.id ?? ownId;
   const problems = `${id}-problems`;
   const described = props.messages.length === 0 ? {} : { 'aria-describedby': problems, 'aria-invalid': true };
   if (props.input === 'boolean') {
@@ -69,7 +79,8 @@ function TypedInput(props: {
       {props.options === undefined ? (
         <input
           id={id}
-          className={fieldClass}
+          type={props.input === 'date' ? 'date' : 'text'}
+          className={`${fieldClass}${props.input === 'date' ? ` ${darkPicker}` : ''}`}
           inputMode={props.input === 'integer' || props.input === 'number' ? 'decimal' : undefined}
           value={props.text}
           disabled={props.disabled}
@@ -86,11 +97,14 @@ function TypedInput(props: {
           {...described}
         >
           {props.required === true ? null : <option value="" />}
-          {props.options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
+          {props.options.map((option) => {
+            const choice = typeof option === 'string' ? { value: option, label: option } : option;
+            return (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            );
+          })}
         </select>
       )}
       <FieldProblems messages={props.messages} id={problems} />
@@ -190,13 +204,43 @@ export function AttributesForm(props: {
   );
 }
 
+/** A copy of `map` with `key` set, or without it (`undefined`). */
+function withKey<T>(map: Readonly<Record<string, T>>, key: string, value: T | undefined): Record<string, T> {
+  const next = { ...map };
+  if (value === undefined) {
+    Reflect.deleteProperty(next, key);
+  } else {
+    next[key] = value;
+  }
+  return next;
+}
+
 /**
- * The custom field values of a device as typed inputs (UIF-U-054): checkbox, number or text by value kind. Read-only:
- * the `registry.device` document does not carry custom fields yet (CFG §4).
+ * The custom fields of a device (UIF-U-054): one input per field the site defines, written to the document's `customFields`;
+ * texts that do not parse stay pending and keep save disabled. A required field without a value says so; the server asks for
+ * it when the custom fields change.
  */
-export function CustomFieldsView(props: { values: Record<string, RegistryValue> }) {
+export function CustomFieldsForm(props: {
+  parts: EditorParts;
+  device: DeviceRecord;
+  pending: PendingTexts;
+  onPending(next: PendingTexts): void;
+}) {
   const t = useT('app');
-  const entries = Object.entries(props.values);
+  const text = useNameText();
+  const fields = useCustomFields().data ?? [];
+  // A document from before custom fields were part of it leaves the device's as they are: they are shown.
+  const values = (props.parts.value['customFields'] ?? props.device.customFields) as Record<string, RegistryValue>;
+  const choices = (field: CustomFieldRecord, current: string) => {
+    if (field.kind === 'bool') {
+      return [
+        { value: 'true', label: t('config.registry.device.yes') },
+        { value: 'false', label: t('config.registry.device.no') },
+      ];
+    }
+    // A value that is no longer offered is still shown.
+    return field.kind !== 'enum' ? undefined : [...new Set([...field.options, ...(current === '' ? [] : [current])])];
+  };
   return (
     <section
       aria-label={t('config.registry.device.customFields')}
@@ -204,54 +248,98 @@ export function CustomFieldsView(props: { values: Record<string, RegistryValue> 
       className="flex flex-col gap-2"
     >
       <h2 className="font-medium">{t('config.registry.device.customFields')}</h2>
-      {entries.length === 0 ? (
+      <FieldProblems messages={props.parts.messagesAt('/customFields')} />
+      {fields.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('config.registry.device.noValues')}</p>
-      ) : (
-        <>
-          <p className="text-xs text-wp-text-muted">{t('config.registry.device.notInDocument')}</p>
-          {entries.map(([key, value]) => (
-            <TypedInput
-              key={key}
-              testId={`custom-field-${key}`}
-              label={key}
-              input={inputOf(value) ?? 'string'}
-              text={valueText(value)}
-              checked={isWpValue(value) && value.v === true}
-              disabled
-              messages={[]}
-            />
-          ))}
-        </>
-      )}
+      ) : null}
+      {fields.map((field) => {
+        const pending = props.pending[field.key];
+        const current = inputText(values[field.key]);
+        const problem = pending === undefined ? undefined : parseCustomField(field, pending);
+        const own =
+          problem !== undefined && !problem.ok
+            ? [t(problem.key, problem.args)]
+            : field.required && current === ''
+              ? [t('config.validation.required')]
+              : [];
+        return (
+          <TypedInput
+            key={field.id}
+            id={fieldIdOf(`/customFields/${field.key}`)}
+            testId={`custom-field-${field.key}`}
+            label={text(field.label)}
+            input={
+              field.kind === 'date' ? 'date' : field.kind === 'int' || field.kind === 'decimal' ? 'number' : 'string'
+            }
+            options={choices(field, current)}
+            text={pending ?? current}
+            checked={false}
+            disabled={props.parts.readOnly}
+            messages={own.length > 0 ? own : props.parts.messagesAt(`/customFields/${field.key}`)}
+            onText={(typed) => {
+              const parsed = parseCustomField(field, typed);
+              props.onPending(withKey(props.pending, field.key, parsed.ok ? undefined : typed));
+              if (parsed.ok) {
+                props.parts.setValue({
+                  ...props.parts.value,
+                  customFields: withKey<unknown>(values, field.key, parsed.value),
+                });
+              }
+            }}
+          />
+        );
+      })}
     </section>
   );
 }
 
 /**
- * The device's position (UIF-U-055): latitude and longitude of its point, checked (numbers, ranges, both or neither).
- * Read-only: the `registry.device` document does not carry the geometry yet (CFG §4).
+ * Where the device is and what it looks at (UIF-U-055), written to the document's `geometry`: a number in its bounds or empty,
+ * latitude and longitude both or neither. The texts with a problem stay pending and keep save disabled.
  */
-export function GeometryView(props: { geometry: { type: string; coordinates: number[] } | null }) {
+export function GeometryForm(props: {
+  parts: EditorParts;
+  device: DeviceRecord;
+  pending: PendingTexts;
+  onPending(next: PendingTexts): void;
+}) {
   const t = useT('app');
-  const point = pointOf(props.geometry);
-  const problems = geometryProblems(point);
-  const names: (keyof GeoPoint)[] = ['latitude', 'longitude'];
+  const geometry = (props.parts.value['geometry'] ?? geometryDocument(props.device.geometry)) as Record<string, number>;
+  const texts = { ...geometryTexts(geometry), ...props.pending } as Record<GeometryMember, string>;
+  const problems = geometryProblems(texts);
+  const write = (member: GeometryMember, typed: string) => {
+    const next = { ...texts, [member]: typed };
+    const wrong = geometryProblems(next);
+    // The other coordinate is pending too while it is missing, else save would send half a position.
+    props.onPending(Object.fromEntries(geometryMembers.filter((m) => wrong[m] !== undefined).map((m) => [m, next[m]])));
+    props.parts.setValue({
+      ...props.parts.value,
+      geometry: Object.fromEntries(
+        geometryMembers.filter((m) => wrong[m] === undefined && next[m].trim() !== '').map((m) => [m, Number(next[m])]),
+      ),
+    });
+  };
   return (
     <section aria-label={t('config.registry.device.geometry')} data-testid="geometry" className="flex flex-col gap-2">
       <h2 className="font-medium">{t('config.registry.device.geometry')}</h2>
-      <p className="text-xs text-wp-text-muted">{t('config.registry.device.notInDocument')}</p>
-      {names.map((name) => {
-        const problem = problems[name];
+      {geometryMembers.map((member) => {
+        const problem = problems[member];
         return (
           <TypedInput
-            key={name}
-            testId={`geometry-${name}`}
-            label={t(`config.registry.device.${name}`)}
+            key={member}
+            id={fieldIdOf(`/geometry/${member}`)}
+            testId={`geometry-${member}`}
+            label={t(`config.registry.device.${member}`)}
             input="number"
-            text={point[name]}
+            text={texts[member]}
             checked={false}
-            disabled
-            messages={problem === undefined ? [] : [t(problem.key, problem.args)]}
+            disabled={props.parts.readOnly}
+            messages={
+              problem === undefined ? props.parts.messagesAt(`/geometry/${member}`) : [t(problem.key, problem.args)]
+            }
+            onText={(typed) => {
+              write(member, typed);
+            }}
           />
         );
       })}

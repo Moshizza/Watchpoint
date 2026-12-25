@@ -157,6 +157,77 @@ public sealed class ReplacedLogTests : IAsyncDisposable
         _reports.All.ShouldHaveSingleItem().NewestNow.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task PIP_U_101_A_follower_of_a_restored_log_shows_only_what_is_new()
+    {
+        var watcher = Watcher();
+        await using var batches = Consumers(watcher)
+            .FollowAsync(LogStream.Log, [], 1, 100, TimeSpan.FromSeconds(1), Ct).GetAsyncEnumerator(Ct);
+        (await batches.MoveNextAsync()).ShouldBeTrue(); // the start position
+        await AppendAsync(3);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(2);
+        await watcher.CheckAllAsync(Ct);
+        (await ReadAsync(batches, 5)).Select(r => r.Sequence).ShouldBe([1L, 2L, 3L, 4L, 5L]);
+        var backup = _harness.Broker.Take(Stream);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(5);
+        await watcher.CheckAllAsync(Ct);
+        (await ReadAsync(batches, 5)).Count.ShouldBe(5);
+
+        // The files are put back, and time passes before something new is written.
+        _harness.Broker.Restore(backup);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        var fresh = await AppendAsync(3);
+        await watcher.CheckAllAsync(Ct);
+
+        var read = await ReadAsync(batches, 3);
+        read.Select(r => r.Envelope.Id).ShouldBe(fresh, ignoreOrder: true); // none of the five old ones: they were shown, or are old news
+        read.Select(r => r.Sequence).ShouldBe([6L, 7L, 8L]);
+        watcher.ResumeFrom(LogStream.Log).ShouldBe(6);
+        var left = _harness.Logs.WithEventId(1680).ShouldHaveSingleItem();
+        left.Properties["Count"].ShouldBe(5L);
+    }
+
+    [Fact]
+    public async Task PIP_U_103_A_hole_in_the_log_does_not_move_the_resume_point_past_newer_records()
+    {
+        var watcher = Watcher();
+        await AppendAsync(3);
+        var backup = _harness.Broker.Take(Stream);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(1);
+        await watcher.CheckAllAsync(Ct);
+
+        _harness.Broker.Restore(backup);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(7); // 4 to 10, all new
+        _harness.Broker.Remove(Stream, 6); // the first place the search looks at
+        await watcher.CheckAllAsync(Ct);
+
+        watcher.ResumeFrom(LogStream.Log).ShouldBe(4);
+    }
+
+    /// <summary>Reads until <paramref name="count"/> records came.</summary>
+    private async Task<List<LogRecord>> ReadAsync(IAsyncEnumerator<LogFollowerBatch> batches, int count)
+    {
+        var read = new List<LogRecord>();
+        while (read.Count < count)
+        {
+            var next = batches.MoveNextAsync().AsTask();
+            for (var i = 0; i < 1000 && !next.IsCompleted; i++)
+            {
+                _harness.Time.Advance(TimeSpan.FromSeconds(1));
+                await Task.Yield();
+            }
+
+            (await next).ShouldBeTrue();
+            read.AddRange(batches.Current.Records);
+        }
+
+        return read;
+    }
+
     private EventLogWatcher Watcher()
     {
         var setup = new StreamProvisioner(_harness.Broker, _harness.Options, _harness.Time, _harness.Logger<StreamProvisioner>());

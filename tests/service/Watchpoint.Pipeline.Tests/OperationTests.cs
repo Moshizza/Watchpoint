@@ -58,7 +58,7 @@ public sealed class OperationTests : IAsyncDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task PIP_U_103_The_owner_runs_an_operation_and_answers_when_its_record_is_in_the_log(bool here)
+    public async Task PIP_U_104_The_owner_runs_an_operation_and_answers_when_its_record_is_in_the_log(bool here)
     {
         await StartAsync();
         await GainAsync(here ? _a : _b, here ? _ownsA : _ownsB, 7);
@@ -79,7 +79,7 @@ public sealed class OperationTests : IAsyncDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(3)]
-    public async Task PIP_U_104_An_owner_that_stops_between_the_write_and_its_answer_does_not_make_it_happen_twice(int minutesUntilRepeat)
+    public async Task PIP_U_105_An_owner_that_stops_between_the_write_and_its_answer_does_not_make_it_happen_twice(int minutesUntilRepeat)
     {
         await StartAsync();
         await GainAsync(_b, _ownsB, 7);
@@ -106,7 +106,7 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_105_The_same_operation_again_gets_the_first_answer_for_ten_minutes()
+    public async Task PIP_U_106_The_same_operation_again_gets_the_first_answer_for_ten_minutes()
     {
         await StartAsync();
         await GainAsync(_b, _ownsB, 7);
@@ -124,7 +124,7 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_106_An_operation_nobody_waits_for_any_more_is_never_run()
+    public async Task PIP_U_107_An_operation_nobody_waits_for_any_more_is_never_run()
     {
         await StartAsync();
         await GainAsync(_b, _ownsB, 7);
@@ -145,7 +145,7 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_107_Without_an_owner_the_caller_learns_that_nothing_happened()
+    public async Task PIP_U_108_Without_an_owner_the_caller_learns_that_nothing_happened()
     {
         await StartAsync();
 
@@ -158,7 +158,7 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_108_What_the_log_did_not_take_is_not_confirmed()
+    public async Task PIP_U_109_What_the_log_did_not_take_is_not_confirmed()
     {
         await StartAsync();
         await GainAsync(_b, _ownsB, 7);
@@ -179,20 +179,23 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_109_A_handler_that_fails_is_logged_and_not_asked_again()
+    public async Task PIP_U_110_A_handler_that_fails_is_logged_and_not_asked_again()
     {
         await StartAsync();
         await GainAsync(_b, _ownsB, 7);
         _handlerB.Failure = new InvalidOperationException("broken");
 
-        await Should.ThrowAsync<InvalidOperationException>(DoneAsync(AskAsync("closed")));
+        // Whoever asks cannot know how far it came. The same operation later has the same answer.
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.Failure = null;
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
 
         _handlerB.Runs.ShouldBe(1);
         _b.Logs.Entries.Single(e => e.EventId == 1682).RenderedMessage.ShouldContain(_id.ToString());
     }
 
     [Fact]
-    public async Task PIP_U_110_A_single_node_runs_it_on_its_worker_and_sends_and_reads_nothing()
+    public async Task PIP_U_114_A_single_node_runs_it_on_its_worker_and_sends_and_reads_nothing()
     {
         await using var single = new IngestHarness();
         var handler = new Handler(single);
@@ -205,6 +208,51 @@ public sealed class OperationTests : IAsyncDisposable
         (Encoding.UTF8.GetString(result.Body.Span), result.Here, handler.Runs).ShouldBe(("ran closed", true, 1));
         _network.Listening.ShouldBe(0);
         _network.Requests.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task PIP_U_115_A_single_node_does_the_same_operation_once()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single);
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+        using var busy = new ManualResetEventSlim();
+        var work = single.Router.PostAsync(_p, _ =>
+        {
+            busy.Wait(Ct);
+            return ValueTask.CompletedTask;
+        }, Ct).AsTask();
+
+        // The person who asked is gone before it runs, and asks again while it waits and after it ran.
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var first = AskAsync(_id, gone.Token);
+        await gone.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(first);
+        var second = AskAsync(_id, Ct);
+        busy.Set();
+        await work;
+        (await second).ShouldBe("ran closed");
+        single.Time.Advance(PartitionOperation.Remembered - TimeSpan.FromMinutes(1));
+        (await AskAsync(_id, Ct)).ShouldBe("ran closed");
+        handler.Runs.ShouldBe(1);
+
+        var broken = Guid.NewGuid();
+        handler.Failure = new InvalidOperationException("broken");
+        (await Should.ThrowAsync<PipelineException>(AskAsync(broken, Ct))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        handler.Failure = null;
+        (await Should.ThrowAsync<PipelineException>(AskAsync(broken, Ct))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        handler.Runs.ShouldBe(2);
+        single.Logs.Entries.Single(e => e.EventId == 1682).RenderedMessage.ShouldContain(broken.ToString());
+
+        // Longer ago than a repeat is recognised.
+        single.Time.Advance(PartitionOperation.Remembered + TimeSpan.FromMinutes(1));
+        (await AskAsync(Guid.NewGuid(), Ct)).ShouldBe("ran closed");
+        (await AskAsync(_id, Ct)).ShouldBe("ran closed");
+        handler.Runs.ShouldBe(4);
+
+        async Task<string> AskAsync(Guid id, CancellationToken ct) =>
+            Encoding.UTF8.GetString((await operations.InvokeAsync(_p, Handler.Operation, id, Encoding.UTF8.GetBytes("closed"), ct)).Body.Span);
     }
 
     private Guid RecordId() => PartitionOperation.RecordId(_id, _a.Door.Value, 0);

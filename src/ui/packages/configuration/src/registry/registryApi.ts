@@ -18,12 +18,21 @@ export interface DeviceRecord {
   tags: string[];
   attributes: Record<string, RegistryValue>;
   customFields: Record<string, RegistryValue>;
-  geometry: { type: string; coordinates: number[] } | null;
+  geometry: DeviceGeometry | null;
   enabled: boolean;
   maintenance: boolean;
   orphaned: boolean;
   createdAt: string;
   version: number;
+}
+
+/** Where a device is and what it looks at (REG §4): every member is optional, latitude and longitude only together. */
+export interface DeviceGeometry {
+  latitude?: number | null;
+  longitude?: number | null;
+  azimuth?: number | null;
+  fieldOfView?: number | null;
+  range?: number | null;
 }
 
 /** `GET /locations` (REG `Location`). */
@@ -57,6 +66,21 @@ export interface TagFamilyRecord {
   name: LocalizedName;
   color: string | null;
   cardinality: string;
+  version: number;
+}
+
+/** Kinds of a custom field (REG `CustomFieldKind`). */
+export type CustomFieldKind = 'string' | 'int' | 'decimal' | 'bool' | 'date' | 'enum';
+
+/** `GET /custom-fields` (REG `CustomFieldDefinition`). */
+export interface CustomFieldRecord {
+  id: string;
+  target: string;
+  key: string;
+  label: LocalizedName;
+  kind: CustomFieldKind;
+  required: boolean;
+  options: string[];
   version: number;
 }
 
@@ -193,6 +217,7 @@ export function registryApi(api: ApiClient) {
     tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}&view=configuration`),
     tagFamilies: () =>
       get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}&view=configuration`),
+    customFields: () => get<RegistryPage<CustomFieldRecord>>('/api/v1/custom-fields?target=device&view=configuration'),
     servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}&view=configuration`),
     exportTable: (type: string, format: TableFormat, culture: string): Promise<DownloadedFile> =>
       api.download('GET', `/api/v1/config/tables/${enc(type)}?format=${format}&culture=${enc(culture)}`),

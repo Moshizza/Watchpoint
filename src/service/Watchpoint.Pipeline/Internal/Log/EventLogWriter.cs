@@ -247,6 +247,14 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
                     continue;
                 }
 
+                // Another writer only moves the end of the partition forward. Behind what this node wrote, the log was put back
+                // from a backup or lost (spec PIP §5.6): the partition is still this node's, and its end is the one read now.
+                if ((last?.Sequence ?? 0) < state.Last && _ownership.PartitionFence(partition) == fence)
+                {
+                    state.Last = last?.Sequence ?? 0;
+                    continue;
+                }
+
                 // Another writer appended to the partition: this node is not its owner any more.
                 _fenced[partition] = null;
                 _ownership.ReportFencedOut(partition);
