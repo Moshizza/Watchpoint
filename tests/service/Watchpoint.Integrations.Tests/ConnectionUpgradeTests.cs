@@ -156,7 +156,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_110_A_version_that_connects_moves_its_cursor_and_faults_at_once_keeps_the_store()
+    public async Task IRT_U_115_A_version_that_connects_moves_its_cursor_and_faults_at_once_keeps_the_store()
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
@@ -177,7 +177,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_106_Upgrade_is_kept_once_the_new_version_stays_connected_and_imports_only_then()
+    public async Task IRT_U_111_Upgrade_is_kept_once_the_new_version_stays_connected_and_imports_only_then()
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
@@ -283,7 +283,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_107_Planned_stops_of_the_node_do_not_count_as_trial_starts()
+    public async Task IRT_U_112_Planned_stops_of_the_node_do_not_count_as_trial_starts()
     {
         await using var first = new ConnectionHarness();
         var id = await first.StartedAsync();
@@ -311,7 +311,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_108_A_degraded_connection_can_be_upgraded()
+    public async Task IRT_U_113_A_degraded_connection_can_be_upgraded()
     {
         await using var h = new ConnectionHarness();
         static ValueTask Degraded(FakeConnector connector, CancellationToken ct)
@@ -330,7 +330,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_109_Secrets_left_by_a_finished_upgrade_are_deleted_at_the_next_start()
+    public async Task IRT_U_114_Secrets_left_by_a_finished_upgrade_are_deleted_at_the_next_start()
     {
         await using var first = new ConnectionHarness();
         var id = await first.StartedAsync();

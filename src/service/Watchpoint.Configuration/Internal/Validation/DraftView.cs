@@ -8,13 +8,17 @@ namespace Watchpoint.Configuration.Internal.Validation;
 /// A draft as its validators see it: entries over the live configuration. Live reads are cached for the life of the view (one
 /// validation pass), so a pass sees one consistent live state and asks each module once per object.
 /// </summary>
-internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<DraftEntry> entries, UserId? actor = null) : IDraftView
+internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<DraftEntry> entries, UserId? actor = null, bool rollback = false) : IDraftView
 {
     private readonly Dictionary<ConfigObjectRef, DraftEntry> _entries = entries.ToDictionary(e => e.Ref);
     private readonly Dictionary<ConfigObjectRef, ConfigDocument?> _live = [];
     private List<(ConfigObjectRef Ref, ObjectUse Use, IReadOnlyList<ConfigObjectRef> References)>? _liveReferences;
 
     public UserId? Actor => actor;
+
+    public bool IsRollback => rollback;
+
+    public ValueTask<ConfigDocument?> GetLiveAsync(ConfigObjectRef reference, CancellationToken ct) => LiveAsync(reference, ct);
 
     public IReadOnlyCollection<DraftEntry> Entries => _entries.Values;
 

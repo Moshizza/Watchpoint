@@ -123,6 +123,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         return created.Value;
     }
 
+    public async Task<ConnectionId> CreateIsolatedAsync() =>
+        (await Manager.CreateAsync(NewConnection() with { HostMode = HostMode.Isolated }, Ctx, TestContext.Current.CancellationToken)).Value;
+
     /// <summary>Creates a connection and activates the manager; waits for <paramref name="state"/>.</summary>
     public async Task<ConnectionId> StartedAsync(ConnectionState state = ConnectionState.Connected, string name = "Acme")
     {
@@ -242,6 +245,17 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
 
     public void SetProtocolTrace(DateTimeOffset? until) => Traces.Enqueue(until);
 
+    /// <summary>Gets or sets what ending the instance by force answers (default: it is gone).</summary>
+    public Func<FakeConnector, Task<bool>> OnAbandon { get; set; } = _ => Task.FromResult(true);
+
+    public int AbandonCalls;
+
+    public Task<bool> AbandonAsync()
+    {
+        Interlocked.Increment(ref AbandonCalls);
+        return OnAbandon(this);
+    }
+
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
 
     public int Number { get; }
@@ -329,6 +343,15 @@ internal sealed class FakeHost : IConnectionHost
     public bool Supports(HostMode mode) => Modes.Contains(mode);
 
     public int Released;
+
+    /// <summary>Gets, for each instance created, whether it was asked to run in a process of its own.</summary>
+    public ConcurrentQueue<bool> OwnProcess { get; } = new();
+
+    public Result<HostedConnector> Create(Connection connection, bool ownProcess)
+    {
+        OwnProcess.Enqueue(ownProcess);
+        return Create(connection);
+    }
 
     public IReadOnlyList<FakeConnector> Created
     {

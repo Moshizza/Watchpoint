@@ -993,5 +993,34 @@
     "safety": {
       "not_allowed": "You need the right {permission} to mark an automation as safety."
     }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "The plan is not valid ({reason}).",
+      "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max})."
+    },
+    "binding": {
+      "device_missing": "A device used by the plan does not exist.",
+      "location_missing": "A location used by the plan does not exist.",
+      "file_missing": "A file used by the plan does not exist or cannot be used here.",
+      "synoptic_missing": "A linked plan does not exist.",
+      "symbol_missing": "A smart symbol used by the plan does not exist.",
+      "automation_missing": "An automation used by the plan does not exist.",
+      "property_unknown": "The device has no property {property}.",
+      "command_invalid": "The command {command} cannot be used here ({reason})."
+    },
+    "expression": {
+      "invalid": "An expression is not valid ({diagnostic}, position {start})."
+    },
+    "url": {
+      "not_allowed": "This address is not allowed."
+    },
+    "warning": {
+      "outside_location": "A device is outside the location of the plan.",
+      "symbols_overlap": "Two device symbols cover each other.",
+      "translation_missing": "A text has no translation ({language}).",
+      "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+    }
   }
 }

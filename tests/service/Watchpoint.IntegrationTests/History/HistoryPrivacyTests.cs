@@ -194,7 +194,7 @@ public sealed class HistoryPrivacyTests(PostgresContainerFixture postgres) : IAs
         {
             // Another node has to wait for its turn.
             (await _store.Privacy.TryBeginPurgeAsync(Ct)).ShouldBeNull();
-            var day = (await session.PlanAsync(before, Ct)).Days[0];
+            var day = (await session.PlanAsync(before, new Dictionary<string, DateOnly>(), Ct)).Days[0];
             await Should.ThrowAsync<Exception>(() => session.PurgeDayAsync(
                 day,
                 async (references, ct) =>

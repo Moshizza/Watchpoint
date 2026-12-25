@@ -26,7 +26,7 @@ internal sealed class HistoryJobsCollector(IHistoryJobsHealthSource? source) : I
 
         var sample = await source.SampleAsync(ct).ConfigureAwait(false);
         var readings = new List<HealthReading>(3);
-        foreach (var group in Enum.GetValues<HistoryJobGroup>().Where(g => g != HistoryJobGroup.Privacy))
+        foreach (var group in Enum.GetValues<HistoryJobGroup>().Where(g => g is not (HistoryJobGroup.Privacy or HistoryJobGroup.Archive)))
         {
             if (Read(group, sample.DatabaseJobs, [.. sample.Jobs.Where(j => j.Group == group)]) is { } reading)
             {
@@ -95,9 +95,21 @@ internal sealed class HistoryPassCollector(HealthNode node, IHistoryJobsHealthSo
             HistoryJobGroup.Retention => ("retention", Texts.Item("historyRetentionNode", ("node", node.Name))),
             HistoryJobGroup.Compression => ("compression", Texts.Item("historyCompressionNode", ("node", node.Name))),
             HistoryJobGroup.Privacy => ("privacy", Texts.Item("historyPrivacyNode", ("node", node.Name))),
+            HistoryJobGroup.Archive => ("archive", Texts.Item("historyArchiveNode", ("node", node.Name))),
             _ => ("aggregates", Texts.Item("historyAggregatesNode", ("node", node.Name))),
         };
-        var message = pass.ConsecutiveFailures > 0
+        if (!pass.Scheduled)
+        {
+            return new HealthReading(
+                $"history.{node.Id:N}.{name}", Category, label, [], HealthStatus.Warning, Texts.Says("historyArchiveNotHere"), "health.history");
+        }
+
+        var lateDays = pass.Late is { } late ? (int)late.TotalDays : 0;
+        var message = pass is { WaitingDays: > 0 and var waiting } && (pass.ConsecutiveFailures > 0 || lateDays > 0)
+            ? pass.ConsecutiveFailures > 0
+                ? Texts.Says("historyArchiveFailing", ("days", waiting), ("late", lateDays), ("count", pass.ConsecutiveFailures), ("error", pass.Error ?? "?"))
+                : Texts.Says("historyArchiveWaiting", ("days", waiting), ("late", lateDays))
+            : pass.ConsecutiveFailures > 0
             ? Texts.Says("historyPassFailing", ("count", pass.ConsecutiveFailures), ("error", pass.Error ?? "?"))
             : null;
         return new HealthReading($"history.{node.Id:N}.{name}", Category, label, HistoryMetricsOf.Jobs([pass], pass), HealthStatus.Ok, message, "health.history");
@@ -125,6 +137,11 @@ internal static class HistoryMetricsOf
         if (worst?.SinceSuccess is { } since)
         {
             metrics.Add(new MetricReading(HistoryJobHoursSinceSuccess, Math.Round((decimal)since.TotalHours, 1), "h"));
+        }
+
+        if (worst?.HistoryBytes is { } bytes)
+        {
+            metrics.Add(new MetricReading(HistorySize, bytes, "B"));
         }
 
         return metrics;

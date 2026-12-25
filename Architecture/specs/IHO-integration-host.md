@@ -274,6 +274,13 @@ found by host id when its session arrives (two objects would refuse every sessio
   (`Hosts:Isolated:LivenessTimeout`) → host **hung** → kill (process tree) → restart. The heartbeat does not see
   a hung connector thread ([ADR-003](../decisions/ADR-003-connector-isolation.md)): 3 consecutive request
   timeouts (§5.2) of an instance, or a `stop` timeout, also kill the host (event 1953).
+- Abandoned instance (IRT §7.2: it did not stop, dispose, initialize or start in time): the host is killed at once,
+  without waiting for timeouts to add up, and the runtime waits for the process to end before it starts the successor.
+  This is not a failure of the host: it does not count towards the restart delays or the crash loop, and the other
+  instances of the process initialize and start again in a new one at once (they show `hostRestarted`). The abandoned
+  instance is not initialized again. A connection abandoned twice within an hour is put in a group of its own
+  (`conn:<connectionId>`), so that it takes no other connection down again. Remote hosts (§9): the node can only ask
+  the host to dispose the instance.
 - Restart policy (only while instances are attached; a host without instances stays stopped until next use):
   delays 1, 2, 4, 8, 16, 32, 60 s; **crash loop** = 5 failures in 10 min (`Hosts:CrashLoop:*`) → host
   `Faulted` for 10 min (connections `Faulted` with reason `irt.host.crash_loop`), system event
@@ -565,6 +572,7 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1971 | Warning | Remote host link refused a client certificate from {Address}: {Reason} (subject {Subject}, thumbprint {Thumbprint}) |
 | 1972 | Warning | Remote host link: server certificate not renewed; keeping the current one |
 | 1973 | Error | Remote host link cannot listen on {Urls}; remote hosts cannot connect to this node |
+| 1974 | Warning | Connection {ConnectionId}: the old instance on host {HostId} may still run |
 
 Host program (its own ids, written to stderr; a service's journal / event log): 1 session refused, 2 session open,
 3 session ended, 4 shutdown requested, 5 message ignored, 6 link lost (reconnecting), 20 certificate renewed,

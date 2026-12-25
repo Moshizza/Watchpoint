@@ -1,0 +1,2950 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://watchpoint.dev/schemas/synoptic.schema.json",
+ "title": "Synoptic document (spec SYN \u00a74)",
+ "type": "object",
+ "properties": {
+  "schemaVersion": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "id": {
+   "$ref": "#/$defs/id"
+  },
+  "kind": {
+   "enum": [
+    "plan",
+    "map",
+    "diagram",
+    "dashboard"
+   ]
+  },
+  "name": {
+   "$ref": "#/$defs/text"
+  },
+  "location": {
+   "oneOf": [
+    {
+     "type": "null"
+    },
+    {
+     "$ref": "#/$defs/id"
+    }
+   ]
+  },
+  "canvas": {
+   "type": "object",
+   "properties": {
+    "width": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "height": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "unit": {
+     "enum": [
+      "px"
+     ]
+    },
+    "background": {
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "file": {
+         "$ref": "#/$defs/id"
+        },
+        "kind": {
+         "enum": [
+          "tiles",
+          "svg",
+          "image"
+         ]
+        },
+        "opacity": {
+         "type": "number",
+         "minimum": 0,
+         "maximum": 1
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "file",
+        "kind"
+       ]
+      }
+     ]
+    },
+    "scaleMetersPerUnit": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "width",
+    "height"
+   ]
+  },
+  "map": {
+   "oneOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "center": {
+       "type": "array",
+       "items": {
+        "type": "number",
+        "minimum": -1000000,
+        "maximum": 1000000
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "zoom": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 24
+      },
+      "style": {
+       "enum": [
+        "offline-default"
+       ]
+      },
+      "bounds": {
+       "type": "array",
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "number",
+         "minimum": -1000000,
+         "maximum": 1000000
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "maxItems": 2,
+       "minItems": 2
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "center",
+      "zoom"
+     ]
+    }
+   ]
+  },
+  "grid": {
+   "oneOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "columns": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 48
+      },
+      "rowHeight": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "maximum": 100000
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "columns",
+      "rowHeight"
+     ]
+    }
+   ]
+  },
+  "layers": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/layer"
+   },
+   "maxItems": 50,
+   "minItems": 1
+  },
+  "elements": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/element"
+   }
+  },
+  "smartSymbols": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/smartSymbol"
+   },
+   "maxItems": 100
+  },
+  "settings": {
+   "type": "object",
+   "properties": {
+    "defaultZoom": {
+     "oneOf": [
+      {
+       "const": "fit"
+      },
+      {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "maximum": 100000
+      }
+     ]
+    },
+    "lod": {
+     "type": "object",
+     "properties": {
+      "symbolsFrom": {
+       "type": "number",
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "labelsFrom": {
+       "type": "number",
+       "minimum": -1000000,
+       "maximum": 1000000
+      }
+     },
+     "additionalProperties": false
+    }
+   },
+   "additionalProperties": false
+  }
+ },
+ "additionalProperties": false,
+ "required": [
+  "schemaVersion",
+  "id",
+  "kind",
+  "name",
+  "canvas",
+  "layers",
+  "elements"
+ ],
+ "$defs": {
+  "id": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+  },
+  "text": {
+   "type": "object",
+   "properties": {
+    "en": {
+     "type": "string",
+     "maxLength": 2000
+    },
+    "fr": {
+     "type": "string",
+     "maxLength": 2000
+    },
+    "ar": {
+     "type": "string",
+     "maxLength": 2000
+    }
+   },
+   "additionalProperties": false,
+   "minProperties": 1
+  },
+  "colour": {
+   "type": "string",
+   "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+  },
+  "when": {
+   "oneOf": [
+    {
+     "type": "object",
+     "properties": {
+      "state": {
+       "type": "array",
+       "items": {
+        "enum": [
+         "unknown",
+         "normal",
+         "normalActive",
+         "warning",
+         "offline",
+         "fault",
+         "alarm",
+         "maintenance",
+         "disabled"
+        ]
+       },
+       "maxItems": 9,
+       "minItems": 1
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "state"
+     ]
+    },
+    {
+     "type": "object",
+     "properties": {
+      "property": {
+       "type": "string",
+       "maxLength": 200,
+       "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+      },
+      "in": {
+       "type": "array",
+       "items": {
+        "type": [
+         "string",
+         "number",
+         "boolean"
+        ],
+        "maxLength": 200
+       },
+       "maxItems": 50,
+       "minItems": 1
+      },
+      "equals": {
+       "type": [
+        "string",
+        "number",
+        "boolean"
+       ],
+       "maxLength": 200
+      },
+      "gt": {
+       "type": "number",
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "lt": {
+       "type": "number",
+       "minimum": -1000000,
+       "maximum": 1000000
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "property"
+     ],
+     "oneOf": [
+      {
+       "required": [
+        "in"
+       ]
+      },
+      {
+       "required": [
+        "equals"
+       ]
+      },
+      {
+       "required": [
+        "gt"
+       ]
+      },
+      {
+       "required": [
+        "lt"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "object",
+     "properties": {
+      "expression": {
+       "type": "string",
+       "maxLength": 500
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "expression"
+     ]
+    }
+   ]
+  },
+  "rule": {
+   "type": "object",
+   "properties": {
+    "when": {
+     "$ref": "#/$defs/when"
+    },
+    "fill": {
+     "oneOf": [
+      {
+       "const": "state"
+      },
+      {
+       "$ref": "#/$defs/colour"
+      }
+     ]
+    },
+    "stroke": {
+     "oneOf": [
+      {
+       "const": "state"
+      },
+      {
+       "$ref": "#/$defs/colour"
+      }
+     ]
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 64,
+     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "blink": {
+     "type": "boolean"
+    },
+    "badge": {
+     "type": "string",
+     "maxLength": 32
+    },
+    "visibility": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "when"
+   ]
+  },
+  "layer": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "name": {
+     "$ref": "#/$defs/text"
+    },
+    "visible": {
+     "type": "boolean"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "name"
+   ]
+  },
+  "smartSymbol": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "name": {
+     "$ref": "#/$defs/text"
+    },
+    "parameters": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string",
+        "maxLength": 39,
+        "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+       },
+       "kind": {
+        "enum": [
+         "device",
+         "text"
+        ]
+       },
+       "types": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "maxLength": 100
+        },
+        "maxItems": 20
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "kind"
+      ]
+     },
+     "maxItems": 20
+    },
+    "elements": {
+     "type": "array",
+     "items": {
+      "oneOf": [
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "shape"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "y": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "rotation": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "w": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "h": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "shape": {
+          "enum": [
+           "line",
+           "polyline",
+           "rect",
+           "ellipse",
+           "polygon",
+           "arrow"
+          ]
+         },
+         "points": {
+          "type": "array",
+          "items": {
+           "type": "array",
+           "items": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000
+           },
+           "maxItems": 2,
+           "minItems": 2
+          },
+          "maxItems": 500,
+          "minItems": 2
+         },
+         "stroke": {
+          "$ref": "#/$defs/colour"
+         },
+         "fill": {
+          "$ref": "#/$defs/colour"
+         },
+         "strokeWidth": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "shape"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "text"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "y": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "rotation": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "w": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "h": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "text": {
+          "oneOf": [
+           {
+            "$ref": "#/$defs/text"
+           },
+           {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^\\$[A-Za-z][A-Za-z0-9]*$"
+           }
+          ]
+         },
+         "fontSize": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "colour": {
+          "$ref": "#/$defs/colour"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "text"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "icon"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "y": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "rotation": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "w": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "h": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "icon": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+         },
+         "colour": {
+          "$ref": "#/$defs/colour"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "icon"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "device"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "y": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "rotation": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "w": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "h": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "device": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^\\$[A-Za-z][A-Za-z0-9]*$"
+         },
+         "size": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "device"
+        ]
+       },
+       {
+        "type": "object",
+        "properties": {
+         "type": {
+          "const": "value"
+         },
+         "x": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "y": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "rotation": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+         },
+         "w": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "h": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+         },
+         "device": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^\\$[A-Za-z][A-Za-z0-9]*$"
+         },
+         "property": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "device",
+         "property"
+        ]
+       }
+      ]
+     },
+     "maxItems": 200,
+     "minItems": 1
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "name",
+    "parameters",
+    "elements"
+   ]
+  },
+  "element": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/element-device"
+    },
+    {
+     "$ref": "#/$defs/element-zone"
+    },
+    {
+     "$ref": "#/$defs/element-cameraCone"
+    },
+    {
+     "$ref": "#/$defs/element-link"
+    },
+    {
+     "$ref": "#/$defs/element-commandButton"
+    },
+    {
+     "$ref": "#/$defs/element-automationButton"
+    },
+    {
+     "$ref": "#/$defs/element-value"
+    },
+    {
+     "$ref": "#/$defs/element-gauge"
+    },
+    {
+     "$ref": "#/$defs/element-bar"
+    },
+    {
+     "$ref": "#/$defs/element-sparkline"
+    },
+    {
+     "$ref": "#/$defs/element-widget"
+    },
+    {
+     "$ref": "#/$defs/element-shape"
+    },
+    {
+     "$ref": "#/$defs/element-text"
+    },
+    {
+     "$ref": "#/$defs/element-image"
+    },
+    {
+     "$ref": "#/$defs/element-icon"
+    },
+    {
+     "$ref": "#/$defs/element-group"
+    },
+    {
+     "$ref": "#/$defs/element-smartSymbolInstance"
+    }
+   ]
+  },
+  "element-device": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "device"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "symbol": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "maxLength": 100,
+     "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$"
+    },
+    "size": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "showLabel": {
+     "type": "boolean"
+    },
+    "badges": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "alarms",
+       "maintenance",
+       "quality"
+      ]
+     },
+     "maxItems": 3
+    },
+    "appearance": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/rule"
+     },
+     "maxItems": 20
+    },
+    "onClick": {
+     "enum": [
+      "panel",
+      "page",
+      "video"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "device"
+   ]
+  },
+  "element-zone": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "zone"
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number",
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "maxItems": 2,
+      "minItems": 2
+     },
+     "maxItems": 500,
+     "minItems": 3
+    },
+    "location": {
+     "$ref": "#/$defs/id"
+    },
+    "devices": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/id"
+     },
+     "maxItems": 2000,
+     "minItems": 1
+    },
+    "opacity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "appearance": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/rule"
+     },
+     "maxItems": 20
+    },
+    "onClick": {
+     "enum": [
+      "navigate",
+      "panel"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "points"
+   ],
+   "not": {
+    "required": [
+     "location",
+     "devices"
+    ]
+   }
+  },
+  "element-cameraCone": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "cameraCone"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "azimuth": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "fov": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 360
+    },
+    "range": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "device"
+   ]
+  },
+  "element-link": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "link"
+    },
+    "target": {
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "synoptic": {
+         "$ref": "#/$defs/id"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "synoptic"
+       ]
+      },
+      {
+       "type": "object",
+       "properties": {
+        "location": {
+         "$ref": "#/$defs/id"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "location"
+       ]
+      },
+      {
+       "type": "object",
+       "properties": {
+        "workspace": {
+         "$ref": "#/$defs/id"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "workspace"
+       ]
+      },
+      {
+       "type": "object",
+       "properties": {
+        "url": {
+         "type": "string",
+         "maxLength": 2000
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "url"
+       ]
+      }
+     ]
+    },
+    "text": {
+     "$ref": "#/$defs/text"
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 64,
+     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "shape": {
+     "enum": [
+      "rect",
+      "ellipse"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "target"
+   ]
+  },
+  "element-commandButton": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "commandButton"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "group": {
+     "type": "object",
+     "properties": {
+      "location": {
+       "$ref": "#/$defs/id"
+      },
+      "types": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "maxLength": 100
+       },
+       "maxItems": 50,
+       "minItems": 1
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/id"
+       },
+       "maxItems": 50
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "types"
+     ]
+    },
+    "command": {
+     "type": "string",
+     "maxLength": 200,
+     "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+    },
+    "arguments": {
+     "type": "object",
+     "maxProperties": 20
+    },
+    "confirm": {
+     "$ref": "#/$defs/text"
+    },
+    "text": {
+     "$ref": "#/$defs/text"
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 64,
+     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "command"
+   ],
+   "oneOf": [
+    {
+     "required": [
+      "device"
+     ]
+    },
+    {
+     "required": [
+      "group"
+     ]
+    }
+   ]
+  },
+  "element-automationButton": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "automationButton"
+    },
+    "automation": {
+     "$ref": "#/$defs/id"
+    },
+    "parameters": {
+     "type": "object",
+     "maxProperties": 20
+    },
+    "text": {
+     "$ref": "#/$defs/text"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "automation"
+   ]
+  },
+  "element-value": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "value"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "property": {
+     "type": "string",
+     "maxLength": 200,
+     "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+    },
+    "format": {
+     "type": "object",
+     "properties": {
+      "decimals": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 10
+      },
+      "unit": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false
+    },
+    "prefix": {
+     "type": "string",
+     "maxLength": 32
+    },
+    "suffix": {
+     "type": "string",
+     "maxLength": 32
+    },
+    "appearance": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/rule"
+     },
+     "maxItems": 20
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "device",
+    "property"
+   ]
+  },
+  "element-gauge": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "gauge"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "property": {
+     "type": "string",
+     "maxLength": 200,
+     "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+    },
+    "min": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "max": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "thresholds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "number",
+        "minimum": -1000000,
+        "maximum": 1000000
+       },
+       "colour": {
+        "$ref": "#/$defs/colour"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "value",
+       "colour"
+      ]
+     },
+     "maxItems": 10
+    },
+    "appearance": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/rule"
+     },
+     "maxItems": 20
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "device",
+    "property"
+   ]
+  },
+  "element-bar": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "bar"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "property": {
+     "type": "string",
+     "maxLength": 200,
+     "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+    },
+    "min": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "max": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "thresholds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "number",
+        "minimum": -1000000,
+        "maximum": 1000000
+       },
+       "colour": {
+        "$ref": "#/$defs/colour"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "value",
+       "colour"
+      ]
+     },
+     "maxItems": 10
+    },
+    "appearance": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/rule"
+     },
+     "maxItems": 20
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "device",
+    "property"
+   ]
+  },
+  "element-sparkline": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "sparkline"
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "property": {
+     "type": "string",
+     "maxLength": 200,
+     "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+    },
+    "window": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1440
+    },
+    "min": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "max": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "thresholds": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "number",
+        "minimum": -1000000,
+        "maximum": 1000000
+       },
+       "colour": {
+        "$ref": "#/$defs/colour"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "value",
+       "colour"
+      ]
+     },
+     "maxItems": 10
+    },
+    "appearance": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/rule"
+     },
+     "maxItems": 20
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "device",
+    "property"
+   ]
+  },
+  "element-widget": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "widget"
+    },
+    "widget": {
+     "enum": [
+      "alarmList",
+      "eventList",
+      "videoTile",
+      "stateCounters",
+      "chart",
+      "clock",
+      "text",
+      "image",
+      "webPage"
+     ]
+    },
+    "filter": {
+     "type": "object",
+     "properties": {
+      "locations": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/id"
+       },
+       "maxItems": 200
+      },
+      "devices": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/id"
+       },
+       "maxItems": 2000
+      }
+     },
+     "additionalProperties": false
+    },
+    "device": {
+     "$ref": "#/$defs/id"
+    },
+    "location": {
+     "$ref": "#/$defs/id"
+    },
+    "series": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "device": {
+        "$ref": "#/$defs/id"
+       },
+       "property": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[A-Za-z][A-Za-z0-9]*\\.[A-Za-z][A-Za-z0-9]*$"
+       },
+       "label": {
+        "$ref": "#/$defs/text"
+       }
+      },
+      "additionalProperties": false,
+      "required": [
+       "device",
+       "property"
+      ]
+     },
+     "maxItems": 20,
+     "minItems": 1
+    },
+    "text": {
+     "$ref": "#/$defs/text"
+    },
+    "file": {
+     "$ref": "#/$defs/id"
+    },
+    "url": {
+     "type": "string",
+     "maxLength": 2000
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "widget"
+   ],
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "widget": {
+        "const": "videoTile"
+       }
+      },
+      "required": [
+       "widget"
+      ]
+     },
+     "then": {
+      "required": [
+       "device"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "widget": {
+        "const": "stateCounters"
+       }
+      },
+      "required": [
+       "widget"
+      ]
+     },
+     "then": {
+      "required": [
+       "location"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "widget": {
+        "const": "chart"
+       }
+      },
+      "required": [
+       "widget"
+      ]
+     },
+     "then": {
+      "required": [
+       "series"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "widget": {
+        "const": "text"
+       }
+      },
+      "required": [
+       "widget"
+      ]
+     },
+     "then": {
+      "required": [
+       "text"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "widget": {
+        "const": "image"
+       }
+      },
+      "required": [
+       "widget"
+      ]
+     },
+     "then": {
+      "required": [
+       "file"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "widget": {
+        "const": "webPage"
+       }
+      },
+      "required": [
+       "widget"
+      ]
+     },
+     "then": {
+      "required": [
+       "url"
+      ]
+     }
+    }
+   ]
+  },
+  "element-shape": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "shape"
+    },
+    "shape": {
+     "enum": [
+      "line",
+      "polyline",
+      "rect",
+      "ellipse",
+      "polygon",
+      "arrow"
+     ]
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number",
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "maxItems": 2,
+      "minItems": 2
+     },
+     "maxItems": 500,
+     "minItems": 2
+    },
+    "stroke": {
+     "$ref": "#/$defs/colour"
+    },
+    "fill": {
+     "$ref": "#/$defs/colour"
+    },
+    "strokeWidth": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "shape"
+   ]
+  },
+  "element-text": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "text"
+    },
+    "text": {
+     "$ref": "#/$defs/text"
+    },
+    "fontSize": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "weight": {
+     "enum": [
+      "normal",
+      "bold"
+     ]
+    },
+    "align": {
+     "enum": [
+      "start",
+      "center",
+      "end"
+     ]
+    },
+    "colour": {
+     "$ref": "#/$defs/colour"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "text"
+   ]
+  },
+  "element-image": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "image"
+    },
+    "file": {
+     "$ref": "#/$defs/id"
+    },
+    "fit": {
+     "enum": [
+      "contain",
+      "cover",
+      "stretch"
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "file"
+   ]
+  },
+  "element-icon": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "icon"
+    },
+    "icon": {
+     "type": "string",
+     "maxLength": 64,
+     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "colour": {
+     "$ref": "#/$defs/colour"
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "icon"
+   ]
+  },
+  "element-group": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "group"
+    },
+    "children": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/id"
+     },
+     "maxItems": 5000,
+     "minItems": 1
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "children"
+   ]
+  },
+  "element-smartSymbolInstance": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "layer": {
+     "$ref": "#/$defs/id"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "lon": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180
+    },
+    "lat": {
+     "type": "number",
+     "minimum": -90,
+     "maximum": 90
+    },
+    "rotation": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "w": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "h": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 100000
+    },
+    "visibleWhen": {
+     "$ref": "#/$defs/when"
+    },
+    "label": {
+     "$ref": "#/$defs/text"
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "minZoom": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "maxZoom": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "type": {
+     "const": "smartSymbolInstance"
+    },
+    "definition": {
+     "$ref": "#/$defs/id"
+    },
+    "parameters": {
+     "type": "object",
+     "maxProperties": 20,
+     "additionalProperties": {
+      "oneOf": [
+       {
+        "$ref": "#/$defs/id"
+       },
+       {
+        "$ref": "#/$defs/text"
+       }
+      ]
+     }
+    }
+   },
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "type",
+    "layer",
+    "definition"
+   ]
+  }
+ }
+}

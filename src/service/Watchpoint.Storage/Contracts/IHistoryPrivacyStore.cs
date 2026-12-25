@@ -115,9 +115,10 @@ public interface IHistoryPurgeSession : IAsyncDisposable
 
     /// <summary>The days before <paramref name="before"/> that are not purged, or that got rows since.</summary>
     /// <param name="before">The first day that keeps its personal data.</param>
+    /// <param name="sooner">Tables whose rows leave for the archive before that: the first day of each that stays.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The plan.</returns>
-    Task<HistoryPurgePlan> PlanAsync(DateOnly before, CancellationToken ct);
+    Task<HistoryPurgePlan> PlanAsync(DateOnly before, IReadOnlyDictionary<string, DateOnly> sooner, CancellationToken ct);
 
     /// <summary>Purges one day in one transaction: all of its rows, or none.</summary>
     /// <param name="day">The day.</param>

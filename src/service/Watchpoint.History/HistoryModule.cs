@@ -27,13 +27,14 @@ public static class HistoryModule
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration root.</param>
+    /// <param name="nodeId">The id of this node.</param>
     /// <returns><paramref name="services"/>.</returns>
     /// <exception cref="InvalidOperationException">A setting is out of range.</exception>
-    public static IServiceCollection AddWatchpointHistory(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddWatchpointHistory(this IServiceCollection services, IConfiguration configuration, Guid nodeId)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
-        return services.AddHistory(ReadSettings(configuration));
+        return services.AddHistory(ReadSettings(configuration) with { NodeId = nodeId });
     }
 
     internal static IServiceCollection AddHistory(this IServiceCollection services, HistorySettings settings)
@@ -61,6 +62,7 @@ public static class HistoryModule
         services.AddSingleton<Internal.Privacy.PersonalFields>();
         services.AddSingleton<Internal.Privacy.PseudonymKeys>();
         services.AddSingleton<Internal.Privacy.PrivacyPurger>();
+        services.AddSingleton<Internal.Archive.HistoryArchiver>();
         services.AddSingleton<IHistoryPrivacy, Internal.Privacy.HistoryPrivacy>();
         services.AddHostedService<HistoryService>();
 
@@ -107,12 +109,36 @@ public static class HistoryModule
             LagWarning = Duration(section, "LagWarning", settings.LagWarning, TimeSpan.FromSeconds(1), TimeSpan.FromDays(1), problems),
             QueryTimeout = Duration(section, "QueryTimeout", settings.QueryTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(10), problems),
         };
+        settings = settings with { ArchivePath = ArchivePath(section.GetSection("Archive"), problems) };
         if (problems.Count > 0)
         {
             throw new InvalidOperationException(string.Join(' ', problems));
         }
 
         return settings;
+    }
+
+    private static string? ArchivePath(IConfigurationSection section, List<string> problems)
+    {
+        var enabled = false;
+        if (section["Enabled"] is { Length: > 0 } text && !bool.TryParse(text, out enabled))
+        {
+            problems.Add($"History:Archive:Enabled '{text}' must be true or false.");
+        }
+
+        if (!enabled)
+        {
+            return null;
+        }
+
+        var path = section["Path"];
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+        {
+            problems.Add($"History:Archive:Path '{path}' must be the full path of a folder.");
+            return null;
+        }
+
+        return path;
     }
 
     private static TimeSpan Duration(IConfigurationSection section, string name, TimeSpan fallback, TimeSpan min, TimeSpan max, List<string> problems)

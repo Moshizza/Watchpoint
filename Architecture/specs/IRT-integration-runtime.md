@@ -342,8 +342,21 @@ Implementation rules (T1.16):
   the mailbox never awaits connector code. Connector calls run on their own tasks (`Task.Run`, so a connector blocking
   before its first `await` is bounded too), each bounded with the node's `TimeProvider`: `InitializeAsync` 30 s,
   `StartAsync` 5 s (the "hung start" of §7.3: log 1861, `Faulted`, restart with back-off), `StopAsync` 15 s then
-  `DisposeAsync` 15 s. A connection never has two live instances: a new instance starts once the previous one is
-  stopped or abandoned.
+  `DisposeAsync` 15 s. A new instance starts once the previous one is stopped or abandoned;
+  whether an abandoned one can still be running by then depends on where it runs (below).
+- **Once torn down, an instance records nothing.** Whatever it still reports or writes after its `DisposeAsync`
+  returned or was given up (observations, events, health, inventory, a late description, store writes) is refused,
+  counted as a rejected observation and logged once per instance (1817); a store write throws. A command result that
+  arrives after the teardown began is discarded. In process an abandoned instance goes on running beside its
+  successor (ADR-003): this is what keeps it mute, not its device connection closed.
+- **An instance that does not end by itself** (its `StopAsync` or `DisposeAsync` is abandoned, or its `InitializeAsync`
+  or `StartAsync` has still not returned `StopTimeout` after the teardown began), by where it runs:
+  - *In process*: it cannot be ended. A new instance starts beside it, and it records nothing (above).
+  - *Isolated host*: its process is killed, and the successor starts only once that process has ended (IHO §6.2). The wait
+    has no limit; after 30 s it is logged (1818) and the connection's reason says so (`irt.connection.oldInstanceStillEnding`).
+  - *Remote host*: the host is asked to dispose it, which the node cannot verify: the old instance may still run beside
+    the new one, and the connection's reason says so (`irt.connection.oldInstanceMayRun`, log 1974) until its settings
+    change or the node restarts (issue #558).
 - The instance accepts calls (commands, reconciliation) before `Connected` or `Degraded` is visible, and stops
   accepting them before another state is: whoever reads the status can act on it (T4.05k).
 - `Starting` + connector reports `Connecting` stays `Starting`; `Starting` + `Disconnected` → `Reconnecting` (the
@@ -379,6 +392,7 @@ connector never delays the others:
 |---|---|---|
 | Hung command | A command call exceeded its deadline + 30 s (the caller already got `Timeout` at the deadline; the call stays tracked until it really ends) | Log 1860; restart connection |
 | Hung start | `StartAsync` not returned after 5 s (detected by the start's own timer, §7.2) | Log 1861; Faulted, restart with back-off |
+| Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: may still run, and says so |
 | Silent connector | Connected, no health report and no observation for `Connections:SilenceTimeout` (default 30 min; the per connector type override is the manifest's `connectors[].limits.silenceTimeout`, an ISO 8601 duration > 0, which replaces the node setting for connections of that type) | Log 1862 (warning) once per silence |
 | Describe interval | Connected or Degraded and `DescribeInterval` elapsed since the last describe | Describe and reconcile |
 | Timeline retention | Once a day | `connection_events` older than 30 days deleted |
@@ -690,6 +704,8 @@ Live stream topic `connections` (API §8): status changes.
 | 1814 | Warning | Package {Package}@{Version} ships its own copy of shared assembly {Assembly}; the host's copy is used |
 | 1815 | Information | Package {FileName} installed by {Actor} |
 | 1816 | Debug | Load context {Context} unloaded |
+| 1817 | Warning | Connector {ConnectionId} still reports after its instance ended; refused and counted |
+| 1818 | Warning | Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has |
 | 1820 (T1.16) | Information | Connection {ConnectionId} ({Name}) state {From} → {To}: {Reason} |
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
