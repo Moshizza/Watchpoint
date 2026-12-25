@@ -8,6 +8,7 @@ import { TabLink } from '../shell/TabLink.tsx';
 import { useTabs } from '../shell/tabs.tsx';
 import { FormatChoice } from './FormatChoice.tsx';
 import {
+  useCalendarNames,
   useDeleteSchedule,
   useRecipientNames,
   useRecipientSearch,
@@ -44,7 +45,12 @@ const maxRecipients = 20;
 
 /** Says when a schedule makes its report. */
 function useWhen(): (trigger: ScheduleTrigger) => string {
-  const { t, culture } = useReportText();
+  const { t, culture, name } = useReportText();
+  const calendars = useCalendarNames().data?.items ?? [];
+  const calendarName = (key: string) => {
+    const calendar = calendars.find((c) => c.key === key);
+    return calendar === undefined ? key : name(calendar.name);
+  };
   return (trigger) => {
     const form = readTrigger(trigger);
     switch (form.kind) {
@@ -58,7 +64,7 @@ function useWhen(): (trigger: ScheduleTrigger) => string {
       case 'monthly':
         return t('reportPages.when.monthly', { time: form.time, day: String(form.day) });
       case 'calendar':
-        return t(`reportPages.when.${form.edge}`, { calendar: form.calendar });
+        return t(`reportPages.when.${form.edge}`, { calendar: calendarName(form.calendar) });
       default:
         return form.expression;
     }

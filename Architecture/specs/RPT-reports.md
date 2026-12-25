@@ -269,9 +269,20 @@ An export folder is a task of its own.
 
 ### 8.4 UI (T5.07)
 
-- Operation side: **Reports** page — template list (by permission), run dialog (parameters
-  form generated from parameter kinds), HTML preview (sandboxed iframe, `srcdoc`, CSP no
-  scripts), downloads, my runs history, schedules list (own; all with `reports.schedule.manage`).
+Operation side (`operation/src/reports`): the entry **Reports** of the navigator (`reports.run`) opens three lists.
+
+- **Make a report** (`/reports`, `/reports/templates/{key}`): the reports whose data the person may see; a field for each parameter, the
+  formats of this node (one that is missing says why), a preview and the files. A needed value that is missing is named, and nothing can be started.
+- **The preview is shown in a frame with an empty `sandbox`**: no script, no form, no window, an origin of its own; the content policy of the application and
+  that of the document (§6.2) both hold in it.
+- **My reports** (`/reports/runs`, `/reports/runs/{id}`): what was asked for or came from a schedule, with its files or why there are none. The links of the messages (§8.3) lead here.
+- **Schedules** (`/reports/schedules`, `…/{id}`, `…/new/{template}`; `reports.schedule`): when (a day of the week or month, a period of a calendar, or an
+  expression), the parameters, the formats, and what it made. Fixed dates are not offered, because every report would be the same. Only with
+  `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts. A contact without an e-mail address cannot be chosen.
+- The choice to attach the files says that they stay in the mailbox. A schedule of somebody else says that who changes it becomes its owner. What
+  somebody else saved meanwhile is not overwritten.
+- Parameters of the kinds `users` and `userGroups` cannot be chosen here yet; no standard report has one.
+
 - Configuration side: template editor — block list with drag-and-drop, block property forms,
   data source picker with argument forms (schemas) and column pickers, live preview with sample
   parameters, duplicate standard template.
@@ -296,6 +307,8 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
 | `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
 | `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
+| `GET /api/v1/report-schedules/recipients` | `reports.schedule.manage` | Enabled persons and contacts to choose: `{ kind, id, name, hasEmail? }`, by a part of the name (`text`) or by `id` (≤ 100), in pages. Addresses are neither shown nor searched |
+| `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |

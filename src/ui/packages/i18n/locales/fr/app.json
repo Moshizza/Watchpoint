@@ -3474,7 +3474,7 @@
       "contactNote": "Les contacts externes reçoivent par e-mail les fichiers de votre rapport, créé avec vos droits. Chaque envoi est inscrit au journal d’audit.",
       "attach": "Envoyer aussi les fichiers par e-mail",
       "attachNote": "Chacun reçoit un message avec un lien. Les fichiers joints à un e-mail restent dans la boîte de réception, même si la personne perd le droit de les voir.",
-      "takeOver": "Si vous la modifiez, vous en devenez propriétaire et répondez de ses rapports. L’activer ou la désactiver ne change rien d’autre.",
+      "takeOver": "Si vous la modifiez, vous en devenez propriétaire et répondez de ses rapports. L’activer ou la désactiver ne change pas le propriétaire.",
       "readAgain": "Afficher la version enregistrée"
     },
     "when": {

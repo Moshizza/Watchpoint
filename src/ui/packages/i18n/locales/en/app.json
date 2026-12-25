@@ -3474,7 +3474,7 @@
       "contactNote": "External contacts get the files of your report by e-mail, made with your rights. Each one is written to the audit trail.",
       "attach": "Send the files by e-mail as well",
       "attachNote": "Everybody gets a message with a link. Files in an e-mail stay in the mailbox, also when somebody loses the right to see them.",
-      "takeOver": "If you change it, you become the owner and its reports are made for you to answer for. Switching it on or off changes nothing else.",
+      "takeOver": "If you change it, you become its owner and answer for its reports. Switching it on or off leaves the owner.",
       "readAgain": "Show the saved version"
     },
     "when": {

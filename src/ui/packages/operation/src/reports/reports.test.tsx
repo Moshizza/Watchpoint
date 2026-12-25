@@ -113,7 +113,7 @@ describe('reports', () => {
     await user.click(await screen.findByRole('link', { name: 'Alarm statistics' }));
 
     await user.selectOptions(await screen.findByLabelText('Period *'), 'previousWeek');
-    await user.click(screen.getByLabelText('Locations'));
+    await user.click(within(screen.getByTestId('report-locations')).getByRole('searchbox'));
     await user.click(await screen.findByRole('button', { name: 'Campus / Building B' }));
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     const frame = await screen.findByTitle('Preview of the report');
@@ -123,7 +123,7 @@ describe('reports', () => {
     const request = { template: template.key, parameters: { range: { relative: 'previousWeek' }, locations: ['b'] } };
     expect(h.server.requests.find((r) => r.url.pathname.endsWith('/preview'))?.body).toEqual(request);
 
-    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^PDF/ }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^PDF.*is not installed/ }).disabled).toBe(true);
     await user.click(screen.getByRole('checkbox', { name: 'Excel (XLSX)' }));
     await user.click(screen.getByRole('button', { name: 'Make the report' }));
     expect(await screen.findByTestId('report-file-html')).toBeTruthy();
@@ -137,10 +137,10 @@ describe('reports', () => {
     const user = userEvent.setup();
     await open('/reports/templates/std.alarmStatistics');
     await user.selectOptions(await screen.findByLabelText('Period *'), 'calendar');
-    expect(await screen.findByText('Still needed: Period.')).toBeTruthy();
+    expect(await screen.findByText(/Still needed: .*Period/)).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Make the report' }).disabled).toBe(true);
     await user.selectOptions(screen.getByLabelText('Calendar'), 'night');
-    expect(screen.queryByText('Still needed: Period.')).toBeNull();
+    expect(screen.queryByText(/Still needed: .*Period/)).toBeNull();
   });
 
   it('RPT-U-057 the link of a message opens the report with its files, or says why there are none', async () => {
@@ -148,7 +148,7 @@ describe('reports', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     URL.createObjectURL = vi.fn(() => 'blob:x');
     const h = await open('/reports/runs/r1', { 'GET /api/v1/files/{id}/content': () => new Response('<p>x</p>') });
-    await user.click(await screen.findByRole('button', { name: 'Download Alarm statistics.html' }));
+    await user.click(await screen.findByRole('button', { name: /Download .*Alarm statistics\.html/ }));
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/files/f1/content')).toBe(true);
     click.mockRestore();
@@ -179,7 +179,9 @@ describe('reports', () => {
     expect(screen.queryByTestId('report-recipients')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(h.server.requests.find((r) => r.method === 'POST')?.body).toEqual({
+      expect(
+        h.server.requests.find((r) => r.method === 'POST' && r.url.pathname.endsWith('/report-schedules'))?.body,
+      ).toEqual({
         name: 'Mondays',
         template: template.key,
         parameters: { range: { relative: 'previousDays:30' } },
@@ -202,7 +204,7 @@ describe('reports', () => {
     });
     const people = await screen.findByTestId('report-recipients');
     expect(await within(people).findByText('Administrator')).toBeTruthy();
-    expect(screen.getByText(/you become the owner/)).toBeTruthy();
+    expect(screen.getByText(/you become its owner/)).toBeTruthy();
     await user.type(within(people).getByRole('searchbox'), 'l');
     // Without an address there is nothing to send to.
     const landlord = await within(people).findByRole<HTMLButtonElement>('button', { name: /Landlord/ });
@@ -242,15 +244,21 @@ describe('reports', () => {
     const user = userEvent.setup();
     const h = await open('/reports/schedules', {
       'GET /api/v1/report-schedules': () => ({
-        items: [{ ...schedule, enabled: false, problemCode: 'reports.schedule.owner_rights' }],
+        items: [
+          { ...schedule, enabled: false, problemCode: 'reports.schedule.owner_rights' },
+          { ...schedule, id: 's2', trigger: { type: 'calendar', calendar: 'night', edge: 'end' } },
+        ],
       }),
       'POST /api/v1/report-schedules/{id}/run-now': () => json({ runs: ['r1'] }, 202),
       'DELETE /api/v1/report-schedules/{id}': () => new Response(null, { status: 204 }),
     });
-    const row = await screen.findByTestId('report-schedule');
+    const row = (await screen.findAllByTestId('report-schedule'))[0] as HTMLElement;
     expect(within(row).getByRole('alert').textContent).toContain('does not have the rights');
-    expect(within(row).getByText('Every day at 06:00')).toBeTruthy();
+    expect(within(row).getByText(/Every day at .*06:00/)).toBeTruthy();
     expect(within(row).getByText('Switched off')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('report-schedules')).getByText(/At the end of a period of .*Night shift/),
+    ).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: 'Schedules of everybody' })).toBeNull();
     await user.click(within(row).getByRole('link', { name: 'Every morning' }));
     await user.click(await screen.findByRole('button', { name: 'Make it now' }));
@@ -258,7 +266,9 @@ describe('reports', () => {
     expect(h.server.requests.some((r) => r.method === 'DELETE')).toBe(false);
     await user.click(screen.getByTestId('dialog-confirm'));
     expect(await screen.findByTestId('report-schedules')).toBeTruthy();
-    expect(h.server.requests.filter((r) => r.method !== 'GET').map((r) => r.method)).toEqual(['POST', 'DELETE']);
+    expect(
+      h.server.requests.filter((r) => r.method !== 'GET' && !r.url.pathname.includes('/auth/')).map((r) => r.method),
+    ).toEqual(['POST', 'DELETE']);
   });
 
   it('RPT-U-059 a trigger and a range are read and written without loss', () => {
