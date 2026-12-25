@@ -33,25 +33,49 @@ internal static class Findings
     /// Opens what is raised for the first time and closes what is no longer raised. Tampering stays open until a valid
     /// import (<see cref="ClearTamperedAsync"/>): the next evaluation no longer sees the edit, which was written over.
     /// </summary>
-    public static void Reconcile(LicensingDbContext db, Dictionary<LicenceIssueKind, LicenceFindingRecord> open, IReadOnlyList<LicenceIssue> raised,
-        string node, DateTimeOffset now)
+    /// <returns>Since when each open finding is open, as stored.</returns>
+    public static async Task<Dictionary<LicenceIssueKind, DateTimeOffset>> ReconcileAsync(IDbContextFactory<LicensingDbContext> dbFactory, string node,
+        IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, CancellationToken ct, Func<Task>? beforeStore = null)
     {
-        foreach (var issue in raised.Where(i => !open.ContainsKey(i.Kind)).DistinctBy(i => i.Kind))
+        for (var attempt = 1; ; attempt++)
         {
-            db.Findings.Add(new LicenceFindingRecord
+            await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var open = await OpenAsync(db, node, ct).ConfigureAwait(false);
+            var since = open.ToDictionary(f => f.Key, f => f.Value.Since);
+            foreach (var issue in raised.Where(i => !open.ContainsKey(i.Kind)).DistinctBy(i => i.Kind))
             {
-                Id = Guid.CreateVersion7(),
-                Kind = issue.Kind.ToString(),
-                Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback ? node : Site,
-                Since = issue.Since,
-            });
-        }
+                since[issue.Kind] = issue.Since;
+                db.Findings.Add(new LicenceFindingRecord
+                {
+                    Id = Guid.CreateVersion7(),
+                    Kind = issue.Kind.ToString(),
+                    Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback ? node : Site,
+                    Since = issue.Since,
+                });
+            }
 
-        foreach (var (kind, finding) in open)
-        {
-            if (kind != LicenceIssueKind.Tampered && raised.All(i => i.Kind != kind))
+            foreach (var (kind, finding) in open)
             {
-                finding.ClearedAt = now;
+                if (kind != LicenceIssueKind.Tampered && raised.All(i => i.Kind != kind))
+                {
+                    finding.ClearedAt = now;
+                    since.Remove(kind);
+                }
+            }
+
+            if (beforeStore is not null)
+            {
+                await beforeStore().ConfigureAwait(false);
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                return since;
+            }
+            catch (DbUpdateException ex) when (attempt == 1 && UniqueViolation.Is(ex))
+            {
+                // Another node opened the same finding at this moment: read it and go on with its start.
             }
         }
     }

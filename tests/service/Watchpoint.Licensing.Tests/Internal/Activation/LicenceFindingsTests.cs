@@ -142,6 +142,35 @@ public sealed class LicenceFindingsTests : IDisposable
         (await EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
     }
 
+    [Theory]
+    [InlineData("\"keyId\": \"lic-test-1\"", "\"keyId\": \"lic-retired-or-newer\"")]
+    [InlineData("watchpoint-licence/1", "watchpoint-licence/2")]
+    public async Task LIC_U_118_A_key_or_format_this_build_does_not_know_is_not_tampering_and_closes_by_itself(string from, string to)
+    {
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        var document = await ReplaceInCurrentAsync(from, to);
+
+        var status = await EvaluateAsync();
+
+        status.State.ShouldBe(LicenceState.Grace);
+        status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(LicenceIssueKind.Unverifiable);
+
+        await ReplaceInCurrentAsync(document, null);
+        (await EvaluateAsync()).Issues.ShouldBeEmpty();
+    }
+
+    // Replaces text in the stored document and returns the old one; with no text, puts a whole document back.
+    private async Task<string> ReplaceInCurrentAsync(string from, string? to)
+    {
+        await using var db = _node.Database.CreateDbContext();
+        var row = await db.Licences.AsTracking().SingleAsync(l => l.Current, Ct);
+        var before = row.Document;
+        row.Document = to is null ? from : before.Replace(from, to, StringComparison.Ordinal);
+        row.Document.ShouldNotBe(before);
+        await db.SaveChangesAsync(Ct);
+        return before;
+    }
+
     [Fact]
     public async Task LIC_U_110_Tampering_that_was_written_over_stays_until_a_valid_import()
     {

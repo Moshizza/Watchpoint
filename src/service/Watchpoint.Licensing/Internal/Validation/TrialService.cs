@@ -27,7 +27,23 @@ internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFacto
     /// <summary>How long before its end the trial's end is announced.</summary>
     public static readonly TimeSpan EndingNotice = TimeSpan.FromDays(7);
 
+    /// <summary>Called right before the row is inserted, for tests of what another node does meanwhile.</summary>
+    public Func<Task>? BeforeStore { get; set; }
+
     public async Task<TrialState> EnsureAsync(string installationId, bool everLicensed, CancellationToken ct)
+    {
+        try
+        {
+            return await EnsureOnceAsync(installationId, everLicensed, ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (UniqueViolation.Is(ex))
+        {
+            // Another node started the trial at this moment: read its row.
+            return await EnsureOnceAsync(installationId, everLicensed, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<TrialState> EnsureOnceAsync(string installationId, bool everLicensed, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var row = await db.Trial.AsTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -63,6 +79,11 @@ internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFacto
                 Signature = earliest.Signature,
                 SigningKey = earliest.SigningKey,
             });
+            if (BeforeStore is { } pause)
+            {
+                await pause().ConfigureAwait(false);
+            }
+
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 

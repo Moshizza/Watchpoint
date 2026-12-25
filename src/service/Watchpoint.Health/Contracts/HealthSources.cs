@@ -270,6 +270,9 @@ public enum LicenceHealthState
 
     /// <summary>The automatic trial ends within seven days.</summary>
     TrialEnding,
+
+    /// <summary>This version cannot verify the stored licence and the grace period runs.</summary>
+    Unverifiable,
 }
 
 /// <summary>Usage of one licensed quota.</summary>

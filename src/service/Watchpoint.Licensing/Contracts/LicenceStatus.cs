@@ -62,6 +62,12 @@ public enum LicenceIssueKind
 
     /// <summary>The automatic trial ends within seven days.</summary>
     TrialEnding,
+
+    /// <summary>
+    /// The stored licence was signed with a key, or written in a format, that this build does not know: update the
+    /// product or import a current licence.
+    /// </summary>
+    Unverifiable,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>

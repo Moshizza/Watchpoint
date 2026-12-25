@@ -234,7 +234,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed | Unknown */,
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
-    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding }
+    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -256,8 +256,11 @@ whichever node evaluates and however often it restarts. `FootprintMismatch` and 
 are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
 closes (the edit that was found has been written over by then).
 
-`Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, does not verify;
-a clock guard record (row or file) or a trial record does not verify its signature. A database that does not answer, a
+`Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
+signature under a known key or cannot be read as a licence at all;
+a clock guard record (row or file) or a trial record does not verify its signature. A key this build does not know or
+has retired, and a newer format, are `Unverifiable` instead (14 days with the limits last known, then restricted;
+closed by itself): update the product or import a current licence. A database that does not answer, a
 row or file that cannot be read for a moment, two records that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
 

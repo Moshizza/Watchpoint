@@ -13,7 +13,11 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <summary>A persisted issue (<see cref="LicenceStatus.Issues"/>), kept only to recover <see cref="LicenceIssue.Since"/> across runs.</summary>
 /// <param name="Kind">The issue kind.</param>
 /// <param name="Since">When it first appeared.</param>
-internal sealed record PersistedIssue(LicenceIssueKind Kind, DateTimeOffset Since);
+internal sealed record PersistedIssue(LicenceIssueKind Kind, DateTimeOffset Since) : IComparable<PersistedIssue>
+{
+    public int CompareTo(PersistedIssue? other) =>
+        other is null ? 1 : (Kind, Since).CompareTo((other.Kind, other.Since));
+}
 
 /// <summary>
 /// Runs the validation steps of spec LIC §7: loads the current licence, checks its signature (already verified by
@@ -33,6 +37,7 @@ internal sealed class LicenceValidator : IDisposable
         [LicenceIssueKind.NodeNotLicensed] = TimeSpan.FromDays(14),
         [LicenceIssueKind.ClockRollback] = TimeSpan.FromDays(3),
         [LicenceIssueKind.Tampered] = TimeSpan.FromDays(3),
+        [LicenceIssueKind.Unverifiable] = TimeSpan.FromDays(14),
     };
 
     private readonly IDbContextFactory<LicensingDbContext> _dbFactory;
@@ -199,7 +204,10 @@ internal sealed class LicenceValidator : IDisposable
             }
             else
             {
-                Add(issues, previous, now, LicenceIssueKind.Tampered, ("reason", parsed.Error.Code.Value));
+                // A key or a format this build does not know (after a downgrade, a retired key) is no proof of an edit.
+                var harmless = parsed.Error.Code.Value is LicenceFormatErrors.UnknownKey or LicenceFormatErrors.NoReleaseKey
+                    || parsed.Error.Args.GetValueOrDefault("reason") is "newer_format";
+                Add(issues, previous, now, harmless ? LicenceIssueKind.Unverifiable : LicenceIssueKind.Tampered, ("reason", parsed.Error.Code.Value));
             }
         }
 
@@ -277,7 +285,15 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, LicenceIssueKind.Tampered, ("since", tampering.Since));
         }
 
-        Findings.Reconcile(db, open, issues, _node, now);
+        var since = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, ct).ConfigureAwait(false);
+        for (var i = 0; i < issues.Count; i++)
+        {
+            if (since.TryGetValue(issues[i].Kind, out var stored) && stored != issues[i].Since)
+            {
+                issues[i] = issues[i] with { Since = stored, GraceUntil = issues[i].GraceUntil is { } until ? stored + (until - issues[i].Since) : null };
+            }
+        }
+
         var state = ComputeState(licenceRow, inTrial, issues, now);
         var status = new LicenceStatus(state, issues, summary, usage, now);
         await PersistAsync(db, status, ct).ConfigureAwait(false);
@@ -436,12 +452,26 @@ internal sealed class LicenceValidator : IDisposable
 
         // Ordered by id (UUID v7, time-ordered), not At: SQLite cannot translate ORDER BY on DateTimeOffset.
         var last = await db.StatusHistory.OrderByDescending(h => h.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        if (last is null || last.State != state || last.Issues.Replace(" ", string.Empty, StringComparison.Ordinal) != issues)
+        if (last is null || last.State != state || !SameAs(last.Issues, persisted))
         {
             db.StatusHistory.Add(new StatusHistoryRecord { Id = Guid.CreateVersion7(), At = status.EvaluatedAt, State = state, Issues = issues });
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    // By value: the database may give the JSON back written differently.
+    private static bool SameAs(string stored, List<PersistedIssue> issues)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(stored, LicensingJsonContext.Default.ListPersistedIssue) is { } last
+                && last.Order().SequenceEqual(issues.Order());
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static bool SameIssueKinds(IReadOnlyList<LicenceIssue> a, IReadOnlyList<LicenceIssue> b) =>

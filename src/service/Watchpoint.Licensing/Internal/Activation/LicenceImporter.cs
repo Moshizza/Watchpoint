@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -32,8 +31,6 @@ internal sealed class LicenceImporter(
     TimeProvider time,
     ILogger<LicenceImporter> logger) : IDisposable
 {
-    private const string UniqueViolation = "23505";
-
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Called right before and right after the licence row is stored, for tests.</summary>
@@ -122,7 +119,7 @@ internal sealed class LicenceImporter(
                 // Once the write is on its way the caller can no longer stop it, nor what has to follow it.
                 await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            catch (DbUpdateException ex) when (ex.InnerException is DbException { SqlState: UniqueViolation })
+            catch (DbUpdateException ex) when (UniqueViolation.Is(ex))
             {
                 return Error.Create(ErrorKind.Conflict, LicensingErrors.ImportConflict);
             }

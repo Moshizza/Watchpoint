@@ -68,11 +68,44 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
 
         await using var db = await factory.CreateDbContextAsync(Ct);
         var raised = new LicenceIssue(LicenceIssueKind.Tampered, first.StartedAt!.Value, null, new Dictionary<string, object?>());
-        Findings.Reconcile(db, await Findings.OpenAsync(db, "node-a", Ct), [raised], "node-a", raised.Since);
-        await db.SaveChangesAsync(Ct);
+        await Findings.ReconcileAsync(factory, "node-a", [raised], raised.Since, Ct);
         (await Findings.OpenAsync(db, "node-b", Ct))[LicenceIssueKind.Tampered].Since.ShouldBe(raised.Since);
         await Findings.ClearTamperedAsync(db, raised.Since, Ct);
         (await Findings.OpenAsync(db, "node-a", Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_I_009_Two_nodes_that_find_or_start_the_same_thing_at_once_both_go_on()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var now = TimeProvider.System.GetUtcNow();
+        var first = new TrialService(factory, Path.Combine(folder, "a.json"), new FixedTime(now));
+        var second = new TrialService(factory, Path.Combine(folder, "b.json"), new FixedTime(now.AddSeconds(1)));
+        TrialState? won = null;
+        first.BeforeStore = async () =>
+        {
+            first.BeforeStore = null;
+            won = await second.EnsureAsync("site", everLicensed: false, Ct);
+        };
+
+        (await first.EnsureAsync("site", everLicensed: false, Ct)).ShouldBe(won);
+
+        var raised = new LicenceIssue(LicenceIssueKind.Missing, won!.StartedAt!.Value, null, new Dictionary<string, object?>());
+        var later = raised with { Since = raised.Since.AddMinutes(1) };
+        var interfered = false;
+        var since = await Findings.ReconcileAsync(factory, "node-a", [later], later.Since, Ct, async () =>
+        {
+            if (!interfered)
+            {
+                interfered = true;
+                await Findings.ReconcileAsync(factory, "node-b", [raised], raised.Since, Ct);
+            }
+        });
+
+        since[LicenceIssueKind.Missing].ShouldBe(raised.Since);
     }
 
     private static LicenceRecord Row(DateTimeOffset at) =>
