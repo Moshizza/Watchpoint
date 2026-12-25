@@ -528,9 +528,8 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     /// </summary>
     /// <param name="now">The time.</param>
     /// <param name="rules">The current rules.</param>
-    /// <param name="fired">Receives each fired step (alarm after the step, step), for the notification hook.</param>
     /// <returns>The transitions.</returns>
-    public IReadOnlyList<AlarmTransition> Escalate(DateTimeOffset now, Func<AlarmRuleId, AlarmRule?> rules, List<(Alarm Alarm, EscalationStep Step)>? fired = null)
+    public IReadOnlyList<AlarmTransition> Escalate(DateTimeOffset now, Func<AlarmRuleId, AlarmRule?> rules)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var result = new List<AlarmTransition>();
@@ -571,7 +570,6 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
                     ["groups"] = step.NotifyGroups.Select(g => g.Value.ToString()).ToList(),
                     ["louderSound"] = step.LouderSound,
                 }));
-                fired?.Add((current, step));
             }
 
             if (!ReferenceEquals(current, alarm))

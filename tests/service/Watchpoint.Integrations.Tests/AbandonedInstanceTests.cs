@@ -99,7 +99,7 @@ public sealed class AbandonedInstanceTests
         var restart = h.Manager.RestartAsync(id, Ct);
         await h.WaitForAsync(id, ConnectionState.Stopping);
         await h.AdvanceUntilAsync(() => old.AbandonCalls == 1, TimeSpan.FromSeconds(1), "the stop is abandoned");
-        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await h.AdvanceAsync(TimeSpan.FromMinutes(1));
         await h.Manager.Runtime(id)!.RecordedAsync();
         h.Host.Created.Count.ShouldBe(1, "no successor while the old process has not ended");
         old.Disposed.ShouldBeFalse("nothing more is asked of an abandoned instance");

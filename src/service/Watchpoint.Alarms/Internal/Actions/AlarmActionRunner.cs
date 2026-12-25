@@ -160,7 +160,8 @@ internal sealed class AlarmActionRunner
         for (var i = 0; i < rule.Actions.Count; i++)
         {
             var action = rule.Actions[i];
-            if (action.On != on)
+            // Notifications are read from the log (ALM §14.1).
+            if (action.On != on || action.Kind == AlarmActionKind.Notify)
             {
                 continue;
             }
