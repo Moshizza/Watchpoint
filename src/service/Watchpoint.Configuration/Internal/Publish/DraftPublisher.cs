@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
@@ -24,7 +25,8 @@ internal sealed class DraftPublisher(
     TimeProvider time,
     ILogger<DraftPublisher> logger,
     IConfigScheduler? scheduler = null,
-    IConfigAudit? audit = null) : IDraftPublisher, IDisposable
+    IConfigAudit? audit = null,
+    IPublishStepUp? stepUp = null) : IDraftPublisher, IDisposable
 {
     /// <summary>The permission to approve or reject a draft (spec RGT §4.1); <c>config.publish</c> does not include it.</summary>
     public static readonly PermissionCode ApprovePermission = PermissionCode.FromTrusted("config.approve");
@@ -36,8 +38,11 @@ internal sealed class DraftPublisher(
     /// <summary>The drafts whose time has come and that are being published now.</summary>
     private readonly ConcurrentDictionary<DraftId, bool> _firing = new();
 
+    public Task<Result<PublishOutcome>> PublishDraftAsync(DraftId id, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct) =>
+        PublishDraftAsync(id, actor, expectedVersion, comment, publishAt, null, ct);
+
     public async Task<Result<PublishOutcome>> PublishDraftAsync(DraftId id, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt,
-        CancellationToken ct)
+        PublishProof? proof, CancellationToken ct)
     {
         if (!(await OpenAsync(id, actor, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
@@ -47,6 +52,11 @@ internal sealed class DraftPublisher(
         if (await MayPublishAsync(draft, actor, ct).ConfigureAwait(false) is { } forbidden)
         {
             return forbidden;
+        }
+
+        if (await drafts.RequiresStepUpAsync(draft.Entries, actor, ct).ConfigureAwait(false) && ConfirmStepUp(proof) is { } unconfirmed)
+        {
+            return unconfirmed;
         }
 
         if (approval.RequiresApproval([.. draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
@@ -305,6 +315,17 @@ internal sealed class DraftPublisher(
         }
 
         return draft.Version == expectedVersion ? draft : ConfigurationErrors.VersionConflict(expectedVersion, draft.Version);
+    }
+
+    private Error? ConfirmStepUp(PublishProof? proof)
+    {
+        if (proof is null || stepUp is null)
+        {
+            return IdentityErrors.StepUpRequired();
+        }
+
+        var valid = stepUp.Validate(proof);
+        return valid.IsSuccess ? null : valid.Error;
     }
 
     /// <summary>Four eyes: nobody approves a draft they made, own or asked to publish, and approving is a permission of its own.</summary>

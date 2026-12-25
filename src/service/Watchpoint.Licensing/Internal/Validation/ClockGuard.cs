@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Licensing.Internal.Validation;
 
@@ -62,7 +63,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
                 {
                     return await action().ConfigureAwait(false);
                 }
-                catch (DbUpdateException) when (attempt < Attempts)
+                catch (Exception ex) when (attempt < Attempts && ex is DbUpdateException or StorageException)
                 {
                     // Another node created the row or reset it since it was read: read it again.
                 }
@@ -158,6 +159,9 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
             existing.Signature = signature;
             existing.SigningKey = keyBase64;
             existing.Resets = resets;
+
+            // Written even when nothing changed: the write is what finds out that another node reset the row since it was read.
+            db.Entry(existing).Property(r => r.Resets).IsModified = true;
         }
 
         if (BeforeWrite is { } pause)

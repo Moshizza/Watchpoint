@@ -276,7 +276,7 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/licensing/status` | authenticated (summary) / `config.licence` (details) | Status, usage |
+| `GET /api/v1/licensing/status` | authenticated (summary) / `config.licence` on the desktop client (details) | Status, usage |
 | `GET /api/v1/licensing/footprints` | `config.licence` | Hashed footprints per node + match |
 | `POST /api/v1/licensing/requests` | `config.licence` | Create request; `submit: online|file` → JSON status or `.wprq` download |
 | `GET /api/v1/licensing/requests` | `config.licence` | History |

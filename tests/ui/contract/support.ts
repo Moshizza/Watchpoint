@@ -1,4 +1,5 @@
 import { createServer, connect, type Server, type Socket } from 'node:net';
+import { chromium, expect, type Browser, type Page } from '@playwright/test';
 import { createApiWithAuth, type ApiClient, type AuthProvider, type ClientDescriptor } from '@watchpoint/api-client';
 import { adminLogin, adminPassword } from '../../e2e/harness/index.ts';
 
@@ -102,4 +103,54 @@ export class Relay {
     this.cut();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
+}
+
+/** A Chromium of the runner (CI: the preinstalled Chrome), or the one `UI_CONTRACT_CHROMIUM` names. */
+export function launchChromium(): Promise<Browser> {
+  const executablePath = process.env['UI_CONTRACT_CHROMIUM'];
+  return chromium.launch(executablePath ? { executablePath } : process.env['CI'] ? { channel: 'chrome' } : {});
+}
+
+/**
+ * The shell's preload bridge (apps/desktop/src/shared/bridge.ts) as a browser page has it in a test: no vault, one
+ * main window, never the sound leader, no workstation certificate. Everything else the page does goes to the node.
+ */
+function shellBridge() {
+  const none = () => Promise.resolve();
+  (globalThis as Record<string, unknown>)['watchpointDesktop'] = {
+    getInfo: () =>
+      Promise.resolve({
+        shellVersion: 'ui-contract',
+        platform: 'linux',
+        profileId: 'ui-contract',
+        clientInstanceId: '6f0e6c3a-0d7c-4d3e-9c55-2b1f4a9e7d10',
+        tokensPersistent: false,
+      }),
+    tokens: { load: () => Promise.resolve(undefined), save: none },
+    failover: none,
+    openExternal: none,
+    windows: { open: none, restore: none, bringToFront: none, kind: () => 'main' },
+    notify: none,
+    sound: { isLeader: () => Promise.resolve(false), onLeaderChange: () => () => undefined },
+    onNavigate: () => () => undefined,
+    workstation: {
+      status: () => Promise.resolve({ state: 'notEnrolled' }),
+      enroll: () => Promise.resolve({ state: 'unavailable', error: 'unavailable' }),
+      signIn: () => Promise.resolve({ status: 503 }),
+    },
+  };
+}
+
+/** The desktop UI bundle as the node serves it, headers included, with the seed administrator signed in. */
+export async function openDesktopUi(browser: Browser, baseUrl: string): Promise<Page> {
+  const page = await browser.newPage();
+  await page.addInitScript(shellBridge);
+  await page.goto(`${baseUrl}/app/desktop/`);
+  const heading = page.getByRole('heading', { name: 'Sign in' });
+  await expect(heading).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('Login').fill(adminLogin);
+  await page.getByLabel('Password', { exact: true }).fill(adminPassword);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(heading).toBeHidden({ timeout: 15_000 });
+  return page;
 }

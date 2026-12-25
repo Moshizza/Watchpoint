@@ -1,0 +1,153 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Compile;
+using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Scheduling.Contracts;
+
+namespace Watchpoint.Automations.Internal.Configuration;
+
+/// <summary>The live <c>automations.automation</c> documents and their rules (spec CFG §4, AUT §5).</summary>
+/// <param name="store">The published automations.</param>
+/// <param name="compiler">Checks the flow.</param>
+/// <param name="identities">Checks the rights.</param>
+/// <param name="calendars">Which calendars exist.</param>
+internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars) : IConfigModuleDocuments
+{
+    /// <summary>The module.</summary>
+    public const string ModuleName = "Automations";
+
+    /// <summary>The object type.</summary>
+    public const string Type = "automations.automation";
+
+    /// <inheritdoc />
+    public string Module => ModuleName;
+
+    /// <summary>The document of a stored automation.</summary>
+    /// <param name="record">The row.</param>
+    /// <returns>The document.</returns>
+    public static ConfigDocument Of(AutomationRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        using var json = JsonDocument.Parse(record.Document);
+        return new ConfigDocument(new ConfigObjectRef(Type, record.Id), record.Version, json.RootElement.Clone());
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigDocument?> LoadAsync(string type, Guid id, CancellationToken ct) =>
+        type == Type && await store.FindAsync(id, ct).ConfigureAwait(false) is { } record ? Of(record) : null;
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ConfigDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (type != Type)
+        {
+            yield break;
+        }
+
+        foreach (var record in await store.ListAsync(ct).ConfigureAwait(false))
+        {
+            yield return Of(record);
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(draft);
+        if (entry.Operation == EntryOperation.Delete || entry.Content is not { } content)
+        {
+            return [];
+        }
+
+        var compilation = Compile(entry.Ref.Id, content, draft);
+        List<Problem> problems = [.. compilation.Problems];
+        if (AutomationReader.KeyOf(content) is { } key && await KeyTakenAsync(entry.Ref.Id, key, draft, ct).ConfigureAwait(false))
+        {
+            problems.Add(KeyDuplicate(key));
+        }
+
+        if (compilation.Automation is { } automation)
+        {
+            problems.AddRange(identities.Check(automation, draft.Actor).Problems);
+            if (automation.Enabled)
+            {
+                problems.Add(Fields.Error(AutomationErrors.EngineNotAvailable, "/enabled") with { Severity = ProblemSeverity.Warning });
+            }
+        }
+
+        return problems;
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(draft);
+        return ValueTask.FromResult(entry.Operation != EntryOperation.Delete && entry.Content is { } content
+            && Compile(entry.Ref.Id, content, draft).Automation is { } automation && identities.Check(automation, draft.Actor).StepUp);
+    }
+
+    /// <summary>Compiles a document.</summary>
+    /// <param name="id">The automation.</param>
+    /// <param name="content">The document.</param>
+    /// <param name="draft">The draft it belongs to, for the calendars it creates or deletes.</param>
+    /// <returns>The compilation.</returns>
+    public Compilation Compile(Guid id, JsonElement content, IDraftView draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return compiler.Compile(id, content, key => calendars.Exists(key, draft.Entries));
+    }
+
+    /// <summary>The refusal of a second automation with a key.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>The problem.</returns>
+    public static Problem KeyDuplicate(string key) => Fields.Error(AutomationErrors.KeyDuplicate, "/key", ("key", key));
+
+    /// <summary>Whether another live automation keeps the key, or another one of the draft takes it.</summary>
+    private async ValueTask<bool> KeyTakenAsync(Guid id, string key, IDraftView draft, CancellationToken ct)
+    {
+        if (draft.Entries.Any(e => e.Ref.Type == Type && e.Ref.Id != id && e.Operation != EntryOperation.Delete && AutomationReader.KeyOf(e.Content) == key))
+        {
+            return true;
+        }
+
+        var touched = draft.Entries.Where(e => e.Ref.Type == Type).Select(e => e.Ref.Id).ToHashSet();
+        return (await store.ListAsync(ct).ConfigureAwait(false)).Any(r => r.Id != id && r.Key == key && !touched.Contains(r.Id));
+    }
+}
+
+/// <summary>The calendars the automations use (SCH §7): one that a published automation names is neither deleted nor renamed unnoticed.</summary>
+/// <param name="store">The published automations.</param>
+/// <param name="compiler">Finds the calendars of a flow.</param>
+internal sealed class AutomationCalendars(IAutomationStore store, FlowCompiler compiler) : ICalendarReferenceProvider
+{
+    /// <summary>Who may see which automation uses a calendar.</summary>
+    public const string ViewPermission = "config.automations.view";
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<CalendarReference>> GetReferencesAsync(CancellationToken ct) =>
+        [.. (await store.ListAsync(ct).ConfigureAwait(false)).SelectMany(r => Of(r.Id, AutomationDocuments.Of(r).Content))];
+
+    /// <inheritdoc />
+    public IReadOnlyList<CalendarReference> ReferencesIn(DraftEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return entry.Ref.Type == AutomationDocuments.Type && entry.Content is { } content ? Of(entry.Ref.Id, content) : [];
+    }
+
+    /// <summary>The calendars of a document.</summary>
+    /// <param name="id">The automation.</param>
+    /// <param name="content">The document.</param>
+    /// <returns>The references.</returns>
+    public IReadOnlyList<CalendarReference> Of(Guid id, JsonElement content)
+    {
+        var compilation = compiler.Compile(id, content, _ => true);
+        return compilation.Automation is { } automation
+            ? [.. compilation.Calendars.Select(c => new CalendarReference(c, AutomationDocuments.Type, id, automation.Name.Default, ViewPermission))]
+            : [];
+    }
+}

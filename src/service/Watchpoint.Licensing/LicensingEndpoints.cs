@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
@@ -45,7 +46,7 @@ public static class LicensingEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup("/api/v1/licensing").WithTags("Licensing");
 
-        group.MapGet("status", StatusAsync).RequireAuthentication().OperationRead().WithName("Licensing_Status")
+        group.MapGet("status", StatusAsync).RequireAuthentication().WithName("Licensing_Status")
             .WithSummary("Licence state; details with config.licence").Produces<LicenceStatusDto>();
 
         group.MapGet("footprints", ([FromServices] IFootprintCollector collector, [FromServices] ILicenceGate gate) =>
@@ -87,8 +88,10 @@ public static class LicensingEndpoints
 
     private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate)
     {
-        var details = await http.CurrentUser().HasPermissionAsync(PermissionCode.FromTrusted(Permission), http.RequestAborted)
-            .ConfigureAwait(false);
+        // What the licence says about the site is configuration: only its desktop client gets it.
+        var user = http.CurrentUser();
+        var details = user.ClientKind == ClientKind.Desktop
+            && await user.HasPermissionAsync(PermissionCode.FromTrusted(Permission), http.RequestAborted).ConfigureAwait(false);
         var status = gate.Status;
         return ApiResults.Ok(new LicenceStatusDto(
             status.State,

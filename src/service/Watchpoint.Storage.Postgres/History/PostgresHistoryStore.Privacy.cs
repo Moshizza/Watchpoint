@@ -13,6 +13,9 @@ internal sealed partial class PostgresHistoryStore
 {
     private const string PurgeLock = "hashtext('wp_history_privacy')";
 
+    /// <summary>Held for a day of rows: a purge and an erase of the same chunk would fail on each other's compressed rows.</summary>
+    private const string DayLock = "SELECT pg_advisory_xact_lock(hashtext('wp_history_privacy_day'))";
+
     /// <summary>The longest statement of a purge: one day of a large site.</summary>
     private const int PurgeTimeoutSeconds = 3600;
 
@@ -159,6 +162,18 @@ internal sealed partial class PostgresHistoryStore
             $"INSERT INTO wp_history.late_days (table_name, day) SELECT DISTINCT '{table}', (time AT TIME ZONE 'UTC')::date FROM {batch} WHERE time < now() - INTERVAL '12 hours'",
             ct);
 
+    private static async Task<List<T>> ReadAsync<T>(NpgsqlCommand command, Func<NpgsqlDataReader, T> read, CancellationToken ct)
+    {
+        var result = new List<T>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result.Add(read(reader));
+        }
+
+        return result;
+    }
+
     /// <summary>A table with personal data.</summary>
     /// <param name="Name">The table.</param>
     /// <param name="Segment">The column its chunks are compressed by.</param>
@@ -167,61 +182,51 @@ internal sealed partial class PostgresHistoryStore
     /// <param name="References">The query of the references of a row; null when they are removed, not replaced.</param>
     private sealed record PurgeTable(string Name, string Segment, string Personal, string Cleaned, string? References);
 
-    private sealed class PurgeSession(NpgsqlConnection connection, bool timescale) : IHistoryPurgeSession
+    /// <summary>Removes the personal data of rows, one day of a table in one transaction.</summary>
+    private abstract class DayCleaner(NpgsqlConnection connection, bool timescale)
     {
-        public Task AddPersonalFieldsAsync(IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct) => AddFieldsAsync(connection, null, fields, ct);
+        protected NpgsqlConnection Connection => connection;
 
-        public async Task<HistoryPurgePlan> PlanAsync(DateOnly before, CancellationToken ct)
+        /// <summary>Which rows <c>t</c> of the table, besides that they carry personal data.</summary>
+        protected abstract string Condition(PurgeTable table);
+
+        /// <summary>Adds the parameters of <see cref="Condition"/>.</summary>
+        protected abstract void Bind(NpgsqlCommand command);
+
+        /// <summary>Begins the transaction of a day, after the one of the other purge or erase.</summary>
+        protected async Task<NpgsqlTransaction> BeginDayAsync(CancellationToken ct)
         {
-            var days = new List<HistoryPurgeDay>();
-            foreach (var table in _purgeTables)
+            var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
             {
-                // From the oldest row on; days whose rows retention has dropped are over.
-                await using var command = new NpgsqlCommand(
-                    $"""
-                    WITH oldest AS (SELECT (min(time) AT TIME ZONE 'UTC')::date AS day FROM wp_history.{table.Name})
-                    SELECT d::date FROM oldest, generate_series(oldest.day, @before::date - 1, INTERVAL '1 day') d
-                    WHERE NOT EXISTS (SELECT 1 FROM wp_history.purged_days p WHERE p.table_name = @table AND p.day = d::date)
-                       OR EXISTS (SELECT 1 FROM wp_history.late_days l WHERE l.table_name = @table AND l.day = d::date)
-                    ORDER BY 1
-                    """,
-                    connection);
-                command.Parameters.AddWithValue("table", table.Name);
-                command.Parameters.Add(new NpgsqlParameter<DateOnly>("before", before));
-                await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                await using (var turn = new NpgsqlCommand(DayLock, connection, transaction) { CommandTimeout = PurgeTimeoutSeconds })
                 {
-                    days.Add(new HistoryPurgeDay(table.Name, reader.GetFieldValue<DateOnly>(0)));
+                    await turn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
-            }
 
-            await using var first = new NpgsqlCommand("SELECT min(purged_at) FROM wp_history.purged_days", connection);
-            return new HistoryPurgePlan(
-                days,
-                await first.ExecuteScalarAsync(ct).ConfigureAwait(false) is DateTime at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc), TimeSpan.Zero) : null);
+                await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
+                if (timescale)
+                {
+                    // The limit (100,000 rows) is meant for updates that reach further than intended; this one is a day of a table.
+                    await ExecuteAsync(connection, transaction, "SET LOCAL timescaledb.max_tuples_decompressed_per_dml_transaction = 0", ct).ConfigureAwait(false);
+                }
+
+                return transaction;
+            }
+            catch
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
         }
 
-        public async Task<long> PurgeDayAsync(
+        protected async Task<long> CleanAsync(
+            NpgsqlTransaction transaction,
             HistoryPurgeDay day,
             Func<IReadOnlyList<string>, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>> pseudonyms,
             CancellationToken ct)
         {
             var table = _purgeTables.Single(t => string.Equals(t.Name, day.Table, StringComparison.Ordinal));
-            await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
-            if (timescale)
-            {
-                // The limit (100,000 rows) is meant for updates that reach further than intended; this one is a day of a table.
-                await ExecuteAsync(connection, transaction, "SET LOCAL timescaledb.max_tuples_decompressed_per_dml_transaction = 0", ct).ConfigureAwait(false);
-            }
-
-            var late = await LateAsync(transaction, day, ct).ConfigureAwait(false);
-            if (string.Equals(day.Table, "events", StringComparison.Ordinal))
-            {
-                await using var learn = Command(LearnSql("t.time >= @from AND t.time < @to"), transaction, day);
-                await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
             // Only the segments with personal data are decompressed.
             var (segments, unsegmented) = await SegmentsAsync(transaction, table, day, ct).ConfigureAwait(false);
             long rows = 0;
@@ -230,14 +235,14 @@ internal sealed partial class PostgresHistoryStore
                 await FillPseudonymsAsync(transaction, table, day, pseudonyms, ct).ConfigureAwait(false);
                 if (segments.Length > 0)
                 {
-                    await using var update = Command(UpdateSql(table, $"t.{table.Segment} = ANY(@segments)"), transaction, day);
+                    await using var update = RowsCommand(UpdateSql(table, $"t.{table.Segment} = ANY(@segments)"), transaction, day);
                     update.Parameters.Add(new NpgsqlParameter<Guid[]>("segments", segments));
                     rows += await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 
                 if (unsegmented)
                 {
-                    await using var update = Command(UpdateSql(table, $"t.{table.Segment} IS NULL"), transaction, day);
+                    await using var update = RowsCommand(UpdateSql(table, $"t.{table.Segment} IS NULL"), transaction, day);
                     rows += await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 
@@ -247,47 +252,15 @@ internal sealed partial class PostgresHistoryStore
                 }
             }
 
-            await using (var done = new NpgsqlCommand(
-                """
-                WITH noted AS (DELETE FROM wp_history.late_days WHERE id = ANY(@late))
-                INSERT INTO wp_history.purged_days AS p (table_name, day, rows, purged_at) VALUES (@table, @day, @rows, now())
-                ON CONFLICT (table_name, day) DO UPDATE SET rows = p.rows + EXCLUDED.rows, purged_at = EXCLUDED.purged_at
-                """,
-                connection,
-                transaction))
-            {
-                done.Parameters.Add(new NpgsqlParameter<long[]>("late", late));
-                done.Parameters.AddWithValue("table", day.Table);
-                done.Parameters.Add(new NpgsqlParameter<DateOnly>("day", day.Day));
-                done.Parameters.AddWithValue("rows", rows);
-                await done.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
             return rows;
         }
 
-        public async ValueTask DisposeAsync()
-        {
-            try
-            {
-                await using var command = new NpgsqlCommand($"SELECT pg_advisory_unlock({PurgeLock})", connection);
-                await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
-            {
-                // The connection is gone, and the lock with it.
-            }
-
-            await connection.DisposeAsync().ConfigureAwait(false);
-        }
-
-        private static string UpdateSql(PurgeTable table, string segment) =>
-            $"UPDATE wp_history.{table.Name} t SET {table.Cleaned} WHERE t.time >= @from AND t.time < @to AND {segment} AND ({table.Personal})";
+        private string UpdateSql(PurgeTable table, string segment) =>
+            $"UPDATE wp_history.{table.Name} t SET {table.Cleaned} WHERE t.time >= @from AND t.time < @to AND {segment} AND ({table.Personal}) AND ({Condition(table)})";
 
         private static DateTimeOffset Midnight(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
-        private NpgsqlCommand Command(string sql, NpgsqlTransaction transaction, HistoryPurgeDay day)
+        protected NpgsqlCommand Command(string sql, NpgsqlTransaction transaction, HistoryPurgeDay day)
         {
             var command = new NpgsqlCommand(sql, connection, transaction) { CommandTimeout = PurgeTimeoutSeconds };
             command.Parameters.Add(Time("from", Midnight(day.Day)));
@@ -296,18 +269,17 @@ internal sealed partial class PostgresHistoryStore
             return command;
         }
 
-        private async Task<long[]> LateAsync(NpgsqlTransaction transaction, HistoryPurgeDay day, CancellationToken ct)
+        private NpgsqlCommand RowsCommand(string sql, NpgsqlTransaction transaction, HistoryPurgeDay day)
         {
-            await using var command = new NpgsqlCommand("SELECT id FROM wp_history.late_days WHERE table_name = @table AND day = @day", connection, transaction);
-            command.Parameters.AddWithValue("table", day.Table);
-            command.Parameters.Add(new NpgsqlParameter<DateOnly>("day", day.Day));
-            return [.. await ReadAsync(command, r => r.GetInt64(0), ct).ConfigureAwait(false)];
+            var command = Command(sql, transaction, day);
+            Bind(command);
+            return command;
         }
 
         private async Task<(Guid[] Segments, bool Unsegmented)> SegmentsAsync(NpgsqlTransaction transaction, PurgeTable table, HistoryPurgeDay day, CancellationToken ct)
         {
-            await using var command = Command(
-                $"SELECT DISTINCT t.{table.Segment} FROM wp_history.{table.Name} t WHERE t.time >= @from AND t.time < @to AND ({table.Personal})", transaction, day);
+            await using var command = RowsCommand(
+                $"SELECT DISTINCT t.{table.Segment} FROM wp_history.{table.Name} t WHERE t.time >= @from AND t.time < @to AND ({table.Personal}) AND ({Condition(table)})", transaction, day);
             var found = await ReadAsync(command, r => r.IsDBNull(0) ? (Guid?)null : r.GetGuid(0), ct).ConfigureAwait(false);
             return ([.. found.OfType<Guid>()], found.Contains(null));
         }
@@ -325,8 +297,10 @@ internal sealed partial class PostgresHistoryStore
                 return;
             }
 
-            await using var select = Command(
-                $"SELECT DISTINCT x.v FROM wp_history.{table.Name} t, LATERAL ({table.References}) x(v) WHERE t.time >= @from AND t.time < @to AND {Reference("x.v")}", transaction, day);
+            await using var select = RowsCommand(
+                $"SELECT DISTINCT x.v FROM wp_history.{table.Name} t, LATERAL ({table.References}) x(v) WHERE t.time >= @from AND t.time < @to AND {Reference("x.v")} AND ({Condition(table)})",
+                transaction,
+                day);
             var references = await ReadAsync(select, r => r.GetString(0), ct).ConfigureAwait(false);
             if (references.Count == 0)
             {
@@ -353,17 +327,122 @@ internal sealed partial class PostgresHistoryStore
             command.Parameters.AddWithValue("table", day.Table);
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
+    }
 
-        private static async Task<List<T>> ReadAsync<T>(NpgsqlCommand command, Func<NpgsqlDataReader, T> read, CancellationToken ct)
+    private sealed class PurgeSession(NpgsqlConnection connection, bool timescale) : DayCleaner(connection, timescale), IHistoryPurgeSession
+    {
+        protected override string Condition(PurgeTable table) => "true";
+
+        protected override void Bind(NpgsqlCommand command)
         {
-            var result = new List<T>();
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        }
+
+        public Task AddPersonalFieldsAsync(IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct) => AddFieldsAsync(Connection, null, fields, ct);
+
+        public async Task<HistoryPurgePlan> PlanAsync(DateOnly before, CancellationToken ct)
+        {
+            var days = new List<HistoryPurgeDay>();
+            foreach (var table in _purgeTables)
             {
-                result.Add(read(reader));
+                // From the oldest row on; days whose rows retention has dropped are over.
+                await using var command = new NpgsqlCommand(
+                    $"""
+                    WITH oldest AS (SELECT (min(time) AT TIME ZONE 'UTC')::date AS day FROM wp_history.{table.Name})
+                    SELECT d::date FROM oldest, generate_series(oldest.day, @before::date - 1, INTERVAL '1 day') d
+                    WHERE NOT EXISTS (SELECT 1 FROM wp_history.purged_days p WHERE p.table_name = @table AND p.day = d::date)
+                       OR EXISTS (SELECT 1 FROM wp_history.late_days l WHERE l.table_name = @table AND l.day = d::date)
+                    ORDER BY 1
+                    """,
+                    Connection);
+                command.Parameters.AddWithValue("table", table.Name);
+                command.Parameters.Add(new NpgsqlParameter<DateOnly>("before", before));
+                await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    days.Add(new HistoryPurgeDay(table.Name, reader.GetFieldValue<DateOnly>(0)));
+                }
             }
 
-            return result;
+            await using var first = new NpgsqlCommand("SELECT min(purged_at) FROM wp_history.purged_days", Connection);
+            return new HistoryPurgePlan(
+                days,
+                await first.ExecuteScalarAsync(ct).ConfigureAwait(false) is DateTime at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc), TimeSpan.Zero) : null);
+        }
+
+        public async Task<long> PurgeDayAsync(
+            HistoryPurgeDay day,
+            Func<IReadOnlyList<string>, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>> pseudonyms,
+            CancellationToken ct)
+        {
+            await using var transaction = await BeginDayAsync(ct).ConfigureAwait(false);
+
+            // Read before the rows: what is noted later stays for the next pass.
+            var late = await LateAsync(transaction, day, ct).ConfigureAwait(false);
+            if (string.Equals(day.Table, "events", StringComparison.Ordinal))
+            {
+                await using var learn = Command(LearnSql("t.time >= @from AND t.time < @to"), transaction, day);
+                await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            var rows = await CleanAsync(transaction, day, pseudonyms, ct).ConfigureAwait(false);
+            await using (var done = new NpgsqlCommand(
+                """
+                WITH noted AS (DELETE FROM wp_history.late_days WHERE id = ANY(@late))
+                INSERT INTO wp_history.purged_days AS p (table_name, day, rows, purged_at) VALUES (@table, @day, @rows, now())
+                ON CONFLICT (table_name, day) DO UPDATE SET rows = p.rows + EXCLUDED.rows, purged_at = EXCLUDED.purged_at
+                """,
+                Connection,
+                transaction))
+            {
+                done.Parameters.Add(new NpgsqlParameter<long[]>("late", late));
+                done.Parameters.AddWithValue("table", day.Table);
+                done.Parameters.Add(new NpgsqlParameter<DateOnly>("day", day.Day));
+                done.Parameters.AddWithValue("rows", rows);
+                await done.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return rows;
+        }
+
+        public async Task ForgetDroppedDaysAsync(CancellationToken ct)
+        {
+            foreach (var table in _purgeTables)
+            {
+                // One statement: a note and the late row it stands for are seen together or not at all.
+                await using var command = new NpgsqlCommand(
+                    $"""
+                    WITH oldest AS (SELECT coalesce((min(time) AT TIME ZONE 'UTC')::date, 'infinity') AS day FROM wp_history.{table.Name}),
+                    late AS (DELETE FROM wp_history.late_days l USING oldest o WHERE l.table_name = @table AND l.day < o.day)
+                    DELETE FROM wp_history.purged_days p USING oldest o WHERE p.table_name = @table AND p.day < o.day
+                    """,
+                    Connection);
+                command.Parameters.AddWithValue("table", table.Name);
+                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await using var command = new NpgsqlCommand($"SELECT pg_advisory_unlock({PurgeLock})", Connection);
+                await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+            {
+                // The connection is gone, and the lock with it.
+            }
+
+            await Connection.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private async Task<long[]> LateAsync(NpgsqlTransaction transaction, HistoryPurgeDay day, CancellationToken ct)
+        {
+            await using var command = new NpgsqlCommand("SELECT id FROM wp_history.late_days WHERE table_name = @table AND day = @day", Connection, transaction);
+            command.Parameters.AddWithValue("table", day.Table);
+            command.Parameters.Add(new NpgsqlParameter<DateOnly>("day", day.Day));
+            return [.. await ReadAsync(command, r => r.GetInt64(0), ct).ConfigureAwait(false)];
         }
     }
 }

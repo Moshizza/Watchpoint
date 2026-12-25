@@ -18,7 +18,8 @@ internal sealed class InventoryReconciler(
     ITypeCatalog typeCatalog,
     IDbContextFactory<RegistryDbContext> dbContextFactory,
     TimeProvider clock,
-    ILogger<InventoryReconciler> logger) : IInventoryReconciler
+    ILogger<InventoryReconciler> logger,
+    IRegistryWriteAuthorizer? authorizer = null) : IInventoryReconciler
 {
     public async Task<Result<ReconciliationResult>> ReconcileAsync(
         ConnectionId connection,
@@ -604,7 +605,14 @@ internal sealed class InventoryReconciler(
             r.LastSeen = now;
         }
 
-        var applyResult = await writer.ApplyAsync(new RegistryChangeBatch(changes), ctx, ct);
+        // Only now is it known where each device goes.
+        var batch = new RegistryChangeBatch(changes);
+        if (authorizer is not null && ctx.Actor is { } actor && !authorizer.MayApply(actor, batch))
+        {
+            return CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission));
+        }
+
+        var applyResult = await writer.ApplyAsync(batch, ctx, ct);
         if (!applyResult.IsSuccess)
         {
             return applyResult.Error;

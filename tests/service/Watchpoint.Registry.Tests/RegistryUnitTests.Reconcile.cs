@@ -16,7 +16,7 @@ namespace Watchpoint.Registry.Tests;
 
 public partial class RegistryUnitTests
 {
-    private InventoryReconciler CreateReconciler(ITypeCatalog? customCatalog = null)
+    private InventoryReconciler CreateReconciler(ITypeCatalog? customCatalog = null, IRegistryWriteAuthorizer? authorizer = null)
     {
         return new InventoryReconciler(
             _reader,
@@ -24,7 +24,42 @@ public partial class RegistryUnitTests
             customCatalog ?? _types,
             _factory,
             _clock,
-            NullLogger<InventoryReconciler>.Instance);
+            NullLogger<InventoryReconciler>.Instance,
+            authorizer);
+    }
+
+    /// <summary>Allows writes in one location only.</summary>
+    private sealed class OnlyAt(LocationId location) : IRegistryWriteAuthorizer
+    {
+        public bool MayApply(UserId user, RegistryChangeBatch batch) => batch.Changes.Cast<RegistryChange.UpsertDevice>().All(c => c.Device.LocationId == location);
+
+        public bool MayWriteAt(UserId user, LocationId? at) => at == location;
+    }
+
+    [Fact]
+    public async Task REG_U_074_An_import_goes_only_where_the_user_may_write()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connection = ConnectionId.New();
+        var room = LocationId.New();
+        await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(
+            new Location(room, Root.Id, new LocalizedName("Room", new Dictionary<string, string>()), LocationKind.Room, "", 0, null, null, null, 1, 0))]), _context, ct);
+        var type = new TypeRef(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        var report = new InventoryReport(
+            [new InventoryServer("srv-1", null, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), "Server", new Dictionary<string, WpValue>())],
+            [new InventoryDevice("door", "srv-1", null, type, "Door", new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), [])], IsComplete: true);
+        var reconciler = CreateReconciler(authorizer: new OnlyAt(room));
+        (await reconciler.ReconcileAsync(connection, report, new ReconcileOptions(false, Root.Id), ct)).IsSuccess.ShouldBeTrue("the node itself is not asked");
+        var user = _context with { Actor = UserId.New() };
+
+        // Without a location it would go where the server is.
+        var refused = await reconciler.ImportAsync(connection, new ImportRequest(["door"]), user, ct);
+        refused.Error.Code.Value.ShouldBe("common.forbidden");
+        (await reconciler.GetDiscoveredAsync(connection, null, ct)).Single().Status.ShouldBe(DiscoveredStatus.New);
+        _reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.ShouldNotContain(d => d.NativeId == "door");
+
+        (await reconciler.ImportAsync(connection, new ImportRequest(["door"], DefaultLocation: room), user, ct)).IsSuccess.ShouldBeTrue();
+        _reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.Single(d => d.NativeId == "door").LocationId.ShouldBe(room);
     }
 
     [Fact]

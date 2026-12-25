@@ -30,6 +30,7 @@ public sealed class LifecycleTests : IDisposable
         (CommandState.Queued, CommandRecordKinds.Dispatched, CommandState.Dispatched),
         (CommandState.Queued, CommandRecordKinds.Expired, CommandState.Expired),
         (CommandState.Queued, CommandRecordKinds.Cancelled, CommandState.Cancelled),
+        (CommandState.Queued, CommandRecordKinds.Rejected, CommandState.Rejected),
         (CommandState.Queued, CommandRecordKinds.Failed, CommandState.Failed),
         (CommandState.Dispatched, CommandRecordKinds.Succeeded, CommandState.Succeeded),
         (CommandState.Dispatched, CommandRecordKinds.Failed, CommandState.Failed),

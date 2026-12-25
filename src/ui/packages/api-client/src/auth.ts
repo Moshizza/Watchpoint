@@ -8,6 +8,8 @@ export interface ClientDescriptor {
   clientInstanceId: string;
   appVersion: string;
   workstationId?: string;
+  /** What the workstation calls itself, sent with a sign-in; the server shows it as not verified (IDN §12). */
+  workstationName?: string;
 }
 
 /** The signed-in user as returned by the API (opaque to the client except for the id). */
@@ -102,6 +104,7 @@ export function createAuthProvider(
     clientInstanceId: client.clientInstanceId,
     workstationId: client.workstationId ?? null,
   });
+  const named = () => (client.workstationName === undefined ? {} : { workstationName: client.workstationName });
   // The web keeps its refresh token in memory only; desktop and mobile persist it through the platform store.
   const persists = client.kind !== 'web';
 
@@ -204,7 +207,7 @@ export function createAuthProvider(
     async signIn(login, password) {
       restored = true;
       if (options.signInWithCertificate !== undefined) {
-        const answer = await options.signInWithCertificate({ login, password, ...identity() });
+        const answer = await options.signInWithCertificate({ login, password, ...identity(), ...named() });
         if (answer.status >= 200 && answer.status < 300) {
           return outcome(answer.body as OutcomeBody);
         }
@@ -215,7 +218,7 @@ export function createAuthProvider(
       }
       return outcome(
         (await api.request('POST', '/api/v1/auth/sign-in', {
-          body: { login, password, ...identity() },
+          body: { login, password, ...identity(), ...named() },
           anonymous: true,
         })) as OutcomeBody,
       );

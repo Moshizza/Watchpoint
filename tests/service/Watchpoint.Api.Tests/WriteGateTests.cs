@@ -59,6 +59,7 @@ public sealed class WriteGateTests
             app.MapPost("/api/v1/tests/states/batch", Ok).RequireAuthentication().OperationRead().WithName("Tests_StatesBatch");
             app.MapGet("/api/v1/tests/users", Ok).RequireAuthentication().WithName("Tests_Users");
             app.MapGet("/api/v1/tests/info", Ok).AllowAnonymous().WithName("Tests_Info");
+            app.MapGet("/api/v1/tests/content", Ok).AllowAnonymous().CarriesOwnRight().WithName("Tests_Content");
             app.MapPost("/api/v1/tests/commands", Ok).RequireAuthentication().WithName("Tests_Command");
             app.MapPost("/api/v1/auth/tests/step-up", Ok).RequireAuthentication().WithName("Tests_StepUp");
         });
@@ -78,6 +79,8 @@ public sealed class WriteGateTests
         (await StatusAsync(client, HttpMethod.Get, "/api/v1/tests/states?view=configuration"))
             .ShouldBe(HttpStatusCode.ServiceUnavailable, "it shows more than the operation side");
         (await StatusAsync(client, HttpMethod.Get, "/api/v1/tests/info")).ShouldBe(HttpStatusCode.OK, "anyone may read it");
+        (await StatusAsync(client, HttpMethod.Get, "/api/v1/tests/content")).ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await StatusAsync(host.Client, HttpMethod.Get, "/api/v1/tests/content")).ShouldBe(HttpStatusCode.ServiceUnavailable, "a signed address, without a session");
         (await StatusAsync(client, HttpMethod.Post, "/api/v1/tests/commands")).ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await StatusAsync(client, HttpMethod.Post, "/api/v1/auth/tests/step-up")).ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await StatusAsync(client, HttpMethod.Post, "/api/v1/auth/sign-out")).ShouldNotBe(HttpStatusCode.ServiceUnavailable);

@@ -145,6 +145,14 @@ internal sealed class FakeUsers : IRightsUserLookup
 
     public event EventHandler<UserId>? UserChanged;
 
+    public void Disable(UserId id) => Set(id, _users[id] with { Enabled = false });
+
+    public void Delete(UserId id)
+    {
+        _users.Remove(id);
+        UserChanged?.Invoke(this, id);
+    }
+
     public void Set(UserId id, RightsUser user)
     {
         _users[id] = user;
@@ -296,6 +304,8 @@ internal sealed class FakeRegistry : IRegistryReader
         }
     }
 
+    public void Attach(DeviceId device, DeviceId parent) => _devices[device] = _devices[device] with { ParentId = parent };
+
     public void Retag(DeviceId device, params TagId[] tags)
     {
         _devices[device] = _devices[device] with { Tags = tags };
@@ -321,11 +331,11 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public IReadOnlyList<Server> GetServersOfConnection(ConnectionId connection) => [];
 
-    public IReadOnlyList<Device> GetChildren(DeviceId parent) => [];
+    public IReadOnlyList<Device> GetChildren(DeviceId parent) => [.. _devices.Values.Where(d => d.ParentId == parent)];
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [.. Links.Where(l => l.From == device)];
 
-    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new([.. _devices.Values.OrderBy(d => d.Id.Value)], null);
+    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new([.. _devices.Values.Where(d => query?.Servers?.Contains(d.ServerId) != false).OrderBy(d => d.Id.Value)], null);
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => new([], null);
 

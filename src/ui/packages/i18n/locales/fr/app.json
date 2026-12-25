@@ -107,7 +107,8 @@
         "rejected": "Configuration rejetée",
         "lockBroken": "Verrou forcé",
         "imported": "Configuration importée",
-        "exported": "Configuration exportée"
+        "exported": "Configuration exportée",
+        "changedDirectly": "Configuration modifiée directement"
       },
       "rights": {
         "grantsChanged": "Droits modifiés",
@@ -158,7 +159,9 @@
       "privacy": {
         "personalDataViewed": "Données personnelles consultées",
         "personalDataPurged": "Données personnelles de l’historique purgées",
+        "subjectSearched": "Données d’une personne recherchées",
         "subjectExported": "Données d’une personne exportées",
+        "subjectEraseRequested": "Effacement des données d’une personne demandé",
         "subjectErased": "Données d’une personne effacées",
         "eventsExported": "Événements exportés"
       },
@@ -449,9 +452,41 @@
             "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
         },
+        "automations": {
+          "view": {
+            "label": "Voir la configuration des automatisations",
+            "description": "Voir les automatisations dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les automatisations",
+            "description": "Créer et modifier des automatisations."
+          }
+        },
         "licence": {
           "label": "Gérer la licence",
           "description": "Consulter la page de licence, demander une licence et en importer une."
+        }
+      },
+      "automations": {
+        "view": {
+          "label": "Voir les automatisations",
+          "description": "Voir les automatisations, leurs exécutions et ce qu'elles ont fait."
+        },
+        "run": {
+          "label": "Démarrer des automatisations",
+          "description": "Démarrer des automatisations à la main."
+        },
+        "control": {
+          "label": "Contrôler les automatisations",
+          "description": "Suspendre, reprendre et annuler les automatisations en cours."
+        },
+        "answer": {
+          "label": "Répondre aux automatisations",
+          "description": "Répondre aux questions qu'une automatisation pose aux opérateurs."
+        },
+        "testReal": {
+          "label": "Tester les automatisations sur de vrais équipements",
+          "description": "Laisser le test d'une automatisation envoyer des commandes à des équipements de test choisis."
         }
       }
     },
@@ -460,7 +495,8 @@
         "alarms": "Alarmes",
         "commands": "Commandes",
         "devices": "Équipements",
-        "workspace": "Espace de travail"
+        "workspace": "Espace de travail",
+        "automations": "Automatisations"
       },
       "configuration": "Configuration",
       "administration": "Administration"
@@ -962,6 +998,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "Historique (30 derniers jours)",
+      "empty": "Aucune alarme fermée ces 30 derniers jours",
+      "closed": "Fermée",
+      "loadMore": "Charger plus"
+    },
     "console": "Console d'alarmes",
     "tab": "Alarmes",
     "loading": "Chargement des alarmes…",
@@ -1093,6 +1135,7 @@
     },
     "timeline": {
       "workstation": "poste {name}",
+      "workstationUnverified": "poste {name} (non vérifié)",
       "title": "Chronologie",
       "behind": "L’historique est peut-être incomplet.",
       "reload": "Recharger",
@@ -1250,6 +1293,7 @@
       }
     },
     "publish": {
+      "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau.",
       "title": "Publier le brouillon",
       "comment": "Commentaire",
       "when": "Quand",
@@ -1326,6 +1370,8 @@
       "delete": "Supprimer",
       "history": "Historique",
       "saved": "Enregistré et publié.",
+      "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
       "savedInDraft": "Enregistré dans le brouillon.",
       "needsDraft": "Choisissez un brouillon pour modifier cet objet.",
       "conflict": "Quelqu’un a modifié cet objet entre-temps.",
@@ -2022,7 +2068,8 @@
         "maintenance": "Maintenance",
         "integrations": "Intégrations",
         "privacy": "Confidentialité",
-        "audit": "Audit"
+        "audit": "Audit",
+        "licence": "Licence"
       },
       "columns": {
         "occurredAt": "Date",
@@ -2065,6 +2112,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (non vérifié)",
       "none": "Aucune session active.",
       "select": "Sélectionner",
       "actions": "Actions",

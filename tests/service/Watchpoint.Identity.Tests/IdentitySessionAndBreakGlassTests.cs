@@ -209,6 +209,51 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_184_The_name_a_client_gives_its_workstation_is_kept_as_not_verified_and_opens_nothing()
+    {
+        const string Desk = "0193f0a0-0000-7000-8000-000000000007";
+        (await _harness.UserDirectory.CreateAsync(new NewUser("desk.user", "Desk", AllowedWorkstations: [Desk]), Password, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+        await UserAsync("any.user");
+        var auth = _harness.CreateAuthService();
+        var named = _desktop with { WorkstationName = "Desk 7" };
+
+        var signed = (await auth.SignInLocalAsync(new SignInRequest("any.user", Password, named), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        var session = (await _harness.SessionRegistry.GetAsync(signed.Tokens.Session, Ct)).Value;
+        (session.WorkstationName, session.WorkstationId, session.WorkstationVerified).ShouldBe(("Desk 7", null, false));
+        var claims = (await _harness.TokenService.ValidateAccessTokenAsync(signed.Tokens.AccessToken)).Value;
+        (claims.WorkstationName, claims.WorkstationId, claims.WorkstationVerified).ShouldBe(("Desk 7", null, false));
+
+        // Not an identity, even when it reads like one.
+        (await auth.SignInLocalAsync(new SignInRequest("desk.user", Password, _desktop with { WorkstationName = Desk }), Ct))
+            .Error.Code.Value.ShouldBe("identity.signin.workstation_not_allowed");
+
+        // A certificate decides: what the client says besides is dropped.
+        var proved = named with { WorkstationId = Desk, WorkstationVerified = true };
+        signed = (await auth.SignInLocalAsync(new SignInRequest("desk.user", Password, proved), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        (await _harness.SessionRegistry.GetAsync(signed.Tokens.Session, Ct)).Value.WorkstationName.ShouldBeNull();
+        (await _harness.TokenService.ValidateAccessTokenAsync(signed.Tokens.AccessToken)).Value.WorkstationName.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("  ", null, null)]
+    [InlineData(" OPS-PC-01 ", "OPS-PC-01", null)]
+    [InlineData("Poste d'accueil \u0645\u0643\u062a\u0628 \U0001F5A5", "Poste d'accueil \u0645\u0643\u062a\u0628 \U0001F5A5", null)]
+    [InlineData("a\nb", null, "common.value.invalid_format")]
+    [InlineData("a\u202eb", null, "common.value.invalid_format")]
+    [InlineData("a\u200bb", null, "common.value.invalid_format")]
+    [InlineData("a\u2028b", null, "common.value.invalid_format")]
+    public void IDN_U_184_A_workstation_name_is_a_short_plain_text(string? given, string? stored, string? error)
+    {
+        var refused = WorkstationNames.Check(given, "/workstationName", out var name);
+        (name, refused?.Code.Value).ShouldBe((stored, error));
+        WorkstationNames.Check("a" + (char)0xD800, "/workstationName", out _)!.Code.Value.ShouldBe("common.value.invalid_format"); // half a character
+        WorkstationNames.Check(new string('x', 100), "/workstationName", out _).ShouldBeNull();
+        WorkstationNames.Check(new string('x', 101), "/workstationName", out _)!.Code.Value.ShouldBe("common.value.too_long");
+        WorkstationNames.Check(new string('x', 100_000), "/workstationName", out _)!.Code.Value.ShouldBe("common.value.too_long");
+    }
+
+    [Fact]
     public async Task IDN_U_067_Enrolled_workstation_required_for_configuration_sessions_when_enabled()
     {
         var admin = await UserAsync("cfg.admin", administrator: true);
