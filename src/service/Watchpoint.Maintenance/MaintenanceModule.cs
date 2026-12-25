@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Maintenance.Internal;
 using Watchpoint.Maintenance.Internal.Storage;
@@ -39,6 +40,8 @@ public static class MaintenanceModule
         services.AddSingleton<ISessionAdmission, MaintenanceAdmission>();
         services.AddSingleton<IVisibleScopePostFilter, MaintenanceScopeFilter>();
         services.TryAddSingleton<MaintenanceMetrics>();
+        services.AddConfigurationPart(ConfigurationParts.Maintenance, (sp, ct) => sp.GetRequiredService<MaintenanceService>().ReloadAsync(ct));
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddHostedService<MaintenanceTimerService>();
         return services;
     }

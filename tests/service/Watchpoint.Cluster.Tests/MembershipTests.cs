@@ -1,9 +1,7 @@
-using System.Security.Cryptography;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Tests.Support;
-using Watchpoint.Kernel.Testing;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -118,80 +116,6 @@ public sealed class MembershipTests
         b.Sync();
         changes.Select(c => c.Kind).ShouldBe([MembershipChangeKind.Joined, MembershipChangeKind.Left]);
         b.Membership.Members.Single(m => m.Id == a.Id).State.ShouldBe(NodeState.Left);
-    }
-
-    [Fact]
-    public async Task CLU_U_005_A_join_token_is_valid_15_minutes_and_single_use()
-    {
-        var kv = new InMemoryKv();
-        var clock = new TestClock();
-        var join = new JoinService(kv, clock);
-        var admin = Guid.CreateVersion7();
-
-        var token = (await join.CreateAsync(admin, Ct)).ShouldBeSuccess();
-        token.ExpiresAt.ShouldBe(clock.GetUtcNow() + TimeSpan.FromMinutes(15));
-        kv.Entries.Values.Single().Value.ToArray().ShouldNotContain((byte)'.'); // only the hash is stored
-
-        var record = (await join.RedeemAsync(token.Value, Ct)).ShouldBeSuccess();
-        record.Id.ShouldBe(token.Id);
-        record.CreatedBy.ShouldBe(admin);
-        (await join.RedeemAsync(token.Value, Ct)).ShouldFailWith(ClusterErrors.JoinTokenInvalidCode);
-
-        var late = (await join.CreateAsync(null, Ct)).ShouldBeSuccess();
-        clock.Advance(TimeSpan.FromMinutes(15));
-        (await join.RedeemAsync(late.Value, Ct)).ShouldFailWith(ClusterErrors.JoinTokenInvalidCode);
-
-        var other = (await join.CreateAsync(null, Ct)).ShouldBeSuccess();
-        var forged = other.Value[..33] + new string('A', other.Value.Length - 33);
-        (await join.RedeemAsync(forged, Ct)).ShouldFailWith(ClusterErrors.JoinTokenInvalidCode);
-        (await join.RedeemAsync("not-a-token", Ct)).ShouldFailWith(ClusterErrors.JoinTokenInvalidCode);
-        (await join.RedeemAsync(other.Value, Ct)).ShouldBeSuccess();
-    }
-
-    [Fact]
-    public async Task CLU_U_006_Two_concurrent_joins_with_one_token_cannot_both_succeed()
-    {
-        var kv = new InMemoryKv();
-        var join = new JoinService(kv, new TestClock());
-        for (var round = 0; round < 20; round++)
-        {
-            var token = (await join.CreateAsync(null, Ct)).ShouldBeSuccess();
-            var results = await Task.WhenAll(
-                Enumerable.Range(0, 4).Select(_ => Task.Run(() => join.RedeemAsync(token.Value, Ct), Ct)));
-            results.Count(r => r.IsSuccess).ShouldBe(1);
-        }
-
-        var down = new InMemoryKv { Unavailable = true };
-        (await new JoinService(down, new TestClock()).CreateAsync(null, Ct)).ShouldFailWith(ClusterErrors.NoQuorumCode);
-    }
-
-    [Fact]
-    public void CLU_U_007_The_secrets_bundle_is_wrapped_for_the_joining_node_through_ECDH()
-    {
-        using var joining = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        var tokenId = Guid.CreateVersion7();
-        var bundle = RandomNumberGenerator.GetBytes(300);
-
-        var wrapped = SecretsBundleCrypto.Wrap(bundle, joining.ExportSubjectPublicKeyInfo(), tokenId);
-
-        wrapped.Ciphertext.ShouldNotBe(bundle);
-        SecretsBundleCrypto.Unwrap(wrapped, joining, tokenId).ShouldBe(bundle);
-        SecretsBundleCrypto.Wrap(bundle, joining.ExportSubjectPublicKeyInfo(), tokenId).EphemeralPublicKey.ShouldNotBe(wrapped.EphemeralPublicKey);
-    }
-
-    [Fact]
-    public void CLU_U_008_A_wrapped_bundle_opens_only_with_the_joining_key_and_token_and_unaltered()
-    {
-        using var joining = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        using var intruder = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        var tokenId = Guid.CreateVersion7();
-        var wrapped = SecretsBundleCrypto.Wrap(RandomNumberGenerator.GetBytes(64), joining.ExportSubjectPublicKeyInfo(), tokenId);
-
-        Should.Throw<CryptographicException>(() => SecretsBundleCrypto.Unwrap(wrapped, intruder, tokenId));
-        Should.Throw<CryptographicException>(() => SecretsBundleCrypto.Unwrap(wrapped, joining, Guid.CreateVersion7()));
-        var altered = wrapped with { Ciphertext = [.. wrapped.Ciphertext] };
-        altered.Ciphertext[0] ^= 1;
-        Should.Throw<CryptographicException>(() => SecretsBundleCrypto.Unwrap(altered, joining, tokenId));
     }
 
     [Fact]

@@ -125,9 +125,10 @@ public static class NotificationsModule
         services.AddHostedService<DeliveryService>();
 
         // ALM hook (replaces ALM's logging default).
-        services.TryAddSingleton<AlarmNotificationHook>();
+        services.TryAddSingleton(sp => new AlarmNotificationHook(sp.GetRequiredService<INotificationService>(), sp.GetRequiredService<AlarmModel>(),
+            sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<UnreachedReport>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<NotificationsReady>(), sp.GetService<IMaintenanceStatus>()));
         services.Replace(ServiceDescriptor.Singleton<IAlarmNotificationHook>(sp => sp.GetRequiredService<AlarmNotificationHook>()));
-        services.AddHostedService(sp => sp.GetRequiredService<AlarmNotificationHook>());
 
         // System events (maintenance, health, quota, modem): decorates EVT's publisher when it is registered.
         var events = services.AddOptions<SystemEventOptions>();

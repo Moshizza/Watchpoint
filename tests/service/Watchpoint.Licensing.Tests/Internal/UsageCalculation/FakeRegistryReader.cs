@@ -1,3 +1,4 @@
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -13,7 +14,7 @@ internal sealed class FakeRegistryReader : IRegistryReader
 
     public long Revision => 1;
 
-    public Site Site => throw new NotSupportedException();
+    public Site Site { get; set; } = new(SiteId.New(), new LocalizedName("Main site", new Dictionary<string, string>()), "Africa/Casablanca", 1);
 
     public Result<Location> GetLocation(LocationId id) => throw new NotSupportedException();
 

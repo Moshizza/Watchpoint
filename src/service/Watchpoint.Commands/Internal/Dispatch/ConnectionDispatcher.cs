@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
@@ -14,19 +15,41 @@ namespace Watchpoint.Commands.Internal.Dispatch;
 /// <summary>
 /// Dispatches the queued commands of one connection (spec CMD §7): highest priority first, one in-flight command per
 /// device, at most <c>Commands:MaxInFlightPerConnection</c> in flight, <c>NotBefore</c> and expiry respected, fail fast
-/// while the connection is down. Every lifecycle record is appended by posted work on the target's partition, which
-/// re-reads the command there, so a command cancelled or expired meanwhile is never dispatched.
+/// while the connection is down. Every record is written by the node that runs the target's partition (§7.2), which looks at the
+/// command there, so a command cancelled or expired meanwhile is never sent. A partition without an owner holds up only its own commands.
 /// </summary>
 internal sealed class ConnectionDispatcher : IAsyncDisposable
 {
     /// <summary>How often a queue whose commands wait for the rights looks again.</summary>
     private static readonly TimeSpan _rightsRetry = TimeSpan.FromSeconds(2);
 
+    /// <summary>After this time a partition that does not answer holds no place among the commands in flight any more.</summary>
+    internal static readonly TimeSpan AnswerWithin = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long after the first question a command may still be sent; its owner gives it up later than that (CMD §8).</summary>
+    internal static readonly TimeSpan SendWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>The pause before a partition that did not answer is asked again.</summary>
+    internal static readonly TimeSpan AskAgain = TimeSpan.FromSeconds(1);
+
     private readonly DispatchServices _s;
     private readonly Lock _gate = new();
     private readonly PriorityCommandQueue _queue = new();
     private readonly DeviceLocks _locks = new();
     private readonly HashSet<Task> _running = [];
+
+    /// <summary>The commands taken from the queue, by their attempt.</summary>
+    private readonly Dictionary<CommandId, int> _taken = [];
+
+    /// <summary>The question whose answer did not come: it is asked again with the same id, so that it is answered once.
+    /// Not with another token: what the old one began is settled by the owner (CMD §8).</summary>
+    private readonly Dictionary<CommandId, (Guid Id, ulong? Fence, DateTimeOffset At)> _asked = [];
+
+    /// <summary>The partitions that did not answer, and when to ask them again; one command at a time, <see langword="null"/> while it is asked.</summary>
+    private readonly Dictionary<int, DateTimeOffset?> _silent = [];
+
+    /// <summary>The commands that may be sent and wait for a place, because the answer came late.</summary>
+    private readonly Queue<Dispatched> _late = [];
     private readonly SemaphoreSlim _signal = new(0, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
@@ -66,6 +89,11 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     {
         lock (_gate)
         {
+            if (_taken.TryGetValue(command.Id, out var attempt) && attempt >= command.Attempt)
+            {
+                return;
+            }
+
             _queue.Enqueue(command);
         }
 
@@ -96,13 +124,22 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     {
         await _stop.CancelAsync().ConfigureAwait(false);
         await _loop.ConfigureAwait(false);
-        Task[] running;
-        lock (_gate)
+        while (true)
         {
-            running = [.. _running];
+            Task[] running;
+            lock (_gate)
+            {
+                running = [.. _running];
+            }
+
+            if (running.Length == 0)
+            {
+                break;
+            }
+
+            await Task.WhenAll(running).ConfigureAwait(false); // one that ends may have started another
         }
 
-        await Task.WhenAll(running).ConfigureAwait(false);
         _stop.Dispose();
         _signal.Dispose();
     }
@@ -175,26 +212,38 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         var starts = new List<Func<Task>>();
         lock (_gate)
         {
-            if (!connected)
+            while (_inFlight < _s.Options.MaxInFlightPerConnection && _late.TryDequeue(out var late))
+            {
+                _inFlight++;
+                starts.Add(() => SendAsync([late], ct));
+            }
+
+            if (!_s.Ownership.OwnsConnection(Connection))
+            {
+                // Another node has the connection now, and the queue (§7.2).
+                _queue.Clear();
+                _asked.Clear();
+                _silent.Clear();
+            }
+            else if (!connected)
             {
                 // CMD §7 steps 2–3 while the connection is down: expire, fail fast, or keep waiting until expiry.
                 foreach (var command in _queue.ToList())
                 {
-                    if (command.ExpiresAt <= now)
+                    if (command.ExpiresAt > now && !_s.FailsFast(command, state, upgrading))
                     {
-                        _queue.Remove(command.Id);
-                        starts.Add(() => FinishQueuedAsync(command, CommandRecordKinds.Expired, null, ct));
+                        wake = Earliest(wake, command.ExpiresAt);
                     }
-                    else if (_s.FailsFast(command, state, upgrading))
+                    else if (_silent.TryGetValue(Partitioning.Of(command.Target), out var again) && (again is null || again > now))
                     {
-                        _queue.Remove(command.Id);
-                        var failure = DispatchServices.Failure(FailureCategory.ConnectionDown,
-                            upgrading ? CommandErrors.ConnectionUpgrading() : CommandErrors.ConnectionDown(state.ToString()));
-                        starts.Add(() => FinishQueuedAsync(command, CommandRecordKinds.Failed, failure, ct));
+                        wake = again is { } at ? Earliest(wake, at) : wake;
                     }
                     else
                     {
-                        wake = Earliest(wake, command.ExpiresAt);
+                        // The device is not needed: it may still have another command in flight.
+                        _queue.Remove(command.Id);
+                        _taken[command.Id] = command.Attempt;
+                        starts.Add(() => EndQueuedAsync(command, state, upgrading, ct));
                     }
                 }
             }
@@ -219,32 +268,45 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     {
         // One that waits for the rights still goes on when its time is over: then it expires (Begin).
         bool Ready(Command c) => !_locks.IsLocked(c.Target) && (c.NotBefore is not { } notBefore || notBefore <= now) && (!unconfirmed || c.ExpiresAt <= now || !CommandRights.OfAPerson(c));
-        while (_inFlight < _s.Options.MaxInFlightPerConnection && _queue.TakeFirst(Ready) is { } next)
+        bool Heard(Command c) => !_silent.ContainsKey(Partitioning.Of(c.Target)) && Ready(c);
+        foreach (var partition in _silent.Where(s => s.Value <= now).Select(s => s.Key).ToList())
         {
-            _locks.TryLock(next.Target);
+            if (_queue.TakeFirst(c => Partitioning.Of(c.Target) == partition && Ready(c)) is { } probe)
+            {
+                _silent[partition] = null;
+                Take(probe);
+                starts.Add(() => LateAsync(probe, BeginAsync(probe, ct), ct));
+            }
+        }
+
+        while (_inFlight < _s.Options.MaxInFlightPerConnection && _queue.TakeFirst(Heard) is { } next)
+        {
+            Take(next);
             _inFlight++;
+            var batch = new List<Command> { next };
 
             // CMD §10: the queued children of the same group go in one batch (one in-flight slot) when the command is
             // batchable and the connector executes batches.
             if (next.GroupId is { } group && _s.Options.BatchSize > 1 && _s.Batchable(next) && _s.Channel.SupportsBatch(Connection))
             {
-                var batch = new List<Command> { next };
                 while (batch.Count < _s.Options.BatchSize
-                    && _queue.TakeFirst(c => c.GroupId == group && c.Path == next.Path && Ready(c)) is { } mate)
+                    && _queue.TakeFirst(c => c.GroupId == group && c.Path == next.Path && Heard(c)) is { } mate)
                 {
-                    _locks.TryLock(mate.Target);
+                    Take(mate);
                     batch.Add(mate);
-                }
-
-                if (batch.Count > 1)
-                {
-                    starts.Add(() => DispatchBatchAsync(batch, ct));
-                    continue;
                 }
             }
 
-            starts.Add(() => DispatchAsync(next, ct));
+            starts.Add(() => DispatchAsync(batch, ct));
         }
+    }
+
+    /// <summary>Marks a command as in work (under the lock).</summary>
+    private void Take(Command command)
+    {
+        _queue.Remove(command.Id);
+        _locks.TryLock(command.Target);
+        _taken[command.Id] = command.Attempt;
     }
 
     /// <summary>When something in the queue may start that nothing signals: its <c>NotBefore</c>, or the rights that could not be read.</summary>
@@ -253,6 +315,11 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         DateTimeOffset? wake = null;
         foreach (var waiting in _queue.ToList())
         {
+            if (_silent.TryGetValue(Partitioning.Of(waiting.Target), out var again) && again is { } at && at > now)
+            {
+                wake = Earliest(wake, at);
+            }
+
             if (waiting.NotBefore is { } notBefore && notBefore > now)
             {
                 wake = Earliest(wake, notBefore);
@@ -289,175 +356,297 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             TaskScheduler.Default);
     }
 
-    /// <summary>Expires or fails a command that never left the queue (still <c>Queued</c> in its partition).</summary>
-    private async Task FinishQueuedAsync(Command queued, string kind, CommandFailure? failure, CancellationToken ct)
+    /// <summary>Expires or fails a command that was not sent, while the connection is down.</summary>
+    private async Task EndQueuedAsync(Command queued, ConnectionState state, bool upgrading, CancellationToken ct)
     {
+        var ended = false;
         try
         {
-            var partition = Partitioning.Of(queued.Target);
-            await _s.Partitions.RunAsync(partition, emitter =>
+            var expired = queued.ExpiresAt <= _s.Time.GetUtcNow();
+            await AskAsync(queued, Guid.NewGuid(), Step(queued, expired ? CommandRecordKinds.Expired : CommandRecordKinds.Failed) with
             {
-                if (_s.Processor.Find(partition, queued.Id) is { State: CommandState.Queued } command)
-                {
-                    emitter.Emit(kind == CommandRecordKinds.Expired
-                        ? _s.Codec.Envelope(kind, command, new CommandByBody(command.Id, null), emitter.Now)
-                        : _s.Codec.Envelope(kind, command, new CommandFailedBody(command.Id, failure!), emitter.Now));
-                }
-
-                return true;
+                Failure = expired ? null : DispatchServices.Failure(FailureCategory.ConnectionDown,
+                    upgrading ? CommandErrors.ConnectionUpgrading() : CommandErrors.ConnectionDown(state.ToString())),
             }, ct).ConfigureAwait(false);
+            ended = true;
+        }
+        catch (PipelineException ex) when (CommandWaiters.IsUnanswered(ex))
+        {
+            HandedOver(queued);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Node stopping: the command stays queued for the recovery (CMD §8).
         }
-        catch (PipelineException ex) when (IsHandedOver(ex))
-        {
-            // The partition moved to another node, whose recovery settles the command (spec CLU §7).
-            var partition = Partitioning.Of(queued.Target);
-            CommandsLog.HandedOver(_s.Logger, queued.Id.Value, partition);
-        }
         catch (Exception ex)
         {
-            CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
-        }
-    }
-
-    /// <summary>CMD §7 steps 2 and 4–6 for one command whose device is locked for it.</summary>
-    private async Task DispatchAsync(Command queued, CancellationToken ct)
-    {
-        try
-        {
-            var start = await BeginAsync(queued, ct).ConfigureAwait(false);
-            if (start is not { } dispatched)
-            {
-                return;
-            }
-
-            await RecordAsync(dispatched, await ExecuteAsync(dispatched, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Node stopping: a dispatched command without outcome is settled by the recovery (CMD §8).
-        }
-        catch (Exception ex)
-        {
+            ended = true;
             CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
         }
         finally
         {
-            lock (_gate)
-            {
-                _locks.Unlock(queued.Target);
-                _inFlight--;
-            }
-
-            Signal();
+            Release(queued, ended, locked: false);
         }
     }
 
-    /// <summary>A batch of children of one group (CMD §10): each is begun on its partition, then executed in one call.</summary>
-    private async Task DispatchBatchAsync(List<Command> batch, CancellationToken ct)
+    /// <summary>CMD §7 steps 2 and 4–6 for commands whose devices are locked for them: one, or a batch of children of one group (CMD §10).</summary>
+    private async Task DispatchAsync(List<Command> batch, CancellationToken ct)
     {
-        try
+        var begins = batch.ConvertAll(c => BeginAsync(c, ct));
+        await Task.WhenAny(Task.WhenAll(begins), PatienceAsync(ct)).ConfigureAwait(false);
+        var started = new List<Dispatched>();
+        for (var i = 0; i < batch.Count; i++)
         {
-            // Each child separately: a child whose partition moved to another node must not strand the children already begun.
-            var begun = await Task.WhenAll(batch.Select(c => BeginAsync(c, ct))).ConfigureAwait(false);
-            var started = begun.OfType<Dispatched>().ToList();
-            if (started.Count == 0)
+            if (!begins[i].IsCompleted)
             {
-                return;
-            }
+                // Its owner is slow or gone: the others do not wait for it.
+                var (command, begin) = (batch[i], begins[i]);
+                lock (_gate)
+                {
+                    _silent[Partitioning.Of(command.Target)] = null;
+                }
 
-            var outcomes = await ExecuteBatchAsync(started, ct).ConfigureAwait(false);
-            await Task.WhenAll(started.Select((dispatched, i) => RecordAsync(dispatched, outcomes[i], ct))).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Node stopping: dispatched children without outcome are settled by the recovery (CMD §8).
-        }
-        catch (Exception ex)
-        {
-            CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
-        }
-        finally
-        {
-            lock (_gate)
+                Track(LateAsync(command, begin, ct));
+            }
+            else
             {
-                batch.ForEach(c => _locks.Unlock(c.Target));
-                _inFlight--;
+                var (answered, go) = await begins[i].ConfigureAwait(false);
+                if (go is null)
+                {
+                    Release(batch[i], answered);
+                }
+                else
+                {
+                    started.Add(go);
+                }
             }
-
-            Signal();
         }
+
+        await SendAsync(started, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// CMD §7 step 4 on the command's partition; <see langword="null"/> when it must not be dispatched here: cancelled, expired or
-    /// dispatched meanwhile, or its partition is owned by another node now (that node's recovery requeues it, spec CLU §7).
-    /// </summary>
-    private async Task<Dispatched?> BeginAsync(Command queued, CancellationToken ct)
+    /// <summary>A command whose partition answers late: it is sent when there is a place.</summary>
+    private async Task LateAsync(Command command, Task<(bool Answered, Dispatched? Go)> begin, CancellationToken ct)
     {
-        var partition = Partitioning.Of(queued.Target);
-        try
+        var (answered, go) = await begin.ConfigureAwait(false);
+        if (go is null || ct.IsCancellationRequested)
         {
-            return await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter), ct).ConfigureAwait(false);
+            Release(command, answered);
+            return;
         }
-        catch (PipelineException ex) when (IsHandedOver(ex))
-        {
-            CommandsLog.HandedOver(_s.Logger, queued.Id.Value, partition);
-            return null;
-        }
-    }
 
-    /// <summary>Whether posted work was refused because this node does not own the partition (any more).</summary>
-    private static bool IsHandedOver(PipelineException ex) => ex.Error.Code.Value == PipelineErrors.PartitionNotOwnedCode;
-
-    /// <summary>
-    /// Removes the queued commands of a partition this node lost (spec CLU §7): they stay <c>Queued</c> in the log, and the new
-    /// owner's recovery queues them there. Commands already in flight finish; their outcome is fenced by the partition writer.
-    /// </summary>
-    /// <param name="partition">The lost partition.</param>
-    /// <returns>The number of commands removed.</returns>
-    public int Forget(int partition)
-    {
-        int removed;
         lock (_gate)
         {
-            var lost = _queue.ToList().Where(c => Partitioning.Of(c.Target) == partition).ToList();
-            lost.ForEach(c => _queue.Remove(c.Id));
-            removed = lost.Count;
+            _silent.Remove(Partitioning.Of(command.Target));
+            _late.Enqueue(go);
         }
 
-        if (removed > 0)
-        {
-            Signal();
-        }
-
-        return removed;
+        Signal();
     }
 
-    /// <summary>Appends the outcome of a dispatched command on its partition.</summary>
-    private Task<bool> RecordAsync(Dispatched dispatched, (string Kind, object Body) outcome, CancellationToken ct)
+    /// <summary>Gives the place of commands in flight back, after sending those that may be sent.</summary>
+    private async Task SendAsync(List<Dispatched> started, CancellationToken ct)
     {
-        var partition = Partitioning.Of(dispatched.Command.Target);
-        return _s.Partitions.RunAsync(partition, emitter =>
+        try
         {
-            // A late outcome (the command left Dispatched meanwhile) is ignored by the state machine and counted.
-            var current = _s.Processor.Find(partition, dispatched.Command.Id) ?? dispatched.Command;
-            emitter.Emit(outcome.Body switch
+            var now = _s.Time.GetUtcNow();
+            var ended = started.FindAll(d => d.Unsent is not null || d.SendBefore <= now);
+            var toSend = started.Except(ended).Select(d => d with { At = now }).ToList();
+            await Task.WhenAll(ended.Select(d => RecordAsync(d, d.Unsent ?? Step(d.Command, CommandRecordKinds.TimedOut), ct))).ConfigureAwait(false);
+            if (toSend.Count == 1)
             {
-                CommandSucceededBody b => _s.Codec.Envelope(outcome.Kind, current, b, emitter.Now),
-                CommandFailedBody b => _s.Codec.Envelope(outcome.Kind, current, b, emitter.Now),
-                CommandIdBody b => _s.Codec.Envelope(outcome.Kind, current, b, emitter.Now),
-                _ => throw new InvalidOperationException("Unknown outcome body."),
+                await RecordAsync(toSend[0], await ExecuteAsync(toSend[0], ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            }
+            else if (toSend.Count > 1)
+            {
+                var outcomes = await ExecuteBatchAsync(toSend, ct).ConfigureAwait(false);
+                await Task.WhenAll(toSend.Select((dispatched, i) => RecordAsync(dispatched, outcomes[i], ct))).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Node stopping: a command without outcome is settled by the recovery (CMD §8).
+        }
+        catch (Exception ex)
+        {
+            CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _inFlight--;
+            }
+
+            started.ForEach(d => Release(d.Command, answered: true));
+            Signal();
+        }
+    }
+
+    /// <summary>Ends the work on a command; one whose partition did not answer goes back to where it was in the queue.</summary>
+    private void Release(Command command, bool answered, bool locked = true)
+    {
+        lock (_gate)
+        {
+            var partition = Partitioning.Of(command.Target);
+            if (locked)
+            {
+                _locks.Unlock(command.Target);
+            }
+
+            _taken.Remove(command.Id);
+            if (answered)
+            {
+                _asked.Remove(command.Id);
+                _silent.Remove(partition);
+            }
+            else
+            {
+                _silent[partition] = _s.Time.GetUtcNow() + AskAgain;
+                _queue.EnqueueFirst(command);
+            }
+        }
+
+        Signal();
+    }
+
+    /// <summary>CMD §7 step 4: asks the node that runs the partition whether the command may be sent. It writes <c>command.dispatched</c> first.</summary>
+    private async Task<(bool Answered, Dispatched? Go)> BeginAsync(Command queued, CancellationToken ct)
+    {
+        var fence = _s.Ownership.ConnectionFence(Connection);
+        if (!_s.Ownership.OwnsConnection(Connection))
+        {
+            return (false, null); // it moved just now: the queue is emptied next
+        }
+
+        (Guid Id, ulong? Fence, DateTimeOffset At) asked;
+        lock (_gate)
+        {
+            if (!_asked.TryGetValue(queued.Id, out asked) || asked.Fence != fence)
+            {
+                _asked[queued.Id] = asked = (Guid.NewGuid(), fence, _s.Time.GetUtcNow());
+            }
+        }
+
+        try
+        {
+            var handle = _s.Handle(queued.Target);
+            var refusal = handle is null ? null : _s.Rights.RefusalOf(queued);
+            var step = Step(queued, CommandRecordKinds.Dispatched) with
+            {
+                Fence = fence,
+                Failure = handle is null ? DispatchServices.Failure(FailureCategory.InvalidState, CommandErrors.TargetNotFound(queued.Target)) : null,
+                Refusal = refusal is null ? null : OperationError.From(refusal),
+            };
+            if (!await AskAsync(queued, asked.Id, step, ct).ConfigureAwait(false))
+            {
+                return (true, null);
+            }
+
+            // An earlier question was answered with yes, and since then the device or the right is gone.
+            var failure = step.Failure ?? (refusal is null ? null : DispatchServices.Failure(FailureCategory.InvalidState, refusal));
+            var until = asked.At + SendWithin;
+            return (true, new Dispatched(queued, handle!, asked.At, fence, queued.ExpiresAt < until ? queued.ExpiresAt : until)
+            {
+                Unsent = failure is null ? null : Step(queued, CommandRecordKinds.Failed) with { Failure = failure },
             });
-            return true;
-        }, ct);
+        }
+        catch (PipelineException ex) when (CommandWaiters.IsUnanswered(ex))
+        {
+            HandedOver(queued);
+            return (false, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return (false, null); // node stopping: the recovery goes on with it (CMD §8)
+        }
+        catch (Exception ex)
+        {
+            CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
+            return (true, null);
+        }
+    }
+
+    /// <summary>Ends when a partition has been silent for too long. A single node runs them all: there is nobody else to go on with.</summary>
+    private Task PatienceAsync(CancellationToken ct) => Task.Delay(_s.Ownership.IsClustered ? AnswerWithin : Timeout.InfiniteTimeSpan, _s.Time, ct);
+
+    private void HandedOver(Command command)
+    {
+        var partition = Partitioning.Of(command.Target);
+        CommandsLog.HandedOver(_s.Logger, command.Id.Value, partition);
+    }
+
+    private DispatchStep Step(Command command, string kind) => new(command.Id, Connection, _s.Ownership.ConnectionFence(Connection), command.Attempt, kind);
+
+    /// <summary>One step at the node that runs the partition; when it may be sent, that is in the log.</summary>
+    private async Task<bool> AskAsync(Command command, Guid id, DispatchStep step, CancellationToken ct)
+    {
+        var record = DispatchOperationHandler.SentRecord(id, command.Id);
+        var written = _s.Waiters.Register(record);
+        try
+        {
+            var result = await _s.Operations.InvokeAsync(Partitioning.Of(command.Target), DispatchOperationHandler.OperationName, id,
+                JsonSerializer.SerializeToUtf8Bytes(step, CommandRecordCodec.Info<DispatchStep>()), ct).ConfigureAwait(false);
+            var go = JsonSerializer.Deserialize(result.Body.Span, CommandRecordCodec.Info<DispatchAnswer>())!.Go;
+            if (go && !_s.Ownership.IsClustered)
+            {
+                await written.WaitAsync(ct).ConfigureAwait(false); // on a single node the answer comes before the record is stored
+            }
+
+            return go;
+        }
+        finally
+        {
+            _s.Waiters.Forget(record);
+        }
+    }
+
+    /// <summary>
+    /// Has the outcome of a command recorded. Without an answer it is repeated for as long as a repeat is recognised, but the next commands do not
+    /// wait for that.
+    /// </summary>
+    private async Task RecordAsync(Dispatched dispatched, DispatchStep outcome, CancellationToken ct)
+    {
+        var recorded = RecordUntilAnsweredAsync(dispatched, outcome with { Fence = dispatched.Fence, Sent = true }, ct);
+        if (await Task.WhenAny(recorded, PatienceAsync(ct)).ConfigureAwait(false) != recorded)
+        {
+            Track(recorded);
+        }
+    }
+
+    private async Task RecordUntilAnsweredAsync(Dispatched dispatched, DispatchStep outcome, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        var started = _s.Time.GetTimestamp();
+        try
+        {
+            while (_s.Time.GetElapsedTime(started) < PartitionOperation.Remembered)
+            {
+                try
+                {
+                    await AskAsync(dispatched.Command, id, outcome, ct).ConfigureAwait(false);
+                    return;
+                }
+                catch (PipelineException ex) when (CommandWaiters.IsUnanswered(ex))
+                {
+                    HandedOver(dispatched.Command);
+                }
+
+                await Task.Delay(AskAgain, _s.Time, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Node stopping: settled by the recovery (CMD §8).
+        }
+        catch (Exception ex)
+        {
+            CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
+        }
     }
 
     /// <summary>One connector call for a batch; the deadline is the earliest of the children's.</summary>
-    private async Task<IReadOnlyList<(string Kind, object Body)>> ExecuteBatchAsync(List<Dispatched> batch, CancellationToken ct)
+    private async Task<IReadOnlyList<DispatchStep>> ExecuteBatchAsync(List<Dispatched> batch, CancellationToken ct)
     {
         var started = _s.Time.GetTimestamp();
         var requests = batch.Select(Request).ToList();
@@ -467,13 +656,13 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         IReadOnlyList<ConnectorCommandResult> results;
         try
         {
-            var call = _s.Channel.ExecuteBatchAsync(Connection, requests, _s.Ownership.ConnectionFence(Connection), linked.Token).AsTask();
+            var call = _s.Channel.ExecuteBatchAsync(Connection, requests, batch.Min(d => d.Fence), linked.Token).AsTask();
             ObserveLate(call);
             results = await call.WaitAsync(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return [.. batch.Select(d => (CommandRecordKinds.TimedOut, (object)new CommandIdBody(d.Command.Id)))];
+            return [.. batch.Select(d => Step(d.Command, CommandRecordKinds.TimedOut))];
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -498,43 +687,11 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             dispatched.At + command.Timeout, command.Attempt, (ConnectorPriority)(int)command.Priority);
     }
 
-    private static (string Kind, object Body) ConnectorThrew(Command command) =>
-        (CommandRecordKinds.Failed, new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.InternalError, CommandErrors.ConnectorFailed())));
-
-    /// <summary>On the partition: re-reads the command, then expires it, fails it (target gone) or appends <c>command.dispatched</c>.</summary>
-    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter)
-    {
-        if (_s.Processor.Find(partition, id) is not { State: CommandState.Queued } command)
-        {
-            return null; // cancelled, expired or already dispatched meanwhile
-        }
-
-        var now = emitter.Now;
-        if (command.ExpiresAt <= now)
-        {
-            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Expired, command, new CommandByBody(command.Id, null), now));
-            return null;
-        }
-
-        if (_s.Handle(command.Target) is not { } handle)
-        {
-            var failure = DispatchServices.Failure(FailureCategory.InvalidState, CommandErrors.TargetNotFound(command.Target));
-            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Failed, command, new CommandFailedBody(command.Id, failure), now));
-            return null;
-        }
-
-        if (_s.Rights.RefusalOf(command) is { } refusal)
-        {
-            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(command.Id, CommandRecordCodec.ToRecord(refusal)), now));
-            return null;
-        }
-
-        emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Dispatched, command, new CommandDispatchedBody(command.Id, command.Attempt, DispatchServices.Node), now));
-        return new Dispatched(command, handle, now);
-    }
+    private DispatchStep ConnectorThrew(Command command) =>
+        Step(command, CommandRecordKinds.Failed) with { Failure = DispatchServices.Failure(FailureCategory.InternalError, CommandErrors.ConnectorFailed()) };
 
     /// <summary>Calls the connector with the command's deadline and maps the result to the outcome record (CMD §7 step 5).</summary>
-    private async Task<(string Kind, object Body)> ExecuteAsync(Dispatched dispatched, CancellationToken ct)
+    private async Task<DispatchStep> ExecuteAsync(Dispatched dispatched, CancellationToken ct)
     {
         var command = dispatched.Command;
         var started = _s.Time.GetTimestamp();
@@ -544,7 +701,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         ConnectorCommandResult result;
         try
         {
-            var call = _s.Channel.ExecuteAsync(Connection, request, _s.Ownership.ConnectionFence(Connection), linked.Token).AsTask();
+            var call = _s.Channel.ExecuteAsync(Connection, request, dispatched.Fence, linked.Token).AsTask();
             ObserveLate(call);
 
             // The deadline also ends a connector call that ignores its token; its late result is dropped.
@@ -552,7 +709,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return (CommandRecordKinds.TimedOut, new CommandIdBody(command.Id));
+            return Step(command, CommandRecordKinds.TimedOut);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -564,14 +721,16 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     }
 
     /// <summary>CMD §7 step 5: a connector result as the outcome record.</summary>
-    private (string Kind, object Body) Map(Command command, ConnectorCommandResult result, long duration) =>
+    private DispatchStep Map(Command command, ConnectorCommandResult result, long duration) =>
         result.Outcome switch
         {
-            CommandOutcome.Succeeded => (CommandRecordKinds.Succeeded, new CommandSucceededBody(command.Id, duration)),
-            CommandOutcome.NotSupported => (CommandRecordKinds.Failed,
-                new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.NotSupported, CommandErrors.NotSupported(command.Path.Value)))),
-            _ when result.Failure == FailureCategory.Timeout => (CommandRecordKinds.TimedOut, new CommandIdBody(command.Id)),
-            _ => (CommandRecordKinds.Failed, new CommandFailedBody(command.Id, ConnectorFailure(result))),
+            CommandOutcome.Succeeded => Step(command, CommandRecordKinds.Succeeded) with { DurationMs = duration },
+            CommandOutcome.NotSupported => Step(command, CommandRecordKinds.Failed) with
+            {
+                Failure = DispatchServices.Failure(FailureCategory.NotSupported, CommandErrors.NotSupported(command.Path.Value)),
+            },
+            _ when result.Failure == FailureCategory.Timeout => Step(command, CommandRecordKinds.TimedOut),
+            _ => Step(command, CommandRecordKinds.Failed) with { Failure = ConnectorFailure(result) },
         };
 
     private CommandFailure ConnectorFailure(ConnectorCommandResult result)
@@ -588,13 +747,20 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     private static void ObserveLate(Task call) =>
         _ = call.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
-    private sealed record Dispatched(Command Command, DeviceHandle Handle, DateTimeOffset At);
+    /// <summary>A command that is written down as sent.</summary>
+    private sealed record Dispatched(Command Command, DeviceHandle Handle, DateTimeOffset At, ulong? Fence, DateTimeOffset SendBefore)
+    {
+        /// <summary>Gets its end, when it must not be sent any more.</summary>
+        public DispatchStep? Unsent { get; init; }
+    }
 }
 
 /// <summary>What the dispatchers share: the partitions, the pending stores, the connector channel and the settings.</summary>
 internal sealed class DispatchServices(
     CommandProcessor processor,
     ICommandPartitions partitions,
+    IPartitionOperations operations,
+    CommandWaiters waiters,
     CommandRecordCodec codec,
     IConnectionCommandChannel channel,
     ICommandConnections connections,
@@ -614,6 +780,11 @@ internal sealed class DispatchServices(
     public CommandRights Rights => rights;
 
     public ICommandPartitions Partitions => partitions;
+
+    /// <summary>Gets the way to the node that runs a partition (CMD §7.2).</summary>
+    public IPartitionOperations Operations => operations;
+
+    public CommandWaiters Waiters => waiters;
 
     public CommandRecordCodec Codec => codec;
 

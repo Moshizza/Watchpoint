@@ -363,6 +363,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | `connections` | `{}` or `{ "ids": [...] }` | `ConnectionStatusDto` | same | config permission |
 | `system` | `{}` | node info, maintenance status, licence banner state | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
+| `synoptics` | `{}` or `{ "ids": [...] }` (≤ 20) | `{ id, version, view?, removed }` (SYN §7.4) | same, all of one change in one delta | only plans the caller may open; 10 subscriptions per connection |
 
 Modules add topics (M2: `alarms`, `events`, `commands`) through:
 

@@ -43,12 +43,37 @@ public sealed class ClusterModule : IWatchpointModule
             throw new InvalidSettingsException(Name, ex.Message);
         }
 
+        services.AddSingleton(JoinSettings(context.Configuration, node));
         services.AddStartupTask<ClusterStartupTask>();
         services.AddShutdownTask<ClusterShutdownTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapClusterEndpoints();
+
+    /// <summary>
+    /// What a node that joins takes over (CLU §4): the database settings without the passwords, which go with the secrets, and the event log servers of
+    /// this cluster. A database on <c>localhost</c> is another one on another machine.
+    /// </summary>
+    internal static ClusterJoinSettings JoinSettings(IConfiguration configuration, NodeSettings node)
+    {
+        var settings = configuration.GetSection("Database").AsEnumerable()
+            .Where(s => !string.IsNullOrEmpty(s.Value) && !s.Key.EndsWith(":PasswordDev", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(s => s.Key, s => s.Value!, StringComparer.OrdinalIgnoreCase);
+        const string Bootstrap = "bootstrap:";
+        var secrets = settings.Where(s => s.Key.EndsWith(":PasswordRef", StringComparison.OrdinalIgnoreCase) && s.Value.StartsWith(Bootstrap, StringComparison.Ordinal))
+            .Select(s => s.Value[Bootstrap.Length..])
+            .Append("database.default")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var local = configuration.GetSection("Database:Databases").GetChildren().FirstOrDefault(d => OnThisMachine(d["Host"]))?.Key;
+        var routes = new[] { $"nats-route://{System.Net.Dns.GetHostName()}:{node.Nats.ClusterPort}" }.Concat(node.Nats.Routes).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return new ClusterJoinSettings(settings, secrets, routes, local);
+    }
+
+    private static bool OnThisMachine(string? hosts) =>
+        (hosts ?? "localhost").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .All(h => h.StartsWith('/') || h.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(h, out var ip) && System.Net.IPAddress.IsLoopback(ip)));
 
     /// <summary>A node whose registry site differs from <c>Site:Id</c> does not join (REG §4 R1, CLU-U-081).</summary>
     private static Func<IServiceProvider, string?> SiteMismatch(Guid siteId) => sp =>

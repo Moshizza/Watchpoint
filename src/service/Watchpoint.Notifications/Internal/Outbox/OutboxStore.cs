@@ -37,6 +37,16 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         }
     }
 
+    /// <summary>Stores a request and takes it back: throws when the database is away, full or read-only, and only then.</summary>
+    public async Task ProbeAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        db.Requests.Add(new RequestRecord { Id = Guid.CreateVersion7(), Kind = "probe", CreatedAt = at });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await transaction.RollbackAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>Whether a request is stored.</summary>
     public async Task<bool> HasRequestAsync(Guid id, CancellationToken ct)
     {
@@ -287,14 +297,17 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         return new Page<MessageRecord>(items.Take(limit).ToList(), next);
     }
 
-    /// <summary>Deletes messages and requests created before the instant (retention).</summary>
-    public async Task<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
+    /// <summary>Deletes messages created before an instant, and the requests created before another one; those between keep only their id (retention).</summary>
+    public async Task<int> PurgeAsync(DateTimeOffset before, DateTimeOffset requestsBefore, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var queued = (short)MessageStatus.Queued;
         var sending = (short)MessageStatus.Sending;
         var count = await db.Messages.Where(m => m.CreatedAt < before && m.Status != queued && m.Status != sending).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        await db.Requests.Where(r => r.CreatedAt < before && !db.Messages.Any(m => m.RequestId == r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.Requests.Where(r => r.CreatedAt < requestsBefore && !db.Messages.Any(m => m.RequestId == r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // Those that stay longer keep their id, not what the message said.
+        await db.Requests.Where(r => r.CreatedAt < before && r.Model != "{}" && !db.Messages.Any(m => m.RequestId == r.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Model, "{}"), ct).ConfigureAwait(false);
         return count;
     }
 
