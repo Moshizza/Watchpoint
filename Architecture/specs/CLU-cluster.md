@@ -272,7 +272,8 @@ go to the owner, everything shown is read from the log. Observations go from the
 (PIP §8.1). Every node follows the whole log and so has the state and the live events of every device it knows (PIP §7.5, STA §8.5),
 every alarm with its popups (ALM §9.1) and every command with the counters of the groups it took (CMD §8.1).
 What a person does to an alarm, and requests, cancels and approvals of commands, are done by the owner and answered on the node of the person (PIP §8.3,
-ALM §7.3, CMD §6.2). The queue of a connection that runs on another node than the partition follows in the next part of the task.
+ALM §7.3, CMD §6.2). The commands of a connection wait in a queue on its node; the owner of the partition writes down that a command is sent before it is
+(CMD §7.2).
 
 As built (T9.02):
 
@@ -286,11 +287,9 @@ As built (T9.02):
 - **Proposal**: `Internal/Ownership/IPlacementProposal` (rendezvous over the reachable eligible members; T9.03 replaces it
   with the placement engine). Unreachable owners are not candidates, so the proposed live node acquires at the first round
   after expiry; the others wait `TakeoverGrace`; the CAS settles races (CLU-U-038).
-- **Command queues** (CMD): on partition loss the old owner's `ConnectionDispatcher`s drop that partition's queued commands
-  (they stay `Queued` in the log for the new owner's CMD §8 recovery); a dispatch refused on its partition with
-  `pipeline.partition.not_owned` is handed over (log 2442, not an error), each batch child separately. A command dispatched
-  by the lost owner is settled by CMD §8 on the new owner (idempotent first attempt → attempt 2 with the new connection
-  token, otherwise `commands.outcome_unknown`).
+- **Command queues** (CMD §7.2, T9.02b): the queue follows the connection. On partition loss its commands wait there for the next owner (log 2442,
+  not an error), each batch child separately. A command that was sent is settled by CMD §8 once the connection has a newer token
+  (idempotent first attempt → attempt 2 with the new connection token, otherwise `commands.outcome_unknown`).
 - **Connections**: the connection store (cursors) is in the shared database, so the new owner's `IEventCatchUp` resumes from
   the previous owner's cursor (CLU-U-045).
 - **Clients**: sign-in/refresh/OIDC exchange answers carry `nodes` (active `Front` nodes' https endpoints, also anonymous at
