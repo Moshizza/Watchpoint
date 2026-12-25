@@ -646,7 +646,11 @@ from the log, not by the partition that made the transition.
 - **Not twice:** the id of a notification comes from the id of its record, the alarm and the action. NOT stores one request per id (NOT §4), also when a restored log is read again (PIP §5.6).
 - **Late:** a message made more than `Alarms:NotifyMaxAge` (default 1 h) after its transition says since when (`alarm.since`). When the alarm is closed by then, nothing is sent and the timeline says `outdated`.
 - **Refused:** a notification that NOT refuses three times while the database works is given up: it counts as "nobody reached" (NOT §7) and
-  holds up no other. Nothing is given up because the database is away.
+  holds up no other, also when not even that can be stored (then log 2649 and the timeline say it). Nothing is given up because the database is away, full
+  or read-only: NOT finds out by storing an empty request and taking it back.
+- **Personal data:** `notify` can name addresses (ad-hoc recipients of an action). It stays in the log as long as the log keeps records (`Log:Retention`: 7 days, 30
+  at most, PIP §5.1). The erasure of a person (HIS §12) does not reach it there, as it reaches no record of the log: it is complete when that time has
+  passed, and says so (`eventLogUntil`). Users, groups and contacts are in `notify` by their ids only.
 - **Timeline:** `alarm.actionExecuted { action, on, kind: "notify", outcome: succeeded | failed | outdated }`, written by the owner of the
   partition (`IPartitionOperations`, operation `alarms.notified`), tried for 10 minutes beside the reading. `succeeded` = the messages are stored; what became of them is `alarm.notificationStatus` (NOT §7).
 - **Health:** `notifications.alarms` (HLT §5), from `IAlarmNotifierStatus.Behind`: a warning above one minute.

@@ -33,7 +33,7 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
         catch (Exception ex) when (ex is not (AlarmNotificationRefusedException or OperationCanceledException))
         {
             // Is it this message, or the database? The latter throws here too, and the caller waits for it.
-            await outbox.HasRequestAsync(notification.Id, ct).ConfigureAwait(false);
+            await outbox.ProbeAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
             throw new AlarmNotificationRefusedException("The notification could not be made into messages.", ex);
         }
     }
@@ -54,9 +54,19 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
             CreatedAt = time.GetUtcNow(),
             Unreached = why == AlarmNotificationSkip.Impossible ? UnreachedReport.NotDelivered : null,
         };
-        if (!await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false))
+        Exception? refused = null;
+        try
         {
-            return false;
+            if (!await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Not even this can be stored. When the database is the reason, this throws and the caller waits.
+            await outbox.ProbeAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
+            refused = ex;
         }
 
         if (record.Unreached is { } reason)
@@ -64,7 +74,7 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
             await unreached.PostAsync(notification.Alarm.Id, notification.Alarm.Source.Device, reason, ct).ConfigureAwait(false);
         }
 
-        return true;
+        return refused is null ? true : throw new AlarmNotificationRefusedException("The notification could not even be noted as given up.", refused);
     }
 
     /// <summary>Builds the request of an ALM notification.</summary>

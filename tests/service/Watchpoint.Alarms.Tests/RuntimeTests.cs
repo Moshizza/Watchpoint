@@ -114,12 +114,14 @@ internal sealed class RecordingHook : IAlarmNotificationHook
 
     public Func<AlarmNotification, Exception?> Fails { get; set; } = _ => null;
 
+    public Func<AlarmNotification, Exception?> SkipFails { get; set; } = _ => null;
+
     public string? PolicyNow(DeviceId? device) => Policy;
 
     // As the outbox: one request per id.
     public Task<bool> NotifyAsync(AlarmNotification notification, CancellationToken ct) => Store(notification, () => Sent.Add(notification), Fails);
 
-    public Task<bool> SkipAsync(AlarmNotification notification, AlarmNotificationSkip why, CancellationToken ct) => Store(notification, () => Skipped.Add((notification, why)), _ => null);
+    public Task<bool> SkipAsync(AlarmNotification notification, AlarmNotificationSkip why, CancellationToken ct) => Store(notification, () => Skipped.Add((notification, why)), SkipFails);
 
     private Task<bool> Store(AlarmNotification notification, Action add, Func<AlarmNotification, Exception?> fails)
     {

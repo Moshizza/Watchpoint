@@ -250,6 +250,25 @@ public sealed class NotifierTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ALM_U_223_A_notification_that_can_neither_be_stored_nor_given_up_in_the_store_does_not_stop_the_others()
+    {
+        var rule = Use(Notify(AlarmActionOn.Raised, "{}"));
+        var bad = Raise(rule, Ids.D1);
+        _hook.Fails = n => n.Alarm.Id == bad.Id ? new AlarmNotificationRefusedException("wrong") : null;
+        _hook.SkipFails = _ => new AlarmNotificationRefusedException("wrong as well");
+        await StartAsync();
+        _log.Append(_partitions.Records);
+        await AdvanceUntilAsync(() => _log.Acknowledged == 1);
+
+        var next = Raise(rule, Ids.D2);
+        _log.Append(_partitions.Records);
+        await WaitAsync(() => _log.Acknowledged == 2 && Executed().Count == 2);
+        _hook.Sent.ShouldHaveSingleItem().Alarm.Id.ShouldBe(next.Id);
+        Executed()[0].GetProperty("outcome").GetString().ShouldBe("failed");
+        _logs.WithEventId(2649).Count().ShouldBe(4);
+    }
+
+    [Fact]
     public async Task ALM_U_221_A_partition_without_owner_holds_up_no_message_and_its_line_is_written_later()
     {
         var rule = Use(Notify(AlarmActionOn.Raised, "{}"));
