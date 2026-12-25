@@ -90,6 +90,7 @@ streams (§5.1).
 |---|---|---|---|---|
 | `WP_LOG` | `wp.log.<pp>.<kind>` (`pp` = 00…63) | Per subject filter `wp.log.<pp>.>` | `MaxAge` = `Log:Retention` (default 7 days), `MaxBytes` = `Log:MaxBytes` (default 20 GB), discard old | Device-bound records |
 | `WP_CFG` | `wp.cfg.<kind>` | Global | 30 days, 2 GB | Configuration and registry changes |
+| `WP_AUT` | `wp.aut.<kind>` | Global | as `WP_LOG` (`Log:Retention`), 1 GB | Runs of automations (AUT §7.1) |
 | `WP_SYS` | `wp.sys.<kind>` | Global | 30 days, 2 GB | System records (node, licence, health events not bound to a device) |
 
 Common stream settings: file storage, `Duplicates` window 2 minutes (dedup by
@@ -98,8 +99,7 @@ Common stream settings: file storage, `Duplicates` window 2 minutes (dedup by
 (`Log:SubjectPrefix` default `wp`, `Log:StreamPrefix` default empty) so tests can isolate.
 
 `StreamProvisioner` (contract `IEventLogSetup.EnsureStreamsAsync`, run by the host in startup
-phase `Infrastructure`, order 20) creates or updates the streams idempotently, `WP_CFG` and
-`WP_SYS` first:
+phase `Infrastructure`, order 20) creates or updates the streams idempotently, `WP_LOG` last:
 
 - missing stream → created;
 - settings that drifted from the configuration (max age, max bytes, duplicate window, max message
@@ -442,7 +442,7 @@ registry's transactional outbox (REG §6, §10, `IRegistryOutbox`) to `WP_CFG`:
 
 ### 5.6 A lost or restored log (T9.02o, #511)
 
-A stream can be emptied, lost or put back from an older backup under a running node. Each node looks at the three streams every 2 s
+A stream can be emptied, lost or put back from an older backup under a running node. Each node looks at the four streams every 2 s
 (`IEventLogIdentity`) and keeps what it saw of each in the database (`wp_state.log_streams`, STO §7.3): the generation, the creation
 time, and the sequence, message id and time of the newest record. A node that was off reads the same row at its start, before anything
 goes on from a position (start-up phase `Recovery`, before the handshake of §7.4).
@@ -501,8 +501,8 @@ that sees the generation.
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.
 
-**Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
-2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
+**`WP_AUT`** (runs of automations): the engine starts again when `WP_AUT` or `WP_LOG` was replaced. Runs from before that are ended and named, and
+requests from before that start nothing (AUT §7.1): no action of a run is performed again. A stream added to the log is watched like these.
 
 **A missing stream.** A node creates the streams at its start (§5.1). A running node creates a stream it knew again only after the leader
 has said without a break for `Log:RecreateMissingAfter` that it does not exist, and only one node of a cluster does it.

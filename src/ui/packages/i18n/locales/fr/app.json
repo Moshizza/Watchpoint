@@ -745,6 +745,11 @@
         "title": "Le journal d'événements a été remplacé"
       }
     },
+    "automations": {
+      "runsInterrupted": {
+        "title": "Des exécutions d'automatisations ont été interrompues"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "Retard d’écriture de l’historique"
@@ -3197,6 +3202,7 @@
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
+      "automations": "Automatisations",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
@@ -3234,6 +3240,8 @@
       "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
       "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
+      "automationsCannotRun": "{count, plural, one {# automatisation activée ne peut pas} other {# automatisations activées ne peuvent pas}} s''exécuter : l''utilisateur de script est désactivé ou absent, ou l''automatisation ne correspond plus à ses équipements. Le journal du service les nomme.",
+      "automationsNotFirst": "{count, plural, one {# automatisation de sécurité envoie} other {# automatisations de sécurité envoient}} ses commandes en priorité normale seulement : l''utilisateur de script a perdu le droit « commands.priority.critical ».",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
       "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",

@@ -50,7 +50,7 @@ public sealed class ClusterIntegrationTests
         var prefix = settings["Cluster:BucketPrefix"];
         string[] streams =
         [
-            pipeline.StreamPrefix + "WP_LOG", pipeline.StreamPrefix + "WP_CFG", pipeline.StreamPrefix + "WP_SYS",
+            pipeline.StreamPrefix + "WP_LOG", pipeline.StreamPrefix + "WP_CFG", pipeline.StreamPrefix + "WP_SYS", pipeline.StreamPrefix + "WP_AUT",
             "KV_" + prefix + "leases", "KV_" + prefix + "members", "KV_" + prefix + "join_tokens",
         ];
         foreach (var name in streams)

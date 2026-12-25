@@ -745,6 +745,11 @@
         "title": "The event log was replaced"
       }
     },
+    "automations": {
+      "runsInterrupted": {
+        "title": "Automation runs were interrupted"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "History writing is behind"
@@ -3197,6 +3202,7 @@
       "runtime": "Runtime of {node}",
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
+      "automations": "Automations",
       "eventLogReplaced": "Event log {stream} was replaced",
       "historyArchiveNode": "Archive of old history on {node}",
       "notificationsUnreached": "Alarm messages that reached nobody",
@@ -3234,6 +3240,8 @@
       "recordsAsideLost": "{count, plural, one {# record waits} other {# records wait}} for devices this node does not know yet, and older values were given up. Check the database.",
       "recordsAsideWaiting": "{count, plural, one {# record waits} other {# records wait}} since {since}: this node cannot compare its devices with the other nodes. Check the database.",
       "scriptHostDown": "The script host is down.",
+      "automationsCannotRun": "{count, plural, one {# automation that is switched on cannot} other {# automations that are switched on cannot}} run: the script user is disabled or missing, or the automation no longer fits its devices. The log of the service names them.",
+      "automationsNotFirst": "{count, plural, one {# safety automation sends} other {# safety automations send}} commands with normal priority only: the script user has lost the right “commands.priority.critical”.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
       "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
       "eventLogReplacedEmpty": "Records of {stream} may be missing: the newest one known was of {had}, the stream is empty now.",

@@ -522,7 +522,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   AUD §13); the reason is typed by the administrator and must not name the person.
 
 - **Event log window.** The purge and an erase act on the history tables. The same payloads also stay in
-  the event log (`WP_LOG`, `WP_SYS`: delete and purge denied, PIP §5.1) until it expires, and a recovery
+  the event log (`WP_LOG`, `WP_SYS`, and `WP_AUT` for as long as `WP_LOG`, AUT §7.1: delete and purge denied, PIP §5.1) until it expires, and a recovery
   replay re-reads them. `Log:Retention` is therefore capped at 30 days (PIP §10): a purge or an erase is
   **complete only once the log window after it has passed**, and the export of a subject request says so.
   Crypto-shredding (payload fields encrypted with a per-subject key that the erase destroys, SEC) is the
