@@ -115,6 +115,27 @@ public sealed class ReplacedPartitionTests
         subscriber.Replaced.ShouldContain(r => r.Position < 2);
     }
 
+    [Fact]
+    public async Task PIP_U_121_What_the_log_stores_now_is_applied_whatever_its_number_and_what_it_already_held_is_not()
+    {
+        var subscriber = new Watching();
+        await using var node = new IngestHarness(null, subscriber);
+        await node.StartAsync();
+        await node.IngestAsync(node.PositionOf(node.Door, "closed"));
+        var backup = node.Log.Broker.Take(node.Log.LogStreamName);
+        await node.IngestAsync(node.PositionOf(node.Door, "open"));
+        await node.IngestAsync(node.PositionOf(node.Door, "closed"));
+        node.Log.Broker.Restore(backup);
+        node.Identity.Blind = true; // nobody can tell yet that the log went back
+
+        var forced = node.Event(node.Door);
+        await node.IngestAsync(forced);
+        await node.IngestAsync(node.PositionOf(node.Door, "open"));
+        await node.IngestAsync(forced); // sent again
+
+        subscriber.Sequences.ShouldBe([1L, 2, 3, 2, 3]);
+    }
+
     private static async Task TickAsync(IngestHarness node, Watching subscriber, int running = Partitioning.PartitionCount)
     {
         var ticks = subscriber.Ticks;
