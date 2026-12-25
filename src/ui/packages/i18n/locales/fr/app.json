@@ -2849,6 +2849,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Enregistrements d’audit de {node}",
       "auditChain": "Chaîne d’audit",
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
@@ -2893,6 +2894,9 @@
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
+      "auditInFiles": "{count, plural, one {# enregistrement d’audit est} other {# enregistrements d’audit sont}} dans un fichier du nœud ; lecture au prochain démarrage du service.",
+      "auditLost": "{count, plural, one {# commande manque} other {# commandes manquent}} dans l’audit, qui n’a rien accepté pendant trop longtemps. L’historique des commandes les contient.",
+      "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "connectionFlooding": "La connexion submerge le pipeline.",
@@ -2920,7 +2924,10 @@
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
-      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
+      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
+      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
+      "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
     },
     "recommendations": {
       "pipeline": {

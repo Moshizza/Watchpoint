@@ -36,6 +36,12 @@ internal static partial class StateLog
     [LoggerMessage(EventId = 1723, Level = LogLevel.Warning, Message = "The stored snapshots of {Partitions} gained partitions cannot be read: they go on from the state this node has, with a longer replay")]
     public static partial void GainedNotLoaded(ILogger logger, int partitions, Exception exception);
 
+    [LoggerMessage(EventId = 1728, Level = LogLevel.Debug, Message = "The other nodes were not told what is stale in partition {Partition}; the next message says it again")]
+    public static partial void NotShared(ILogger logger, int partition, Exception exception);
+
+    [LoggerMessage(EventId = 1729, Level = LogLevel.Debug, Message = "What the owner of partition {Partition} told was not applied; the next message says it again")]
+    public static partial void SharedNotApplied(ILogger logger, int partition, Exception exception);
+
     [LoggerMessage(EventId = 1730, Level = LogLevel.Error, Message = "Aggregate drift detected for a scope: {Details}; corrected")]
     public static partial void AggregateDriftCorrected(ILogger logger, string details);
 

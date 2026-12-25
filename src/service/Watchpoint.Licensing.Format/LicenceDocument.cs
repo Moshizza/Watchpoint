@@ -211,9 +211,14 @@ public sealed class LicenceDocument
         var format = formatElement.GetString()!;
         if (!format.StartsWith(FormatPrefix, StringComparison.Ordinal)
             || !int.TryParse(format.AsSpan(FormatPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var major)
-            || major != SupportedMajorVersion)
+            || major < SupportedMajorVersion)
         {
             return Refused(LicenceFormatErrors.FormatUnsupported, "format");
+        }
+
+        if (major > SupportedMajorVersion)
+        {
+            return Refused(LicenceFormatErrors.FormatUnsupported, "newer_format");
         }
 
         if (!root.TryGetProperty("payload", out var payloadElement) || payloadElement.ValueKind != JsonValueKind.Object

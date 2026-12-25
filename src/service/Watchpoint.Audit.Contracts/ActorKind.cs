@@ -20,4 +20,7 @@ public enum ActorKind
 
     /// <summary>A user of another site acting through a federation link.</summary>
     Federation,
+
+    /// <summary>What an alarm rule does by itself; the id is the one of the rule.</summary>
+    AlarmAction,
 }
