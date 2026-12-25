@@ -30,6 +30,9 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     private readonly Dictionary<int, Hold> _live = [];
     private readonly Dictionary<int, Hold> _gained = [];
 
+    // Partition another node runs → the last alarm record of the system stream shown of it.
+    private readonly Dictionary<int, long> _shown = [];
+
     /// <summary>A replay set alarms without a transition: the open live lists do not know them yet.</summary>
     private volatile bool _restored;
 
@@ -108,11 +111,89 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         }
     }
 
-    /// <summary>Applies an alarm record of the system stream written by an earlier run.</summary>
+    /// <summary>Gets a value indicating whether other nodes can have system alarms.</summary>
+    public bool Shared => _ownership.IsClustered;
+
+    /// <summary>
+    /// The first sequence to read for the system alarms of the partitions that run on other nodes, after what their stored snapshots hold.
+    /// Asked once, at the start of the node; later their records come with the stream.
+    /// </summary>
+    /// <returns>The sequence, or <see langword="null"/> when this node runs every partition with system rules.</returns>
+    public long? ShowFrom()
+    {
+        if (!Shared)
+        {
+            return null;
+        }
+
+        var others = Targets.Where(p => !_ownership.OwnsPartition(p)).ToList();
+        foreach (var partition in others)
+        {
+            _shown[partition] = evaluators.For(partition).SystemSequence;
+        }
+
+        return others.Count == 0 ? null : others.Min(p => _shown[p]) + 1;
+    }
+
+    /// <summary>Shows an alarm record of the system stream that another node wrote; one of a partition of this node is left out.</summary>
     /// <param name="record">The record.</param>
+    /// <param name="old">Whether it was written before this node followed the stream: no popup, the live lists get a fresh snapshot.</param>
     /// <param name="ct">Cancels waiting.</param>
     /// <returns>A task.</returns>
-    public Task ReplayAsync(LogRecord record, CancellationToken ct)
+    public async Task ShowAsync(LogRecord record, bool old, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var partition = SystemPartitionOf(record);
+        if ((old && _ownership.OwnsPartition(partition)) || (_live.TryGetValue(partition, out var hold) && Holds(partition, hold)) || record.Sequence <= _shown.GetValueOrDefault(partition))
+        {
+            return;
+        }
+
+        await partitions.RunLocalAsync(partition, () =>
+        {
+            if (old)
+            {
+                runtime.Replay(partition, record);
+                _restored = true;
+            }
+            else
+            {
+                runtime.Follow(partition, record);
+            }
+        }, ct).ConfigureAwait(false);
+        _shown[partition] = record.Sequence;
+    }
+
+    /// <summary>A record of a system alarm of this node is in the stream, or will not be: another node runs its partition.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    /// <param name="written">Whether it is in the stream.</param>
+    /// <returns>A task.</returns>
+    public Task SettledAsync(int partition, LogEnvelope record, bool written)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return partitions.RunLocalAsync(partition, () =>
+        {
+            if (written)
+            {
+                runtime.Written(partition, record);
+            }
+            else
+            {
+                runtime.TakeBack(partition, record.Id);
+            }
+        }, CancellationToken.None);
+    }
+
+    private int SystemPartitionOf(LogRecord record) =>
+        AlarmFunctions.SystemPartition(Kernel.Ids.AlarmRuleId.From(record.BodyAs<AlarmTransitionBody>(runtime.Registry).RuleId));
+
+    /// <summary>Applies an alarm record of the system stream written by an earlier run.</summary>
+    /// <param name="record">The record.</param>
+    /// <param name="isNew">The stream was followed only up to a record before this one: it is shown like one of another node, popup included.</param>
+    /// <param name="ct">Cancels waiting.</param>
+    /// <returns>A task.</returns>
+    public Task ReplayAsync(LogRecord record, bool isNew, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(record);
         var body = record.BodyAs<AlarmTransitionBody>(runtime.Registry);
@@ -124,8 +205,16 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
             if (record.Sequence > evaluator.SystemSequence)
             {
                 evaluator.SystemSequence = record.Sequence;
-                runtime.Replay(partition, record);
-                _restored = true;
+                if (isNew && record.Sequence > _shown.GetValueOrDefault(partition))
+                {
+                    runtime.Follow(partition, record);
+                }
+                else
+                {
+                    runtime.Replay(partition, record);
+                    _restored = true;
+                }
+
                 evaluator.Recorded(record.Envelope.Kind, rule, null, record.Envelope.Ts);
                 Replayed(partition).Recorded(record.Envelope.Kind, rule, null, record.Envelope.Ts);
             }
@@ -251,6 +340,7 @@ internal sealed class SystemAlarmWorker(
         }
 
         processor.Restored += OnRestored;
+        log.Settled = processor.SettledAsync;
 
         try
         {
@@ -346,25 +436,67 @@ internal sealed class SystemAlarmWorker(
                 {
                     await processor.ProcessAsync(record, replay: true, ct).ConfigureAwait(false);
                 }
-                else if (record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) && record.Envelope.Kind != HistoryRecordKinds.AlarmNotificationStatus
-                    && !log.WroteHere(record.Envelope.Id))
+                else if (IsAlarmOfOthers(record))
                 {
-                    await processor.ReplayAsync(record, ct).ConfigureAwait(false);
+                    await processor.ReplayAsync(record, processor.Shared && record.Sequence > _position, ct).ConfigureAwait(false);
                 }
             }
         }
 
+        var end = _position is null ? await ShowOthersAsync(ct).ConfigureAwait(false) : null;
         await processor.CompleteReplayAsync(ct).ConfigureAwait(false);
-        _position ??= processor.AppliedSequence;
+        _position ??= Lowest(processor.AppliedSequence, end);
     }
+
+    /// <summary>The start of a node: the system alarms of the partitions that run on other nodes, up to the present end of the stream.</summary>
+    /// <returns>The last sequence read, or <see langword="null"/> when there was nothing to read for.</returns>
+    private async Task<long?> ShowOthersAsync(CancellationToken ct)
+    {
+        if (processor.ShowFrom() is not { } from)
+        {
+            return null;
+        }
+
+        var end = from - 1;
+        await foreach (var record in reader.ReadGlobalAsync(LogStream.Sys, from, ct).ConfigureAwait(false))
+        {
+            if (registry.CanRead(record) && IsAlarmOfOthers(record))
+            {
+                await processor.ShowAsync(record, old: true, ct).ConfigureAwait(false);
+            }
+
+            end = record.Sequence;
+        }
+
+        return end;
+    }
+
+    /// <summary>
+    /// Whether it is an alarm record this node has not applied. With <paramref name="inStream"/>, one it made is only left out when it knows that
+    /// it is in the stream: the next owner of the partition can write the same one (the ids are derived from what happened).
+    /// </summary>
+    private bool IsAlarmOfOthers(LogRecord record, bool inStream = false) =>
+        record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) && record.Envelope.Kind != HistoryRecordKinds.AlarmNotificationStatus
+        && !(inStream ? log.IsWritten(record.Envelope.Id) : log.WroteHere(record.Envelope.Id));
+
+    private static long? Lowest(long? a, long? b) => a is { } x && b is { } y ? Math.Min(x, y) : a ?? b;
 
     private async Task FollowAsync(CancellationToken ct)
     {
-        await foreach (var batch in consumers.FollowAsync(LogStream.Sys, [HistoryRecordKinds.SysEvent], _position + 1, 100, _pollInterval, ct).ConfigureAwait(false))
+        // A single node wrote every alarm record itself.
+        string[] kinds = processor.Shared ? [] : [HistoryRecordKinds.SysEvent];
+        await foreach (var batch in consumers.FollowAsync(LogStream.Sys, kinds, _position + 1, 100, _pollInterval, ct).ConfigureAwait(false))
         {
             foreach (var record in batch.Records.Where(registry.CanRead))
             {
-                await processor.ProcessAsync(record, replay: false, ct).ConfigureAwait(false);
+                if (record.Envelope.Kind == HistoryRecordKinds.SysEvent)
+                {
+                    await processor.ProcessAsync(record, replay: false, ct).ConfigureAwait(false);
+                }
+                else if (IsAlarmOfOthers(record, inStream: true))
+                {
+                    await processor.ShowAsync(record, old: false, ct).ConfigureAwait(false);
+                }
             }
 
             _position = batch.Position;

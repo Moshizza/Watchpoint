@@ -12,8 +12,7 @@ public sealed record EmbeddedKey(string KeyId, byte[] PublicKey, DateTimeOffset?
 
 /// <summary>
 /// The Ed25519 public keys the node and the portal trust (spec LIC §4): the release keys embedded in the product,
-/// plus, only in a build compiled with <c>WATCHPOINT_DEV_KEYS</c>, a key reserved for development/testing. Never
-/// trust a key id this class does not return: unknown key id is <c>licensing.licence.unknown_key</c>.
+/// plus, only in a build compiled with <c>WATCHPOINT_DEV_KEYS</c>, a key reserved for development/testing.
 /// </summary>
 public static class EmbeddedKeys
 {
@@ -21,18 +20,13 @@ public static class EmbeddedKeys
     public const string DevKeyId = "lic-dev-test";
 
     /// <summary>
-    /// The release keys embedded in the product. In a real release these are the licensing team's signing keys;
-    /// the key below is a fixture key for this repository (the company's portal and real keys are out of scope,
-    /// spec LIC §1).
+    /// The release keys embedded in the product: the public halves of keys the company makes and keeps outside this
+    /// repository (spec LIC §4). Empty until such a key exists; no licence verifies then.
     /// </summary>
-    public static IReadOnlyList<EmbeddedKey> ReleaseKeys { get; } =
-    [
-        new EmbeddedKey(
-            "lic-2026-1",
-            Convert.FromBase64String("ufdedeXs50H7zJp6DjNtd+hPdSBggAy+SkWaC+O7NMk="),
-            NotBefore: new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-            NotAfter: null),
-    ];
+    public static IReadOnlyList<EmbeddedKey> ReleaseKeys { get; } = [];
+
+    /// <summary>Key ids that are refused whatever set of keys is trusted, and are never used again.</summary>
+    public static IReadOnlyList<string> RetiredKeyIds { get; } = ["lic-2026-1"];
 
     private static readonly EmbeddedKey _devKey = new(
         DevKeyId,
@@ -48,31 +42,7 @@ public static class EmbeddedKeys
     public static bool AreDevKeysEnabled { get; } =
         typeof(EmbeddedKeys).Assembly.GetCustomAttribute<DevKeysEnabledAttribute>() is not null;
 
-    /// <summary>
-    /// Finds a trusted key by id, valid at <paramref name="issuedAt"/>. Returns <see langword="null"/> for an
-    /// unknown key id, a release key outside its validity period, or the development key when
-    /// <see cref="AreDevKeysEnabled"/> is <see langword="false"/>.
-    /// </summary>
-    /// <param name="keyId">The key id.</param>
-    /// <param name="issuedAt">The document's <c>issuedAt</c> timestamp.</param>
-    /// <returns>The key, or <see langword="null"/> when not trusted.</returns>
-    public static EmbeddedKey? Find(string keyId, DateTimeOffset issuedAt)
-    {
-        ArgumentNullException.ThrowIfNull(keyId);
-        if (AreDevKeysEnabled && string.Equals(keyId, DevKeyId, StringComparison.Ordinal))
-        {
-            return _devKey;
-        }
-
-        var release = ReleaseKeys.FirstOrDefault(k => string.Equals(k.KeyId, keyId, StringComparison.Ordinal));
-        if (release is null)
-        {
-            return null;
-        }
-
-        return (release.NotBefore is null || issuedAt >= release.NotBefore)
-               && (release.NotAfter is null || issuedAt <= release.NotAfter)
-            ? release
-            : null;
-    }
+    /// <summary>The development key, when this build trusts it and <paramref name="keyId"/> names it.</summary>
+    internal static EmbeddedKey? DevelopmentKey(string keyId) =>
+        AreDevKeysEnabled && string.Equals(keyId, DevKeyId, StringComparison.Ordinal) ? _devKey : null;
 }

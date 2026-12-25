@@ -115,7 +115,8 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 - A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
   record there is no report.
-- `alarms.list` names who acknowledged and closed an alarm, as the history does. A template that **groups, splits or charts by** such a column is a
+- `alarms.list` names who acknowledged and closed an alarm, `commands.list` who gave a command, and notes and arming their author, as the history does. A template that **groups,
+  splits or charts by** such a column, or asks `commands.stats` for numbers per user (also by a parameter), is a
   report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
   `reports.operators`, and each run is audited.
 - `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left

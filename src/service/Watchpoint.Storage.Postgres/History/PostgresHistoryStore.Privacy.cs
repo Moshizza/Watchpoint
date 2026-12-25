@@ -101,7 +101,7 @@ internal sealed partial class PostgresHistoryStore
 
         // Counted with the fields known now, as a purge would first remember them. The transaction is not committed.
         await AddFieldsAsync(connection, transaction, fields, ct).ConfigureAwait(false);
-        await using (var learn = new NpgsqlCommand(LearnSql("t.time < @to"), connection, transaction) { CommandTimeout = PurgeTimeoutSeconds })
+        await using (var learn = new NpgsqlCommand(LearnSql("wp_history.events", "t.time < @to"), connection, transaction) { CommandTimeout = PurgeTimeoutSeconds })
         {
             learn.Parameters.Add(Time("to", before));
             await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -131,10 +131,10 @@ internal sealed partial class PostgresHistoryStore
         $"coalesce((SELECT jsonb_object_agg(r, jsonb_build_object('k', 'str', 'v', p.pseudonym)) FROM unnest(@refs) r JOIN tmp_pseudonyms p ON p.reference = {column}->r->>'v'), '{{}}')";
 
     /// <summary>The fields that were split off as personal when the event was written: also those of system events and of packages removed since.</summary>
-    private static string LearnSql(string condition) =>
+    private static string LearnSql(string rows, string condition) =>
         $"""
         INSERT INTO wp_history.personal_fields (kind, field)
-        SELECT DISTINCT t.kind, k FROM wp_history.events t, jsonb_object_keys(t.personal) k WHERE t.personal IS NOT NULL AND {condition}
+        SELECT DISTINCT t.kind, k FROM {rows} t, jsonb_object_keys(t.personal) k WHERE t.personal IS NOT NULL AND {condition}
         ON CONFLICT DO NOTHING
         """;
 
@@ -172,6 +172,28 @@ internal sealed partial class PostgresHistoryStore
         }
 
         return result;
+    }
+
+    /// <summary>Creates <c>tmp_pseudonyms</c> with the pseudonym of every reference.</summary>
+    private static async Task AddPseudonymsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IReadOnlyList<string> references,
+        Func<IReadOnlyList<string>, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>> pseudonyms,
+        CancellationToken ct)
+    {
+        await ExecuteAsync(connection, transaction, "CREATE TEMP TABLE tmp_pseudonyms (reference text PRIMARY KEY, pseudonym text NOT NULL) ON COMMIT DROP", ct).ConfigureAwait(false);
+        if (references.Count == 0)
+        {
+            return;
+        }
+
+        var map = await pseudonyms(references, ct).ConfigureAwait(false);
+        await using var insert = new NpgsqlCommand("INSERT INTO tmp_pseudonyms SELECT * FROM unnest(@references, @pseudonyms)", connection, transaction);
+        insert.Parameters.Add(new NpgsqlParameter<string[]>("references", [.. references]));
+        insert.Parameters.Add(new NpgsqlParameter<string[]>("pseudonyms", [.. references.Select(r => map[r])]));
+        await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "ANALYZE tmp_pseudonyms", ct).ConfigureAwait(false);
     }
 
     /// <summary>A table with personal data.</summary>
@@ -291,28 +313,17 @@ internal sealed partial class PostgresHistoryStore
             Func<IReadOnlyList<string>, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>> pseudonyms,
             CancellationToken ct)
         {
-            await ExecuteAsync(connection, transaction, "CREATE TEMP TABLE tmp_pseudonyms (reference text PRIMARY KEY, pseudonym text NOT NULL) ON COMMIT DROP", ct).ConfigureAwait(false);
-            if (table.References is null)
+            IReadOnlyList<string> references = [];
+            if (table.References is not null)
             {
-                return;
+                await using var select = RowsCommand(
+                    $"SELECT DISTINCT x.v FROM wp_history.{table.Name} t, LATERAL ({table.References}) x(v) WHERE t.time >= @from AND t.time < @to AND {Reference("x.v")} AND ({Condition(table)})",
+                    transaction,
+                    day);
+                references = await ReadAsync(select, r => r.GetString(0), ct).ConfigureAwait(false);
             }
 
-            await using var select = RowsCommand(
-                $"SELECT DISTINCT x.v FROM wp_history.{table.Name} t, LATERAL ({table.References}) x(v) WHERE t.time >= @from AND t.time < @to AND {Reference("x.v")} AND ({Condition(table)})",
-                transaction,
-                day);
-            var references = await ReadAsync(select, r => r.GetString(0), ct).ConfigureAwait(false);
-            if (references.Count == 0)
-            {
-                return;
-            }
-
-            var map = await pseudonyms(references, ct).ConfigureAwait(false);
-            await using var insert = new NpgsqlCommand("INSERT INTO tmp_pseudonyms SELECT * FROM unnest(@references, @pseudonyms)", connection, transaction);
-            insert.Parameters.Add(new NpgsqlParameter<string[]>("references", [.. references]));
-            insert.Parameters.Add(new NpgsqlParameter<string[]>("pseudonyms", [.. references.Select(r => map[r])]));
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            await ExecuteAsync(connection, transaction, "ANALYZE tmp_pseudonyms", ct).ConfigureAwait(false);
+            await AddPseudonymsAsync(connection, transaction, references, pseudonyms, ct).ConfigureAwait(false);
         }
 
         private async Task RecompressAsync(NpgsqlTransaction transaction, HistoryPurgeDay day, CancellationToken ct)
@@ -339,7 +350,7 @@ internal sealed partial class PostgresHistoryStore
 
         public Task AddPersonalFieldsAsync(IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct) => AddFieldsAsync(Connection, null, fields, ct);
 
-        public async Task<HistoryPurgePlan> PlanAsync(DateOnly before, CancellationToken ct)
+        public async Task<HistoryPurgePlan> PlanAsync(DateOnly before, IReadOnlyDictionary<string, DateOnly> sooner, CancellationToken ct)
         {
             var days = new List<HistoryPurgeDay>();
             foreach (var table in _purgeTables)
@@ -355,7 +366,7 @@ internal sealed partial class PostgresHistoryStore
                     """,
                     Connection);
                 command.Parameters.AddWithValue("table", table.Name);
-                command.Parameters.Add(new NpgsqlParameter<DateOnly>("before", before));
+                command.Parameters.Add(new NpgsqlParameter<DateOnly>("before", sooner.TryGetValue(table.Name, out var due) && due > before ? due : before));
                 await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
@@ -380,7 +391,7 @@ internal sealed partial class PostgresHistoryStore
             var late = await LateAsync(transaction, day, ct).ConfigureAwait(false);
             if (string.Equals(day.Table, "events", StringComparison.Ordinal))
             {
-                await using var learn = Command(LearnSql("t.time >= @from AND t.time < @to"), transaction, day);
+                await using var learn = Command(LearnSql("wp_history.events", "t.time >= @from AND t.time < @to"), transaction, day);
                 await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 

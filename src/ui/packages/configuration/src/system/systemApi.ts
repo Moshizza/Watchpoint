@@ -107,6 +107,7 @@ export const auditFamilies = [
   'integrations',
   'privacy',
   'audit',
+  'licence',
 ] as const;
 
 /** `GET /audit` item (`EntryDto`, AUD §7). */

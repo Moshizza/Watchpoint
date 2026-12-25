@@ -37,11 +37,13 @@ public sealed class PipelineModule : IWatchpointModule
         }
 
         services.AddStartupTask<EventLogSetupStartupTask>();
+        services.AddStartupTask<EventLogWatchStartupTask>();
         services.AddStartupTask<PipelineRecoveryStartupTask>();
         services.AddStartupTask<PipelineRuntimeStartupTask>();
         services.AddStartupTask<RegistryOutboxStartupTask>();
         services.AddShutdownTask<PipelineShutdownTask>();
         services.AddShutdownTask<RegistryOutboxShutdownTask>();
+        services.AddShutdownTask<EventLogWatchShutdownTask>();
     }
 }
 
@@ -60,6 +62,40 @@ public sealed class EventLogSetupStartupTask(IEventLogSetup setup) : IStartupTas
 
     /// <inheritdoc />
     public Task ExecuteAsync(CancellationToken ct) => setup.EnsureStreamsAsync(ct);
+}
+
+/// <summary>
+/// Phase <c>Recovery</c>, order 50: looks whether the streams are still those of the last run (PIP §5.6), before anything goes on from a
+/// position in them, and keeps watching.
+/// </summary>
+/// <param name="identity">The watcher.</param>
+public sealed class EventLogWatchStartupTask(IEventLogIdentity identity) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Recovery;
+
+    /// <inheritdoc />
+    public int Order => 50;
+
+    /// <inheritdoc />
+    public string Name => "EventLogWatch";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => identity.StartWatchingAsync(ct);
+}
+
+/// <summary>Phase <c>Runtime</c> at shutdown: stops watching the streams.</summary>
+/// <param name="identity">The watcher.</param>
+public sealed class EventLogWatchShutdownTask(IEventLogIdentity identity) : IShutdownTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Runtime;
+
+    /// <inheritdoc />
+    public string Name => "EventLogWatchStop";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => identity.StopWatchingAsync();
 }
 
 /// <summary>Phase <c>Recovery</c>, order 100: subscribers restore, the log is replayed after their checkpoints (PIP §7.4).</summary>

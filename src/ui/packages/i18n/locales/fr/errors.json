@@ -102,7 +102,8 @@
       "unreadable": "Le paquet n'a pas pu être lu ({reason}).",
       "file_missing": "Le fichier du paquet {file} est manquant ; des connexions utilisent encore cette version.",
       "reserved_id": "L'identifiant de paquet {package} est réservé aux paquets Watchpoint.",
-      "file_name_invalid": "Le nom de fichier {fileName} n'est pas autorisé ; utilisez nom.wpkg."
+      "file_name_invalid": "Le nom de fichier {fileName} n'est pas autorisé ; utilisez nom.wpkg.",
+      "in_upgrade": "Le paquet {package} {version} ne peut pas être désactivé tant qu’une mise à niveau peut y revenir."
     },
     "connection": {
       "action_unknown": "Ce connecteur ne propose pas l'action {action}.",
@@ -130,7 +131,10 @@
     },
     "upgrade": {
       "migration_failed": "Les paramètres ne peuvent pas être convertis vers la version {to} (opération {operation}, {op}).",
-      "same_version": "La connexion utilise déjà la version {version}."
+      "same_version": "La connexion utilise déjà la version {version}.",
+      "in_progress": "Cette connexion est en cours de mise à niveau ; réessayez quand elle sera terminée.",
+      "not_in_progress": "Aucune mise à niveau de cette connexion n’est en cours.",
+      "approval_required": "Les changements de connexion doivent être approuvés : une mise à niveau directe n’est pas permise."
     }
   },
   "commands": {
@@ -148,7 +152,8 @@
     },
     "connection": {
       "missing": "L'équipement {deviceId} n'a aucune connexion pour exécuter des commandes.",
-      "down": "La connexion de cet équipement n'est pas active ({state})."
+      "down": "La connexion de cet équipement n'est pas active ({state}).",
+      "upgrading": "La connexion de cet équipement est en cours de mise à niveau."
     },
     "not_before": {
       "too_far": "Une commande peut être planifiée au plus {maxHours} heures à l'avance."
@@ -862,7 +867,11 @@
       "format_unsupported": "Le format de ce fichier de licence n'est pas pris en charge ({format}).",
       "footprint_mismatch": "Le matériel de ce nœud ne correspond suffisamment à aucun nœud de la licence.",
       "installation_mismatch": "L'identifiant de cette installation ne correspond pas à la licence.",
-      "expired": "La licence a expiré."
+      "expired": "La licence a expiré.",
+      "too_large": "Le fichier de licence est trop volumineux.",
+      "no_release_key": "Cette version ne contient aucune clé de publication : aucune licence ne peut être importée.",
+      "superseded": "La version {version} de cette licence a déjà été acceptée ; une version antérieure ne peut pas la remplacer.",
+      "import_conflict": "Une autre licence a été importée au même moment. Réessayez."
     },
     "quota": {
       "exceeded": "Un quota de licence est dépassé."
@@ -872,6 +881,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "Aucun remplacement de {stream} n'attend d'être acquitté."
+    },
     "item": {
       "not_found": "L’élément de santé {id} est introuvable."
     },
@@ -1000,6 +1012,35 @@
     },
     "safety": {
       "not_allowed": "Il vous faut le droit {permission} pour marquer une automatisation comme sécurité des personnes."
+    }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "Le plan n'est pas valide ({reason}).",
+      "too_large": "Le plan est trop volumineux ({limit} : {actual}, au plus {max}).",
+      "version_unsupported": "Le plan a été enregistré par une version plus récente (version {version}, au plus {max})."
+    },
+    "binding": {
+      "device_missing": "Un équipement utilisé par le plan n'existe pas.",
+      "location_missing": "Un emplacement utilisé par le plan n'existe pas.",
+      "file_missing": "Un fichier utilisé par le plan n'existe pas ou ne peut pas être utilisé ici.",
+      "synoptic_missing": "Un plan lié n'existe pas.",
+      "symbol_missing": "Un symbole intelligent utilisé par le plan n'existe pas.",
+      "automation_missing": "Une automatisation utilisée par le plan n'existe pas.",
+      "property_unknown": "L'équipement n'a pas de propriété {property}.",
+      "command_invalid": "La commande {command} ne peut pas être utilisée ici ({reason})."
+    },
+    "expression": {
+      "invalid": "Une expression n'est pas valide ({diagnostic}, position {start})."
+    },
+    "url": {
+      "not_allowed": "Cette adresse n'est pas autorisée."
+    },
+    "warning": {
+      "outside_location": "Un équipement est en dehors de l'emplacement du plan.",
+      "symbols_overlap": "Deux symboles d'équipement se recouvrent.",
+      "translation_missing": "Un texte n'a pas de traduction ({language}).",
+      "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
     }
   }
 }

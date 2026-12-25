@@ -25,4 +25,21 @@ public interface IPartitionFollower : IPartitionSubscriber
     void OnFollowing(IReadOnlyCollection<int> partitions)
     {
     }
+
+    /// <summary>
+    /// The last record of a partition that what this subscriber shows reflects: it gets the records after it. Different from
+    /// <see cref="IPartitionSubscriber.GetRecoveryCheckpoint"/> when a part of its state is not kept up to date while the partition is
+    /// followed: a recovery must go back to that part.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The sequence, or <see langword="null"/> without one: only what comes after the start is of interest.</returns>
+    long? GetFollowedPosition(int partition) => GetRecoveryCheckpoint(partition);
+
+    /// <summary>
+    /// Called every <c>Ingest:TickInterval</c> for each followed partition, in turn with its records: only to forget what is too old to show.
+    /// </summary>
+    /// <param name="context">The partition context of this call.</param>
+    void OnFollowedTick(PartitionContext context)
+    {
+    }
 }

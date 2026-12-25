@@ -12,6 +12,10 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public IHistoryPrivacyStore Privacy => PrivacyStore;
 
+    public FakeArchiveStore ArchiveStore { get; } = new();
+
+    public IHistoryArchiveStore Archive => ArchiveStore;
+
     public List<IReadOnlyList<HistoryEventRow>> EventWrites { get; } = [];
 
     public List<(IReadOnlyList<HistoryAlarmRow> Alarms, IReadOnlyList<HistoryAlarmTimelineRow> Timeline)> AlarmWrites { get; } = [];
@@ -140,6 +144,8 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public List<IReadOnlyDictionary<string, TimeSpan>> RetentionCalls { get; } = [];
 
+    public List<HistoryArchiveUse> ArchiveUses { get; } = [];
+
     public Func<IReadOnlyDictionary<string, TimeSpan>, DateTimeOffset, HistoryRetentionResult>? RetentionResult { get; set; }
 
     public int CompressionCalls { get; private set; }
@@ -155,8 +161,9 @@ internal sealed class FakeHistoryStore : IHistoryStore
     public Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>(RetentionOverrides, StringComparer.Ordinal));
 
-    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct)
+    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct)
     {
+        ArchiveUses.Add(archive);
         RetentionCalls.Add(retentionByTable);
         return Task.FromResult(RetentionResult?.Invoke(retentionByTable, now) ?? new HistoryRetentionResult(new Dictionary<string, int>(StringComparer.Ordinal)));
     }

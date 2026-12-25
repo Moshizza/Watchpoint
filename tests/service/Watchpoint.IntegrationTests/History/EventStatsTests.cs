@@ -26,7 +26,7 @@ public sealed class EventStatsTests(PostgresContainerFixture postgres)
     private static Guid Id(int n) => Guid.Parse($"00000000-0000-7000-8000-{n:D12}");
 
     [Fact]
-    public async Task HIS_I_038_Event_statistics_match_a_computation_row_by_row()
+    public async Task HIS_I_046_Event_statistics_match_a_computation_row_by_row()
     {
         await using var db = await postgres.CreateDatabaseAsync(nameof(EventStatsTests), Ct);
         await using var storage = new StorageNode(db.ConnectionString);
@@ -73,7 +73,7 @@ public sealed class EventStatsTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
-    public async Task HIS_I_039_Numbers_of_a_month_with_a_million_events_end_in_time()
+    public async Task HIS_I_047_Numbers_of_a_month_with_a_million_events_end_in_time()
     {
         await using var db = await postgres.CreateDatabaseAsync(nameof(EventStatsTests), Ct);
         await using var storage = new StorageNode(db.ConnectionString);

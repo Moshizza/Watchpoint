@@ -347,7 +347,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         actions[2].Parameters.ShouldBeNull();
     }
 
-    private static ChangeContext Context { get; } = new(null, "test");
+    internal static ChangeContext Context { get; } = new(null, "test");
 
     /// <summary>Runs the test body; a failed assertion carries the node's warnings and errors.</summary>
     private static async Task Diagnosed(ConnectionNode node, Func<Task> body)
@@ -362,7 +362,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         }
     }
 
-    private static NewConnection Relay(ConnectionNode node, string password, bool startNow = true) => new(
+    internal static NewConnection Relay(ConnectionNode node, string password, bool startNow = true) => new(
         Watchpoint.Kernel.Text.LocalizedName.Of("Relay"), PackageId.FromTrusted(RelayPackage.Id), null, RelayPackage.ServerType,
         JsonSerializer.SerializeToElement(new { }), new Dictionary<string, string> { ["password"] = password }, node.Root, AutoImport: true, StartNow: startNow);
 

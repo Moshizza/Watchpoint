@@ -15,9 +15,10 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="procedures">The procedures (version on raise, answers, close checks); <see langword="null"/> without procedures.</param>
 /// <param name="devices">The registry facts (alarms of deleted devices are closed); <see langword="null"/> treats every device as present.</param>
 /// <param name="actions">The action runner (ALM §14); <see langword="null"/> runs no actions.</param>
+/// <param name="time">The clock; the system's by default.</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
     IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null, Rules.IDeviceFactsSource? devices = null,
-    Actions.AlarmActionRunner? actions = null) : Actions.IAlarmActionRecorder
+    Actions.AlarmActionRunner? actions = null, TimeProvider? time = null) : Actions.IAlarmActionRecorder, IDisposable
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -26,8 +27,13 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public static readonly TimeSpan ClosedCache = TimeSpan.FromHours(24);
 
     private readonly ConcurrentDictionary<int, AlarmLifecycle> _partitions = new();
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private RaisedAlarms? _raised;
 
-    /// <summary>Raised after every transition, on the partition worker, with the alarm after it.</summary>
+    /// <summary>
+    /// Raised after every transition, with the alarm after it, on the partition worker; also for the transitions of partitions that run on other
+    /// nodes (<see cref="Follow"/>). For what is shown only: nothing that acts may listen.
+    /// </summary>
     public event Action<AlarmTransition>? Transitioned;
 
     /// <summary>
@@ -35,6 +41,15 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <see cref="Transitioned"/>: whoever follows the alarms reads them again.
     /// </summary>
     public event Action? Recovered;
+
+    /// <summary>
+    /// Raised once on every node for each alarm: when its <c>alarm.raised</c> record is in the log, because before that the node may lose the
+    /// partition and the next one raises the alarm itself, or after <see cref="RaisedAlarms.Patience"/> when the log is slow. Any thread.
+    /// </summary>
+    public event Action<Alarm>? Raised;
+
+    /// <summary>Raised when a <c>Popup</c> action ran on another node: this node shows the popup to its own sessions.</summary>
+    public event Action<Actions.AlarmPopup>? PopupFollowed;
 
     /// <summary>Gets the lifecycle of a partition.</summary>
     /// <param name="partition">The partition.</param>
@@ -80,6 +95,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         for (var i = 0; i < transitions.Count; i++)
         {
             var envelope = codec.Envelope(transitions[i], key + i);
+            var lifecycle = Partition(context.Partition);
+            lifecycle.Unlogged.Add(envelope, lifecycle.TakeBefore(transitions[i]), transitions[i].Alarm);
             if (transitions[i].Alarm.Source.Device is null)
             {
                 systemLog?.Append(context.Partition, envelope);
@@ -90,6 +107,10 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             }
 
             Transitioned?.Invoke(transitions[i]);
+            if (transitions[i].Kind == "alarm.raised")
+            {
+                RaisedOnce.Raised(transitions[i].Alarm);
+            }
 
             // Not while the partition replays its log: the actions ran the first time (at most once, ALM §14).
             if (actions is not null && !context.IsRecovering && !replayed)
@@ -188,8 +209,87 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Replay(int partition, LogRecord record)
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        Partition(partition).Unlogged.TryTake(record.Envelope.Id, out _);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
     }
+
+    /// <summary>
+    /// Shows a transition another node wrote (spec ALM §9.1): the alarm gets the state of the record and the live lists hear of it. No action runs
+    /// and nothing is recorded; that node did it.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Follow(int partition, LogRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        var rule = Rule(AlarmRuleId.From(body.RuleId));
+        var lifecycle = Partition(partition);
+        var id = AlarmId.From(body.Id);
+        var ours = lifecycle.Unlogged.TryTake(record.Envelope.Id, out _);
+        if (!ours && lifecycle.Unlogged.TryDrop(id, out var logged))
+        {
+            lifecycle.Reset(id, logged);
+            RaisedOnce.TakenBack(id);
+        }
+
+        lifecycle.Replay(body, rule, record.Envelope.Kind, record.Envelope.Ts);
+        var alarm = lifecycle.Find(id)!;
+        Transitioned?.Invoke(new AlarmTransition(record.Envelope.Kind, alarm, AlarmActor.System, record.Envelope.Ts));
+        if (record.Envelope.Kind == "alarm.raised")
+        {
+            RaisedOnce.Logged(alarm);
+        }
+
+        // Written here just before the partition went: the popup was shown.
+        if (!ours && record.Envelope.Kind == "alarm.actionExecuted" && rule is not null && Actions.AlarmActionRunner.PopupOf(body.Detail, rule) is { } audience)
+        {
+            PopupFollowed?.Invoke(new Actions.AlarmPopup(alarm, audience));
+        }
+    }
+
+    /// <summary>A record this node made is in the log.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Written(int partition, LogEnvelope record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (Partition(partition).Unlogged.TryTake(record.Id, out var alarm) && record.Kind == "alarm.raised")
+        {
+            RaisedOnce.Logged(alarm);
+        }
+    }
+
+    /// <summary>
+    /// The records of a partition that are not in the log never will be, because another node runs it: its alarms are set to what the log says.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">Only the alarm of this record.</param>
+    public void TakeBack(int partition, Guid? record = null)
+    {
+        var lifecycle = Partition(partition);
+        IEnumerable<AlarmId> alarms = record is { } r ? (lifecycle.Unlogged.AlarmOf(r) is { } one ? [one] : []) : lifecycle.Unlogged.Alarms();
+        var changed = false;
+        foreach (var id in alarms)
+        {
+            if (lifecycle.Unlogged.TryDrop(id, out var logged))
+            {
+                lifecycle.Reset(id, logged);
+                RaisedOnce.TakenBack(id);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            OnRecovered();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _raised?.Dispose();
+
+    private RaisedAlarms RaisedOnce => LazyInitializer.EnsureInitialized(ref _raised, () => new RaisedAlarms(alarm => Raised?.Invoke(alarm), _time));
 
     private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)
     {

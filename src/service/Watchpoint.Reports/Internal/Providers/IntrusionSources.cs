@@ -9,7 +9,7 @@ namespace Watchpoint.Reports.Internal.Providers;
 internal sealed class IntrusionListSource(IEventReader events, LocationNames locations) : IReportDataSource
 {
     public DataSourceDescriptor Descriptor { get; } = new("intrusion.list", [EventPermissions.View], [SourceArguments.Range, SourceArguments.Locations],
-        [new("time", DataType.Time), new("source", DataType.Text), new("location", DataType.Text), new("kind", DataType.Term), new("by", DataType.Text), new("count", DataType.WholeNumber)]);
+        [new("time", DataType.Time), new("source", DataType.Text), new("location", DataType.Text), new("kind", DataType.Term), new("by", DataType.Text, Person: true), new("count", DataType.WholeNumber)]);
 
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct)
     {
