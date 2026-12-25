@@ -222,6 +222,32 @@ export function getI18n(): i18n {
   return i18nInstance;
 }
 
+/** The arguments a text chooses by (`{reason, select, …}`): they must arrive as they are. */
+function selectors(inst: i18n, ns: string, key: string): Set<string> {
+  const at = key.indexOf(':');
+  const [space, path] = at < 0 ? [ns, key] : [key.slice(0, at), key.slice(at + 1)];
+  for (const language of inst.languages ?? [inst.language]) {
+    const text: unknown = inst.getResource(language, space, path);
+    if (typeof text === 'string') {
+      return new Set([...text.matchAll(/\{\s*(\w+)\s*,\s*select\s*,/g)].map((match) => match[1] ?? ''));
+    }
+  }
+  return new Set();
+}
+
+/** Isolates the direction of the texts put into a message, except those that only choose its wording. */
+function isolateArguments(
+  inst: i18n,
+  ns: string,
+  key: string,
+  args: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const chosenBy = Object.values(args).some((v) => typeof v === 'string') ? selectors(inst, ns, key) : new Set();
+  return Object.fromEntries(
+    Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && !chosenBy.has(k) ? bidiIsolate(v) : v]),
+  );
+}
+
 export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) => string {
   const inst = getI18n();
   useSyncExternalStore(
@@ -236,18 +262,7 @@ export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) 
 
   return useCallback(
     (key: string, args?: Record<string, unknown>): string => {
-      let isolatedArgs: Record<string, unknown> | undefined = args;
-      if (args) {
-        isolatedArgs = {};
-        for (const [k, v] of Object.entries(args)) {
-          if (typeof v === 'string') {
-            isolatedArgs[k] = bidiIsolate(v);
-          } else {
-            isolatedArgs[k] = v;
-          }
-        }
-      }
-      return inst.t(key, { ns, ...isolatedArgs });
+      return inst.t(key, { ns, ...(args === undefined ? {} : isolateArguments(inst, ns, key, args)) });
     },
     [inst, ns],
   );

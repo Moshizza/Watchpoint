@@ -23,6 +23,9 @@ public interface ICalendarService
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Matches spec SCH §4 method Get(key).")]
     Result<Calendar> Get(string key);
 
+    /// <summary>Gets every calendar, in no order.</summary>
+    IReadOnlyCollection<Calendar> GetAll();
+
     /// <summary>Raised when a calendar is added, updated, or removed.</summary>
     event EventHandler<CalendarChangedEventArgs>? Changed;
 }
