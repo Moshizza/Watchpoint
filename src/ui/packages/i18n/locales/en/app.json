@@ -3942,6 +3942,7 @@
     "closeCard": "Close",
     "notAllowed": "You may not run this command here.",
     "noPlanThere": "There is no plan for this place.",
+    "placeNotRead": "The plan of this place could not be read.",
     "elements": "On this plan",
     "drawing": "Drawing of {name}; its elements are listed beside it",
     "device": "Device",

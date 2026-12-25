@@ -325,6 +325,36 @@ describe('clicks on a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-181 says when the plan of a place could not be read, and drops an answer that a later click overtook', async () => {
+    let answer: () => void = () => undefined;
+    let calls = 0;
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: plan }),
+      'GET /api/v1/synoptics/for-location/{id}': async () => {
+        calls += 1;
+        if (calls === 1) {
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          return { items: [{ id: 'p2' }] };
+        }
+        return problem(500, 'internal.error');
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lobby' }));
+    await waitFor(() => expect(calls).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Lobby' }));
+    expect(await screen.findByText('The plan of this place could not be read.')).toBeDefined();
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: ['p1'] });
+    app.unmount();
+  });
+
   it('SYN-U-041 runs a command button through the card, and offers none the caller may not run', async () => {
     const app = await open('/synoptics/p1', {
       'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: plan }),

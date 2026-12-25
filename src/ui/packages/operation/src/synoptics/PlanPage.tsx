@@ -239,16 +239,20 @@ function PlanView({ plan }: { plan: Plan }) {
   const onView = useRef<() => void>(() => undefined);
   const activate = useRef<(item: DrawItem, double: boolean) => void>(() => undefined);
   const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' }>>();
-  const [noPlan, setNoPlan] = useState(false);
+  const [placeAnswer, setPlaceAnswer] = useState<'synoptics.noPlanThere' | 'synoptics.placeNotRead'>();
+  /** Counts the clicks: an answer that comes after another one is not acted on. */
+  const clicks = useRef(0);
   const { navigate } = useTabs();
   /** A click on an element of the drawing, or its button in the list (spec SYN §7.3). */
   const act = useCallback(
     (item: DrawItem, double: boolean) => {
       const action = item.action;
-      setNoPlan(false);
       if (action === undefined) {
         return;
       }
+      clicks.current += 1;
+      const click = clicks.current;
+      setPlaceAnswer(undefined);
       if (action.kind === 'device' && (double || action.open === 'page')) {
         navigate(`/devices/${action.device}`);
       } else if (action.kind === 'device' || action.kind === 'command') {
@@ -263,14 +267,19 @@ function PlanView({ plan }: { plan: Plan }) {
         )
           .then(({ items: plans }) => {
             const [first] = plans;
+            if (click !== clicks.current) {
+              return;
+            }
             if (first === undefined) {
-              setNoPlan(true);
+              setPlaceAnswer('synoptics.noPlanThere');
             } else {
               navigate(`/synoptics/${first.id}`);
             }
           })
           .catch(() => {
-            setNoPlan(true);
+            if (click === clicks.current) {
+              setPlaceAnswer('synoptics.placeNotRead');
+            }
           });
       }
     },
@@ -395,7 +404,7 @@ function PlanView({ plan }: { plan: Plan }) {
         </h1>
         {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
         {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
-        {noPlan ? <span role="status">{t('synoptics.noPlanThere')}</span> : null}
+        {placeAnswer === undefined ? null : <span role="status">{t(placeAnswer)}</span>}
         <span className="ms-auto flex gap-1">
           <button
             type="button"

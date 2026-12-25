@@ -3942,6 +3942,7 @@
     "closeCard": "Fermer",
     "notAllowed": "Vous ne pouvez pas exécuter cette commande ici.",
     "noPlanThere": "Aucun plan pour ce lieu.",
+    "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",
     "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
     "device": "Équipement",
