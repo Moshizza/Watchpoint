@@ -868,7 +868,8 @@
     "noFavourites": "Aucun favori",
     "journals": "Journaux",
     "events": "Événements",
-    "commands": "Commandes"
+    "commands": "Commandes",
+    "synoptics": "Synoptiques"
   },
   "deviceList": {
     "title": "Équipements",
@@ -3721,5 +3722,23 @@
       "timeout": "Pas de rapport : la création a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.",
       "busy": "Omis : les rapports de la fois précédente n’étaient pas encore tous créés."
     }
+  },
+  "synoptics": {
+    "title": "Plans",
+    "none": "Aucun plan à afficher",
+    "loading": "Chargement du plan…",
+    "closed": "Ce plan n’est pas disponible",
+    "unreadable": "Cette version ne sait pas lire ce plan",
+    "elements": "Sur ce plan",
+    "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
+    "device": "Équipement",
+    "deviceUnknown": "{name} (état inconnu)",
+    "deleted": "Supprimé",
+    "unavailable": "Pas encore disponible",
+    "broken": "Élément impossible à afficher",
+    "backgroundMissing": "Le fond de plan est absent",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "fit": "Plan entier"
   }
 }

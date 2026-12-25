@@ -868,7 +868,8 @@
     "noFavourites": "No favourites yet",
     "journals": "Journals",
     "events": "Events",
-    "commands": "Commands"
+    "commands": "Commands",
+    "synoptics": "Synoptics"
   },
   "deviceList": {
     "title": "Devices",
@@ -3721,5 +3722,23 @@
       "timeout": "No report: it took too long. Choose a shorter period or fewer locations.",
       "busy": "Left out: the reports of the time before were not all made yet."
     }
+  },
+  "synoptics": {
+    "title": "Plans",
+    "none": "No plan to show",
+    "loading": "Loading the plan…",
+    "closed": "This plan is not available",
+    "unreadable": "This plan cannot be read by this version",
+    "elements": "On this plan",
+    "drawing": "Drawing of {name}; its elements are listed beside it",
+    "device": "Device",
+    "deviceUnknown": "{name} (state unknown)",
+    "deleted": "Deleted",
+    "unavailable": "Not available yet",
+    "broken": "Element cannot be shown",
+    "backgroundMissing": "The background is missing",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Whole plan"
   }
 }
