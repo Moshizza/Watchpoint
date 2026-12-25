@@ -49,10 +49,12 @@
           "type": "integer"
         },
         "owner": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         },
         "report": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         },
         "procedure": {
           "type": "array",
@@ -107,7 +109,8 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         }
       }
     }

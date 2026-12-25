@@ -792,6 +792,9 @@
     "notifications": {
       "nobodyReached": {
         "title": "Un message d’alarme n’a atteint personne"
+      },
+      "quotaReached": {
+        "title": "Un quota d’envoi est atteint"
       }
     }
   },
@@ -1250,11 +1253,13 @@
         "delivered": "Message reçu",
         "failed": "Message non remis",
         "nobodyReached": "Le message n'a atteint personne",
+        "held": "Message en attente",
         "reasons": {
           "noRecipient": "Aucun destinataire n'est désigné",
           "noAddress": "Aucun destinataire n'a d'adresse utilisable",
           "noChannel": "Aucun canal d'envoi n'est configuré",
-          "notDelivered": "Toutes les tentatives d'envoi ont échoué"
+          "notDelivered": "Toutes les tentatives d'envoi ont échoué",
+          "quota": "Le quota du canal est épuisé"
         },
         "channels": {
           "email": "E-mail",
@@ -3382,7 +3387,9 @@
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
-      "notificationsAlarms": "Lecture des alarmes à notifier"
+      "notificationsAlarms": "Lecture des alarmes à notifier",
+      "notificationsRosters": "Secours des plannings d’astreinte",
+      "notificationsQuotas": "Quotas d’envoi"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -3430,7 +3437,11 @@
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
-      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées."
+      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées.",
+      "rosterWithoutFallback": "Aucun message d’alarme ne peut être remis quand personne n’est d’astreinte : le secours de {rosters} n’a pas d’adresse utilisable.",
+      "notificationsQuotaRefused": "{count, plural, one {# message critique n’a pas été envoyé} other {# messages critiques n’ont pas été envoyés}} ces dernières 24 heures : le quota du jour était épuisé. Augmentez le quota ou autorisez les messages critiques à le dépasser.",
+      "notificationsQuotaExceeded": "Le quota du jour a été dépassé sur {channels}, car les messages critiques peuvent le dépasser.",
+      "notificationsQuotaWaiting": "{count, plural, one {# message attend} other {# messages attendent}} de la place dans un quota d’envoi."
     },
     "recommendations": {
       "pipeline": {

@@ -23,6 +23,12 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
 
     public DbSet<ContactRecord> Contacts => Set<ContactRecord>();
 
+    public DbSet<RosterRecord> Rosters => Set<RosterRecord>();
+
+    public DbSet<RosterCallRecord> RosterCalls => Set<RosterCallRecord>();
+
+    public DbSet<QuotaCounterRecord> QuotaCounters => Set<QuotaCounterRecord>();
+
     public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
 
     public DbSet<VerificationRecord> Verifications => Set<VerificationRecord>();
@@ -85,12 +91,16 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.AlarmPartition).HasColumnName("alarm_partition");
             b.Property(e => e.FallbackChannels).HasColumnName("fallback_channels");
             b.Property(e => e.Attachments).HasColumnName("attachments");
+            b.Property(e => e.AdmittedAt).HasColumnName("admitted_at");
+            b.Property(e => e.SummaryId).HasColumnName("summary_id");
+            b.Property(e => e.OnDuty).HasColumnName("on_duty");
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
             b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             b.HasIndex(e => new { e.ChannelInstance, e.Status, e.Priority, e.NextAttemptAt });
             b.HasIndex(e => e.RequestId);
             b.HasIndex(e => e.AlarmId).HasFilter("alarm_id IS NOT NULL");
             b.HasIndex(e => e.CreatedAt);
+            b.HasIndex(e => e.SummaryId).HasFilter("summary_id IS NOT NULL");
             b.HasIndex(e => e.ProviderMessageId).HasFilter("provider_message_id IS NOT NULL");
         });
 
@@ -129,6 +139,42 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Id).HasColumnName("id");
             b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
             b.Property(e => e.RowVersion).HasColumnName("row_version");
+        });
+
+        modelBuilder.Entity<RosterRecord>(b =>
+        {
+            b.ToTable("rosters");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+        });
+
+        modelBuilder.Entity<RosterCallRecord>(b =>
+        {
+            b.ToTable("roster_calls");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.RequestId).HasColumnName("request_id");
+            b.Property(e => e.AlarmId).HasColumnName("alarm_id");
+            b.Property(e => e.AfterId).HasColumnName("after_id");
+            b.Property(e => e.DueAt).HasColumnName("due_at");
+            b.Property(e => e.Settled).HasColumnName("settled");
+            b.Property(e => e.StepSeconds).HasColumnName("step_seconds");
+            b.Property(e => e.Channels).HasColumnName("channels").HasColumnType(json);
+            b.Property(e => e.People).HasColumnName("people").HasColumnType(json).IsRequired();
+            b.Property(e => e.Turns).HasColumnName("turns").HasColumnType(json).IsRequired();
+            b.HasIndex(e => e.DueAt);
+            b.HasIndex(e => e.AfterId);
+        });
+
+        modelBuilder.Entity<QuotaCounterRecord>(b =>
+        {
+            b.ToTable("quota_counters");
+            b.HasKey(e => new { e.Scope, e.WindowStart });
+            b.Property(e => e.Scope).HasColumnName("scope");
+            b.Property(e => e.WindowStart).HasColumnName("window_start");
+            b.Property(e => e.Count).HasColumnName("count");
         });
 
         modelBuilder.Entity<SubscriptionRecord>(b =>
@@ -255,6 +301,15 @@ internal sealed class MessageRecord
 
     public string? FallbackChannels { get; set; }
 
+    /// <summary>Gets or sets when it was counted against the quota: once, however often it is tried.</summary>
+    public DateTimeOffset? AdmittedAt { get; set; }
+
+    /// <summary>Gets or sets the summary that stands for it.</summary>
+    public Guid? SummaryId { get; set; }
+
+    /// <summary>Gets or sets whether a roster called this person: the message does not wait for room in a quota (spec NOT §11).</summary>
+    public bool OnDuty { get; set; }
+
     public string? Attachments { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -303,6 +358,56 @@ internal sealed class ContactRecord
     public string Document { get; set; } = "{}";
 
     public long RowVersion { get; set; }
+}
+
+internal sealed class RosterRecord
+{
+    public Guid Id { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public long RowVersion { get; set; }
+}
+
+/// <summary>The next call of a roster (spec NOT §10), stored with the messages of the call before it.</summary>
+internal sealed class RosterCallRecord
+{
+    /// <summary>Gets or sets the id, which becomes the id of the request of the call: two nodes make it once.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>Gets or sets the first request, which has the content.</summary>
+    public Guid RequestId { get; set; }
+
+    /// <summary>Gets or sets the request of the call before this one: when its messages to <see cref="People"/> all fail, this call is made at once.</summary>
+    public Guid AfterId { get; set; }
+
+    public Guid AlarmId { get; set; }
+
+    /// <summary>Gets or sets when the call is made; <see langword="null"/>: only when nobody of the call before is reached.</summary>
+    public DateTimeOffset? DueAt { get; set; }
+
+    /// <summary>Gets or sets whether somebody of the call before was reached: then only the time counts.</summary>
+    public bool Settled { get; set; }
+
+    public int StepSeconds { get; set; }
+
+    public string? Channels { get; set; }
+
+    /// <summary>Gets or sets who was called before (<see cref="Routing.NotificationRouter.RecipientKey(string, Guid?, short, string)"/>).</summary>
+    public string People { get; set; } = "[]";
+
+    /// <summary>Gets or sets who is called, turn by turn; the last one is the fallback.</summary>
+    public string Turns { get; set; } = "[]";
+}
+
+/// <summary>The messages counted in one window, for a channel instance or one address of it.</summary>
+internal sealed class QuotaCounterRecord
+{
+    public string Scope { get; set; } = string.Empty;
+
+    public DateTimeOffset WindowStart { get; set; }
+
+    public int Count { get; set; }
 }
 
 internal sealed class SubscriptionRecord

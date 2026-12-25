@@ -21,7 +21,7 @@ public static class ConfigurationParts
     /// <summary>Calendars and holiday sets.</summary>
     public const string Scheduling = "Scheduling";
 
-    /// <summary>Channels, templates, contacts and subscriptions.</summary>
+    /// <summary>Channels, templates, contacts, on-call rosters and subscriptions.</summary>
     public const string Notifications = "Notifications";
 
     /// <summary>What each user set for their own notifications: apart, so that no publish makes a user wait.</summary>
@@ -63,6 +63,7 @@ public static class ConfigurationParts
         new(Notifications, "Notifications", "channels", []),
         new(Notifications, "Notifications", "templates", []),
         new(Notifications, "Notifications", "contacts", []),
+        new(Notifications, "Notifications", "rosters", []),
         new(Notifications, "Notifications", "subscriptions", []),
         new(NotificationSettings, "Notifications", "user_settings", []),
         new(History, "HistoryConfig", "policy_overrides", []),

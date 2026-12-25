@@ -364,6 +364,30 @@ describe('alarm details', () => {
     ]);
   });
 
+  it('UIO-U-126 the timeline says when a quota makes a message wait or stops it', async () => {
+    const status = (n: number, body: object) => ({
+      time: `2026-12-09T10:00:0${n}Z`,
+      recordId: `q${n}`,
+      kind: 'alarm.notificationStatus',
+      actorUser: null,
+      body: { alarmId: 'al-1', recipientLabel: 'Sara', channel: 'sms', ...body },
+    });
+    await openDetails({
+      timeline: [
+        status(1, { status: 'held', error: 'quota' }),
+        status(2, { status: 'failed', error: 'notifications.quota.exceeded' }),
+      ],
+    });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2));
+    const said = screen
+      .getAllByTestId('timeline-entry')
+      .map((e) => [...e.children].slice(1).map((c) => plain(c.textContent)));
+    expect(said).toEqual([
+      ['Message waits', 'Sara · SMS · The quota of the channel is used up'],
+      ['Message not delivered', 'Sara · SMS · The quota of the channel is used up'],
+    ]);
+  });
+
   it('UIO-U-117 the timeline names the actor and the workstation, an unknown user neutrally, never by id', async () => {
     const entry = { time: '2026-12-09T10:02:00Z', kind: 'alarm.commented', actorUser: 'u-2' };
     const { h } = await openDetails({

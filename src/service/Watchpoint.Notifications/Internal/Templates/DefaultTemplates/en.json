@@ -85,6 +85,17 @@
       ],
       "sms": "Reminder: {{alarm.title}} open for {{reminder.openFor | duration}}"
     },
+    "alarm.summary": {
+      "subject": "{{summary.count}} alarms{{#summary.location}} in {{summary.location}}{{/summary.location}}: {{summary.priorities}}",
+      "lines": [
+        "{{summary.count}} alarms between {{summary.from | time}} and {{summary.to | time}}{{#summary.location}} in {{summary.location}}{{/summary.location}}. They are in one message because there were too many.",
+        "By priority: {{summary.priorities}}",
+        "{{#summary.alarms}}[{{priorityLabel}}] {{title}} - {{source}}\n{{/summary.alarms}}",
+        "{{#summary.more}}And {{summary.more}} more.{{/summary.more}}",
+        "{{#summary.over}}Already over: {{summary.over}}{{/summary.over}}"
+      ],
+      "sms": "{{summary.count}} alarms{{#summary.location}} in {{summary.location | truncate:40}}{{/summary.location}}: {{summary.priorities}}{{#summary.alarms}} - {{title | truncate:30}}{{/summary.alarms}}"
+    },
     "maintenance.started": {
       "subject": "Maintenance started: {{maintenance.scope}}",
       "lines": [
@@ -156,6 +167,19 @@
         "It expires in {{verification.expiresInMinutes}} minutes. If you did not ask for it, ignore this message."
       ],
       "sms": "Watchpoint code: {{verification.code}} (valid {{verification.expiresInMinutes}} min)"
+    }
+  },
+  "short": {
+    "open": "Open Watchpoint",
+    "other": "Message from Watchpoint.",
+    "kinds": {
+      "alarm.raised": "{{alarm.priorityLabel}} alarm.",
+      "alarm.escalated": "{{alarm.priorityLabel}} alarm, escalated.",
+      "alarm.acknowledged": "{{alarm.priorityLabel}} alarm acknowledged.",
+      "alarm.resolved": "{{alarm.priorityLabel}} alarm: the cause is gone.",
+      "alarm.closed": "{{alarm.priorityLabel}} alarm closed.",
+      "alarm.reminder": "{{alarm.priorityLabel}} alarm still open.",
+      "alarm.summary": "{{summary.count}} alarms: {{summary.priorities}}."
     }
   }
 }
