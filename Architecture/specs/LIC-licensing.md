@@ -274,7 +274,8 @@ known** before its first evaluation and while the last one failed (database away
 
 - **Publish** (`ILicenceProjection`, CFG §5): asked again inside the publish transaction, so it compares with what is
   live then; drafts, quick edits, imports, schedules (a refused schedule opens the draft again). Restricted refuses an
-  entry (`config.licence.restricted`) unless it deletes, only switches off, concerns `identity.*`, `rights.*`,
+  entry (`config.licence.restricted`) unless it deletes, only switches off, changes only `enabled` or `maintenance` of an
+  existing device or alarm rule (either way), concerns `identity.*`, `rights.*`,
   `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
   notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
   limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.

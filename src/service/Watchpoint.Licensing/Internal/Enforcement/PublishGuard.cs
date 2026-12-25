@@ -93,13 +93,24 @@ internal sealed class PublishGuard(
         {
             // A changed address or password must never stop supervision because of a licence.
             "integrations.connection" => true,
-            "alarms.rule" => SwitchesOff(live.Content, content) || Same(Without(live.Content, Recipients), Without(content, Recipients)),
+            // Switched off for a repair, it must come back on: a licence never leaves a device or a rule unsupervised.
+            "registry.device" => OnlySwitches(live.Content, content),
+            "alarms.rule" => OnlySwitches(live.Content, content) || SwitchesOff(live.Content, content)
+                || Same(Without(live.Content, Recipients), Without(content, Recipients)),
             _ => SwitchesOff(live.Content, content),
         };
     }
 
     private static bool SwitchesOff(JsonElement live, JsonElement next) =>
         !Enabled(next) && Same(Without(live, o => o.Remove("enabled")), Without(next, o => o.Remove("enabled")));
+
+    private static bool OnlySwitches(JsonElement live, JsonElement next) => Same(Without(live, Switches), Without(next, Switches));
+
+    private static void Switches(JsonObject document)
+    {
+        document.Remove("enabled");
+        document.Remove("maintenance");
+    }
 
     private static bool Enabled(JsonElement content) =>
         !content.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != JsonValueKind.False;

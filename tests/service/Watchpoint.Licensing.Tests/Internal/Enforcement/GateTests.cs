@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
@@ -61,6 +63,11 @@ public sealed class GateTests : IDisposable
     public static TheoryData<string, string, string?, string?> Open => new()
     {
         { "registry.device", "delete", """{"enabled":true}""", null },
+
+        // Switched off for a repair, and on again afterwards.
+        { "registry.device", "update", """{"enabled":false}""", """{"enabled":true}""" },
+        { "registry.device", "update", """{"enabled":true,"maintenance":true}""", """{"enabled":true,"maintenance":false}""" },
+        { "alarms.rule", "update", Rule.Replace("\"enabled\":true", "\"enabled\":false", StringComparison.Ordinal), Rule },
         { "alarms.rule", "delete", Rule, null },
         { "registry.location", "update", """{"name":"a","enabled":true}""", """{"name":"a","enabled":false}""" },
         { "alarms.rule", "update", Rule, Rule.Replace("\"enabled\":true", "\"enabled\":false", StringComparison.Ordinal) },
@@ -90,7 +97,8 @@ public sealed class GateTests : IDisposable
         { "alarms.rule", "update", Rule, Rule.Replace("\"priority\":1", "\"priority\":2", StringComparison.Ordinal) },
         { "alarms.rule", "update", Rule, Rule.Replace("[\"a\"]", "[\"b\"]", StringComparison.Ordinal) },
         { "registry.location", "update", """{"name":"a","enabled":true}""", """{"name":"b","enabled":false}""" },
-        { "registry.device", "update", """{"enabled":false}""", """{"enabled":true}""" },
+        { "registry.device", "update", """{"enabled":false,"name":"a"}""", """{"enabled":true,"name":"b"}""" },
+        { "registry.location", "update", """{"enabled":false}""", """{"enabled":true}""" },
         { "automations.automation", "update", """{"enabled":true,"name":"a"}""", """{"enabled":true,"name":"b"}""" },
     };
 
@@ -219,6 +227,24 @@ public sealed class GateTests : IDisposable
             .Select(s => s.ServiceType.Name).Where(n => n != "IModuleStorageRegistration").Distinct().Order(StringComparer.Ordinal)
             .ShouldBe(["IConnectionAdmission", "ILicenceProjection", "ISessionAdmission"]);
     }
+
+    [Fact]
+    public void LIC_U_125_A_publish_cannot_create_a_connection_so_the_admission_is_the_only_way_in()
+    {
+        var entry = new DraftEntry(Guid.CreateVersion7(), new ConfigObjectRef("integrations.connection", Guid.CreateVersion7()), EntryOperation.Create, null,
+            Json("""{"name":{"default":"a"},"package":"vendor.p"}"""), _node.Time.GetUtcNow());
+
+        var change = IntegrationsDocuments.ToChange(DispatchProxy.Create<IConnectionManager, Unused>(), entry);
+
+        change.Error.Code.Value.ShouldBe(ConfigurationErrors.PublishNotSupported);
+    }
+
+#pragma warning disable CA1852 // A proxy type cannot be sealed.
+    private class Unused : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => throw new NotSupportedException();
+    }
+#pragma warning restore CA1852
 
     private sealed class View : IDraftView
     {
