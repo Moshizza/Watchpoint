@@ -147,8 +147,10 @@ public sealed class LiveHubTests
 
         (await Should.ThrowAsync<HubException>(() => connection.InvokeAsync<SubscribeResult>("Subscribe", new SubscriptionRequest("echo", """{"n":2}""", null, "late"), Ct))).Message.ShouldContain("api.live.connection_closed");
         live.SubscriptionCount.ShouldBe(0);
-        host.Time.Advance(LiveConnection.ClosingGrace);
-        await Eventually.UntilAsync(() => connections.Count == 0, because: "cut", ct: Ct);
+
+        // In steps: the timer of the cut starts in the background, maybe after the first one. All together less than the life of the token.
+        await Real.AdvanceUntilAsync(host.Time, LiveConnection.ClosingGrace, () => connections.Count == 0, maxSteps: 2_000);
+        connections.Count.ShouldBe(0, "cut");
     }
 
     private sealed class EchoTopic : ILiveTopic

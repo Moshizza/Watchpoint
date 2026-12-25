@@ -297,6 +297,27 @@ public sealed class RegistryTwoNodesTests(PostgresContainerFixture postgres) : I
     }
 
     /// <summary>A site with a hall and a store; a server with a door and a reader in the hall. Both nodes know it, revision 1.</summary>
+    [Fact]
+    public async Task REG_I_029_A_type_another_node_installed_is_known_when_its_devices_are()
+    {
+        var (first, second) = await TwoNodesAsync(nameof(REG_I_029_A_type_another_node_installed_is_known_when_its_devices_are));
+        var type = TypeOf("vendor.test.door");
+        var later = TypeOf("vendor.test.lock");
+        await first.RegisterAsync("vendor.test", type, later);
+        var door = DeviceId.New();
+        await first.WriteAsync(new RegistryChange.UpsertDevice(Device(door, "new") with { Type = type }));
+        var types = second.Services.GetRequiredService<ITypeCatalog>();
+        var known = new List<bool>();
+        second.Reader.Changed += (_, _) => known.Add(types.Get(type).IsSuccess);
+
+        await second.CatchUpAsync();
+
+        known.ShouldBe([true], "the type was there before anything was told of the device");
+
+        // A write of this node that names a type it has not seen is not refused.
+        await second.WriteAsync(new RegistryChange.UpsertDevice(Device(DeviceId.New(), "second") with { Type = later }));
+    }
+
     private async Task<(Node First, Node Second)> TwoNodesAsync(string name)
     {
         var database = await postgres.CreateDatabaseAsync(name, Ct);
@@ -370,6 +391,16 @@ public sealed class RegistryTwoNodesTests(PostgresContainerFixture postgres) : I
             var told = new List<RegistryChange>();
             Reader.Changed += (_, e) => told.AddRange(e.Batch.Changes);
             return told;
+        }
+
+        public async Task RegisterAsync(string package, params TypeRef[] types)
+        {
+            var documents = types.Select(t => new DeviceTypeDocument(t.Id, t.Version, TypeRole.Device, Category.AccessControl, null,
+                [new CapabilityUse(CapabilityId.FromTrusted("health"), SemVersionRange.Parse("^1.0").Value)], null, [], LicenceClass.Free,
+                new TypeDisplay("icon", "symbol", "health.connectivity"), null, null, null)).ToList();
+            var registered = await Services.GetRequiredService<ITypeCatalog>().RegisterPackageAsync(PackageId.FromTrusted(package), types[0].Version,
+                new PackageTypeDocuments([], documents, new Dictionary<string, System.Text.Json.JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>()), Ct);
+            registered.IsSuccess.ShouldBeTrue(registered.IsSuccess ? null : registered.Error.Code.Value);
         }
 
         public string LastCatchUp() => Logs.WithEventId(1506).Last().RenderedMessage;

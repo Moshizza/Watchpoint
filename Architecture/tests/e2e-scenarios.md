@@ -307,21 +307,20 @@ Toxiproxy between them and the node.
 
 ## 6. M5 scenarios — "History, reports, notifications"
 
-Seed `m5-site.json`: simulator (office), users admin, `mgr` (manager: `reports.run`,
-`reports.schedule`, `admin.audit.view`), operators `op1`, `op2` with verified e-mail and phone;
-external contact "Security company"; Mailpit container (SMTP + API), fake SMS provider (generic
-HTTP provider pointing at a test receiver container that records requests and posts delivery
-callbacks); history pre-filled with 30 days of simulator data (`tools/wpseed history`); fake
-clock control on the node.
+The scenarios use the seeds of M1 and M2 and make what else they need through the API: users and groups, external contacts, the
+mail server of the stack (Mailpit) and old rows of the history. **The node has no clock that a test can move**: a scenario waits for a
+short real period, or starts by hand what a clock would start. A step marked *no page yet* goes through the API.
 
 ### E-040 — Alarm e-mail notification with timeline status
 
+Seed `m2-site.json`; `op1` (English) and `op2` (Arabic) with confirmed addresses in the group Operators.
+
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Admin configures SMTP channel (Mailpit) and adds a Notify action (e-mail to group Operators, Critical alarms) on the forced-door rule; test message | Test e-mail arrives |
-| 2 | Door forced (Critical) | Within 10 s, e-mails to op1/op2 in their languages (op2 Arabic RTL), link to the web client alarm page |
-| 3 | Open alarm details | Timeline shows "e-mail sent to op1", "…op2" |
-| 4 | Stop Mailpit, raise another alarm | Messages retried; after the last retry dead-lettered; visible in System → Notifications; retry after Mailpit restarts delivers |
+| 1 | Admin configures the SMTP channel and sends a test message (*no page yet*); in a draft gives the forced-door rule priority 50 and the action Notification (e-mail, group Operators), publishes | Test e-mail arrives; the rule is changed |
+| 2 | Door forced (Critical) | Within 10 s, e-mails to op1/op2 in their languages (op2 right to left), link to the alarm in the web client |
+| 3 | Open the alarm's details | Timeline shows "Message sent" for op1 and for op2, also when it goes out after the details were opened |
+| 4 | Stop Mailpit, another door is forced; the last try of one message is brought forward in the database (the tries are up to 30 min apart); Mailpit starts again, that message is sent again by hand (*no page yet*) | Both messages tried again; one is given up (dead letter) and goes out when it is retried; the other goes out by itself |
 
 ### E-041 — SMS via provider with flood summary and quota
 
@@ -350,12 +349,14 @@ clock control on the node.
 
 ### E-044 — Privacy: subject search, export, pseudonymisation
 
+Seed `m2-site.json`; three passages of "Holder 0042" and one of somebody else, each also 20 days ago. The requests have *no page yet*.
+
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Admin searches person reference "Holder 0042" | Events across 30 days listed |
-| 2 | Export (JSON) | File in FIL `export.events`, download audited |
-| 3 | Erase with reason | Events now show a pseudonym; counts per holder still group; audit `privacy.subjectErased`; audit chain still verifies |
-| 4 | Operator without personal data permission views events | Names masked ("Cardholder #…") |
+| 1 | Admin searches person reference "Holder 0042" | Six events over 30 days and the reference of the card; no name in the result |
+| 2 | Export (JSON) | The file holds the six events with the name, nothing of the other person; audited |
+| 3 | Operator without personal data permission opens the event journal | Names masked, also in the title of the event ("Access granted to Cardholder #…") |
+| 4 | Admin erases with a reason and a proof (step-up) | All eight events are still there; those of the person show a pseudonym, one per month; the search finds nothing; audit `privacy.subjectErased` with the reason; the audit chain still verifies |
 
 ### E-045 — A report from its template to the mailbox
 

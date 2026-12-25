@@ -120,10 +120,27 @@ public sealed class ActionTests : IDisposable
         ]);
     }
 
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("""{ "channels": [], "recipients": [], "template": "" }""", null)]
+    [InlineData("""{ "recipients": [{ "user": "ID" }, { "group": "ID" }, { "contact": "ID" }, { "roster": "ID" }, { "address": { "channel": "email", "value": "a@site.test" } }] }""", null)]
+    [InlineData("""{ "recipients": ["ID"] }""", "/recipients/0")]
+    [InlineData("""{ "recipients": [{ "user": "ID" }, { "group": "Guards" }] }""", "/recipients/1")]
+    [InlineData("""{ "recipients": [{ "user": "ID", "group": "ID" }] }""", "/recipients/0")]
+    [InlineData("""{ "recipients": [{ "address": { "channel": "email" } }] }""", "/recipients/0")]
+    [InlineData("""{ "recipients": "ID" }""", "/recipients")]
+    [InlineData("""{ "channels": "email" }""", "/channels")]
+    public void ALM_U_229_A_recipient_that_cannot_be_read_is_refused_and_a_stored_rule_goes_on(string parameters, string? path)
+    {
+        var rule = Harness.Rule(_forced, key: "notify") with { Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Notify, parameters.Replace("ID", "0198c1a0-0000-7000-8000-000000000001", StringComparison.Ordinal))] };
+        _h.Compiler.Compile(rule).Problems.Select(p => (p.Code, p.Path)).ShouldBe(path is null ? [] : [(AlarmErrors.RuleActionInvalid, "/actions/0/parameters" + path)]);
+        _h.Compiler.Compile(rule, stored: true).Success.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task ALM_U_116_Action_Notify_is_in_the_record_of_its_transition()
     {
-        var rule = Use(Action(AlarmActionOn.Acknowledged, AlarmActionKind.Notify, """{ "channels": ["email"], "recipients": [{ "group": "x" }], "template": "alarm" }"""));
+        var rule = Use(Action(AlarmActionOn.Acknowledged, AlarmActionKind.Notify, """{ "channels": ["email"], "recipients": [{ "group": "0198c1a0-0000-7000-8000-000000000001" }], "template": "alarm" }"""));
         var alarm = Raise(rule, Ids.D1);
         Asked("alarm.raised").ShouldBeNull("notify runs on acknowledged only");
 

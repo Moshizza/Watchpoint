@@ -376,34 +376,37 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
 
   return (
     <section aria-label={t('alarms.console')} data-testid="alarm-console" className="flex h-full flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Counters counts={counts} quick={quick} onQuick={setQuick} />
-        <div className="flex gap-1 text-xs">
-          <button
-            type="button"
-            data-testid="alarm-ack-next"
-            className="rounded border border-wp-border px-2 py-0.5"
-            onClick={ackNext}
-            disabled={nextMostUrgent(visible) === undefined}
-          >
-            {t('alarms.actions.acknowledgeNext')}
-          </button>
-          <button
-            type="button"
-            data-testid="alarm-ack-selected"
-            className="rounded border border-wp-border px-2 py-0.5"
-            disabled={selected.size === 0}
-            onClick={() => {
-              void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
-            }}
-          >
-            {t('alarms.actions.acknowledgeSelected', { count: selected.size })}
-          </button>
+      {/* In a low panel the counters and filters give way and scroll, so that a row of the list always shows. */}
+      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <Counters counts={counts} quick={quick} onQuick={setQuick} />
+          <div className="flex gap-1 text-xs">
+            <button
+              type="button"
+              data-testid="alarm-ack-next"
+              className="rounded border border-wp-border px-2 py-0.5"
+              onClick={ackNext}
+              disabled={nextMostUrgent(visible) === undefined}
+            >
+              {t('alarms.actions.acknowledgeNext')}
+            </button>
+            <button
+              type="button"
+              data-testid="alarm-ack-selected"
+              className="rounded border border-wp-border px-2 py-0.5"
+              disabled={selected.size === 0}
+              onClick={() => {
+                void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
+              }}
+            >
+              {t('alarms.actions.acknowledgeSelected', { count: selected.size })}
+            </button>
+          </div>
         </div>
+        {liveStale ? <StaleNote /> : null}
+        {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
+        <Filters key={JSON.stringify(filters)} value={filters} onApply={setFilters} />
       </div>
-      {liveStale ? <StaleNote /> : null}
-      {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
-      <Filters key={JSON.stringify(filters)} value={filters} onApply={setFilters} />
       <div
         role="grid"
         aria-label={t('alarms.list')}
@@ -412,7 +415,7 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         data-testid="alarm-list"
-        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-primary"
+        className="flex min-h-[4.5rem] flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-primary"
       >
         <div
           role="row"

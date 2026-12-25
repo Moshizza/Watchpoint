@@ -152,6 +152,8 @@ every 60 s; if another user holds it, the editor opens read-only with "being edi
 …" (the name, `userName` of the answer), and holders of `config.locks.break` see "take over". Lock released on close. A read-only
 editor asks every 5 s whether the lock is free; then it takes it, reads the object again and becomes editable. An
 editor whose lock is gone at a renewal (expired, taken over) asks for a new one and is read-only when somebody else holds it.
+Unsaved text stays in the form. When the object read again is another than the one the form started from, the editor says what
+changed and asks (*Reload and keep my changes*, *Reload*); until then nothing can be saved, because it would undo the other change.
 
 ## 6. Forms and validation (T3.10)
 
@@ -344,7 +346,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
   - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
     acknowledgement and report required, close while active, repeat policy (counter / new alarm).
   - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
-    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups),
+    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups, notification picks users, groups, contacts or addresses by name),
     audience (everyone or user groups).
   - Procedure picker.
   - **OverridesEditor**: overrides per device/tag/location (enabled, priority, delays,

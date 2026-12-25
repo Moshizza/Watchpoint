@@ -1,0 +1,36 @@
+# Nightly measurements of the plan screen (spec SYN §14, SYN-U-053…055). Not run for pull requests: runners have no GPU
+# and vary; the bounds of tests/e2e/bench/plan/run.ts are wide, to see a relapse.
+name: ui-bench
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan screen
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Browser
+        run: pnpm --filter @watchpoint/e2e exec playwright install --with-deps chromium
+
+      - name: Measure
+        run: pnpm --filter @watchpoint/e2e run bench:plan

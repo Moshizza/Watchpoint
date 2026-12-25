@@ -82,7 +82,9 @@ test('E-022 draft, plain-language validation, publish, rollback', async () => {
   await editor.getByRole('spinbutton', { name: 'Priority value' }).fill('50');
   await expect(editor.getByTestId('priority-band')).toHaveText('Critical');
   const condition = editor.getByTestId('extra-condition');
-  await condition.getByTestId('cel-monaco').click();
+  // The code editor is loaded when it is first shown: a click before that reaches nothing.
+  await condition.locator('.monaco-editor').first().click();
+  await expect(condition.locator('.monaco-editor.focused')).toHaveCount(1);
   await page.keyboard.insertText('device.doorPosition.positin == "forced"');
   const problems = condition.getByTestId('cel-problems');
   await expect(problems).toContainText(/There is no property \W*doorPosition\.positin\W* here\./);

@@ -134,16 +134,21 @@ export function ObjectEditor(props: {
 
   // A newly loaded document replaces the form unless the user has unsaved changes to the same object. While rendering, not
   // in an effect: an effect runs some time after the form is open, and would replace what was typed until then.
+  // With unsaved changes, another document than the one the form started from is a conflict: a save would send the new
+  // version with the old document, and undo what the other person changed. Not during a save, which brings its own.
   const data = loaded.data;
   const [shown, setShown] = useState<{ id: string; draftId: string | undefined; data: typeof data } | undefined>(
     undefined,
   );
   const sameObject = shown?.id === id;
   const inForm = sameObject && shown.draftId === draftId;
-  if (data !== undefined && (!inForm || shown.data !== data)) {
+  if (data !== undefined && !saving && (!inForm || shown.data !== data)) {
     if (!dirty || !sameObject) {
       setBaseline(data.content ?? {});
       setValue(data.content ?? {});
+    } else if (!same(data.content ?? {}, baseline)) {
+      setStatus('conflict');
+      setTheirs(data.content == null ? [] : changesBetween(baseline, data.content));
     }
     setShown({ id, draftId, data });
   }
@@ -322,7 +327,7 @@ export function ObjectEditor(props: {
           <button
             type="button"
             className={primaryButtonClass}
-            disabled={!dirty || readOnly || !canSave || saving || props.invalid === true}
+            disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
             onClick={() => void store(operation)}
           >
             {t('form.save')}
@@ -332,6 +337,10 @@ export function ObjectEditor(props: {
             className={buttonClass}
             disabled={!dirty && props.invalid !== true}
             onClick={() => {
+              if (status === 'conflict') {
+                void reload(false);
+                return;
+              }
               setValue(baseline);
               props.onRevert?.();
             }}

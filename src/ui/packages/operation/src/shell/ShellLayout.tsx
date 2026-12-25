@@ -17,9 +17,10 @@ import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
 import { TabView, TabsProvider, operationSide, useTabs, type TabSide } from './tabs.tsx';
 import { UserMenu } from './UserMenu.tsx';
+import { LicenceBanner, useLicenceCode } from './LicenceBanner.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
 
-function Header() {
+function Header({ licence }: { licence: string | undefined }) {
   const t = useT('app');
   const { extensions } = useOperation();
   const site = useSiteInfo();
@@ -30,6 +31,7 @@ function Header() {
       <div className="flex flex-1 justify-center">
         <GlobalSearch />
       </div>
+      <LicenceBanner code={licence} placement="top" />
       <span role="img" aria-label={t(`shell.live.${status}`)} data-status={status} title={t(`shell.live.${status}`)}>
         <Circle size={12} className={status === 'connected' ? 'fill-wp-state-normal-fg' : 'fill-wp-state-alarm-fg'} />
       </span>
@@ -110,12 +112,18 @@ function SideFrame() {
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
   const shown = side === operationSide ? undefined : extensions.find((e) => e.side?.id === side)?.side;
   const navigator = shown?.navigator;
+  const licence = useLicenceCode();
   return (
     <AppShell
-      header={<Header />}
+      header={<Header licence={licence} />}
       navigator={navigator ?? <Navigator />}
       contextPanel={<ContextPanel />}
-      banner={<ExtensionBanners />}
+      banner={
+        <>
+          <LicenceBanner code={licence} placement="full" />
+          <ExtensionBanners />
+        </>
+      }
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
       <Banner />

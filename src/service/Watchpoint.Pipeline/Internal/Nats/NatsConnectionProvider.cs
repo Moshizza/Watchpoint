@@ -72,7 +72,12 @@ internal sealed class NatsConnectionProvider(EventLogEndpoint endpoint, Pipeline
         {
             Url = endpoint.Url,
             Name = name,
-            AuthOpts = endpoint.Token is null ? NatsAuthOpts.Default : new NatsAuthOpts { Token = endpoint.Token },
+            AuthOpts = endpoint switch
+            {
+                { Token: null } => NatsAuthOpts.Default,
+                { User: { } user } => new NatsAuthOpts { Username = user, Password = endpoint.Token },
+                _ => new NatsAuthOpts { Token = endpoint.Token },
+            },
             TlsOpts = requireTls ? new NatsTlsOpts { Mode = TlsMode.Require } : NatsTlsOpts.Default,
             ConnectTimeout = TimeSpan.FromSeconds(2),
             RetryOnInitialConnect = true,
