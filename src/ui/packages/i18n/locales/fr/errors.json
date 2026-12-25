@@ -134,7 +134,11 @@
       "same_version": "La connexion utilise déjà la version {version}.",
       "in_progress": "Cette connexion est en cours de mise à niveau ; réessayez quand elle sera terminée.",
       "not_in_progress": "Aucune mise à niveau de cette connexion n’est en cours.",
-      "approval_required": "Les changements de connexion doivent être approuvés : une mise à niveau directe n’est pas permise."
+      "approval_required": "Les changements de connexion doivent être approuvés : une mise à niveau directe n’est pas permise.",
+      "batch_not_found": "Cette mise à niveau groupée est introuvable.",
+      "batch_not_open": "Cette mise à niveau groupée ne peut plus être modifiée ({status}).",
+      "mixed_packages": "Les connexions choisies doivent utiliser le même paquet.",
+      "canary_not_connected": "La connexion à essayer en premier doit être connectée."
     }
   },
   "commands": {

@@ -134,7 +134,11 @@
       "same_version": "The connection already runs version {version}.",
       "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
       "not_in_progress": "No upgrade of this connection is under way.",
-      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed.",
+      "batch_not_found": "This bulk upgrade was not found.",
+      "batch_not_open": "This bulk upgrade can no longer be changed ({status}).",
+      "mixed_packages": "The selected connections must use the same package.",
+      "canary_not_connected": "The connection to try first must be connected."
     }
   },
   "commands": {

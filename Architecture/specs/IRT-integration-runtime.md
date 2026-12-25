@@ -215,6 +215,7 @@ package code (they root the load context and prevent unloading).
 | `packages` | id text, version text, state text, source text, file_path text null, problems jsonb, signed_by_dev bool, enabled bool, discovered_at, updated_at | PK (id, version) |
 | `connections` | id uuid, name jsonb (LocalizedName), package_id text, package_version text, server_type text, settings jsonb, secrets jsonb (`{ fieldId: secretId }`), location_id uuid, host_mode text (`inProcess` \| `isolated` \| `remote`), host_id uuid null, enabled bool, auto_import bool, describe_interval interval, protocol_trace_until timestamptz null, row_version bigint, created_at, updated_at | PK id; index (package_id, package_version) |
 | `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, old_degraded bool, orderly_stops int, instance_abandoned bool, secrets_pending bool, run_version bigint (concurrency token: one writer per version) | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
+| `connection_upgrade_batches` | id uuid, to_version, status text, items jsonb (connection, status, upgrade id, was connected, secret ids), neighbours jsonb, requested_by, requested_at, approved_by null, expires_at null, stopped_at null, reason jsonb null, next_at null, finished_at null, cancel_requested bool, open bool, run_version bigint (concurrency token) | PK id; index requested_at (T4.09) |
 | `connection_store` | connection_id uuid, key text, value bytea, updated_at | PK (connection_id, key); FK connection_id ON DELETE CASCADE |
 | `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog) — used by the connection *Health* timeline |
 
@@ -265,7 +266,14 @@ public enum UpgradePhase { Requested, Switching, Canary, RollingBack, Upgraded, 
 public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromVersion, SemVersion ToVersion, UpgradePhase Phase, Message? Reason,
     UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
 { public DateTimeOffset? EventsMissingSince { get; init; } }
-public interface IUpgradeApproval { bool RequiresApproval { get; } }   // implemented by CFG
+public enum UpgradeRight { Start, Approve }
+public interface IUpgradePolicy     // implemented by CFG
+{
+    bool RequiresApproval { get; }
+    ValueTask<bool> IsAllowedAsync(UserId user, ConnectionId connection, UpgradeRight right, CancellationToken ct);
+}
+public enum UpgradeBatchStatus { AwaitingApproval, Running, Completed, Stopped, Cancelled, Rejected, Expired }
+public interface IUpgradeBatches    // §11: CreateBatchAsync, ApproveBatchAsync, RejectBatchAsync, CancelBatchAsync, GetBatchAsync, ListBatchesAsync
 public sealed record UpgradePreview(SemVersion FromVersion, SemVersion ToVersion, JsonElement Settings);
 public interface IConnectionUpgrades     // §11
 {
@@ -568,6 +576,10 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `POST /api/v1/connections/{id}/upgrade` | `config.integrations.edit` and `config.publish` | Start an upgrade (§11) → `202` |
 | `POST /api/v1/connections/{id}/upgrade/cancel` | same | Give it up → `204` |
 | `GET /api/v1/connections/{id}/upgrade` | `config.integrations.view` | The newest upgrade; `204` when there was none |
+| `POST /api/v1/connections/upgrades` | `config.integrations.edit` and `config.publish` | Bulk upgrade or request (§11) → `202` |
+| `POST /api/v1/connections/upgrades/{id}/cancel` | same | → `204` |
+| `POST /api/v1/connections/upgrades/{id}/approve` / `reject` `{ reason? }` | `config.approve` | Second person |
+| `GET /api/v1/connections/upgrades?status=` / `{id}` | `config.integrations.view` | |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
 | `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
@@ -641,7 +653,23 @@ Live stream topic `connections` (API §8): status changes.
 - **Known limit**: secrets given to an upgrade are stored in the vault before the record that names them; a crash in between
   leaves them in the vault, owned by the connection and referenced by nothing.
 - The version an upgrade may go back to cannot be disabled (`irt.package.in_upgrade`), and both versions count as in use.
-- Bulk upgrade (part 3): same per connection, sequentially, stopping on the first failure.
+- **Bulk upgrade** `POST /api/v1/connections/upgrades { "toVersion", "connectionIds": [], "canaryId"?, "secrets"? }` → `202`
+  with a **batch** (`connection_upgrade_batches`). The connections are of one package (at most 500). Everything is checked
+  first (rights, state, the check above): one refusal and nothing starts. Secrets are accepted only for a single connection:
+  one that needs new ones is upgraded by itself. With several, the first upgraded is the **canary**, a connected one, chosen
+  or the first connected (`irt.upgrade.canary_not_connected`).
+- One connection at a time, so never two of one isolated host at once. After one is kept the trial window
+  (`Upgrade:HealthWindow`) passes before the next. Then those already upgraded that were connected at the start, and the
+  connections that shared an isolated host of the package then, must still be connected. The requester's right is checked
+  again at each turn. The batch **stops** at the first refusal or rollback, lost connection (`irt.upgrade.connectionLost`) or
+  lost right (`rightLost`), says where (`stoppedAt`, log 1886) and why; those upgraded stay. `…/cancel` starts no further
+  one; the one under way finishes. Any node moves a batch on, each move a compare-and-swap, so it survives a restart.
+- **Second person**: where approval is required, a bulk request and the single `POST {id}/upgrade` answer `202` with a batch
+  `awaitingApproval`. Someone else than the requester (`config.approval.self_forbidden`) with `config.approve` for every
+  connection approves or rejects within 24 h, else it expires; the upgrade is checked again at approval. Audited as the
+  approval of a draft (`config.approvalRequested`, `config.approved`, `config.rejected`). Secrets given are stored at the
+  request and deleted when it is rejected, expires or stops before they are used. A batch is not a CFG draft: the package
+  of a connection is not part of its document.
 - Old package versions become `Removed` when no connection references them and the file is
   gone; their types stay resolvable (MOD §5.2).
 
@@ -677,6 +705,10 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.upgrade.not_in_progress` | Unprocessable | (T4.09) Cancel without an upgrade under way |
 | `irt.upgrade.approval_required` | Unprocessable | (T4.09) §11: connections change only through an approved publication |
 | `irt.package.in_upgrade` | Conflict | (T4.09) §11: disabling the version an upgrade may go back to (args `package`, `version`) |
+| `irt.upgrade.batch_not_found` | NotFound | (T4.09) §11 (arg `batch`) |
+| `irt.upgrade.batch_not_open` | Conflict | (T4.09) Approve, reject or cancel of a batch no longer waiting or running (args `batch`, `status`) |
+| `irt.upgrade.mixed_packages` | Unprocessable | (T4.09) The connections of a batch are of one package |
+| `irt.upgrade.canary_not_connected` | Unprocessable | (T4.09) (arg `connection`) |
 | `irt.connection.server_type_unknown` | Validation (field `/serverType`) | (T1.16) §7.1 |
 | `irt.connection.secret_required` / `secret_unknown` | Validation (field `/secrets/<id>`) | (T1.16) §7.1 |
 | `irt.connection.location_unknown` | Validation (field `/locationId`) | (T1.16) §7.1 |
@@ -727,6 +759,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1883 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} refused before anything changed: {Reason} |
 | 1884 (T4.09) | Error | Upgrade of {ConnectionId} could not go on; trying again |
 | 1885 (T4.09) | Warning | Connection {ConnectionId} cannot read its event cursor after a rollback: events since {Since} may be missing |
+| 1886 (T4.09) | Warning | Bulk upgrade {BatchId} stopped at connection {ConnectionId}: {Reason} |
 | 1871 (T9.02l) | Warning | What other nodes changed on {What} could not be read; trying again (§7.6, IHO §9; once per outage) |
 | 1872 (T9.02l) | Warning | Connection {ConnectionId} taken over as this node knows it: its stored settings could not be read (§7.6) |
 | 1873 (T9.02l) | Information | Connection {ConnectionId} {Action} on another node (§7.6) |
