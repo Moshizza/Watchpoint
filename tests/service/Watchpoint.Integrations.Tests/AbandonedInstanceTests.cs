@@ -180,7 +180,7 @@ public sealed class AbandonedInstanceTests
     }
 
     [Fact]
-    public async Task IRT_U_116_A_connection_says_what_its_host_found_of_an_earlier_instance()
+    public async Task IRT_U_121_A_connection_says_what_its_host_found_of_an_earlier_instance()
     {
         await using var h = new ConnectionHarness();
         h.Host.Modes.Add(HostMode.Isolated);
