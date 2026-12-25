@@ -93,6 +93,9 @@ public sealed record Command
     /// <summary>The dispatch attempt (2 after a recovery requeue, CMD §8).</summary>
     public int Attempt { get; init; } = 1;
 
+    /// <summary>The token of the connection's lease the last attempt was sent with; none on a single node (CMD §7.2).</summary>
+    public ulong? Fence { get; init; }
+
     /// <summary>Why the command failed, was rejected, or timed out.</summary>
     public CommandFailure? Failure { get; init; }
 }

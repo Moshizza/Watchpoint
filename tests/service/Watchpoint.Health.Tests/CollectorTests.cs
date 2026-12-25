@@ -337,6 +337,24 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_098_The_reader_of_alarm_records_is_behind()
+    {
+        var source = new FakeNotifier();
+        (await new AlarmNotifierCollector(source).CollectAsync(At(0), Ct)).ShouldBeEmpty("another node reads");
+        source.Behind = TimeSpan.FromSeconds(60);
+        (await RunAsync(new AlarmNotifierCollector(source)))["notifications.alarms"].Status.ShouldBe(HealthStatus.Ok);
+        source.Behind = TimeSpan.FromSeconds(61);
+        var item = (await RunAsync(new AlarmNotifierCollector(source)))["notifications.alarms"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldBe("health.messages.notificationsLate");
+    }
+
+    private sealed class FakeNotifier : IAlarmNotifierHealthSource
+    {
+        public TimeSpan? Behind { get; set; }
+    }
+
+    [Fact]
     public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
     {
         var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));

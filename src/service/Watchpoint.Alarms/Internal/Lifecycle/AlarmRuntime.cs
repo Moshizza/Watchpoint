@@ -87,7 +87,10 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <returns>The rule, or <see langword="null"/>.</returns>
     public AlarmRule? Rule(AlarmRuleId id) => rules.Index.Rules.FirstOrDefault(r => r.Rule.Id == id)?.Rule;
 
-    /// <summary>Emits the records of transitions, tells the listeners and queues the actions they trigger (not during a recovery replay).</summary>
+    /// <summary>
+    /// Emits the records of transitions, tells the listeners and queues the actions they trigger (not during a recovery replay). Notifications are
+    /// not queued: the record says them, and they are sent once it is in the log (ALM §14.1).
+    /// </summary>
     /// <param name="context">The emitter.</param>
     /// <param name="transitions">The transitions.</param>
     /// <param name="key">Added to the index of each transition to make its record id (records of one alarm at one instant differ).</param>
@@ -98,7 +101,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         ArgumentNullException.ThrowIfNull(context);
         for (var i = 0; i < transitions.Count; i++)
         {
-            var envelope = codec.Envelope(transitions[i], key + i, operation);
+            var envelope = codec.Envelope(transitions[i], key + i, operation,
+                Actions.AlarmNotifications.Of(transitions[i], Rule(transitions[i].Alarm.RuleId), notifications));
             var lifecycle = Partition(context.Partition);
             lifecycle.Unlogged.Add(envelope, lifecycle.TakeBefore(transitions[i]), transitions[i].Alarm);
             if (transitions[i].Alarm.Source.Device is null)
@@ -189,18 +193,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         }
 
         transitions.AddRange(lifecycle.ExpireShelving(context.Now));
-        var fired = new List<(Alarm Alarm, EscalationStep Step)>();
-        transitions.AddRange(lifecycle.Escalate(context.Now, Rule, fired));
+        transitions.AddRange(lifecycle.Escalate(context.Now, Rule));
         Publish(context, transitions);
-        foreach (var (alarm, step) in fired)
-        {
-            // Not while the partition replays its log: the notifications went out the first time.
-            if (!context.IsRecovering && step.NotifyGroups.Count > 0)
-            {
-                notifications?.Notify(new AlarmNotification(alarm, "escalated", step.NotifyGroups, alarm.EscalationLevel));
-            }
-        }
-
         lifecycle.PurgeClosed(context.Now - ClosedCache);
     }
 

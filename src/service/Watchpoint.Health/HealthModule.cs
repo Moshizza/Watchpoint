@@ -67,6 +67,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(Self(sp), sp.GetService<ICalendarHealthSource>(), sp.GetService<IConfigurationRevisions>()));
         services.AddSingleton<IHealthCollector>(sp => new NotificationsCollector(sp.GetService<INotificationHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new AlarmNotifierCollector(sp.GetService<IAlarmNotifierHealthSource>()));
 
         services.TryAddSingleton<HealthThresholdsStore>();
         services.AddConfigurationPart(ConfigurationParts.Health, (sp, ct) => sp.GetRequiredService<HealthThresholdsStore>().LoadAsync(ct));

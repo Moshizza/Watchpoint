@@ -127,7 +127,7 @@ function ReportForm({ template }: { template: ReportTemplate }) {
         </span>
       ) : null}
       {preview.error ? <Problem>{errorText(preview.error)}</Problem> : null}
-      {preview.data === undefined ? null : <Preview html={preview.data.html} />}
+      {preview.data === undefined ? null : <ReportPreview html={preview.data.html} />}
     </>
   );
 }
@@ -143,7 +143,7 @@ function MadeReport({ run }: { run: string }) {
 }
 
 /** The document in a frame of its own that runs nothing, opens nothing and reaches nothing of the application (RPT §8.4). */
-function Preview({ html }: { html: string }) {
+export function ReportPreview({ html }: { html: string }) {
   const { t } = useReportText();
   // The frame is loaded once for a document, not at each change of the form.
   const frame = useMemo(
@@ -153,7 +153,7 @@ function Preview({ html }: { html: string }) {
         sandbox=""
         referrerPolicy="no-referrer"
         srcDoc={html}
-        className="min-h-[32rem] w-full flex-1 rounded border border-wp-border bg-white"
+        className="min-h-[32rem] w-full min-w-[56rem] flex-1 rounded border border-wp-border bg-white"
       />
     ),
     [html, t],
@@ -161,7 +161,8 @@ function Preview({ html }: { html: string }) {
   return (
     <>
       <p className="text-xs text-wp-text-muted">{t('reportPages.preview.note')}</p>
-      {frame}
+      {/* As wide as a page: in a narrow frame the columns of the tables would be broken into letters. */}
+      <div className="flex min-h-[32rem] flex-1 overflow-x-auto">{frame}</div>
     </>
   );
 }

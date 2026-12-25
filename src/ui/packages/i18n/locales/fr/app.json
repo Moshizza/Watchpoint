@@ -1320,7 +1320,8 @@
       "drafts": "Brouillons",
       "versions": "Versions",
       "workstations": "Postes de travail",
-      "health": "État du système"
+      "health": "État du système",
+      "reportTemplates": "Modèles de rapport"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -1333,7 +1334,8 @@
       "audit": "Audit",
       "history": "Brouillons et historique",
       "workstations": "Postes de travail",
-      "system": "Système"
+      "system": "Système",
+      "reports": "Rapports"
     },
     "home": {
       "title": "Configuration",
@@ -2986,6 +2988,132 @@
         },
         "secretAlone": "{field} doit être saisi : mettez cette connexion à niveau seule."
       }
+    },
+    "reports": {
+      "type": "Modèle de rapport",
+      "new": "Nouveau modèle",
+      "copy": "Copier",
+      "copyOf": "Copier {name}",
+      "copyName": "{name} (copie)",
+      "key": "Clé",
+      "origin": "Origine",
+      "standard": "Standard (modifiable en copie)",
+      "own": "Ce site",
+      "description": "Description",
+      "parameters": "Ce qui est demandé à la création du rapport",
+      "parametersHelp": "Une période nommée range est aussi celle que le rapport indique.",
+      "parameterName": "Nom",
+      "parameterKind": "Type",
+      "required": "Obligatoire",
+      "optionsLabel": "Valeurs, séparées par des virgules",
+      "default": "Valeur par défaut",
+      "addParameter": "Ajouter une question",
+      "label": "Libellé",
+      "kinds": {
+        "timeRange": "Période",
+        "scope": "Emplacements",
+        "priority": "Priorité",
+        "text": "Texte",
+        "number": "Nombre",
+        "boolean": "Oui ou non",
+        "enum": "Une valeur parmi plusieurs"
+      },
+      "content": "Contenu",
+      "placeholders": "Dans les textes, ces mots sont remplacés :",
+      "addBlock": "Ajouter",
+      "handle": "Déplacer {name} (position {position}) : Alt avec la flèche haut ou bas",
+      "moveUp": "Monter {name}",
+      "moveDown": "Descendre {name}",
+      "remove": "Retirer {name}",
+      "blocks": {
+        "title": "Titre",
+        "text": "Texte",
+        "kpi": "Chiffres clés",
+        "table": "Tableau",
+        "chart": "Graphique",
+        "group": "Répéter pour chaque valeur",
+        "pageBreak": "Nouvelle page"
+      },
+      "text": "Texte",
+      "level": "Niveau",
+      "markdown": "Texte (Markdown ; liens, images et HTML sont affichés en texte simple)",
+      "language": "Langue",
+      "source": "Données",
+      "sensitive": "Ces données sont sensibles : chaque rapport qui les contient est inscrit au journal d’audit et n’est pas envoyé aux contacts externes.",
+      "argument": {
+        "none": "Non défini",
+        "parameter": "Demandé : {name}",
+        "fixed": "Toujours pareil",
+        "value": "{name} : valeur"
+      },
+      "arguments": {
+        "range": "Période",
+        "period": "Une ligne par",
+        "locations": "Emplacements",
+        "groupBy": "Lignes par",
+        "thenBy": "Puis par",
+        "minSeverity": "À partir de cette gravité",
+        "kind": "Type d’événement",
+        "maxPriority": "Jusqu’à ce numéro de priorité",
+        "falseAlarms": "Fausses alarmes",
+        "action": "Action",
+        "calendar": "Calendrier (clé)"
+      },
+      "options": {
+        "hour": "Heure",
+        "day": "Jour",
+        "week": "Semaine",
+        "month": "Mois"
+      },
+      "figure": "Chiffre {position}",
+      "addFigure": "Ajouter un chiffre",
+      "column": "Colonne",
+      "aggregate": "Affiché comme",
+      "aggregates": {
+        "sum": "Somme",
+        "average": "Moyenne",
+        "min": "Plus petit",
+        "max": "Plus grand",
+        "first": "Première ligne"
+      },
+      "compare": "Comparer à la période précédente",
+      "title": "Titre",
+      "allColumns": "Toutes les colonnes",
+      "addColumn": "Ajouter une colonne",
+      "heading": "Autre intitulé",
+      "totals": "Somme à la fin",
+      "maxRows": "Nombre maximal de lignes",
+      "chartKind": "Type",
+      "chartKinds": {
+        "bar": "Barres",
+        "stackedBar": "Barres empilées",
+        "line": "Lignes",
+        "area": "Aire",
+        "pie": "Secteurs",
+        "heatmap": "Carte de chaleur"
+      },
+      "x": "Le long de l’axe",
+      "splitBy": "Une série par",
+      "noSplit": "Sans séparation",
+      "series": "Valeurs",
+      "groupBy": "Une partie par",
+      "groupHelp": "À l’intérieur, {placeholder} est la valeur. Les blocs avec les mêmes données n’en montrent que les lignes.",
+      "page": "Papier (PDF)",
+      "paper": "Format",
+      "papers": {
+        "a4": "A4",
+        "letter": "Letter"
+      },
+      "orientation": "Orientation",
+      "orientations": {
+        "portrait": "Portrait",
+        "landscape": "Paysage"
+      },
+      "footer": "Texte au bas de chaque page",
+      "period": "Période",
+      "noPreview": "Le droit de créer des rapports est nécessaire pour voir un aperçu.",
+      "emptyPreview": "Ajoutez un élément pour voir un aperçu.",
+      "making": "Création de l’aperçu…"
     }
   },
   "jobs": {
@@ -3073,7 +3201,8 @@
       "calendars": "Calendriers utilisés",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
-      "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne"
+      "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
+      "notificationsAlarms": "Lecture des alarmes à notifier"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -3118,7 +3247,8 @@
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
-      "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi."
+      "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
+      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées."
     },
     "recommendations": {
       "pipeline": {

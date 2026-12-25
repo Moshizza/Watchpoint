@@ -4,6 +4,7 @@ using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Synoptics.Internal.Backgrounds;
+using Watchpoint.Synoptics.Internal.Live;
 using Watchpoint.Synoptics.Internal.Storage;
 
 namespace Watchpoint.Synoptics.Internal;
@@ -13,7 +14,8 @@ namespace Watchpoint.Synoptics.Internal;
 /// transaction. A published document is referenced twice: by the document, which is what it shows now, and by the publish,
 /// which is never removed, so that a rollback finds every file of the version it returns to (FIL §7).
 /// </summary>
-internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrator migrator, IFileStore files, IFileReferences references, ThumbnailBuilder thumbnails) : IConfigApplier
+internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrator migrator, IFileStore files, IFileReferences references, ThumbnailBuilder thumbnails,
+    PlanChanges changes) : IConfigApplier
 {
     public const string OwnerModule = "synoptics";
 
@@ -105,7 +107,16 @@ internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrat
         return applied;
     }
 
-    public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct) => ValueTask.CompletedTask;
+    // Nothing is kept in memory: the open viewers of this node are told. Those of the others are told by the revision (STO §7.4).
+    public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct)
+    {
+        changes.Published();
+        return ValueTask.CompletedTask;
+    }
 
-    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => ValueTask.CompletedTask;
+    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct)
+    {
+        changes.Published();
+        return ValueTask.CompletedTask;
+    }
 }
