@@ -52,7 +52,7 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
         }
 
         // Hidden from the actor: as if it did not exist.
-        if (actor.User is not { } user || !Holds(actor, AlarmPermissions.View, alarm).Allowed || !Admits(user, actor.WorkstationId, alarm.Audience))
+        if (actor.User is not { } user || !Sees(user, WorkstationOf(actor.WorkstationId), alarm))
         {
             return Error.NotFound(AlarmErrors.NotFound, ("id", alarm.Id.ToString()));
         }
@@ -96,10 +96,43 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
     public AlarmRight Holds(AlarmActor actor, string permission, Alarm alarm) =>
         authorizer.Decide(actor.User!.Value, permission, alarm, actor.Session is null ? null : actor.ClientKind);
 
-    private bool Admits(UserId user, string? workstation, AlarmAudience audience) =>
-        (audience.UserGroups.Count == 0 && audience.Workstations.Count == 0)
-        || audience.UserGroups.Any(g => authorizer.MembersOf(g).Contains(user))
-        || (Guid.TryParse(workstation, out var w) && audience.Workstations.Any(a => a.Value == w));
+    /// <summary>
+    /// Whether somebody sees an alarm (spec ALM §13): the right for its place and priority, and its audience. The one rule for the list, the counters,
+    /// the details, the live topic, the popups and every action.
+    /// </summary>
+    /// <param name="user">Who.</param>
+    /// <param name="workstation">The workstation of their session.</param>
+    /// <param name="alarm">The alarm.</param>
+    /// <returns><see langword="true"/> when they see it.</returns>
+    public bool Sees(UserId user, WorkstationId? workstation, Alarm alarm)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        return Admits(user, workstation, alarm.Audience) && authorizer.Decide(user, AlarmPermissions.View, alarm).Allowed;
+    }
+
+    /// <summary>Whether an audience admits somebody: it is empty, or names one of their groups or the workstation of their session.</summary>
+    /// <param name="user">Who.</param>
+    /// <param name="workstation">The workstation.</param>
+    /// <param name="audience">The audience.</param>
+    /// <returns><see langword="true"/> when admitted.</returns>
+    public bool Admits(UserId user, WorkstationId? workstation, AlarmAudience audience)
+    {
+        ArgumentNullException.ThrowIfNull(audience);
+        return (audience.UserGroups.Count == 0 && audience.Workstations.Count == 0)
+            || IsInOneOf(user, audience.UserGroups)
+            || (workstation is { } w && audience.Workstations.Contains(w));
+    }
+
+    /// <summary>Whether somebody is a member of one of some groups.</summary>
+    /// <param name="user">Who.</param>
+    /// <param name="groups">The groups.</param>
+    /// <returns><see langword="true"/> when they are.</returns>
+    public bool IsInOneOf(UserId user, IReadOnlyList<UserGroupId> groups) => groups.Any(g => authorizer.MembersOf(g).Contains(user));
+
+    /// <summary>The workstation of a session, from its token.</summary>
+    /// <param name="workstation">The claim.</param>
+    /// <returns>The workstation, or <see langword="null"/>.</returns>
+    public static WorkstationId? WorkstationOf(string? workstation) => Guid.TryParse(workstation, out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
 
     /// <summary>Whether a new owner may see the alarm: the user, or at least one member of the group. At a workstation of the audience everyone may.</summary>
     private bool MaySee(AlarmOwner owner, Alarm alarm)

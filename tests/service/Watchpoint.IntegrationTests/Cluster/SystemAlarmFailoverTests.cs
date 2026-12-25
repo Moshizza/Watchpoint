@@ -224,6 +224,10 @@ public sealed class SystemAlarmFailoverTests
 
         public AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null) => new(permission != Refused);
 
+        public IReadOnlyList<AlarmSight> SightOf(UserId identity) => [new AlarmSight(null, true)];
+
+        public string? GroupName(UserGroupId group, string language) => null;
+
         public IReadOnlyCollection<UserId> MembersOf(UserGroupId group) => [];
     }
 

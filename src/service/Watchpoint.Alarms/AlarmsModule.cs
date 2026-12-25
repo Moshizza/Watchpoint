@@ -144,9 +144,6 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
             ? zone.Value
             : SiteTimeZone.FromIana("UTC").Value);
-        services.TryAddSingleton<IAlarmViewerDirectory, Internal.Audience.UnrestrictedViewerDirectory>();
-        services.TryAddSingleton<Internal.Audience.AudienceResolver>();
-        services.TryAddSingleton<IAlarmAudienceCache>(sp => sp.GetRequiredService<Internal.Audience.AudienceResolver>());
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
@@ -162,7 +159,7 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
-            sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
+            sp.GetRequiredService<IAlarmAuthorizer>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
             sp.GetRequiredService<IUserNames>(), sp.GetRequiredService<AlarmActionRights>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
