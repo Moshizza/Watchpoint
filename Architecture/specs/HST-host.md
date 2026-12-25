@@ -575,6 +575,7 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1171 | Warning | The event log has fewer copies than there are servers for; tried again every 30 s: {Reason} |
 | 1172 | Warning | The cluster of one did not form, tried again: {Reason} |
 | 1173 | Warning | The stream {Stream} is copied once more: a consumer is missing ({Consumer}) |
+| 1174 | Warning | A start was cut off while the event log was made ready for a cluster, and this node does not found one any more: it goes on with the log of before |
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |
 | 1142 | Information | Development seed not applied: {Section} already has data |
 | 1143 | Information | Development seed {Path} applied: {Sections} |

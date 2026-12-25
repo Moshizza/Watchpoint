@@ -198,7 +198,9 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
 5. Flushed to the disk; `<nats>/first-node.json` says `switching`; `store` → `store-single`, `store-new` → `store`; `peers.json` with the node itself; `done`.
 
 - **Cut off** (the power, or a service manager with a time limit): before `switching` the next start begins again, after it the next start finishes the
-  renames. A lock file lets one host at it. systemd is asked for more time every 5 s (`EXTEND_TIMEOUT_USEC`); a Windows service is already running then.
+  renames. This is settled at **every** start of the bundled server: when the node founds no cluster any more
+  (the setting was taken back, or routes were set), it goes back to the log of before and forgets the copy (1174), so no server starts in the middle of
+  the renames or writes into a log that is replaced later. A lock file lets one host at it. systemd is asked for more time every 5 s (`EXTEND_TIMEOUT_USEC`); a Windows service is already running then.
 - **It says how far it is**: log and console, every 5 s (1163).
 - **When it fails** the node goes on alone with the log it had (1166, health); the next start tries again.
 - **The old store** stays until a later start has found every stream with at least the last number copied. Its size is in health until then.

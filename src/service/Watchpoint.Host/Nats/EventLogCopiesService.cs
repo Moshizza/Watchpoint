@@ -125,7 +125,9 @@ public sealed partial class EventLogCopiesService(
                             _lastFailure = null;
                         }
                     }
-                    catch (Exception ex) when (ex is NatsException or InvalidOperationException)
+#pragma warning disable CA1031 // Whatever it is, for example an answer that lacks a field: said, and tried again. It must not end the host.
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
                     {
                         Say(ex.Message);
                     }

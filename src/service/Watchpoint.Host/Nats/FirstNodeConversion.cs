@@ -118,7 +118,7 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
     public async Task RunAsync(CancellationToken ct)
     {
         var state = ReadState();
-        if (state?.Phase == Phase.Done || !_factory.FoundsCluster || (state is null && File.Exists(_factory.PeersPath)))
+        if (state?.Phase == Phase.Done || (state is null && (!_factory.FoundsCluster || File.Exists(_factory.PeersPath))))
         {
             OldLogBytes = Directory.Exists(OldPath) ? SizeOf(OldPath) : null;
             return;
@@ -127,6 +127,12 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
         // Two hosts on one data folder: the second one stops here, and is started again by whoever started it.
         _factory.EnsureStoreDirectory();
         await using var claim = new FileStream(Path.Combine(_factory.StorePath, "first-node.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        if (!_factory.FoundsCluster)
+        {
+            GoBack();
+            return;
+        }
+
         using var done = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var progress = TellAsync(done.Token);
         var switched = false;
@@ -514,6 +520,34 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
         }
     }
 
+    /// <summary>
+    /// A start was cut off in the renames, and now the node is not to found a cluster any more: the log of before is used again. Whatever the settings say,
+    /// no server starts in the middle of the renames, where it would find no log, or write into one that is replaced later. In this order: a start that is
+    /// cut off here too finds what to do in the same way, because the copy goes last.
+    /// </summary>
+    private void GoBack()
+    {
+        if (_factory.ReadPeers() is [var only] && only.Id == _settings.Node.Id)
+        {
+            File.Delete(_factory.PeersPath);
+        }
+
+        if (!Directory.Exists(NewPath))
+        {
+            // Both renames were done, or there was no log before: what is in place is the copy.
+            Directory.Move(_factory.JetStreamPath, NewPath);
+        }
+
+        if (!Directory.Exists(_factory.JetStreamPath) && Directory.Exists(OldPath))
+        {
+            Directory.Move(OldPath, _factory.JetStreamPath);
+        }
+
+        File.Delete(StatePath);
+        DeleteFolder(NewPath);
+        LogWentBack(_logger);
+    }
+
     /// <summary>Until the end: how far it is, for the log and the console, and that the start needs longer, for systemd.</summary>
     private async Task TellAsync(CancellationToken ct)
     {
@@ -623,6 +657,10 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
 
     [LoggerMessage(EventId = 1173, Level = LogLevel.Warning, Message = "The stream {Stream} is copied once more: a consumer is missing ({Consumer})")]
     private static partial void LogCopiedAgain(ILogger logger, string stream, string consumer);
+
+    [LoggerMessage(EventId = 1174, Level = LogLevel.Warning,
+        Message = "A start was cut off while the event log was made ready for a cluster, and this node does not found one any more: it goes on with the log of before")]
+    private static partial void LogWentBack(ILogger logger);
 
     private enum Phase
     {
