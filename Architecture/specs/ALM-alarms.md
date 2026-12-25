@@ -370,7 +370,8 @@ public sealed record AlarmActor(UserId User, SessionId Session, ClientKind Clien
 
 Each action checks the permission on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
 `AlarmActionHandler`), which checks the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
-batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done.
+batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done. The same request again
+(same `Idempotency-Key` and content) has the alarms it already acknowledged as done; those another request acknowledged are `alarms.already_acknowledged`.
 
 Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
 beyond 1 h and close without report): `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`,

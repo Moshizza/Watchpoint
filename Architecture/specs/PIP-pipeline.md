@@ -869,7 +869,8 @@ Used by the state (STA §8.5). A single node opens no connection for it.
 
 What a person asks for is decided by the owner of the partition, whichever node the person is signed in on.
 `IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
-`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker and has none of the rest.
+`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
+id again from its memory; it neither sends nor reads the log for it, so an operation from before a restart is not recognised.
 
 - **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state only. It takes requests from
   the nodes of the cluster, over their authenticated NATS connection (§13).
@@ -877,7 +878,7 @@ What a person asks for is decided by the owner of the partition, whichever node 
 - **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
   less 2 s that the clocks of the nodes may differ.
 - **Two outcomes without an answer.** `pipeline.operation.not_taken`: no node has begun it. `pipeline.operation.not_confirmed`: it may
-  have been done; asked again **with the same id** it is not done twice.
+  have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
 - **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
   records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
   last 11 min of it once before the first operation. `IsRecorded` tells the handler that it is done. A worker never runs the same operation twice, also

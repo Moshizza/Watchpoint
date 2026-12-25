@@ -72,6 +72,31 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
     }
 
     [Fact]
+    public async Task ALM_I_029_A_comment_asked_for_again_because_the_answer_was_lost_is_there_once()
+    {
+        using var admin = await AdminAsync();
+        var alarm = await OpenForcedAsync(admin);
+        var key = Guid.NewGuid().ToString();
+
+        await CommentAsync("the lock was changed", key);
+        await CommentAsync("the lock was changed", key);
+        await CommentAsync("the last one", Guid.NewGuid().ToString());
+
+        List<string?> comments = [];
+        await ApiNodeFixture.PollAsync(async () => (comments = [.. JsonNode.Parse(await admin.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct))!["timeline"]!.AsArray()
+            .Select(e => e!["body"]!["detail"]?["text"]?.GetValue<string>())]).Contains("the last one"), _wait, "the comments are in the timeline", Ct);
+        comments.Count(c => c == "the lock was changed").ShouldBe(1);
+
+        async Task CommentAsync(string text, string idempotencyKey)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"api/v1/alarms/{alarm.Id}/comment") { Content = JsonContent.Create(new { text }) };
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+            using var response = await admin.SendAsync(request, Ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+    }
+
+    [Fact]
     public async Task ALM_I_025_The_timeline_names_the_actor_and_the_workstation_of_the_session()
     {
         using var admin = await AdminAsync();
