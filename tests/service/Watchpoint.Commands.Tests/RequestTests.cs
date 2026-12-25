@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Commands.Tests;
@@ -304,7 +305,8 @@ public sealed class RequestTests : IDisposable
         var command = _h.Service.Get(id).Value;
         command.State.ShouldBe(CommandState.Rejected);
         command.Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
-        _h.Audit.Records.ShouldHaveSingleItem().Action.Value.ShouldBe("commands.rejected");
+        await Eventually.UntilAsync(() => _h.Audit.Records.Count == 2, ct: Ct);
+        _h.Audit.Records.Select(r => r.Action.Value).ShouldBe(["commands.requested", "commands.rejected"]);
     }
 
     [Fact]

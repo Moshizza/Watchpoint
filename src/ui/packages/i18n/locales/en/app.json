@@ -2877,6 +2877,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Audit records of {node}",
       "auditChain": "Audit chain",
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
@@ -2921,6 +2922,9 @@
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
+      "auditInFiles": "{count, plural, one {# audit record is} other {# audit records are}} in a file of the node and {count, plural, one {is} other {are}} read in when the service starts next.",
+      "auditLost": "{count, plural, one {# command record is} other {# command records are}} missing in the audit: it took nothing for too long. The history of commands has them.",
+      "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
       "connectionFlooding": "The connection is flooding the pipeline.",

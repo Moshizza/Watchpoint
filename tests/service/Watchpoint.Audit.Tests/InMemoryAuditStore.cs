@@ -68,11 +68,31 @@ internal sealed class InMemoryAuditStore : IAuditStore
                 {
                     throw new InvalidOperationException("duplicate (chain, sequence)");
                 }
+
+                if (row.RecordId is { } id && Rows.Any(r => r.RecordId == id))
+                {
+                    throw new InvalidOperationException("duplicate record id");
+                }
             }
 
             Commit(rows);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>Called after the ids were looked up, before the rows are appended: what another node does in between.</summary>
+    public Action? AfterFind { get; set; }
+
+    public Task<IReadOnlySet<Guid>> FindRecordIdsAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        IReadOnlySet<Guid> found;
+        lock (_gate)
+        {
+            found = Rows.Where(r => r.RecordId is { } id && recordIds.Contains(id)).Select(r => r.RecordId!.Value).ToHashSet();
+        }
+
+        AfterFind?.Invoke();
+        return Task.FromResult(found);
     }
 
     public Task<IReadOnlyList<AuditRow>> ReadChainAsync(string chainId, long fromSequence, long? toSequence, int limit, CancellationToken ct)
