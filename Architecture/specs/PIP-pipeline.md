@@ -469,8 +469,19 @@ second file (HIS-I-038).
 None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
-**Followers** (live views, followed partitions, system alarms, groups of commands) do not start again yet: part 2 of T9.02o. A restored
-log must not show old alarms or popups on the nodes that follow.
+**Followers.** A follower (`ILogConsumerFactory.FollowAsync`) keeps a sequence, so it would drop the new records of a replaced stream. It goes
+on instead from the first record of the new stream that is newer than the newest one known before, compared by the time the **log server**
+gave each message (never the time inside a record), less 5 s for the difference between the clocks of two servers. What it handed out
+already it recognises by record id. What is older is not handed out, so a restored log shows no old alarm, popup or command; the node that
+writes the replacement says once how many records that leaves out, and which (1680). In a recreated stream everything is newer. Each batch
+says the generation of its position; the positions of followed partitions and of the system alarms start again with it
+(`IPartitionFollower.OnLogReplaced`), and what is shown is kept. A stream of its own (`WP_AUT`) gets the same by following it.
+
+**Not yet** (part 2b of T9.02o): the positions of the partitions a node runs itself and their snapshots, and STA §8.4, which still uses its
+own comparison.
+
+**The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
+writer only moves it forward, so the log was put back.
 
 **Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
 2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
@@ -980,6 +991,7 @@ contracts return values, not `Result`.
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
+| 1680 | Warning | Followers of stream {Stream} do not show {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.

@@ -111,6 +111,35 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         }
     }
 
+    /// <summary>
+    /// The system stream was replaced (spec PIP §5.6): the positions of the earlier one are void. The alarms stay as they are, and the
+    /// records of the new stream after <paramref name="position"/> are applied.
+    /// </summary>
+    /// <param name="position">The position in the new stream.</param>
+    /// <param name="ct">Cancels waiting.</param>
+    /// <returns>A task.</returns>
+    public async Task OnLogReplacedAsync(long position, CancellationToken ct)
+    {
+        foreach (var partition in Targets)
+        {
+            if (_shown.ContainsKey(partition))
+            {
+                _shown[partition] = position;
+            }
+
+            foreach (var held in (Dictionary<int, Hold>[])[_gained, _live])
+            {
+                await RunAsync(held, partition, _ =>
+                {
+                    evaluators.For(partition).SystemSequence = position;
+                    return 0;
+                }, ct).ConfigureAwait(false);
+            }
+        }
+
+        AppliedSequence = position;
+    }
+
     /// <summary>Gets a value indicating whether other nodes can have system alarms.</summary>
     public bool Shared => _ownership.IsClustered;
 
@@ -323,9 +352,10 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
 /// </summary>
 internal sealed class SystemAlarmWorker(
     ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, SystemAlarmProcessor processor, ISystemAlarmLog log, ILogger<SystemAlarmWorker> logger,
-    IWorkOwnership? ownership = null)
+    IWorkOwnership? ownership = null, IEventLogIdentity? identity = null)
     : BackgroundService
 {
+    private int? _generation;
     private static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(500);
     private readonly Lock _gate = new();
     private CancellationTokenSource? _round;
@@ -485,8 +515,19 @@ internal sealed class SystemAlarmWorker(
     {
         // A single node wrote every alarm record itself.
         string[] kinds = processor.Shared ? [] : [HistoryRecordKinds.SysEvent];
+        _generation ??= identity?.Generation(LogStream.Sys);
+        if (identity is not null && identity.Generation(LogStream.Sys) is var now && now != _generation)
+        {
+            await ReplacedAsync(now, identity.ResumeFrom(LogStream.Sys) - 1, ct).ConfigureAwait(false);
+        }
+
         await foreach (var batch in consumers.FollowAsync(LogStream.Sys, kinds, _position + 1, 100, _pollInterval, ct).ConfigureAwait(false))
         {
+            if (identity is not null && batch.Generation != _generation)
+            {
+                await ReplacedAsync(batch.Generation, batch.Position, ct).ConfigureAwait(false);
+            }
+
             foreach (var record in batch.Records.Where(registry.CanRead))
             {
                 if (record.Envelope.Kind == HistoryRecordKinds.SysEvent)
@@ -501,5 +542,12 @@ internal sealed class SystemAlarmWorker(
 
             _position = batch.Position;
         }
+    }
+
+    private async Task ReplacedAsync(int generation, long position, CancellationToken ct)
+    {
+        await processor.OnLogReplacedAsync(position, ct).ConfigureAwait(false);
+        _position = position;
+        _generation = generation;
     }
 }

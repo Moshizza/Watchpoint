@@ -35,6 +35,8 @@ internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascad
 
     public void OnFollowing(IReadOnlyCollection<int> partitions) => recovery.OnFollowing(partitions);
 
+    public void OnLogReplaced(int partition, long position) => store.PartitionStore(partition).Sequence = position;
+
     public void OnTouched(PartitionContext context, TouchInfo touch) =>
         store.ApplyTouch(context.Partition, context.Now, touch);
 
