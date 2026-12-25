@@ -37,7 +37,7 @@ internal static class Endpoints
     }
 
     /// <summary>Asks for a permission. An endpoint without one, and without <c>AllowAnonymous</c>, answers nobody (the fallback policy).</summary>
-    private static RouteHandlerBuilder Needs(this RouteHandlerBuilder endpoint, Permission permission) => endpoint.RequireAuthorization(permission.ToString());
+    internal static RouteHandlerBuilder Needs(this RouteHandlerBuilder endpoint, Permission permission) => endpoint.RequireAuthorization(permission.ToString());
 
     private static void MapSession(RouteGroupBuilder session)
     {

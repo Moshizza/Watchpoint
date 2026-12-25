@@ -322,7 +322,9 @@ EVT §7.1). History stores events, health events, system events and operator not
   time zone** (or the whole range), and by rule, source, location, priority band, acknowledging user (alarms) or kind, category,
   severity, location, source (events). Alarms: numbers raised, acknowledged, closed, false; mean, 90th percentile and maximum of the time to
   acknowledge, mean and 90th percentile to close. They read the raw tables, so every restriction of the lists applies. Limits:
-  10,000 rows, 366 days for alarms (31 per hour), 32 days for events, the statement timeout.
+  10,000 rows, 366 days for alarms (31 per hour), 32 days for events, the statement timeout. **What retention deleted (§8) is not in these numbers**:
+  reports about events of that time become empty, while alarms have a retention of their own. Open point: older numbers of events could come from
+  `events_hourly` (§10), but only for who sees everything, because the aggregate knows no rights.
 - **Series**: raw points are limited to 10,000, buckets to 10,000: above that `history.query.too_many_points` (`max`), "ask for a
   bucket". Bucketed numeric values: min, average, max, count.
 - Statement timeout `History:QueryTimeout` (30 s) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout

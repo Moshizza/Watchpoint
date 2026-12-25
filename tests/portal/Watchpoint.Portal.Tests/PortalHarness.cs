@@ -155,13 +155,16 @@ internal sealed class Browser(HttpMessageHandler server) : IDisposable
     /// <summary>The address the requests come from.</summary>
     public string Peer { get; init; } = "192.0.2.1";
 
+    /// <summary>The token of a service account; such a client sends no antiforgery token.</summary>
+    public string? Token { get; init; }
+
     /// <summary>What a proxy says about where the request came from.</summary>
     public string? ForwardedFor { get; init; }
 
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null, bool csrf = true)
     {
         using var request = new HttpRequestMessage(method, path.StartsWith("http", StringComparison.Ordinal) || path.StartsWith('/') ? path : "/api/v1/" + path);
-        if (method != HttpMethod.Get && csrf)
+        if (method != HttpMethod.Get && csrf && Token is null)
         {
             request.Headers.Add("X-Csrf-Token", (await JsonAsync(HttpMethod.Get, "session")).GetProperty("csrfToken").GetString());
         }
@@ -172,7 +175,17 @@ internal sealed class Browser(HttpMessageHandler server) : IDisposable
             request.Headers.Add("X-Forwarded-For", ForwardedFor);
         }
 
-        request.Content = body is null ? null : JsonContent.Create(body);
+        if (Token is not null)
+        {
+            request.Headers.Add("Authorization", "Bearer " + Token);
+        }
+
+        request.Content = body switch
+        {
+            null => null,
+            string csv => new StringContent(csv, Encoding.UTF8, "text/csv"),
+            _ => JsonContent.Create(body),
+        };
         var uri = new Uri(_client.BaseAddress!, request.RequestUri!);
         if (Cookies.GetCookieHeader(uri) is { Length: > 0 } cookies)
         {
