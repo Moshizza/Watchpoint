@@ -49,6 +49,14 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
                 break;
         }
 
+        foreach (var (field, value) in new[] { ("perHour", document.Quota?.PerHour), ("perDay", document.Quota?.PerDay), ("perRecipientPerHour", document.Quota?.PerRecipientPerHour) })
+        {
+            if (value < 1)
+            {
+                Add(problems, "/quota/" + field, "out_of_range");
+            }
+        }
+
         foreach (var (path, id) in secrets)
         {
             if (vault is not null && !(await vault.GetMetadataAsync(id, ct).ConfigureAwait(false)).IsSuccess)

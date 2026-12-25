@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.watchpoint.dev/notification-models/alarm.summary/1.json",
+  "title": "Notification model: alarm.summary",
+  "description": "Placeholder data of the templates of this kind (spec NOT \u00a76.2). site, link and recipient are added by the router.",
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "priorities": {
+          "type": "string",
+          "description": "How many of each priority, as a text."
+        },
+        "location": {
+          "type": "string",
+          "description": "Only when all alarms have it in common."
+        },
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "alarms": {
+          "type": "array",
+          "description": "The most urgent ones, at most 5.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "priorityBand": {
+                "type": "string"
+              },
+              "priorityLabel": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "integer",
+          "description": "The alarms that are not listed; only when there are some."
+        },
+        "over": {
+          "type": "integer",
+          "description": "The alarms that are resolved or closed already; only when there are some."
+        }
+      }
+    },
+    "site": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "properties": {
+        "web": {
+          "type": "string"
+        },
+        "mobile": {
+          "type": "string"
+        }
+      }
+    },
+    "recipient": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

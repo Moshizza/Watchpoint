@@ -80,6 +80,22 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
             alarm["priorityLabel"] = catalog.Defaults.PriorityLabel(band, culture);
         }
 
+        if (root["summary"] is JsonObject summary)
+        {
+            // Texts for the reader in the place of the bands.
+            if (summary["bands"] is JsonArray bands)
+            {
+                summary["priorities"] = string.Join(DefaultTemplates.Language(culture) == "ar" ? "، " : ", ",
+                    bands.Select(b => b!["count"]!.GetValue<int>().ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + catalog.Defaults.PriorityLabel(b["band"]!.GetValue<string>(), culture)));
+                summary.Remove("bands");
+            }
+
+            foreach (var one in (summary["alarms"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                one["priorityLabel"] = catalog.Defaults.PriorityLabel(one["priorityBand"]?.GetValue<string>() ?? string.Empty, culture);
+            }
+        }
+
         using var document = JsonDocument.Parse(root.ToJsonString());
         return document.RootElement.Clone();
     }
@@ -99,7 +115,7 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
         var links = new JsonObject();
         if (web is not null)
         {
-            links["web"] = alarm is { } a ? web + "/alarms/" + a.Value : web + "/";
+            links["web"] = alarm is { } a ? web + "/alarms/" + a.Value : request.Kind == NotificationKind.AlarmSummary ? web + "/alarms" : web + "/";
         }
 
         links["mobile"] = alarm is { } m ? scheme + "alarms/" + m.Value : scheme;

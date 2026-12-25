@@ -160,6 +160,10 @@ internal sealed class NotificationAdmin(
         if (await outbox.MarkDeliveredAsync(provided, time.GetUtcNow(), ct).ConfigureAwait(false) is { } delivered)
         {
             await timeline.PostAsync(delivered, MessageStatus.Delivered, ct).ConfigureAwait(false);
+            if (delivered.Kind == NotificationKind.AlarmSummary.Value)
+            {
+                await timeline.PostManyAsync(await outbox.SummarisedAsync(delivered.Id, ct).ConfigureAwait(false), MessageStatus.Delivered, null, ct).ConfigureAwait(false);
+            }
         }
 
         return Result.Success();
@@ -189,6 +193,7 @@ internal sealed class RetentionPurger(OutboxStore outbox, Microsoft.Extensions.O
         // A request must outlive the record of the log it came from (30 days at most, PIP §5.1): read again, the record would send it anew.
         var logged = time.GetUtcNow() - LogKept;
         var count = await outbox.PurgeAsync(before, before < logged ? before : logged, ct).ConfigureAwait(false);
+        await outbox.PurgeCountersAsync(time.GetUtcNow().AddDays(-2), ct).ConfigureAwait(false);
         if (count > 0)
         {
             NotificationsLog.Purged(logger, count, before);

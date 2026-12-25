@@ -120,10 +120,10 @@ internal sealed class DefaultTemplates
             .Append("<p><img src=\"cid:logo\" alt=\"Watchpoint\" height=\"32\"></p>\n<h2>").Append(k.Subject).Append("</h2>\n");
         foreach (var line in k.Lines)
         {
-            html.Append("<p>").Append(line).Append("</p>\n");
+            html.Append(line.Contains('\n', StringComparison.Ordinal) ? "<p style=\"white-space:pre-line;\">" : "<p>").Append(line).Append("</p>\n");
         }
 
-        if (kind.IsAlarm)
+        if (kind.IsAlarm && kind != NotificationKind.AlarmSummary)
         {
             html.Append("<ol title=\"").Append(WebUtility.HtmlEncode(p.Procedure)).Append("\">{{#alarm.procedure}}<li>{{title}}</li>{{/alarm.procedure}}</ol>\n");
         }
@@ -135,7 +135,7 @@ internal sealed class DefaultTemplates
 
     private static string Json(string kind, KindPhrases k)
     {
-        var alarm = kind.StartsWith("alarm.", StringComparison.Ordinal)
+        var alarm = kind.StartsWith("alarm.", StringComparison.Ordinal) && kind != NotificationKind.AlarmSummary.Value
             ? ",\"alarm\":{\"id\":\"{{alarm.id}}\",\"priority\":\"{{alarm.priority}}\",\"priorityBand\":\"{{alarm.priorityBand}}\",\"source\":\"{{source.name}}\",\"location\":\"{{source.locationPath}}\",\"raisedAt\":\"{{alarm.raisedAt}}\"}"
             : string.Empty;
         return "{\"kind\":\"" + kind + "\",\"site\":\"{{site.name}}\",\"subject\":\"" + _json.Encode(k.Subject) + "\",\"text\":\""

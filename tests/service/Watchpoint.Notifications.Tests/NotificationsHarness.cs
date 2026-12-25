@@ -73,7 +73,9 @@ internal sealed class NotificationsHarness : IDisposable
         Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars);
         Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
-        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Timeline, Unreached, Metrics, Options, Clock,
+        Gate = new QuotaGate(Factory, Config, Options, Clock, NullLogger<QuotaGate>.Instance, Events);
+        Summaries = new FloodSummaries(Factory, Config, Messages, Gate, Timeline, Clock, NullLogger<FloodSummaries>.Instance);
+        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Gate, Summaries, Timeline, Unreached, Metrics, Options, Clock,
             NullLogger<DeliveryWorker>.Instance);
         Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Timeline, Audit, Clock, NullLogger<NotificationAdmin>.Instance, Vault);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
@@ -155,6 +157,10 @@ internal sealed class NotificationsHarness : IDisposable
     public RecordingPublisher Events { get; } = new();
 
     public FallbackRouter Fallback { get; }
+
+    public QuotaGate Gate { get; }
+
+    public FloodSummaries Summaries { get; }
 
     public DeliveryWorker Worker { get; }
 

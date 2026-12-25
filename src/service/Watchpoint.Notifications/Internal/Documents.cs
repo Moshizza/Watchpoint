@@ -46,7 +46,15 @@ internal enum SmtpAuthentication
 }
 
 /// <summary>A channel instance (CFG <c>notifications.channel</c>).</summary>
-internal sealed record ChannelDocument(string InstanceId, ChannelKind Kind, bool Enabled = true, bool IsDefault = false, EmailSettings? Email = null, WebhookSettings? Webhook = null);
+internal sealed record ChannelDocument(string InstanceId, ChannelKind Kind, bool Enabled = true, bool IsDefault = false, EmailSettings? Email = null, WebhookSettings? Webhook = null,
+    QuotaSettings? Quota = null);
+
+/// <summary>The quotas of a channel instance (spec NOT §11); what is not set has the default of the kind.</summary>
+/// <param name="PerHour">Messages in an hour.</param>
+/// <param name="PerDay">Messages in a day (UTC); 20 % of them, at least 20, are kept for Critical.</param>
+/// <param name="PerRecipientPerHour">Messages to one address in an hour.</param>
+/// <param name="CriticalBeyondQuota">"Send and warn": Critical messages are sent also when the quota of the day is used up.</param>
+internal sealed record QuotaSettings(int? PerHour = null, int? PerDay = null, int? PerRecipientPerHour = null, bool CriticalBeyondQuota = false);
 
 /// <summary>TLS validation of a server certificate: <c>system</c>, <c>customCa</c> (PEM) or <c>pin</c> (SHA-256 of the public key, hex).</summary>
 internal sealed record TlsSettings(string Mode = "system", string? CaPem = null, string? PinSha256 = null);

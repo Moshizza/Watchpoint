@@ -112,6 +112,11 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new UnreachedReport(sp.GetRequiredService<AlarmTimeline>(), sp.GetService<ISystemEventPublisher>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<UnreachedReport>>()));
         services.TryAddSingleton<FallbackRouter>();
+        services.AddSystemEvents(QuotaGate.Definition);
+        services.TryAddSingleton(sp => new QuotaGate(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>(),
+            sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<QuotaGate>>(), sp.GetService<ISystemEventPublisher>()));
+        services.TryAddSingleton<INotificationQuotaStatus>(sp => sp.GetRequiredService<QuotaGate>());
+        services.TryAddSingleton<FloodSummaries>();
         services.TryAddSingleton<DeliveryWorker>();
         services.TryAddSingleton<ChannelRegistry>();
         services.TryAddSingleton<ContactVerification>();

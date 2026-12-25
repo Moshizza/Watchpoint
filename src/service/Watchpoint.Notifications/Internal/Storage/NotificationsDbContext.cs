@@ -27,6 +27,8 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
 
     public DbSet<RosterCallRecord> RosterCalls => Set<RosterCallRecord>();
 
+    public DbSet<QuotaCounterRecord> QuotaCounters => Set<QuotaCounterRecord>();
+
     public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
 
     public DbSet<VerificationRecord> Verifications => Set<VerificationRecord>();
@@ -89,12 +91,15 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.AlarmPartition).HasColumnName("alarm_partition");
             b.Property(e => e.FallbackChannels).HasColumnName("fallback_channels");
             b.Property(e => e.Attachments).HasColumnName("attachments");
+            b.Property(e => e.AdmittedAt).HasColumnName("admitted_at");
+            b.Property(e => e.SummaryId).HasColumnName("summary_id");
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
             b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             b.HasIndex(e => new { e.ChannelInstance, e.Status, e.Priority, e.NextAttemptAt });
             b.HasIndex(e => e.RequestId);
             b.HasIndex(e => e.AlarmId).HasFilter("alarm_id IS NOT NULL");
             b.HasIndex(e => e.CreatedAt);
+            b.HasIndex(e => e.SummaryId).HasFilter("summary_id IS NOT NULL");
             b.HasIndex(e => e.ProviderMessageId).HasFilter("provider_message_id IS NOT NULL");
         });
 
@@ -156,6 +161,15 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Channels).HasColumnName("channels").HasColumnType(json);
             b.Property(e => e.Turns).HasColumnName("turns").HasColumnType(json).IsRequired();
             b.HasIndex(e => e.DueAt);
+        });
+
+        modelBuilder.Entity<QuotaCounterRecord>(b =>
+        {
+            b.ToTable("quota_counters");
+            b.HasKey(e => new { e.Scope, e.WindowStart });
+            b.Property(e => e.Scope).HasColumnName("scope");
+            b.Property(e => e.WindowStart).HasColumnName("window_start");
+            b.Property(e => e.Count).HasColumnName("count");
         });
 
         modelBuilder.Entity<SubscriptionRecord>(b =>
@@ -282,6 +296,12 @@ internal sealed class MessageRecord
 
     public string? FallbackChannels { get; set; }
 
+    /// <summary>Gets or sets when it was counted against the quota: once, however often it is tried.</summary>
+    public DateTimeOffset? AdmittedAt { get; set; }
+
+    /// <summary>Gets or sets the summary that stands for it.</summary>
+    public Guid? SummaryId { get; set; }
+
     public string? Attachments { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -360,6 +380,16 @@ internal sealed class RosterCallRecord
 
     /// <summary>Gets or sets who is called, turn by turn; the last one is the fallback.</summary>
     public string Turns { get; set; } = "[]";
+}
+
+/// <summary>The messages counted in one window, for a channel instance or one address of it.</summary>
+internal sealed class QuotaCounterRecord
+{
+    public string Scope { get; set; } = string.Empty;
+
+    public DateTimeOffset WindowStart { get; set; }
+
+    public int Count { get; set; }
 }
 
 internal sealed class SubscriptionRecord

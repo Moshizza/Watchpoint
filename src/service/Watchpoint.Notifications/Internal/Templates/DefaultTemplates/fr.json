@@ -85,6 +85,17 @@
       ],
       "sms": "Rappel : {{alarm.title}} ouverte depuis {{reminder.openFor | duration}}"
     },
+    "alarm.summary": {
+      "subject": "{{summary.count}} alarmes{{#summary.location}} - {{summary.location}}{{/summary.location}} : {{summary.priorities}}",
+      "lines": [
+        "{{summary.count}} alarmes entre {{summary.from | time}} et {{summary.to | time}}{{#summary.location}} ({{summary.location}}){{/summary.location}}. Elles sont regroupées dans un seul message car elles étaient trop nombreuses.",
+        "Par priorité : {{summary.priorities}}",
+        "{{#summary.alarms}}[{{priorityLabel}}] {{title}} - {{source}}\n{{/summary.alarms}}",
+        "{{#summary.more}}Et {{summary.more}} de plus.{{/summary.more}}",
+        "{{#summary.over}}Déjà terminées : {{summary.over}}{{/summary.over}}"
+      ],
+      "sms": "{{summary.count}} alarmes{{#summary.location}} - {{summary.location | truncate:40}}{{/summary.location}} : {{summary.priorities}}{{#summary.alarms}} - {{title | truncate:30}}{{/summary.alarms}}"
+    },
     "maintenance.started": {
       "subject": "Maintenance démarrée : {{maintenance.scope}}",
       "lines": [

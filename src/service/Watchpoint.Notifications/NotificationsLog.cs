@@ -47,6 +47,12 @@ internal static partial class NotificationsLog
     [LoggerMessage(EventId = 3122, Level = LogLevel.Warning, Message = "On-call roster {RosterId} of a message does not exist")]
     public static partial void RosterUnknown(ILogger logger, Guid rosterId);
 
+    [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "Quota of {Channel} reached ({Limit}; critical: {Critical})")]
+    public static partial void QuotaReached(ILogger logger, string channel, string limit, bool critical);
+
+    [LoggerMessage(EventId = 3125, Level = LogLevel.Error, Message = "A summary of {Channel} could not be made; it is tried again")]
+    public static partial void SummaryFailed(ILogger logger, Exception exception, string channel);
+
     [LoggerMessage(EventId = 3123, Level = LogLevel.Warning, Message = "The next call of a roster for alarm {AlarmId} failed; it is tried again")]
     public static partial void RosterCallFailed(ILogger logger, Exception exception, Guid alarmId);
 }

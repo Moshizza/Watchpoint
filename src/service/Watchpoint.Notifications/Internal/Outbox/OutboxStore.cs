@@ -177,11 +177,12 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     /// </summary>
     /// <returns>Whether the outcome was recorded.</returns>
     public async Task<bool> CompleteAsync(Guid id, DateTimeOffset? claim, MessageStatus status, int attempts, DateTimeOffset? nextAttemptAt, string? providerMessageId, string? error,
-        DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset now, CancellationToken ct, bool summary = false)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var (sending, queued, sent) = ((short)MessageStatus.Sending, (short)MessageStatus.Queued, status == MessageStatus.Sent);
-        return await db.Messages
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var recorded = await db.Messages
             .Where(m => m.Id == id && ((m.Status == sending && m.ClaimedUntil == claim) || (sent && (m.Status == sending || m.Status == queued))))
             .ExecuteUpdateAsync(s => s
             .SetProperty(m => m.Status, (short)status)
@@ -191,6 +192,29 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
             .SetProperty(m => m.ProviderMessageId, providerMessageId)
             .SetProperty(m => m.Error, error)
             .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) == 1;
+        if (recorded && summary && status != MessageStatus.Queued)
+        {
+            // The messages it stands for share its fate.
+            await db.Messages.Where(m => m.SummaryId == id && m.Status == (short)MessageStatus.Summarised)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, (short)status).SetProperty(m => m.Error, error).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return recorded;
+    }
+
+    /// <summary>The messages a summary stands for.</summary>
+    public async Task<IReadOnlyList<MessageRecord>> SummarisedAsync(Guid summary, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Messages.AsNoTracking().Where(m => m.SummaryId == summary).OrderBy(m => m.CreatedAt).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Deletes the counters of windows that began before an instant.</summary>
+    public async Task PurgeCountersAsync(DateTimeOffset before, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.QuotaCounters.Where(c => c.WindowStart < before).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Notes that a request reached nobody, when no message of it was sent or can still be sent.</summary>
@@ -198,7 +222,7 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     public async Task<bool> MarkUnreachedAsync(Guid requestId, string reason, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        short[] reached = [(short)MessageStatus.Queued, (short)MessageStatus.Sending, (short)MessageStatus.Sent, (short)MessageStatus.Delivered];
+        short[] reached = [(short)MessageStatus.Held, (short)MessageStatus.Summarised, (short)MessageStatus.Queued, (short)MessageStatus.Sending, (short)MessageStatus.Sent, (short)MessageStatus.Delivered];
         return await db.Requests
             .Where(r => r.Id == requestId && r.Unreached == null && !db.Messages.Any(m => m.RequestId == requestId && reached.Contains(m.Status)))
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Unreached, reason), ct).ConfigureAwait(false) == 1;
@@ -226,19 +250,27 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var dead = (short)MessageStatus.DeadLetter;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         if (await db.Messages.Where(m => m.Id == id && m.Status == dead).ExecuteUpdateAsync(s => s
             .SetProperty(m => m.Status, (short)MessageStatus.Queued)
             .SetProperty(m => m.Attempts, 0)
             .SetProperty(m => m.NextAttemptAt, now)
             .SetProperty(m => m.Error, (string?)null)
+            .SetProperty(m => m.AdmittedAt, (DateTimeOffset?)null)
+            .SetProperty(m => m.SummaryId, (Guid?)null)
             .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) != 1)
         {
             return false;
         }
 
+        // A summary takes the messages it stands for with it.
+        await db.Messages.Where(m => m.SummaryId == id && m.Status == dead)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, (short)MessageStatus.Summarised).SetProperty(m => m.Error, (string?)null).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+
         // It may reach somebody now; if it fails again, it is noted again.
-        await db.Requests.Where(r => r.Unreached != null && db.Messages.Any(m => m.Id == id && m.RequestId == r.Id))
+        await db.Requests.Where(r => r.Unreached != null && db.Messages.Any(m => (m.Id == id || m.SummaryId == id) && m.RequestId == r.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Unreached, (string?)null), ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
         return true;
     }
 
@@ -267,7 +299,7 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
             return null;
         }
 
-        await db.Messages.Where(m => m.Id == message.Id).ExecuteUpdateAsync(s => s
+        await db.Messages.Where(m => m.Id == message.Id || m.SummaryId == message.Id).ExecuteUpdateAsync(s => s
             .SetProperty(m => m.Status, (short)MessageStatus.Delivered).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
         message.Status = (short)MessageStatus.Delivered;
         return message;
@@ -318,7 +350,9 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var queued = (short)MessageStatus.Queued;
         var sending = (short)MessageStatus.Sending;
-        var count = await db.Messages.Where(m => m.CreatedAt < before && m.Status != queued && m.Status != sending).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        var held = (short)MessageStatus.Held;
+        var summarised = (short)MessageStatus.Summarised;
+        var count = await db.Messages.Where(m => m.CreatedAt < before && m.Status != queued && m.Status != sending && m.Status != held && m.Status != summarised).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.Requests.Where(r => r.CreatedAt < requestsBefore && !db.Messages.Any(m => m.RequestId == r.Id) && !db.RosterCalls.Any(c => c.RequestId == r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         // Those that stay longer, and that no call of a roster needs, keep their id, not what the message said.
         await db.Requests.Where(r => r.CreatedAt < before && r.Model != "{}" && !db.Messages.Any(m => m.RequestId == r.Id) && !db.RosterCalls.Any(c => c.RequestId == r.Id))
