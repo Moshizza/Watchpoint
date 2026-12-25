@@ -511,7 +511,7 @@ internal sealed class MaintenanceTimerService(MaintenanceService service, Mainte
     : BackgroundService
 {
     /// <summary>The lease (spec CLU §5).</summary>
-    public const string LeaseName = "maintenance.timers";
+    public const string LeaseName = "maintenance-timers";
 
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(30);
 
