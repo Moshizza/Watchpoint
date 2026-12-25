@@ -10,6 +10,7 @@ export { ProcedureRunner, type ProcedureRunnerProps } from './alarms/ProcedureRu
 export type { Procedure, ProcedureAnswers, ProcedureStep } from './alarms/procedure.ts';
 export { StepUpDialog, type StepUpDialogProps } from './commands/StepUpDialog.tsx';
 export * from './journals/extension.tsx';
+export * from './synoptics/extension.tsx';
 export * from './reports/extension.tsx';
 export { useEventTitle } from './events/EventRow.tsx';
 export type { JournalEventDto } from './events/model.ts';
@@ -21,6 +22,7 @@ export * from './shared/session.ts';
 export * from './sounds/webAudio.ts';
 export { operationSide, sideOf, useTabs, type LeaveGuard, type TabSide, type TabsApi } from './shell/tabs.tsx';
 export { TabLink } from './shell/TabLink.tsx';
+export { PickMany, type PickItem } from './reports/PickMany.tsx';
 export { useDeviceReads } from './shared/queries.ts';
 export { ParameterField, ParameterForm } from './reports/ParameterForm.tsx';
 export { ReportPreview } from './reports/TemplatePages.tsx';

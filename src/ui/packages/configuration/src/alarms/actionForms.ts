@@ -33,8 +33,8 @@ const json = (value: unknown): unknown => {
 const shown = (value: unknown): string => (value === undefined || value === null ? '' : JSON.stringify(value));
 const field = (t: Translate, key: string) => t(`config.alarms.actions.fields.${key}`);
 
-/** Forms per kind; `popup` targets user groups and has its own picker in the editor. */
-export const actionForms: Record<Exclude<ActionKind, 'popup'>, ActionForm> = {
+/** Forms per kind; `popup` and `notify` choose people and have their own forms in the editor. */
+export const actionForms: Record<Exclude<ActionKind, 'popup' | 'notify'>, ActionForm> = {
   command: {
     schema: (t) => ({
       type: 'object',
@@ -84,26 +84,6 @@ export const actionForms: Record<Exclude<ActionKind, 'popup'>, ActionForm> = {
     }),
     toParameters: (flat) => ({ automationId: text(flat['automationId']), parameters: json(flat['parameters']) ?? {} }),
     fromParameters: (p) => ({ automationId: text(p['automationId']), parameters: shown(p['parameters']) }),
-  },
-  notify: {
-    schema: (t) => ({
-      type: 'object',
-      properties: {
-        channels: { type: 'string', title: field(t, 'channels') },
-        recipients: { type: 'string', title: field(t, 'recipients') },
-        template: { type: 'string', title: field(t, 'template') },
-      },
-    }),
-    toParameters: (flat) => ({
-      channels: list(flat['channels']),
-      recipients: list(flat['recipients']),
-      template: text(flat['template']),
-    }),
-    fromParameters: (p) => ({
-      channels: joined(p['channels']),
-      recipients: joined(p['recipients']),
-      template: text(p['template']),
-    }),
   },
   snapshot: {
     schema: (t) => ({

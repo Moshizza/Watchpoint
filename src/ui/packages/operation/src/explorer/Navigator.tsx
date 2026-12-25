@@ -211,7 +211,12 @@ function FavouritesList(props: { onSelect(path: string): void }) {
 }
 
 /** The *Journals* section at the end of the navigator: one entry per journal the caller may see (spec UIO §5.1). */
-function Journals(props: { entries: readonly JournalLink[]; currentPath: string; onSelect(path: string): void }) {
+function Links(props: {
+  title: string | undefined;
+  entries: readonly JournalLink[];
+  currentPath: string;
+  onSelect(path: string): void;
+}) {
   const t = useT('app');
   const { codes } = usePermissions();
   const links = props.entries.filter((link) => link.permitted(codes));
@@ -219,8 +224,8 @@ function Journals(props: { entries: readonly JournalLink[]; currentPath: string;
     return null;
   }
   return (
-    <div role="group" aria-label={t('navigator.journals')} className="mt-2 border-t border-wp-border pt-2 text-sm">
-      <p className="px-2 text-xs text-wp-text-muted">{t('navigator.journals')}</p>
+    <div role="group" aria-label={props.title} className="mt-2 border-t border-wp-border pt-2 text-sm">
+      {props.title === undefined ? null : <p className="px-2 text-xs text-wp-text-muted">{props.title}</p>}
       {links.map((link) => (
         <button
           key={link.id}
@@ -248,6 +253,7 @@ export function Navigator() {
   const selectedId = match?.[2];
   const { extensions } = useOperation();
   const journals = extensions.flatMap((extension) => extension.journals ?? []);
+  const screens = extensions.flatMap((extension) => extension.screens ?? []);
 
   return (
     <nav aria-label={t('shell.navigator')} className="flex min-h-0 flex-1 flex-col p-2">
@@ -276,7 +282,12 @@ export function Navigator() {
         )}
         {tab === 'favourites' && <FavouritesList onSelect={navigate} />}
       </div>
-      {journals.length > 0 && <Journals entries={journals} currentPath={currentPath} onSelect={navigate} />}
+      {screens.length > 0 && (
+        <Links title={undefined} entries={screens} currentPath={currentPath} onSelect={navigate} />
+      )}
+      {journals.length > 0 && (
+        <Links title={t('navigator.journals')} entries={journals} currentPath={currentPath} onSelect={navigate} />
+      )}
     </nav>
   );
 }

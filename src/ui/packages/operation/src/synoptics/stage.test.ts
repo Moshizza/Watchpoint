@@ -1,0 +1,205 @@
+// @vitest-environment happy-dom
+import 'vitest-canvas-mock';
+import type { ApiClient } from '@watchpoint/api-client';
+import { describe, expect, it, vi } from 'vitest';
+import { readPlan } from './document.ts';
+import { drawList, type DrawItem } from './drawList.ts';
+import { createPictures } from './pictures.ts';
+import { createPlanStage, type Scene } from './stage.ts';
+import { levelFor, tilesIn } from './tiles.ts';
+
+function required<T>(value: T | undefined): T {
+  if (value === undefined) {
+    throw new Error('missing');
+  }
+  return value;
+}
+
+const options = { culture: 'en', words: { deleted: 'gone', unavailable: 'later', broken: 'broken' } };
+
+function setup(size = { width: 800, height: 600 }, colour = () => '#000000') {
+  const container = document.createElement('div');
+  Object.defineProperty(container, 'clientWidth', { value: size.width });
+  Object.defineProperty(container, 'clientHeight', { value: size.height });
+  document.body.append(container);
+  const asked: string[] = [];
+  const api = {
+    download: (_method: string, path: string) => {
+      asked.push(path);
+      return Promise.reject(new Error('none'));
+    },
+  } as unknown as ApiClient;
+  const broken = vi.fn();
+  const stage = createPlanStage(container, {
+    pictures: createPictures(api),
+    rtl: false,
+    colour,
+    onBroken: broken,
+  });
+  return { stage, asked, broken };
+}
+
+const items = (elements: object[]) =>
+  drawList(
+    required(
+      readPlan({
+        schemaVersion: 1,
+        canvas: { width: 1600, height: 1200 },
+        layers: [{ id: 'l', name: {} }],
+        elements: elements.map((e, i) => ({ id: `e${String(i)}`, layer: 'l', ...e })),
+      }),
+    ),
+    options,
+  );
+
+const scene = (of: DrawItem[], more: Partial<Scene> = {}): Scene => ({
+  width: 1600,
+  height: 1200,
+  items: of,
+  background: undefined,
+  symbolsFrom: 0.25,
+  labelsFrom: 0.6,
+  ...more,
+});
+
+describe('plan stage', () => {
+  it('SYN-U-027 draws every kind of shape of the draw list', () => {
+    const { stage, asked, broken } = setup();
+    const all = items([
+      { type: 'shape', shape: 'rect' },
+      { type: 'shape', shape: 'ellipse' },
+      { type: 'shape', shape: 'arrow' },
+      {
+        type: 'zone',
+        points: [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+        ],
+      },
+      { type: 'cameraCone' },
+      { type: 'text', text: { en: '<b>hi</b>' } },
+      { type: 'device', device: 'd', symbol: 'ac.door', label: { en: 'Door' } },
+      { type: 'image', file: 'f' },
+    ]);
+    stage.show(scene(all));
+
+    expect(broken).not.toHaveBeenCalled();
+    for (const item of all) {
+      expect(stage.konva.findOne(`#${item.id}`)).toBeDefined();
+    }
+    // A symbol whose state is not known is asked for as unknown.
+    expect(asked).toEqual(['/api/v1/symbols/ac.door/unknown.svg', '/api/v1/files/f/content']);
+    stage.destroy();
+  });
+
+  it('SYN-U-028 puts a placeholder for an item that throws and draws the others', () => {
+    const { stage, broken } = setup();
+    const good = required(items([{ type: 'shape', shape: 'rect' }])[0]);
+    const bad = { ...good, id: 'bad', shapes: null as unknown as DrawItem['shapes'] };
+    stage.show(scene([bad, good]));
+
+    expect(broken.mock.calls.map((c) => c[0] as string)).toEqual(['bad']);
+    expect(stage.konva.findOne('#bad')).toBeDefined();
+    expect(stage.konva.findOne(`#${good.id}`)).toBeDefined();
+    stage.destroy();
+  });
+
+  it('SYN-U-031 shows items by zoom: symbols and labels from their level of detail', () => {
+    const { stage } = setup();
+    stage.show(
+      scene(
+        items([
+          { type: 'device', device: 'd', label: { en: 'Door' } },
+          { type: 'text', text: { en: 'x' }, maxZoom: 1 },
+        ]),
+      ),
+    );
+    const visible = (id: string) => stage.konva.findOne(`#${id}`)?.visible();
+    // The whole plan on 800 × 600 is at half size: symbols, no labels yet.
+    expect([visible('e0'), visible('e1')]).toEqual([true, true]);
+    stage.zoomBy(0.4);
+    expect([visible('e0'), visible('e1')]).toEqual([false, true]);
+    stage.zoomBy(10);
+    expect([visible('e0'), visible('e1')]).toEqual([true, false]);
+    stage.destroy();
+  });
+
+  it('SYN-U-154 picks the level of the zoom and asks only for the tiles seen', () => {
+    const pyramid = { width: 4096, height: 2048, tileSize: 512, levels: 4 };
+    expect([0.1, 0.25, 0.5, 1, 3].map((s) => levelFor(pyramid, s))).toEqual([0, 1, 2, 3, 3]);
+    expect(tilesIn(pyramid, 3, { left: 600, top: 0, right: 1100, bottom: 100 }).map((t) => [t.x, t.y])).toEqual([
+      [1, 0],
+      [2, 0],
+    ]);
+    expect(tilesIn(pyramid, 0, { left: -50, top: -50, right: 9000, bottom: 9000 })).toEqual([
+      { z: 0, x: 0, y: 0, left: 0, top: 0, width: 4096, height: 2048 },
+    ]);
+
+    const { stage, asked } = setup();
+    stage.show(scene([], { width: 4096, height: 2048, background: { kind: 'tiles', file: 'f', pyramid, opacity: 1 } }));
+    expect(asked[0]).toBe('/api/v1/synoptics/tiles/f/0/0/0.png');
+    expect(asked.every((p) => /tiles\/f\/[01]\//.test(p))).toBe(true);
+    stage.destroy();
+  });
+
+  it('SYN-U-159 fits a plan whose place has no size at the first size it gets', () => {
+    const { stage } = setup({ width: 0, height: 0 });
+    stage.show(scene(items([{ type: 'shape', shape: 'rect' }])));
+    expect(stage.view()).toBeUndefined();
+
+    stage.resize(800, 600);
+    expect(stage.view()).toEqual({ x: 0, y: 0, scale: 0.5, width: 1600, height: 1200 });
+
+    // Seen from there, it stays: also when the same plan is shown again.
+    stage.zoomBy(2);
+    const chosen = stage.view();
+    stage.show(scene(items([{ type: 'shape', shape: 'rect' }])));
+    stage.resize(700, 500);
+    expect(stage.view()).toEqual(chosen);
+    stage.destroy();
+  });
+
+  it('SYN-U-160 draws again with the colours of now, seen from the same place', () => {
+    let colour = '#111111';
+    const { stage } = setup({ width: 800, height: 600 }, () => colour);
+    stage.show(scene(items([{ type: 'text', text: { en: 'x' } }])));
+    stage.zoomBy(2);
+    const before = stage.view();
+    const fill = () => stage.konva.findOne('Text')?.getAttr('fill') as string;
+    expect(fill()).toBe('#111111');
+
+    colour = '#eeeeee';
+    stage.redraw();
+    expect(fill()).toBe('#eeeeee');
+    expect(stage.view()).toEqual(before);
+    stage.destroy();
+  });
+
+  it('SYN-U-158 keeps the pictures that are drawn and a limited number of others, and closes the rest', async () => {
+    const closed: string[] = [];
+    vi.stubGlobal('createImageBitmap', (blob: Blob) =>
+      blob.text().then((name) => ({ name, close: () => closed.push(name) })),
+    );
+    const api = {
+      download: (_method: string, path: string) => Promise.resolve({ blob: new Blob([path], { type: 'image/png' }) }),
+    } as unknown as ApiClient;
+    const pictures = createPictures(api, 2);
+    const drawn = pictures.hold('drawn');
+    const others = ['a', 'b', 'c'].map((path) => pictures.hold(path));
+    await Promise.all(others.map((o) => o.image));
+    others.forEach((o) => {
+      o.release();
+    });
+    await vi.waitFor(() => expect(closed).toEqual(['a']));
+    // Used again, `b` is the last used: `c` goes first.
+    pictures.hold('b').release();
+    pictures.hold('d').release();
+    await vi.waitFor(() => expect(closed).toEqual(['a', 'c']));
+
+    await drawn.image;
+    pictures.close();
+    await vi.waitFor(() => expect(closed.sort()).toEqual(['a', 'b', 'c', 'd', 'drawn']));
+    vi.unstubAllGlobals();
+  });
+});
