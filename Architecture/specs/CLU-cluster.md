@@ -192,6 +192,9 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
    only read. All streams of the server, the buckets and `WP_AUT` too.
 4. Compared per stream: last number, no new hole, the front (only what is older than the stream keeps may be gone), and where each durable consumer is
    (a cluster puts the consumers in place after it has answered that the restore is complete, so they are waited for).
+   **Once, 30 s after its start, a cluster server deletes consumers it knows no assignment of, those of a stream that is being restored too** ("Detected
+   orphaned durable consumer", measured with 5 and 20 GB). The small streams are copied well before that moment and a large one after it; when a consumer is
+   missing all the same, its stream is copied once more.
 5. Flushed to the disk; `<nats>/first-node.json` says `switching`; `store` → `store-single`, `store-new` → `store`; `peers.json` with the node itself; `done`.
 
 - **Cut off** (the power, or a service manager with a time limit): before `switching` the next start begins again, after it the next start finishes the

@@ -49,7 +49,17 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
 
     private static readonly TimeSpan _progressInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _requestTimeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan _consumerTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _formTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Once, 30 s after its start, a cluster server deletes the consumers it knows no assignment of, those of a stream that is being restored too (measured,
+    /// 2.15.2: "Detected orphaned durable consumer"). No restore may run at that moment.
+    /// </summary>
+    private static readonly TimeSpan _cleanup = TimeSpan.FromSeconds(40);
+
+    /// <summary>How much is copied before that moment for sure, also by a slow disk.</summary>
+    private const long SurelyCopiedPerSecond = 20L << 20;
 
     /// <summary>The end of a restore checks the whole stream.</summary>
     private static readonly TimeSpan _finishTimeout = TimeSpan.FromMinutes(30);
@@ -274,6 +284,7 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
         string[] keys = [_factory.OwnKey()];
         var (newServer, newPort) = await FoundAsync(keys, ct).ConfigureAwait(false);
         await using var stopNew = newServer.ConfigureAwait(false);
+        var formed = _time.GetTimestamp();
         await using var target = new JetStreamApi(_factory.TemporaryEndpoint(newPort));
         var moved = new List<Moved>();
         if (single)
@@ -285,9 +296,30 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
             await source.WaitAsync(_requestTimeout, _time, ct).ConfigureAwait(false);
             var streams = await source.ListAsync(ct).ConfigureAwait(false);
             Interlocked.Exchange(ref _total, streams.Sum(s => s.Bytes));
-            foreach (var stream in streams)
+            foreach (var stream in streams.OrderBy(s => s.Bytes))
             {
+                var remaining = _cleanup - _time.GetElapsedTime(formed);
+                if (remaining > TimeSpan.Zero && stream.Bytes / SurelyCopiedPerSecond > remaining.TotalSeconds - 20)
+                {
+                    await Task.Delay(remaining, _time, ct).ConfigureAwait(false);
+                }
+
                 await CopyStreamAsync(source, target, stream.Name, ct).ConfigureAwait(false);
+                if (await MissingConsumerAsync(source, target, stream.Name, ct).ConfigureAwait(false) is { } missing)
+                {
+                    // Slower than thought: once more, after that moment.
+                    LogCopiedAgain(_logger, stream.Name, missing);
+                    remaining = _cleanup - _time.GetElapsedTime(formed);
+                    await Task.Delay(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, _time, ct).ConfigureAwait(false);
+                    await target.RequestAsync("$JS.API.STREAM.DELETE." + stream.Name, [], _requestTimeout, ct).ConfigureAwait(false);
+                    Interlocked.Exchange(ref _copied, 0);
+                    await CopyStreamAsync(source, target, stream.Name, ct).ConfigureAwait(false);
+                    if (await MissingConsumerAsync(source, target, stream.Name, ct).ConfigureAwait(false) is { } still)
+                    {
+                        throw new InvalidOperationException($"A consumer of the stream {stream.Name} is not where it was: {still}.");
+                    }
+                }
+
                 moved.Add(await CompareAsync(source, target, stream, ct).ConfigureAwait(false));
             }
         }
@@ -420,7 +452,7 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
         await target.RequestAsync(subject, [], _finishTimeout, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The same numbers, no new hole, the same consumers at the same place. Only what is too old may be gone at the front.</summary>
+    /// <summary>The same numbers, no new hole. Only what is too old may be gone at the front.</summary>
     private async Task<Moved> CompareAsync(JetStreamApi source, JetStreamApi target, JetStreamInfo before, CancellationToken ct)
     {
         var after = await target.InfoAsync(before.Name, ct).ConfigureAwait(false);
@@ -431,26 +463,29 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
             throw new InvalidOperationException($"The copy of the stream {before.Name} is not complete: {before} became {after}.");
         }
 
-        // A cluster puts the consumers in their place after it has answered that the restore is complete (measured).
-        var expected = await source.ConsumersAsync(before.Name, ct).ConfigureAwait(false);
+        return new Moved(before.Name, before.Created, after.Created, after.LastSequence);
+    }
+
+    /// <summary>Whether a durable consumer is not where it was; a cluster puts them in their place after it has answered that the restore is complete (measured).</summary>
+    private async Task<string?> MissingConsumerAsync(JetStreamApi source, JetStreamApi target, string stream, CancellationToken ct)
+    {
+        var expected = await source.ConsumersAsync(stream, ct).ConfigureAwait(false);
         var began = _time.GetTimestamp();
         while (true)
         {
-            var positions = await target.ConsumersAsync(before.Name, ct).ConfigureAwait(false);
+            var positions = await target.ConsumersAsync(stream, ct).ConfigureAwait(false);
             if (expected.FirstOrDefault(c => !positions.TryGetValue(c.Key, out var copied) || copied != c.Value).Key is not { } consumer)
             {
-                break;
+                return null;
             }
 
-            if (_time.GetElapsedTime(began) > _requestTimeout)
+            if (_time.GetElapsedTime(began) > _consumerTimeout)
             {
-                throw new InvalidOperationException($"The consumer {consumer} of the stream {before.Name} is not where it was.");
+                return $"{consumer}, {expected[consumer]} became {(positions.TryGetValue(consumer, out var wrong) ? wrong : "nothing")}";
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100), _time, ct).ConfigureAwait(false);
         }
-
-        return new Moved(before.Name, before.Created, after.Created, after.LastSequence);
     }
 
     /// <summary>The renames; what is done already is left alone.</summary>
@@ -585,6 +620,9 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
 
     [LoggerMessage(EventId = 1172, Level = LogLevel.Warning, Message = "The cluster of one did not form, tried again: {Reason}")]
     private static partial void LogFoundAgain(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1173, Level = LogLevel.Warning, Message = "The stream {Stream} is copied once more: a consumer is missing ({Consumer})")]
+    private static partial void LogCopiedAgain(ILogger logger, string stream, string consumer);
 
     private enum Phase
     {

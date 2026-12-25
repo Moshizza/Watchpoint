@@ -211,6 +211,9 @@ public sealed class FirstNodeTests : IAsyncDisposable
         }
 
         var consumer = await node.Js.CreateOrUpdateConsumerAsync("LOG", new ConsumerConfig("history"), Ct);
+        await node.Js.CreateOrUpdateConsumerAsync("LOG", new ConsumerConfig("unused"), Ct);
+        await node.Js.CreateOrUpdateConsumerAsync("LOG", new ConsumerConfig("from-now-on") { DeliverPolicy = ConsumerConfigDeliverPolicy.New }, Ct);
+        await node.Js.CreateOrUpdateConsumerAsync("EMPTY", new ConsumerConfig("nothing-to-read"), Ct);
         await foreach (var message in consumer.FetchAsync<string>(new NatsJSFetchOpts { MaxMsgs = 700 }, cancellationToken: Ct))
         {
             await message.AckAsync(new AckOpts { DoubleAck = true }, Ct);
