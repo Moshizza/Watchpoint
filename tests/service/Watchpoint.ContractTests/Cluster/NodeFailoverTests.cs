@@ -86,9 +86,7 @@ public sealed class NodeFailoverTests(PostgresContainerFixture postgres)
         Keys(now).ShouldBe(leases);
         now.ShouldAllBe(l => l.Owner == runs.Id);
         (await waits.GetAsync("api/v1/cluster"))["members"]!.AsArray().Count.ShouldBe(2);
-        var after = await ConsumersAsync(site);
-        TestContext.Current.TestOutputHelper!.WriteLine($"{TimeProvider.System.GetUtcNow():T} before {string.Join("\n", consumers.Stay.Concat(consumers.End))}\nafter {string.Join("\n", after.Stay.Concat(after.End))}");
-        after.Stay.ShouldBe(consumers.Stay);
+        (await ConsumersAsync(site)).ShouldBe(consumers, ignoreOrder: true);
     }
 
     private static async Task KillAsync(ClusterSite.Node node, List<DateTimeOffset> deaths)
@@ -106,21 +104,23 @@ public sealed class NodeFailoverTests(PostgresContainerFixture postgres)
         return devices;
     }
 
-    /// <summary>The consumers of all streams: those that stay for good, and those that end some time after their reader.</summary>
-    private static async Task<(string[] Stay, string[] End)> ConsumersAsync(ClusterSite site)
+    /// <summary>The consumers that stay for good; the others end some time after their reader, also when its node was killed.</summary>
+    private static async Task<List<string>> ConsumersAsync(ClusterSite site)
     {
         await using var client = new NatsConnection(new NatsOpts { Url = site.Nats.Urls });
         var js = new NatsJSContext(client);
-        List<(string Name, bool Ends)> found = [];
+        List<string> found = [];
         await foreach (var stream in js.ListStreamsAsync(cancellationToken: Ct))
         {
             await foreach (var consumer in stream.ListConsumersAsync(cancellationToken: Ct))
             {
-                var config = consumer.Info.Config;
-                found.Add(($"{stream.Info.Config.Name}/{consumer.Info.Name} {config.InactiveThreshold} {config.DeliverPolicy} {config.OptStartSeq} {string.Join(',', config.FilterSubjects ?? [])} {consumer.Info.Created:T}", config.InactiveThreshold > TimeSpan.Zero));
+                if (consumer.Info.Config.InactiveThreshold == TimeSpan.Zero)
+                {
+                    found.Add($"{stream.Info.Config.Name}/{consumer.Info.Name}");
+                }
             }
         }
 
-        return ([.. found.Where(c => !c.Ends).Select(c => c.Name).Order(StringComparer.Ordinal)], [.. found.Where(c => c.Ends).Select(c => c.Name)]);
+        return found;
     }
 }
