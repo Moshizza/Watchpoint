@@ -40,4 +40,13 @@ public interface IFileStore
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The copy.</returns>
     Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct);
+
+    /// <summary>
+    /// The available files of a category, newest first. For a module that offers its own files to choose from: it gives a
+    /// caller only those the caller may read (its <see cref="IFileAccessPolicy"/>).
+    /// </summary>
+    /// <param name="category">The category code.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The files; none for a category that is not registered.</returns>
+    Task<IReadOnlyList<FileInfo>> ListAsync(string category, CancellationToken ct);
 }

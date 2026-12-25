@@ -462,7 +462,7 @@ earlier generation is deleted and reads the stream from its start. History write
 | Consumer | Reading a record a second time |
 |---|---|
 | `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
-| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer sequence (part 3 of T9.02o: the sequences of a replaced stream) |
+| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer `(generation, sequence)` (HIS §5) |
 | `his-commands` | As the alarms |
 | `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
 
@@ -492,8 +492,9 @@ ends by its time limit as always. A worker takes the generation before the posit
 from is not told again. At the start of a node the state restores its snapshots before the pipeline does this: a replacement seen in that
 moment is found by the next recovery only. A worker does not wait for the tick: before it applies records appended just now it takes the
 generation, and when one of them has a number the partition is already past, it looks at the log itself, with the last record it applied.
-Such a record is either one sent again (skipped, IHO §10) or the first of a log nobody has looked at since it was replaced; without the
-look the owner's subscribers would never get it.
+Such a record is skipped only when the log also answers that it already held it (a resend, IHO §10): a record stored now is applied
+whatever its number, so none is lost while the look cannot be made (the database does not answer). The positions then move at the tick
+that sees the generation.
 
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.
