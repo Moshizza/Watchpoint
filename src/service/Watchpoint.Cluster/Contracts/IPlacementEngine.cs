@@ -42,7 +42,36 @@ public interface IPlacementEngine
     /// <param name="context">The nodes and their load.</param>
     /// <returns>The node, or <see langword="null"/> when none has the role.</returns>
     NodeId? ChooseOwner(PlacementConstraint constraint, PlacementContext context);
+
+    /// <summary>
+    /// Says what to move so that work is where it can run and no node carries much more than the others (spec CLU §9): the fewest moves, and none that
+    /// another one would undo.
+    /// </summary>
+    /// <param name="snapshot">Who holds what.</param>
+    /// <returns>The moves, the most needed first.</returns>
+    IReadOnlyList<PlacementMove> Rebalance(PlacementSnapshot snapshot);
 }
+
+/// <summary>A piece of work that a node holds.</summary>
+/// <param name="Constraint">What it needs.</param>
+/// <param name="Weight">Its share of all the work of its kind.</param>
+/// <param name="Owner">Who holds it.</param>
+/// <param name="Settled">Whether it may move again: it was not moved a moment ago.</param>
+public sealed record PlacedWork(PlacementConstraint Constraint, double Weight, NodeId Owner, bool Settled = true);
+
+/// <summary>Who holds what, for a rebalance.</summary>
+/// <param name="Nodes">The active members.</param>
+/// <param name="Work">The work that is held.</param>
+/// <param name="Threshold">How far above the mean load a node may be, e.g. 0.25.</param>
+/// <param name="MaxMoves">The most moves now.</param>
+/// <param name="MaxBacklog">With more observations than this waiting on a node nothing moves: a move costs a failover.</param>
+public sealed record PlacementSnapshot(IReadOnlyList<NodeInfo> Nodes, IReadOnlyList<PlacedWork> Work, double Threshold, int MaxMoves, long MaxBacklog);
+
+/// <summary>A move of a piece of work.</summary>
+/// <param name="Key">The lease.</param>
+/// <param name="From">Who holds it.</param>
+/// <param name="To">Who gets it.</param>
+public sealed record PlacementMove(LeaseKey Key, NodeId From, NodeId To);
 
 /// <summary>
 /// The nodes that can take work and how loaded they are (spec CLU §9). The load of a node is the sum of four parts, each about 1 for "all there is": its
