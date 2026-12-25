@@ -44,9 +44,16 @@ internal interface ILogBroker
     IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, CancellationToken ct);
 
-    /// <summary>The first message stored at or after a time; <see langword="null"/> when there is none.</summary>
+    /// <summary>
+    /// The first message stored at or after a time; <see langword="null"/> when the server that answered has none. In a cluster that may be
+    /// one that has just come back: only <see cref="GetLastTimeAsync"/> says whether there is really none.
+    /// </summary>
     /// <exception cref="BrokerUnavailableException">The broker cannot be reached.</exception>
     ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct);
+
+    /// <summary>When the last message matching <paramref name="filter"/> was stored, as the leader of the stream has it; <see langword="null"/> when there is none.</summary>
+    /// <exception cref="BrokerUnavailableException">The leader did not answer.</exception>
+    ValueTask<DateTimeOffset?> GetLastTimeAsync(string stream, string filter, CancellationToken ct);
 
     /// <summary>
     /// Creates or updates a durable consumer and rewinds it to its last acknowledged message, so that messages delivered

@@ -2865,7 +2865,14 @@
         "import": "{count, plural, =0 {Import} one {Import # device} other {Import # devices}}",
         "imported": "{count} of {requested} devices imported.",
         "notImported": "{count, plural, one {Not imported: {names}} other {# not imported: {names}}}",
-        "needsRegistry": "Importing needs the permission to edit devices."
+        "needsRegistry": "Importing needs the permission to edit devices.",
+        "needsApproval": "Devices need approval here: import them with a draft.",
+        "addToDraft": "{count, plural, =0 {Add to the draft} one {Add # device to the draft} other {Add # devices to the draft}}",
+        "draftName": "Import of devices",
+        "inDraft": "{count} of {requested} devices are in the draft “{draft}”. They are created when it is published.",
+        "openDraft": "Open the draft",
+        "notInDraft": "{count, plural, one {# device did not go in:} other {# devices did not go in:}}",
+        "tooMany": "At most {max} devices at once: select fewer."
       },
       "status": {
         "title": "Status",
@@ -3188,6 +3195,8 @@
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
+      "clusterRemoved": "Removed node {node}",
+      "clusterWitness": "Majority of the cluster",
       "connection": "Connection {name}",
       "cpu": "CPU of {node}",
       "database": "Database",
@@ -3239,6 +3248,8 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "clusterNoWitness": "The cluster has two event log servers and no witness: one that stops, stops both. Add a third node or a witness.",
+      "clusterRemoved": "{node} was removed on {at}. It still knows the secrets of this site: the master key, the key of the site CA and the database passwords. If somebody else may have it, change them; the help says how. Then acknowledge this with a reason.",
       "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
       "connectionSilent": "The connection has sent nothing for a long time.",

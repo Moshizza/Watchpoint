@@ -1,5 +1,12 @@
 {
   "registry": {
+    "discovered": {
+      "not_found": "{nativeId} ne fait pas (ou plus) partie des appareils découverts de cette connexion.",
+      "ignored": "{nativeId} est marqué comme ignoré.",
+      "changed": "L’appareil découvert {nativeId} a changé depuis ({field}). Ajoutez-le de nouveau au brouillon.",
+      "parent_missing": "{nativeId} dépend de {parentNativeId}, qui n’est pas enregistré. Importez cet appareil avec lui.",
+      "in_draft": "{nativeId} est déjà dans ce brouillon."
+    },
     "write": {
       "busy": "Un autre nœud enregistre une modification importante du registre. Rien n'a été enregistré : réessayez dans un instant."
     },
@@ -672,7 +679,9 @@
       "incompatible": "Ce nœud est en version {actual}, le cluster en version {expected}. Installez d'abord la même version."
     },
     "node": {
-      "not_found": "Le nœud {node} est introuvable dans le cluster."
+      "not_found": "Le nœud {node} est introuvable dans le cluster.",
+      "not_drained": "Le nœud {node} fonctionne encore. Arrêtez-le d'abord, puis retirez-le.",
+      "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres."
     },
     "lease": {
       "held": "{key} est détenu par le nœud {owner}.",

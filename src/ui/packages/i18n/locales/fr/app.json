@@ -2865,7 +2865,14 @@
         "import": "{count, plural, =0 {Importer} one {Importer # équipement} other {Importer # équipements}}",
         "imported": "{count} équipements importés sur {requested}.",
         "notImported": "{count, plural, one {Non importé : {names}} other {# non importés : {names}}}",
-        "needsRegistry": "L'import nécessite la permission de modifier les équipements."
+        "needsRegistry": "L'import nécessite la permission de modifier les équipements.",
+        "needsApproval": "Ici, les appareils exigent une approbation : importez-les avec un brouillon.",
+        "addToDraft": "{count, plural, =0 {Ajouter au brouillon} one {Ajouter # appareil au brouillon} other {Ajouter # appareils au brouillon}}",
+        "draftName": "Import d’appareils",
+        "inDraft": "{count} appareils sur {requested} sont dans le brouillon « {draft} ». Ils seront créés à sa publication.",
+        "openDraft": "Ouvrir le brouillon",
+        "notInDraft": "{count, plural, one {# appareil n’a pas été ajouté :} other {# appareils n’ont pas été ajoutés :}}",
+        "tooMany": "{max} appareils au plus à la fois : sélectionnez-en moins."
       },
       "status": {
         "title": "État",
@@ -3188,6 +3195,8 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "clusterRemoved": "Nœud retiré {node}",
+      "clusterWitness": "Majorité du cluster",
       "connection": "Connexion {name}",
       "cpu": "Processeur de {node}",
       "database": "Base de données",
@@ -3239,6 +3248,8 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "clusterNoWitness": "Le cluster a deux serveurs de journal d''événements et aucun témoin : si l''un s''arrête, les deux s''arrêtent. Ajoutez un troisième nœud ou un témoin.",
+      "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",
       "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",

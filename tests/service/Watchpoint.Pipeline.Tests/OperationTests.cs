@@ -106,6 +106,22 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_128_A_search_that_finds_nothing_is_not_taken_for_an_empty_log()
+    {
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", false));
+
+        // The next owner looks for what was recorded before it, and the server that answers has not got it yet.
+        await LoseAsync(_b, _ownsB);
+        await GainAsync(_a, _ownsA, 8);
+        _a.Log.Broker.SearchesInVain = 1;
+
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("found closed", true));
+        _a.Records().Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task PIP_U_106_The_same_operation_again_gets_the_first_answer_for_ten_minutes()
     {
         await StartAsync();

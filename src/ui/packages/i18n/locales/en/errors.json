@@ -1,5 +1,12 @@
 {
   "registry": {
+    "discovered": {
+      "not_found": "{nativeId} is not among the discovered devices of this connection, or not any more.",
+      "ignored": "{nativeId} is marked to be ignored.",
+      "changed": "The discovered device {nativeId} has changed since ({field}). Add it to the draft again.",
+      "parent_missing": "{nativeId} belongs to {parentNativeId}, which is not registered. Import that device with it.",
+      "in_draft": "{nativeId} is in this draft already."
+    },
     "write": {
       "busy": "Another node is writing a large change to the registry. Nothing was saved: please try again in a moment."
     },
@@ -672,7 +679,9 @@
       "incompatible": "This node runs version {actual}, the cluster runs {expected}. Install the same version first."
     },
     "node": {
-      "not_found": "Node {node} was not found in the cluster."
+      "not_found": "Node {node} was not found in the cluster.",
+      "not_drained": "Node {node} still works. Stop it first, then remove it.",
+      "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first."
     },
     "lease": {
       "held": "{key} is held by node {owner}.",
