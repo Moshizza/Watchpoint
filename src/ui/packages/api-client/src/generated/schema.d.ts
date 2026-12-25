@@ -19970,8 +19970,8 @@ export interface operations {
     };
     Licensing_Forecast: {
         parameters: {
-            query: {
-                draft: string;
+            query?: {
+                draft?: string;
             };
             header?: never;
             path?: never;

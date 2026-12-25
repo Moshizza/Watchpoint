@@ -168,11 +168,12 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_CloseRequest")
             .WithSummary("Stop waiting for the portal's answer");
 
-        group.MapGet("forecast", async Task<IResult> (Guid draft, HttpContext http, [FromServices] IDraftService drafts,
+        // Optional to the binder, so that who may not call it is told that, and not that the draft is missing.
+        group.MapGet("forecast", async Task<IResult> (Guid? draft, HttpContext http, [FromServices] IDraftService drafts,
             [FromServices] DraftForecast forecast) =>
         {
             // Its makers only, who see the whole draft: a part of it would give a number too low. Only the number leaves.
-            var read = await drafts.GetAsync(DraftId.From(draft), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            var read = await drafts.GetAsync(DraftId.From(draft ?? Guid.Empty), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
             if (!read.TryGetValue(out var own, out var error))
             {
                 return HttpResults.Problem(error);
