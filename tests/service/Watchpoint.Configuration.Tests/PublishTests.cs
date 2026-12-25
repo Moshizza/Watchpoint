@@ -503,6 +503,22 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
+    public async Task CFG_U_133_The_base_of_an_object_never_published_before_is_what_the_first_publish_replaced()
+    {
+        _h.LiveLocation(1, "Lobby"); // imported, not published: no version holds its document
+        var mine = await _h.DraftAsync((LocationType, 1, EntryOperation.Update, """{"name":{"default":"Lobby A"},"kind":"zone"}""", 1));
+        await PublishAsync((LocationType, 1, EntryOperation.Update, """{"name":{"default":"Lobby"},"kind":"room"}""", 1)); // someone else: kind
+
+        var rebased = (await _h.Publisher.RebaseEntryAsync(mine.Id, Alice, mine.Version, mine.Entries.Single().EntryId, null, Ct)).ShouldBeSuccess();
+
+        rebased.Conflicts.ShouldBeEmpty("each changed another field");
+        rebased.Base!.Value.GetProperty("name").GetProperty("default").GetString().ShouldBe("Lobby");
+        rebased.Merged.GetProperty("name").GetProperty("default").GetString().ShouldBe("Lobby A");
+        rebased.Merged.GetProperty("kind").GetString().ShouldBe("room");
+        rebased.LiveVersion.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task CFG_U_048_An_entry_whose_base_is_outdated_gets_a_warning()
     {
         _h.LiveLocation(1, "Lobby", version: 3);

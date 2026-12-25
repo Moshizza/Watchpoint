@@ -301,11 +301,13 @@ describe('object editor', () => {
         'GET /api/v1/locations/{id}': () => ({ content: { name }, version: 2 }),
         'GET /api/v1/config/locks/{type}/{objectId}': () =>
           holder === undefined ? new Response(null, { status: 204 }) : lock(holder),
-        'POST /api/v1/config/locks/{type}/{objectId}': () =>
-          holder === undefined || holder === 'user-1'
-            ? lock((holder = 'user-1'))
-            : problem(409, 'config.lock.held_by', { args: { user: holder, since: '2026-12-17T09:00:00Z' } }),
-        'POST /api/v1/config/locks/{lockId}/renew': () => problem(404, 'config.lock.not_found'),
+        // Also answers `…/locks/{lockId}/renew`, which has the same shape.
+        'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) =>
+          params['objectId'] === 'renew'
+            ? problem(404, 'config.lock.not_found')
+            : holder === undefined || holder === 'user-1'
+              ? lock((holder = 'user-1'))
+              : problem(409, 'config.lock.held_by', { args: { user: holder, since: '2026-12-17T09:00:00Z' } }),
       },
     });
     const locked = async () => (await editor()).querySelector('fieldset')?.disabled;

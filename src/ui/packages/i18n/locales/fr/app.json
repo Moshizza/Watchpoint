@@ -1387,6 +1387,7 @@
       "awaitingApproval": "Envoyé pour approbation.",
       "scheduled": "Publication planifiée.",
       "failed": "La publication a échoué.",
+      "merge": "Reprendre les autres modifications",
       "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau."
     },
     "approval": {

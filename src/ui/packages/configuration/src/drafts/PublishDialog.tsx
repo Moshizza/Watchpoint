@@ -9,6 +9,7 @@ import { PageError } from '../shared/ConfigPage.tsx';
 import { Dialog, buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { ObjectUsers } from '../shared/ObjectUsers.tsx';
 import { useCodeText } from '../shared/problems.ts';
+import { ConflictResolver } from './ConflictResolver.tsx';
 import { useDrafts } from './DraftProvider.tsx';
 
 /** The caller's time zone: the profile's, else the system's (scheduled publishes are entered in it, UIF §5.4). */
@@ -18,12 +19,15 @@ export function useUserTimeZone(): string {
   return typeof zone === 'string' && zone !== '' ? zone : Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+const publishConflict = (error: unknown) => error instanceof ApiError && error.code === 'config.publish.conflict';
+
 type Result = { kind: 'outcome'; outcome: PublishOutcome } | { kind: 'failed'; error: unknown };
 
 /**
  * Publishes the active draft (UIF §5.4): comment (required when the site says so), now or at a date-time, the types
  * needing approval, the blocking errors and the warnings to acknowledge; then the result. When the server asks for it
- * (CFG §7.1), the user confirms their identity first; cancelled or refused, the form is as it was.
+ * (CFG §7.1), the user confirms their identity first; cancelled or refused, the form is as it was. When others published
+ * the same objects meanwhile, their changes are taken into the draft from here, and the form comes back.
  */
 export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
   const t = useT('app');
@@ -39,6 +43,8 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<unknown>(undefined);
   const [result, setResult] = useState<Result | undefined>(undefined);
+  // The entries changed by others meanwhile that are still to be merged.
+  const [merging, setMerging] = useState<string[]>([]);
   const { draft } = props;
 
   const errors = draft.problems.filter((problem) => problem.severity === 'error');
@@ -89,6 +95,36 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
     }
   };
 
+  const merge = async () => {
+    try {
+      const diff = await api.diff(draft.id);
+      setMerging(diff.items.filter((item) => item.changedMeanwhile).map((item) => item.entryId));
+    } catch (error) {
+      setResult({ kind: 'failed', error });
+    }
+  };
+
+  const [next] = merging;
+  if (next !== undefined) {
+    return (
+      <ConflictResolver
+        key={next}
+        draft={draft}
+        entryId={next}
+        onClose={() => {
+          setMerging([]);
+        }}
+        onResolved={() => {
+          const left = merging.slice(1);
+          setMerging(left);
+          if (left.length === 0) {
+            setResult(undefined);
+          }
+        }}
+      />
+    );
+  }
+
   // In place of the form, which keeps what was typed.
   if (confirming) {
     return (
@@ -110,9 +146,16 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         onClose={props.onClose}
         testId="publish-dialog"
         footer={
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.close')}
-          </button>
+          <>
+            <button type="button" className={buttonClass} onClick={props.onClose}>
+              {t('dialog.close')}
+            </button>
+            {result.kind === 'failed' && publishConflict(result.error) ? (
+              <button type="button" className={primaryButtonClass} onClick={() => void merge()}>
+                {t('config.publish.merge')}
+              </button>
+            ) : null}
+          </>
         }
       >
         <div data-testid="publish-result" role="status">

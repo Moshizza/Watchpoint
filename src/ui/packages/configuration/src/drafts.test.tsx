@@ -277,6 +277,70 @@ describe('drafts', () => {
     expect((await within(dialog).findByTestId('publish-result')).textContent).toBe('Publication scheduled.');
   });
 
+  it('UIF-U-150 a publish that others were faster than takes their changes over, object by object, and comes back to the form', async () => {
+    const user = userEvent.setup();
+    const versions = { l1: 3, l2: 3 };
+    let version = 4;
+    const current = () =>
+      draftOf({
+        entries: (['l1', 'l2'] as const).map((id) => ({ ...entry(id), baseVersion: versions[id] })),
+        version,
+      });
+    const published: { body: unknown; ifMatch: string | null }[] = [];
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: current(),
+      routes: {
+        'POST /api/v1/drafts/{id}/publish': ({ body, request }) => {
+          published.push({ body, ifMatch: request.headers.get('If-Match') });
+          return versions.l1 === 3 || versions.l2 === 3
+            ? problem(409, 'config.publish.conflict')
+            : { status: 'published', version: 12 };
+        },
+        'GET /api/v1/drafts/{id}/diff': () => ({
+          items: (['l1', 'l2', 'l3'] as const).map((id) => ({
+            entryId: `e-${id}`,
+            ref: { type: locationType, id },
+            operation: 'update',
+            baseVersion: 3,
+            liveVersion: 5,
+            changedMeanwhile: id !== 'l3',
+            changes: [],
+          })),
+        }),
+        'POST /api/v1/drafts/{id}/entries/{entryId}/rebase': ({ params, body }) => {
+          const id = params['entryId'] === 'e-l1' ? 'l1' : 'l2';
+          const live = { name: 'Theirs' };
+          if (id === 'l2' && (body as { resolved?: unknown }).resolved === undefined) {
+            const mine = { name: 'Mine' };
+            return { merged: mine, conflicts: ['/name'], liveVersion: null, draft: current(), base: {}, live, mine };
+          }
+          versions[id] = 5;
+          version += 1;
+          return { merged: live, conflicts: [], liveVersion: 5, draft: current() };
+        },
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    await user.type(within(await screen.findByTestId('publish-dialog')).getByRole('textbox'), 'Night plan');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Take over the other changes' }));
+    // The first object merges by itself, the second asks.
+    const resolver = await screen.findByTestId('conflict-resolver');
+    await user.click(await within(resolver).findByRole('radio', { name: /Keep live for/ }));
+    await user.click(within(resolver).getByRole('button', { name: 'Apply' }));
+
+    const form = await screen.findByTestId('publish-dialog');
+    expect(within(form).getByRole('textbox')).toHaveProperty('value', 'Night plan');
+    await user.click(within(form).getByRole('button', { name: 'Publish' }));
+    expect(plain((await screen.findByTestId('publish-result')).textContent)).toBe('Published as version 12');
+    expect(published).toEqual([
+      { body: { comment: 'Night plan' }, ifMatch: '"4"' },
+      { body: { comment: 'Night plan' }, ifMatch: '"6"' },
+    ]);
+  });
+
   it('UIF-U-129 a publish that asks for a proof: confirm, wrong password, cancel; the form stays', async () => {
     const user = userEvent.setup();
     const published: unknown[] = [];

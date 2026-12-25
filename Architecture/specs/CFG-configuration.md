@@ -511,8 +511,8 @@ with translated field labels from the object type's schema.
 - Endpoint `POST /api/v1/drafts/{id}/entries/{entryId}/rebase` → `{ merged, conflicts[] }`;
   `PUT …/entries` with the resolved content.
 - T3.02: `IDraftPublisher.RebaseEntryAsync(draft, actor, expectedVersion, entryId, resolved?)` is the service behind the
-  endpoint (API in T3.03/UIF). Base = the document published with the entry's base version (`version_entries`, unknown for
-  objects never published through CFG: then every difference conflicts). Objects merge by key; other values (arrays
+  endpoint (API in T3.03/UIF). Base = the document published with the entry's base version (`version_entries`); for an object not
+  published until then (an imported device), what the first publish after it replaced. Unknown when neither is there: then every difference conflicts. Objects merge by key; other values (arrays
   included) as a whole. Without conflict, or with `resolved`, the entry takes the result and `BaseVersion` = live version.
 - Publish, approval and scheduling go through `IDraftPublisher`: `PublishDraftAsync(draft, actor, expectedVersion, comment,
   publishAt?)` (publish permission of every type and edit permission of every entry, T3.02g; approval when `Configuration:ApprovalRequiredFor` lists a type →

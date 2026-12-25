@@ -197,10 +197,10 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 |---|---|---|
 | 1 | `config1` opens device door-0005 in draft D1 | Soft lock acquired |
 | 2 | `config2` opens door-0005 in draft D2 | Editor read-only: "being edited by config1 since …"; no take-over button (no `config.locks.break`) |
-| 3 | `config1` changes tags, saves into D1, closes the editor | Lock released; `config2`'s editor becomes editable after refresh prompt |
+| 3 | `config1` changes tags, saves into D1, closes the editor | Lock released; `config2`'s editor becomes editable by itself, with the changed document |
 | 4 | `config2` changes the name, saves into D2 | Entry with base version = live version |
-| 5 | `config1` publishes D1, then `config2` publishes D2 | D2 auto-merged (different fields); both changes live |
-| 6 | Both change the location in new drafts (sequentially, lock released between); `config1` publishes first, then `config2` | `config2` gets a conflict; ConflictResolver shows base/live/mine; picks mine; publish succeeds |
+| 5 | `config1` publishes D1, then `config2` publishes D2 | `config2` is told that others published first; "Take over the other changes" merges without a question (different fields); both changes live |
+| 6 | Both change the location in new drafts (sequentially, lock released between); `config1` publishes first, then `config2` | `config2` takes over the other changes; ConflictResolver shows base/live/mine; picks mine; publish succeeds |
 
 ### E-024 — Connection wizard with discovery and import
 

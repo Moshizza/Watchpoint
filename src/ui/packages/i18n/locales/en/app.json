@@ -1387,6 +1387,7 @@
       "awaitingApproval": "Sent for approval.",
       "scheduled": "Publication scheduled.",
       "failed": "Publishing failed.",
+      "merge": "Take over the other changes",
       "stepUp": "Publishing this draft requires you to sign in again."
     },
     "approval": {
