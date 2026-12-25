@@ -138,8 +138,9 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
             new TodayReleaseDateProvider(time), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
         using var importer = new LicenceImporter(factory, validator, guard, LicenceDbFixtures.Trusted, audit, time,
             NullLogger<LicenceImporter>.Instance);
-        var requests = new LicenceRequests(factory, new FakeFootprintCollector(), usage, installation, new FakeRegistryReader(),
-            new InstallationKey(factory, new FakeSecretVault()), audit, time, new LicensingOptions { NodeId = "node-1" });
+        var requests = new LicenceRequests(factory,
+            new NodeFootprints(factory, new FakeFootprintCollector(), time, new LicensingOptions { NodeId = "node-1" }), usage, installation, new FakeRegistryReader(),
+            new InstallationKey(factory, new FakeSecretVault(), audit), audit, time);
 
         var prepared = (await requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-1", null, null), user, Ct)).Value;
         var file = (await requests.SaveFileAsync(prepared.Id, user, Ct)).Value;

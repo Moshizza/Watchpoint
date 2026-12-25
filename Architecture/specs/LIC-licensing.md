@@ -190,8 +190,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 - The **preview** (`POST …/requests`) makes the canonical JSON (RFC 8785) once and stores it; what is saved or sent are
   these very bytes, whose SHA-256 the preview shows. An activation code has at most 100 characters, a message 2,000. A preview
   that was neither saved nor sent is replaced by the next one of the same person.
-- Built from all nodes' footprints (single node before M9; in M9 collected from every member via
-  the cluster control channel). No personal data (customer contacts come from the portal
+- Built from all nodes' footprints: each node writes its own hashed footprint into `node_footprints` at its start and
+  when it changes; the request names every member of the cluster (CLU) and is refused while one has written none
+  (`licensing.request.node_unknown`, args nodes). No personal data (customer contacts come from the portal
   account, not the site).
 - **Online**: `POST {Licensing:PortalUrl}/api/v1/requests` over HTTPS (system trust store, pinned
   portal public key hash as extra check), body = request document; response `{ requestId,
@@ -202,7 +203,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   Ed25519 signature over the canonical JSON of `request`, so the portal can verify integrity
   (`LicenceRequestFile.Verify`) and link the request to the installation's public key. The **installation key** is one per
   cluster, made at the first use; the private key is only in the secrets vault (never in a log, an export or a support
-  bundle), the database holds the public key and which secret is the one. Downloaded from the UI; uploaded by a person to
+  bundle), the database holds the public key and which secret is the one. A key the vault no longer has (restored or
+  replaced) is made again at the next save, audited (`licence.installationKeyReplaced`); any other failure of the vault is
+  `licensing.request.key_unavailable` and keeps the key. Downloaded from the UI; uploaded by a person to
   the portal.
 - Request history stored (`requests` table) with status (`prepared`, `saved`); audit `licence.requested` each time a request leaves (file saved or
   submitted).
@@ -335,7 +338,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
 imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by),
-`installation_key` (one row: secret_id, public_key), `trial` (installation_id, started_at, signature, signing_key),
+`installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, seen_at), `trial` (installation_id, started_at, signature, signing_key),
 `licence_findings` (kind, node, since, cleared_at; one open per kind and node),
 `clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
 
@@ -355,7 +358,7 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
 `licensing.portal.unreachable`, `licensing.request.rejected`, `licensing.request.invalid` (args field),
-`licensing.request.not_found`.
+`licensing.request.not_found`, `licensing.request.node_unknown` (args nodes), `licensing.request.key_unavailable`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -414,8 +417,8 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-080 | Translations coverage en/fr/ar |
 | LIC-U-081 | A failed usage recompute is logged (3422) and the next change computes again (T1.10c) |
 | LIC-U-082 | One usage computation runs at a time (T1.10c) |
-| LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs) |
-| LIC-I-002 | Footprint in Docker with mounted host-id |
+| LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs); Linux only so far |
+| LIC-I-002 | Footprint in Docker with mounted host-id; not automated yet |
 | LIC-I-003 | Online activation round-trip against the LPT test portal (docker compose): request → approve in portal API → licence auto-imported |
 | LIC-I-004 | Offline round-trip with files |
 | LIC-I-005 | Restricted mode end-to-end: alarms still raised/acknowledged, configuration publish refused, history > 7 days refused |

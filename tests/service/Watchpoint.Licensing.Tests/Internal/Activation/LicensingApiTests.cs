@@ -47,13 +47,13 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<IFootprintCollector>(new FakeFootprintCollector());
         services.AddSingleton<ILicenceGate>(new LicenceGate(_node.Validator, _node.Time));
         services.AddSingleton(_node.Importer);
-        services.AddSingleton(sp => new LicenceRequests(_node.Database, new FakeFootprintCollector(),
+        services.AddSingleton(sp => new LicenceRequests(_node.Database,
+            new NodeFootprints(_node.Database, new FakeFootprintCollector(), _node.Time, new LicensingOptions()),
             new UsageCalculator(new UsageCalculation.FakeRegistryReader(), new UsageCalculation.FakeLicenceClassResolver(),
                 new UsageCalculation.FakeSessionRegistry(), new UsageCalculation.FakeMobileUserSightings(),
                 new UsageCalculation.FakeRemoteHostsSource(), new UsageCalculation.FakeFeatureUsageSource(), _node.Time),
             new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
-            new UsageCalculation.FakeRegistryReader(), new InstallationKey(_node.Database, new Requests.FakeSecretVault()), _node.Audit, _node.Time,
-            new LicensingOptions()));
+            new UsageCalculation.FakeRegistryReader(), new InstallationKey(_node.Database, new Requests.FakeSecretVault(), _node.Audit), _node.Audit, _node.Time));
         services.AddSingleton<ILicenceStepUp>(new OnceStepUp((token, _) => token.StartsWith("proof", StringComparison.Ordinal)
             ? Result.Success() : IdentityErrors.StepUpRequired(), _node.Time));
         services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);

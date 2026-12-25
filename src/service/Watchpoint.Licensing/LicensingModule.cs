@@ -78,7 +78,9 @@ public static class LicensingModule
             TrustedKeys.Embedded, sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LicenceImporter>>()));
         services.AddHostedService<LicenceWatch>();
         services.TryAddSingleton(sp => new InstallationKey(
-            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<ISecretVault>()));
+            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<ISecretVault>(),
+            sp.GetRequiredService<IAuditSink>()));
+        services.TryAddSingleton<NodeFootprints>();
         services.TryAddSingleton<LicenceRequests>();
 
         // The gates (spec LIC §10).

@@ -892,6 +892,8 @@
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
     },
     "request": {
+      "node_unknown": "Le matériel de ces membres du cluster n’est pas encore connu : {nodes}. Démarrez-les, puis préparez de nouveau la demande.",
+      "key_unavailable": "Le coffre des secrets ne donne pas la clé de l’installation. Vérifiez le coffre, puis réessayez.",
       "invalid": "Un champ de la demande est trop long ou n’a pas la forme attendue.",
       "not_found": "Cette demande n’existe plus. Préparez-la à nouveau."
     },

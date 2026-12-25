@@ -47,4 +47,10 @@ public static class LicensingErrors
 
     /// <summary>There is no such licence request.</summary>
     public const string RequestNotFound = "licensing.request.not_found";
+
+    /// <summary>A member of the cluster has not said what its hardware is yet (arg <c>nodes</c>).</summary>
+    public const string RequestNodeUnknown = "licensing.request.node_unknown";
+
+    /// <summary>The secrets vault does not give the installation key.</summary>
+    public const string RequestKeyUnavailable = "licensing.request.key_unavailable";
 }

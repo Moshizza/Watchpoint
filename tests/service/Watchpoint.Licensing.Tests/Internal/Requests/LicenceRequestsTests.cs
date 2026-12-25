@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
@@ -31,14 +32,17 @@ public sealed class LicenceRequestsTests : IDisposable
     public LicenceRequestsTests()
     {
         _usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
-            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _node.Time);
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource("sso"), _node.Time);
         _requests = Requests(_vault);
     }
 
-    private LicenceRequests Requests(FakeSecretVault vault) => new(_node.Database, new FakeFootprintCollector(), _usage,
+    private LicenceRequests Requests(FakeSecretVault vault, string node = "node-a", IClusterMembership? cluster = null) => new(_node.Database,
+        Footprints(node), _usage,
         new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
-        new FakeRegistryReader(), new InstallationKey(_node.Database, vault), _audit, _node.Time,
-        new LicensingOptions { NodeId = "node-a" });
+        new FakeRegistryReader(), new InstallationKey(_node.Database, vault, _audit), _audit, _node.Time, cluster);
+
+    private NodeFootprints Footprints(string node) => new(_node.Database, new FakeFootprintCollector(), _node.Time,
+        new LicensingOptions { NodeId = node });
 
     public void Dispose()
     {
@@ -72,7 +76,7 @@ public sealed class LicenceRequestsTests : IDisposable
         using var document = JsonDocument.Parse(prepared.Document);
         Paths(document.RootElement, string.Empty).Distinct().Order(StringComparer.Ordinal).ShouldBe(("activationCode createdAt currentLicenceId format kind " +
             "message nodes[].footprint.components.* nodes[].footprint.v nodes[].nodeId requestId site.country site.installationId " +
-            "site.name site.timezone usage.desktopSeats usage.deviceUnits usage.mobileUsers usage.nodes usage.remoteHosts usage.webSeats watchpointVersion").Split(' ').Order(StringComparer.Ordinal));
+            "site.name site.timezone usage.desktopSeats usage.deviceUnits usage.features[] usage.mobileUsers usage.nodes usage.remoteHosts usage.webSeats watchpointVersion").Split(' ').Order(StringComparer.Ordinal));
         prepared.Document.ShouldNotContain(_user.Value.ToString("D"));
         document.RootElement.GetProperty("kind").GetString().ShouldBe("activation");
         document.RootElement.GetProperty("site").GetProperty("name").GetString().ShouldBe("Main site");
@@ -153,6 +157,58 @@ public sealed class LicenceRequestsTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_132_A_request_names_every_member_of_the_cluster_or_is_refused()
+    {
+        var cluster = new FakeMembership("node-1", "node-2");
+        var (first, second) = (cluster.Ids[0], cluster.Ids[1]);
+        var requests = Requests(_vault, first, cluster);
+
+        var refused = await requests.PrepareAsync(Form(), _user, Ct);
+
+        refused.IsSuccess.ShouldBeFalse();
+        refused.Error.Code.Value.ShouldBe(LicensingErrors.RequestNodeUnknown);
+        refused.Error.Args!["nodes"].ShouldBe("node-2");
+        (await requests.ListAsync(Ct)).ShouldBeEmpty();
+
+        await Footprints(second).RecordAsync(Ct);
+        using var document = JsonDocument.Parse((await requests.PrepareAsync(Form(), _user, Ct)).Value.Document);
+
+        document.RootElement.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("nodeId").GetString())
+            .ShouldBe(new[] { first, second }.Order(StringComparer.Ordinal), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task LIC_U_133_A_key_the_vault_no_longer_has_is_replaced_and_audited()
+    {
+        var first = await PrepareAsync();
+        var before = LicenceRequestFile.Verify((await _requests.SaveFileAsync(first.Id, _user, Ct)).Value).Value.PublicKey;
+        _vault.Secrets.Clear();
+
+        var after = await _requests.SaveFileAsync(first.Id, _user, Ct);
+
+        after.IsSuccess.ShouldBeTrue();
+        var key = LicenceRequestFile.Verify(after.Value).Value.PublicKey;
+        key.SequenceEqual(before).ShouldBeFalse();
+        _audit.Records.Select(r => r.Action.Value).ShouldContain("licence.installationKeyReplaced");
+        _vault.Secrets.Count.ShouldBe(1);
+        LicenceRequestFile.Verify((await _requests.SaveFileAsync(first.Id, _user, Ct)).Value).Value.PublicKey.ShouldBe(key);
+    }
+
+    [Fact]
+    public async Task LIC_U_134_A_vault_that_cannot_give_the_key_is_a_coded_refusal_and_keeps_the_key()
+    {
+        var first = await PrepareAsync();
+        (await _requests.SaveFileAsync(first.Id, _user, Ct)).IsSuccess.ShouldBeTrue();
+        _vault.ReadFailure = "secrets.integrity.failed";
+
+        var refused = await _requests.SaveFileAsync(first.Id, _user, Ct);
+
+        refused.IsSuccess.ShouldBeFalse();
+        refused.Error.Code.Value.ShouldBe(LicensingErrors.RequestKeyUnavailable);
+        _vault.Secrets.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task LIC_U_050_Requests_are_kept_with_who_and_when_and_saving_one_is_audited()
     {
         await PrepareAsync(Form(code: "LEFT-BEHIND"));
@@ -174,5 +230,30 @@ public sealed class LicenceRequestsTests : IDisposable
         audit.Details!.Value.GetProperty("requestId").GetGuid().ShouldBe(first.Id);
         audit.Details!.Value.GetProperty("sha256").GetString().ShouldBe(first.Sha256);
         (await _requests.SaveFileAsync(Guid.CreateVersion7(), _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.RequestNotFound);
+    }
+}
+
+/// <summary>Members of a cluster as their heartbeats describe them.</summary>
+internal sealed class FakeMembership(params string[] names) : IClusterMembership
+{
+    public List<string> Ids => [.. Members.Select(m => m.Id.ToString())];
+
+    public NodeId Self => Members[0].Id;
+
+    public IReadOnlyList<NodeInfo> Members { get; } = [.. names.Select(name => new NodeInfo(NodeId.From(Guid.CreateVersion7()), name,
+        new HashSet<NodeRole>(), NodeState.Active, "1.0.0", [], "linux", DateTimeOffset.UnixEpoch, default!))];
+
+    public bool HasQuorum => true;
+
+    public event Action<MembershipChange>? Changed
+    {
+        add { }
+        remove { }
+    }
+
+    public event Action<bool>? QuorumChanged
+    {
+        add { }
+        remove { }
     }
 }

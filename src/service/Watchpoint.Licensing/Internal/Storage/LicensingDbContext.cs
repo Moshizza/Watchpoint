@@ -24,6 +24,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<InstallationKeyRecord> InstallationKeys => Set<InstallationKeyRecord>();
 
+    public DbSet<NodeFootprintRecord> NodeFootprints => Set<NodeFootprintRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_licensing");
@@ -119,6 +121,16 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(e => e.SecretId).HasColumnName("secret_id");
             b.Property(e => e.PublicKey).HasColumnName("public_key").IsRequired();
+        });
+
+        modelBuilder.Entity<NodeFootprintRecord>(b =>
+        {
+            b.ToTable("node_footprints");
+            b.HasKey(e => e.NodeId);
+            b.Property(e => e.NodeId).HasColumnName("node_id");
+            b.Property(e => e.Version).HasColumnName("version");
+            b.Property(e => e.Components).HasColumnName("components").IsRequired();
+            b.Property(e => e.SeenAt).HasColumnName("seen_at");
         });
 
         modelBuilder.Entity<MobileSightingRecord>(b =>
@@ -245,4 +257,16 @@ internal sealed class InstallationKeyRecord
     public Guid SecretId { get; set; }
 
     public string PublicKey { get; set; } = string.Empty;
+}
+
+/// <summary>The hashed footprint a node wrote of itself (spec LIC §8).</summary>
+internal sealed class NodeFootprintRecord
+{
+    public string NodeId { get; set; } = string.Empty;
+
+    public int Version { get; set; }
+
+    public string Components { get; set; } = "{}";
+
+    public DateTimeOffset SeenAt { get; set; }
 }

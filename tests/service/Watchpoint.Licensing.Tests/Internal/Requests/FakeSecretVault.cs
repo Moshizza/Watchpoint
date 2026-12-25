@@ -10,6 +10,9 @@ internal sealed class FakeSecretVault : ISecretVault
 {
     public ConcurrentDictionary<SecretId, (SecretOwner Owner, byte[] Value)> Secrets { get; } = new();
 
+    /// <summary>The code every read answers with, when set.</summary>
+    public string? ReadFailure { get; set; }
+
     /// <summary>Runs after a secret is created, for what another node does meanwhile.</summary>
     public Func<Task>? AfterCreate { get; set; }
 
@@ -28,8 +31,9 @@ internal sealed class FakeSecretVault : ISecretVault
     }
 
     public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
-        Task.FromResult<Result<SecretValue>>(Secrets.TryGetValue(id, out var secret) && secret.Owner == caller
-            ? SecretValue.Copy(secret.Value) : Error.Create(ErrorKind.NotFound, "secrets.not_found"));
+        Task.FromResult<Result<SecretValue>>(ReadFailure is { } code ? Error.Create(ErrorKind.Unprocessable, code)
+            : Secrets.TryGetValue(id, out var secret) && secret.Owner == caller ? SecretValue.Copy(secret.Value)
+            : Error.Create(ErrorKind.NotFound, "secrets.not_found"));
 
     public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
     {

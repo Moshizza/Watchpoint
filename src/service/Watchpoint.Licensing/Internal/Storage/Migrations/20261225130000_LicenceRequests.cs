@@ -23,6 +23,11 @@ internal sealed partial class LicenceRequests : Migration
                 id integer PRIMARY KEY,
                 secret_id uuid NOT NULL,
                 public_key text NOT NULL);
+            CREATE TABLE wp_licensing.node_footprints (
+                node_id text PRIMARY KEY,
+                version integer NOT NULL,
+                components text NOT NULL,
+                seen_at timestamp with time zone NOT NULL);
             """);
     }
 
@@ -31,5 +36,6 @@ internal sealed partial class LicenceRequests : Migration
     {
         migrationBuilder.DropTable(name: "requests", schema: "wp_licensing");
         migrationBuilder.DropTable(name: "installation_key", schema: "wp_licensing");
+        migrationBuilder.DropTable(name: "node_footprints", schema: "wp_licensing");
     }
 }

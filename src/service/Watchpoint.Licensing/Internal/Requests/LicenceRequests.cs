@@ -5,11 +5,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
-using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
@@ -32,14 +32,14 @@ internal sealed record RequestSummary(Guid Id, RequestKind Kind, string Status, 
 /// </summary>
 internal sealed class LicenceRequests(
     IDbContextFactory<LicensingDbContext> dbFactory,
-    IFootprintCollector collector,
+    NodeFootprints footprints,
     UsageCalculator usage,
     InstallationIdProvider installation,
     IRegistryReader registry,
     InstallationKey key,
     IAuditSink audit,
     TimeProvider time,
-    LicensingOptions options)
+    IClusterMembership? cluster = null)
 {
     public const int MaxCode = 100;
     public const int MaxMessage = 2000;
@@ -69,7 +69,18 @@ internal sealed class LicenceRequests(
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var current = await db.Licences.Where(l => l.Current).Select(l => l.LicenceId).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var used = await usage.ComputeAsync(ct).ConfigureAwait(false);
-        var footprint = collector.Collect();
+        await footprints.RecordAsync(ct).ConfigureAwait(false);
+        // Every member of the cluster is named; one that has written no footprint is said, never left out.
+        var members = cluster is null
+            ? [(Id: footprints.Self, Name: footprints.Self)]
+            : cluster.Members.Where(m => m.State != NodeState.Left).Select(m => (Id: m.Id.ToString(), m.Name)).ToList();
+        var known = await footprints.ReadAsync([.. members.Select(m => m.Id)], ct).ConfigureAwait(false);
+        var unknown = members.Where(m => !known.ContainsKey(m.Id)).Select(m => m.Name).ToList();
+        if (unknown.Count > 0)
+        {
+            return Error.Create(ErrorKind.Unprocessable, LicensingErrors.RequestNodeUnknown, ("nodes", string.Join(", ", unknown)));
+        }
+
         var now = time.GetUtcNow();
         now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
         var id = Guid.CreateVersion7();
@@ -77,8 +88,7 @@ internal sealed class LicenceRequests(
         var document = LicenceRequestFile.Canonical(new LicenceRequestDocument(
             LicenceRequestFile.DocumentFormat, id, form.Kind, code, current,
             new RequestSite(site.Name.Default, installation.Current, site.DefaultTimezone, country),
-            // A container without a host id has no footprint: only an online-validated licence works there.
-            [new NodeFootprint(options.NodeId, footprint.IsSuccess ? footprint.Value : Footprint.Create(new Dictionary<FootprintComponentKind, string?>()))],
+            [.. members.Select(m => new NodeFootprint(m.Id, known[m.Id]))],
             new RequestUsage(used.DeviceUnits, used.DesktopSeats, used.WebSeats, used.MobileUsers, used.Nodes, used.RemoteHosts,
                 [.. used.Features.Order(StringComparer.Ordinal)]),
             _version, now, message));
@@ -110,7 +120,12 @@ internal sealed class LicenceRequests(
             return NotFound();
         }
 
-        var file = await key.SignFileAsync(row.Document, ct).ConfigureAwait(false);
+        var file = await key.SignFileAsync(row.Document, user, ct).ConfigureAwait(false);
+        if (!file.IsSuccess)
+        {
+            return file;
+        }
+
         row.Status = Saved;
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await audit.WriteAsync(new AuditRecord(new AuditAction("licence.requested"), AuditOutcome.Success,
