@@ -520,6 +520,29 @@ public sealed class MaintenanceUnitTests
     }
 
     [Fact]
+    public async Task MNT_U_023_A_period_ended_elsewhere_the_moment_it_is_stored_does_not_stay_in_force()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        var b = h.AnotherNode();
+        var token = (await h.Service.PreviewImpactAsync(MaintenanceScope.Site, admin, Ct)).Value.ConfirmationToken;
+        h.AfterCommit = async () =>
+        {
+            // The period is stored, and the node that starts it has not put it in force yet.
+            h.AfterCommit = null;
+            await b.Service.ReloadAsync(Ct);
+            (await b.Service.EndAsync(b.Status.Active.ShouldHaveSingleItem().Id, admin, Ct)).IsSuccess.ShouldBeTrue();
+            await h.Service.ReloadAsync(Ct);
+        };
+
+        var started = await h.Service.StartAsync(new StartMaintenanceRequest(MaintenanceScope.Site, "Core switch", h.Clock.GetUtcNow().AddHours(1), ImpactConfirmationToken: token), admin, Ct);
+
+        started.IsSuccess.ShouldBeTrue();
+        h.AfterCommit.ShouldBeNull("the other node was in between");
+        h.Status.Active.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task MNT_U_022_Each_reminder_each_overdue_event_and_the_end_happen_once_for_all_nodes()
     {
         using var h = new MaintenanceHarness();

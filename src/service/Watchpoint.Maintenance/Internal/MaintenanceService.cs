@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -37,6 +38,9 @@ internal sealed class MaintenanceService(
 
     // Site-wide periods of other nodes whose sessions are still to be closed here (one read at a time, STO §7.4).
     private readonly HashSet<Guid> _toClose = [];
+
+    // Periods this node is starting: stored perhaps, but not yet in the status. A read must know them, or it misses that another node has ended one.
+    private readonly ConcurrentDictionary<Guid, bool> _starting = [];
 
     public async Task<Result<MaintenanceImpact>> PreviewImpactAsync(MaintenanceScope scope, UserId actor, CancellationToken ct)
     {
@@ -91,47 +95,26 @@ internal sealed class MaintenanceService(
             RowVersion = 1,
         };
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        db.ImpactTokens.Remove(tokenRow);
-        db.Periods.Add(record);
+        _starting[id] = true;
+        Result<IReadOnlyList<MaintenancePeriod>> stored;
         try
         {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            stored = await StoreStartAsync(db, record, tokenRow, request.Scope, now, ct).ConfigureAwait(false);
         }
-        catch (DbUpdateConcurrencyException)
+        finally
         {
-            // Somebody used the token meanwhile.
-            return MaintenanceErrors.ConfirmationRequired();
+            _starting.TryRemove(id, out _);
         }
 
-        // Only now: from its first write to the table until this transaction ends, no node writes another period (the revision of the part is
-        // locked, STO §7.4). Two nodes that start one at the same time do not both find that there is none.
-        var others = await db.Periods.Where(p => p.EndedAt == null && p.Id != id).ToListAsync(ct).ConfigureAwait(false);
-        if (others.Any(o => Overlaps(MaintenanceJson.Scope(o.Scope), request.Scope)))
+        if (!stored.TryGetValue(out var superseded, out var refused))
         {
-            return MaintenanceErrors.AlreadyActive(); // Rolled back.
+            return refused;
         }
-
-        var superseded = request.Scope.WholeSite ? others : [];
-        foreach (var existing in superseded)
-        {
-            existing.EndedAt = now;
-            existing.EndedBy = actor.Value;
-            existing.EndReason = (short)MaintenanceEndReason.Superseded;
-            existing.RowVersion++;
-        }
-
-        db.Periods.UpdateRange(superseded);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
 
         var period = ToDomain(record);
-        status.Apply(period);
-        foreach (var s in superseded)
+        foreach (var ended in superseded)
         {
-            var endedPeriod = ToDomain(s);
-            status.Apply(endedPeriod);
-            await PublishEndedAsync(endedPeriod, actor, ct).ConfigureAwait(false);
+            await PublishEndedAsync(ended, actor, ct).ConfigureAwait(false);
         }
 
         if (request.Scope.WholeSite)
@@ -167,6 +150,51 @@ internal sealed class MaintenanceService(
         MaintenanceLog.Started(logger, id, actor.Value, request.Scope.WholeSite ? "site" : "location", period.ExpectedEnd, period.Reason);
 
         return period;
+    }
+
+    /// <summary>Stores a new period and puts it in force on this node.</summary>
+    /// <returns>The periods it replaced, or why it does not start.</returns>
+    private async Task<Result<IReadOnlyList<MaintenancePeriod>>> StoreStartAsync(MaintenanceDbContext db, PeriodRecord record, ImpactTokenRecord token,
+        MaintenanceScope scope, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        db.ImpactTokens.Remove(token);
+        db.Periods.Add(record);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Somebody used the token meanwhile.
+            return MaintenanceErrors.ConfirmationRequired();
+        }
+
+        // Only now: from its first write to the table until this transaction ends, no node writes another period (the revision of the part is
+        // locked, STO §7.4). Two nodes that start one at the same time do not both find that there is none.
+        var others = await db.Periods.Where(p => p.EndedAt == null && p.Id != record.Id).ToListAsync(ct).ConfigureAwait(false);
+        if (others.Any(o => Overlaps(MaintenanceJson.Scope(o.Scope), scope)))
+        {
+            return MaintenanceErrors.AlreadyActive(); // Rolled back.
+        }
+
+        var superseded = scope.WholeSite ? others : [];
+        foreach (var existing in superseded)
+        {
+            existing.EndedAt = now;
+            existing.EndedBy = record.StartedBy;
+            existing.EndReason = (short)MaintenanceEndReason.Superseded;
+            existing.RowVersion++;
+        }
+
+        db.Periods.UpdateRange(superseded);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+
+        status.Apply(ToDomain(record));
+        List<MaintenancePeriod> ended = [.. superseded.Select(ToDomain)];
+        ended.ForEach(p => status.Apply(p));
+        return ended;
     }
 
     public async Task<Result<MaintenancePeriod>> ExtendAsync(Guid id, DateTimeOffset newExpectedEnd, string? reason, UserId actor, long expectedVersion, CancellationToken ct)
@@ -277,7 +305,9 @@ internal sealed class MaintenanceService(
     /// <returns>A task.</returns>
     public async Task ReloadAsync(CancellationToken ct)
     {
-        var known = status.Active.Select(p => p.Id).ToList();
+        // The starting ones first: one that is in the status by now is found there.
+        var known = _starting.Keys.ToList();
+        known.AddRange(status.Active.Select(p => p.Id));
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var rows = await db.Periods.Where(p => p.EndedAt == null || known.Contains(p.Id)).ToListAsync(ct).ConfigureAwait(false);
 
