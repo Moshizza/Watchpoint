@@ -267,10 +267,13 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
         }
 
         // A node follows from the moment it started, so the first events may be too early for it.
+        // So another one is published until each node has shown one.
+        var deadline = TimeProvider.System.GetUtcNow() + Wait;
         while (a.Received.IsEmpty || b.Received.IsEmpty)
         {
+            TimeProvider.System.GetUtcNow().ShouldBeLessThan(deadline, "a node shows the event");
             await PublishAsync();
-            await Eventually.UntilAsync(() => a.Received.Contains(sent[^1]) || b.Received.Contains(sent[^1]), Wait, "a node shows the event", ct: Ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
         }
 
         sent.Clear();
