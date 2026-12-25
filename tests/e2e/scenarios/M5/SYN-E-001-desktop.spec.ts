@@ -122,6 +122,13 @@ test('SYN-E-001 a plan on a real node', async () => {
   await expect(list.getByRole('listitem').filter({ hasText: 'Temperature' })).toContainText(/\d/);
 
   const whole = await view(page);
+  // A click on the door itself opens its card, with its commands.
+  const drawing = await page.locator('canvas').first().boundingBox();
+  await page.mouse.click(drawing!.x + whole.x + 200 * whole.scale, drawing!.y + whole.y + 200 * whole.scale);
+  const card = page.getByRole('dialog', { name: 'Element details' });
+  await expect(card.getByTestId('device-commands')).toBeVisible();
+  await card.getByRole('button', { name: 'Close' }).click();
+  await expect(card).toBeHidden();
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect.poll(async () => (await view(page)).scale).toBeGreaterThan(whole.scale);
   const zoomed = await view(page);

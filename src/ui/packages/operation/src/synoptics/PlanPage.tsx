@@ -28,6 +28,8 @@ import { createDrawSchedule } from './drawRate.ts';
 import { createEvaluator } from './expressions.ts';
 import { looksOf, type LiveLook } from './looks.ts';
 import type { Pyramid } from './tiles.ts';
+import type { Action } from './actions.ts';
+import { PlanPopover } from './PlanPopover.tsx';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
@@ -235,6 +237,48 @@ function PlanView({ plan }: { plan: Plan }) {
     wantedIn(placed, { left: 0, top: 0, right: 0, bottom: 0 }, 0, plan.symbolsFrom),
   );
   const onView = useRef<() => void>(() => undefined);
+  const activate = useRef<(item: DrawItem, double: boolean) => void>(() => undefined);
+  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' }>>();
+  const [noPlan, setNoPlan] = useState(false);
+  const { navigate } = useTabs();
+  /** A click on an element of the drawing, or its button in the list (spec SYN §7.3). */
+  const act = useCallback(
+    (item: DrawItem, double: boolean) => {
+      const action = item.action;
+      setNoPlan(false);
+      if (action === undefined) {
+        return;
+      }
+      if (action.kind === 'device' && (double || action.open === 'page')) {
+        navigate(`/devices/${action.device}`);
+      } else if (action.kind === 'device' || action.kind === 'command') {
+        setShownCard(action);
+      } else if (action.kind === 'plan') {
+        navigate(`/synoptics/${action.plan}`);
+      } else {
+        void (
+          api.request('GET', `/api/v1/synoptics/for-location/${action.location}`) as Promise<{
+            items: readonly { id: string }[];
+          }>
+        )
+          .then(({ items: plans }) => {
+            const [first] = plans;
+            if (first === undefined) {
+              setNoPlan(true);
+            } else {
+              navigate(`/synoptics/${first.id}`);
+            }
+          })
+          .catch(() => {
+            setNoPlan(true);
+          });
+      }
+    },
+    [api, navigate],
+  );
+  useEffect(() => {
+    activate.current = act;
+  }, [act]);
   const stale = useLiveStale();
   const devices = useDeviceStates(wanted.devices);
   const followed = useMemo(() => new Set(wanted.devices), [wanted.devices]);
@@ -264,9 +308,12 @@ function PlanView({ plan }: { plan: Plan }) {
     if (element === null) {
       return undefined;
     }
-    const pictures = createPictures(api);
+    const pictures = createPictures(api, undefined, (name) => getComputedStyle(element).getPropertyValue(name).trim());
     const created = createPlanStage(element, {
       pictures,
+      onActivate: (item, double) => {
+        activate.current(item, double);
+      },
       initial: viewsOf(api).get(viewKey),
       stateColour: stateColour(element),
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -348,6 +395,7 @@ function PlanView({ plan }: { plan: Plan }) {
         </h1>
         {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
         {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
+        {noPlan ? <span role="status">{t('synoptics.noPlanThere')}</span> : null}
         <span className="ms-auto flex gap-1">
           <button
             type="button"
@@ -370,7 +418,15 @@ function PlanView({ plan }: { plan: Plan }) {
           </button>
         </span>
       </header>
-      <div className="flex min-h-0 flex-1 gap-2">
+      <div className="relative flex min-h-0 flex-1 gap-2">
+        {shownCard === undefined ? null : (
+          <PlanPopover
+            action={shownCard}
+            onClose={() => {
+              setShownCard(undefined);
+            }}
+          />
+        )}
         {/* The drawing is a picture to a screen reader; the list beside it says the same, from the same draw list. */}
         <div
           ref={host}
@@ -379,7 +435,7 @@ function PlanView({ plan }: { plan: Plan }) {
           className="min-h-0 min-w-0 flex-1 overflow-hidden"
           dir="ltr"
         />
-        <ElementList items={items} looks={looks} devices={devices} followed={followed} />
+        <ElementList items={items} looks={looks} devices={devices} followed={followed} onActivate={act} />
       </div>
     </section>
   );
@@ -390,6 +446,7 @@ function ElementList(props: {
   looks: ReadonlyMap<string, LiveLook>;
   devices: ReadonlyMap<string, DeviceStateView>;
   followed: ReadonlySet<string>;
+  onActivate: (item: DrawItem, double: boolean) => void;
 }) {
   const t = useT('app');
   // Decoration without a text of its own says nothing to read. What is hidden on the drawing is not listed either.
@@ -406,6 +463,7 @@ function ElementList(props: {
             look={props.looks.get(item.id)}
             deviceName={props.devices.get(item.device ?? '')?.displayName ?? undefined}
             followed={item.device !== undefined && props.followed.has(item.device)}
+            onActivate={props.onActivate}
           />
         ))}
       </ul>
@@ -418,11 +476,12 @@ interface RowProps {
   look: LiveLook | undefined;
   deviceName: string | undefined;
   followed: boolean;
+  onActivate: (item: DrawItem, double: boolean) => void;
 }
 
 /** Drawn again only when what it says changes: a plan lists thousands, and states change many times a second. */
 const ElementRow = memo(
-  function ElementRow({ item, look, deviceName, followed }: RowProps) {
+  function ElementRow({ item, look, deviceName, followed, onActivate }: RowProps) {
     const t = useT('app');
     const name = item.label || (deviceName ?? '');
     const zone = item.location !== undefined || item.members.length > 0;
@@ -430,7 +489,13 @@ const ElementRow = memo(
       return (
         <li className="flex items-center justify-between gap-1">
           <span>
-            {name}{' '}
+            {item.action === undefined ? (
+              name
+            ) : (
+              <button type="button" className="text-wp-accent hover:underline" onClick={() => onActivate(item, false)}>
+                {name}
+              </button>
+            )}{' '}
             {item.value === undefined ? look?.text : look?.noReading === false ? look.text : t('synoptics.noReading')}
           </span>
           {zone ? <StateBadge state={toBadgeState(look?.state)} /> : null}
@@ -457,5 +522,6 @@ const ElementRow = memo(
     was.deviceName === is.deviceName &&
     was.look?.state === is.look?.state &&
     was.look?.text === is.look?.text &&
-    was.look?.noReading === is.look?.noReading,
+    was.look?.noReading === is.look?.noReading &&
+    was.onActivate === is.onActivate,
 );

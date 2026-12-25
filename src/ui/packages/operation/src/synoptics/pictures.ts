@@ -14,7 +14,12 @@ export interface Held {
  * A picture that cannot be had is `undefined`; the drawing goes on without it. A picture is kept while somebody draws
  * it, and a limited number after that; the memory of a bitmap is given back when it goes.
  */
-export function createPictures(api: ApiClient, limit = idleLimit) {
+export function createPictures(
+  api: ApiClient,
+  limit = idleLimit,
+  /** The value the page gives a CSS variable: the standard symbols take their colours from such. */
+  variable: (name: string) => string = () => '',
+) {
   interface Entry {
     readonly image: Promise<CanvasImageSource | undefined>;
     drawn: number;
@@ -25,7 +30,12 @@ export function createPictures(api: ApiClient, limit = idleLimit) {
 
   const svg = async (blob: Blob) => {
     const image = new Image();
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(await blob.text())}`;
+    // A picture does not see the page's variables: without their values its lines would not be drawn at all.
+    const source = (await blob.text()).replace(
+      /var\((--[a-z0-9-]+)\)/g,
+      (_, name: string) => variable(name) || '#888888',
+    );
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
     await image.decode();
     return image;
   };
@@ -52,32 +62,34 @@ export function createPictures(api: ApiClient, limit = idleLimit) {
 
   return {
     hold(path: string, vector = false): Held {
-      let entry = kept.get(path);
+      // A picture of another theme is another picture.
+      const key = vector ? `${path} ${variable('--wp-state-normal')} ${variable('--wp-surface')}` : path;
+      let entry = kept.get(key);
       if (entry === undefined) {
         const created: Entry = { image: load(path, vector), drawn: 0 };
         entry = created;
-        kept.set(path, created);
+        kept.set(key, created);
         // Asked again when it is needed again.
         void created.image.then((found) => {
-          if (found === undefined && kept.get(path) === created) {
-            drop(path);
+          if (found === undefined && kept.get(key) === created) {
+            drop(key);
           }
         });
       }
       const held = entry;
       held.drawn += 1;
-      idle.delete(path);
+      idle.delete(key);
       let released = false;
       return {
         image: held.image,
         release() {
-          if (released || kept.get(path) !== held) {
+          if (released || kept.get(key) !== held) {
             return;
           }
           released = true;
           held.drawn -= 1;
           if (held.drawn === 0) {
-            idle.add(path);
+            idle.add(key);
             for (const oldest of idle) {
               if (idle.size <= limit) {
                 break;

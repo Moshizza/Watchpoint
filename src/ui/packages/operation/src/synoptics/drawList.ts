@@ -1,3 +1,4 @@
+import { actionOf, type Action } from './actions.ts';
 import { isRecord, num, pick, points, str, textOf, type Fields, type Plan, type Point } from './document.ts';
 
 /** Where an item sits, in canvas units; rotation in degrees. */
@@ -98,6 +99,8 @@ export interface DrawItem {
   /** The element's appearance rules (§4.2), as written. */
   readonly appearance: unknown;
   readonly visibleWhen: unknown;
+  /** What a click does; `undefined` for an element that does nothing. */
+  readonly action: Action | undefined;
 }
 
 export interface DrawOptions {
@@ -319,6 +322,7 @@ const plain = {
   trend: undefined,
   appearance: undefined,
   visibleWhen: undefined,
+  action: undefined,
 } as const;
 
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
@@ -429,6 +433,7 @@ export function drawList(
         trend: type === 'sparkline' ? trendBinding(e) : undefined,
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,
+        action: actionOf(e, options.culture),
       },
     });
   };

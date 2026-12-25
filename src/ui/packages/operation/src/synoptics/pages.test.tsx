@@ -271,3 +271,73 @@ describe('sparklines', () => {
     app.unmount();
   });
 });
+
+describe('clicks on a plan', () => {
+  const plan = {
+    ...document('Ground floor'),
+    elements: [
+      {
+        id: 'z',
+        layer: 'l1',
+        type: 'zone',
+        location: 'loc1',
+        label: { en: 'Lobby' },
+        points: [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+        ],
+      },
+      {
+        id: 'c',
+        layer: 'l1',
+        type: 'commandButton',
+        device: 'd1',
+        command: 'lockable.unlock',
+        label: { en: 'Unlock' },
+        x: 50,
+        y: 50,
+      },
+    ],
+  };
+
+  it('SYN-U-042 goes from a zone to the plan of its place, and says when there is none', async () => {
+    let plans = [{ id: 'p2' }];
+    const read: string[] = [];
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': ({ request }) => {
+        read.push(new URL(request.url).pathname);
+        return { version: 1, document: plan };
+      },
+      'GET /api/v1/synoptics/for-location/{id}': () => ({ items: plans }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    plans = [];
+    fireEvent.click(await screen.findByRole('button', { name: 'Lobby' }));
+    expect(await screen.findByText('There is no plan for this place.')).toBeDefined();
+    plans = [{ id: 'p2' }];
+    fireEvent.click(screen.getByRole('button', { name: 'Lobby' }));
+    // The other plan is asked about on the topic, and read once announced.
+    await waitFor(() => expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: ['p2'] }));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p2', version: 1, view: 'a', removed: false }], 1));
+    await waitFor(() => expect(read.at(-1)).toBe('/api/v1/synoptics/p2'));
+    app.unmount();
+  });
+
+  it('SYN-U-041 runs a command button through the card, and offers none the caller may not run', async () => {
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: plan }),
+      'GET /api/v1/devices/{id}/commands': () => [],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    expect(await within(card).findByText('You may not run this command here.')).toBeDefined();
+    expect(within(card).queryByTestId('command-button')).toBeNull();
+    fireEvent.keyDown(card, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull();
+    app.unmount();
+  });
+});
