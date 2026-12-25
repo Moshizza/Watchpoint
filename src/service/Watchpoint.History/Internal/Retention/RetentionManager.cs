@@ -13,6 +13,9 @@ namespace Watchpoint.History.Internal.Retention;
 internal sealed class RetentionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, HistoryMetrics metrics, ILogger<RetentionManager> logger,
     HistoryConfigSignal? signal = null, HistoryPassLog? passes = null)
 {
+    private readonly DateTimeOffset _started = time.GetUtcNow();
+    private bool _archivedElsewhere;
+
     /// <summary>Runs until <paramref name="ct"/> is cancelled, ticking every <see cref="HistorySettings.RetentionInterval"/>, when the retention was published, and with back-off after a failed pass.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
@@ -32,7 +35,8 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
                 if (applied)
                 {
                     delay = settings.RetryDelayMin;
-                    await Task.WhenAny(tick, changed).ConfigureAwait(false);
+                    var other = _archivedElsewhere ? Task.Delay(settings.ArchiveInterval, time, ct) : tick;
+                    await Task.WhenAny(tick, changed, other).ConfigureAwait(false);
                 }
                 else
                 {
@@ -73,7 +77,7 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
             var overrides = await store.GetRetentionOverridesAsync(ct).ConfigureAwait(false);
             var resolved = HistoryRetentionSettings.Resolve(overrides, logger);
             var retentionByTable = resolved.ToTableRetention();
-            var result = await store.ApplyRetentionAsync(retentionByTable, time.GetUtcNow(), ct).ConfigureAwait(false);
+            var result = await store.ApplyRetentionAsync(retentionByTable, time.GetUtcNow(), ArchiveUse(), ct).ConfigureAwait(false);
             foreach (var (table, chunks) in result.ChunksDropped)
             {
                 if (chunks > 0)
@@ -87,6 +91,8 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
                 metrics.SetSize(table, bytes);
             }
 
+            _archivedElsewhere = result.ArchivedElsewhere;
+            passes?.ArchivedElsewhere(result.ArchivedElsewhere);
             passes?.Succeeded(HistoryJobKind.Retention);
             return true;
         }
@@ -103,4 +109,10 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
             return false;
         }
     }
+
+    /// <summary>
+    /// The nodes may all have been off for long, and this one may be back first: nobody is forgotten in its first day.
+    /// </summary>
+    private HistoryArchiveUse ArchiveUse() => new(
+        settings.NodeId, settings.ArchivePath is not null, time.GetUtcNow() - _started >= TimeSpan.FromDays(1) ? settings.ArchiveKeep : null);
 }

@@ -170,6 +170,10 @@
         "checkpointCreated": "Point de contrôle d’audit créé",
         "retentionPurged": "Enregistrements d’audit purgés",
         "exported": "Journal d’audit exporté"
+      },
+      "licence": {
+        "activated": "Licence importée",
+        "importRefused": "Importation de licence refusée"
       }
     }
   },
@@ -457,6 +461,20 @@
             "label": "Modifier les automatisations",
             "description": "Créer et modifier des automatisations."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "Voir la configuration des synoptiques",
+            "description": "Voir les plans et les symboles intelligents dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier la configuration des synoptiques",
+            "description": "Modifier les plans et les symboles intelligents."
+          }
+        },
+        "licence": {
+          "label": "Gérer la licence",
+          "description": "Consulter la page de licence, demander une licence et en importer une."
         }
       },
       "automations": {
@@ -678,6 +696,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "Des enregistrements du journal d'événements manquent"
+      },
+      "replaced": {
+        "title": "Le journal d'événements a été remplacé"
       }
     },
     "history": {
@@ -2060,7 +2081,8 @@
         "maintenance": "Maintenance",
         "integrations": "Intégrations",
         "privacy": "Confidentialité",
-        "audit": "Audit"
+        "audit": "Audit",
+        "licence": "Licence"
       },
       "columns": {
         "occurredAt": "Date",
@@ -2486,7 +2508,10 @@
         "degraded": "Fonctionne avec des limites",
         "initializeRefused": "Le connecteur a refusé de démarrer ({code})",
         "faulted": "Le connecteur a échoué ({operation} : {exception})",
-        "reconnectTimeout": "Pas de connexion depuis trop longtemps ; nouvelles tentatives en cours"
+        "reconnectTimeout": "Pas de connexion depuis trop longtemps ; nouvelles tentatives en cours",
+        "isolatedDidNotStop": "Le connecteur ne s'est pas arrêté auparavant ; il s'exécute désormais dans son propre processus",
+        "oldInstanceMayRun": "L'ancienne instance sur l'hôte distant est peut-être encore en cours d'exécution",
+        "oldInstanceStillEnding": "L'ancienne instance ne se termine pas ; la connexion redémarre une fois qu'elle l'est"
       },
       "failures": {
         "unreachable": "Le système ne répond pas à cette adresse.",
@@ -2824,6 +2849,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Enregistrements d’audit de {node}",
       "auditChain": "Chaîne d’audit",
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
@@ -2838,6 +2864,7 @@
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
+      "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
       "failedSignIns": "Connexions échouées sur {node}",
@@ -2850,6 +2877,7 @@
       "historyCompression": "Compression de l’historique",
       "historyCompressionNode": "Compression de l’historique sur {node}",
       "historyPrivacyNode": "Suppression des données personnelles sur {node}",
+      "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "historyRetention": "Rétention de l’historique",
       "historyRetentionNode": "Rétention de l’historique sur {node}",
       "host": "Hôte d’intégration {name}",
@@ -2866,6 +2894,9 @@
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
+      "auditInFiles": "{count, plural, one {# enregistrement d’audit est} other {# enregistrements d’audit sont}} dans un fichier du nœud ; lecture au prochain démarrage du service.",
+      "auditLost": "{count, plural, one {# commande manque} other {# commandes manquent}} dans l’audit, qui n’a rien accepté pendant trop longtemps. L’historique des commandes les contient.",
+      "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "connectionFlooding": "La connexion submerge le pipeline.",
@@ -2874,6 +2905,8 @@
       "databaseUnreachable": "La base de données est injoignable.",
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
       "eventLogRecordsLost": "Le journal d'événements a été perdu ou restauré ; des enregistrements peuvent manquer",
+      "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
+      "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
       "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
@@ -2882,13 +2915,19 @@
       "historyNoCompression": "Pas de compression sans TimescaleDB.",
       "historyNoJob": "Aucune tâche d’historique de ce type n’a été trouvée dans la base de données.",
       "historyPassFailing": "Cette passe du nœud a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
+      "historyArchiveWaiting": "{days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} l’archivage, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
+      "historyArchiveFailing": "L’archivage a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}). {days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} dans la base, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
+      "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
-      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
+      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
+      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
+      "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
     },
     "recommendations": {
       "pipeline": {
@@ -2987,7 +3026,8 @@
       "history": {
         "jobFailures": "Échecs consécutifs",
         "jobHoursSinceSuccess": "Heures depuis la dernière réussite",
-        "jobMissedRuns": "Exécutions manquées"
+        "jobMissedRuns": "Exécutions manquées",
+        "sizeBytes": "Taille de l’historique"
       }
     },
     "ui": {

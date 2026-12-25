@@ -20,6 +20,7 @@
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
   </ItemGroup>
 
   <ItemGroup>

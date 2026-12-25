@@ -4,19 +4,19 @@ using Watchpoint.Kernel.Ids;
 namespace Watchpoint.Configuration.Internal.Drafts;
 
 /// <summary>Drafts in memory: compare-and-swap on the draft version, as the PostgreSQL store will do with <c>row_version</c>.</summary>
-internal sealed class InMemoryDraftRepository : IDraftRepository
+internal sealed class InMemoryDraftRepository(DraftFiles? files = null) : IDraftRepository
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<DraftId, Stored> _drafts = [];
 
-    public Task AddAsync(Draft draft, bool hidden, CancellationToken ct)
+    public async Task AddAsync(Draft draft, bool hidden, CancellationToken ct)
     {
         lock (_gate)
         {
             _drafts.Add(draft.Id, new Stored(draft, hidden, []));
         }
 
-        return Task.CompletedTask;
+        await WriteFilesAsync(draft, ct).ConfigureAwait(false);
     }
 
     public Task<Draft?> GetAsync(DraftId id, CancellationToken ct)
@@ -27,19 +27,23 @@ internal sealed class InMemoryDraftRepository : IDraftRepository
         }
     }
 
-    public Task<bool> TryReplaceAsync(Draft draft, long expectedVersion, IReadOnlyList<DraftSecretRef>? secrets, CancellationToken ct)
+    public async Task<bool> TryReplaceAsync(Draft draft, long expectedVersion, IReadOnlyList<DraftSecretRef>? secrets, CancellationToken ct)
     {
         lock (_gate)
         {
             if (!_drafts.TryGetValue(draft.Id, out var stored) || stored.Draft.Version != expectedVersion)
             {
-                return Task.FromResult(false);
+                return false;
             }
 
             _drafts[draft.Id] = stored with { Draft = draft, Secrets = secrets ?? stored.Secrets };
-            return Task.FromResult(true);
         }
+
+        await WriteFilesAsync(draft, ct).ConfigureAwait(false);
+        return true;
     }
+
+    private Task WriteFilesAsync(Draft draft, CancellationToken ct) => files?.WriteAsync(draft, null, null, ct) ?? Task.CompletedTask;
 
     public Task<bool> TrySetProblemsAsync(DraftId id, long version, IReadOnlyList<Problem> problems, CancellationToken ct)
     {

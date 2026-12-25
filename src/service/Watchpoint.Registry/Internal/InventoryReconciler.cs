@@ -478,6 +478,7 @@ internal sealed class InventoryReconciler(
         ConnectionId connection,
         ImportRequest request,
         ChangeContext ctx,
+        IRegistryQuickEditRouter? publish,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -607,15 +608,29 @@ internal sealed class InventoryReconciler(
 
         // Only now is it known where each device goes.
         var batch = new RegistryChangeBatch(changes);
-        if (authorizer is not null && ctx.Actor is { } actor && !authorizer.MayApply(actor, batch))
+        if (ctx.Actor is { } actor)
         {
-            return CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission));
+            if (authorizer?.MayApply(actor, batch) == false)
+            {
+                return CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission));
+            }
+
+            if (publish is not null && await publish.RefuseBatchAsync(batch, actor, ct) is { } refused)
+            {
+                return refused;
+            }
         }
 
         var applyResult = await writer.ApplyAsync(batch, ctx, ct);
         if (!applyResult.IsSuccess)
         {
             return applyResult.Error;
+        }
+
+        // The devices are there: record who brought them before anything else can fail.
+        if (publish is not null && ctx.Actor is { } importer && changes.Count > 0)
+        {
+            await publish.BatchAppliedAsync(batch, importer, ctx.Comment);
         }
 
         await db.SaveChangesAsync(ct);

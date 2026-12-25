@@ -39,7 +39,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         }
 
         services.AddWatchpointIntegrations(options);
-        services.AddWatchpointConnections(BindConnections(context.Configuration.GetSection("Connections")));
+        services.AddWatchpointConnections(BindUpgrade(BindConnections(context.Configuration.GetSection("Connections")), context.Configuration.GetSection("Upgrade")));
         var hosts = BindHosts(context.Configuration.GetSection("Hosts"));
         services.AddWatchpointIsolatedHosts(hosts);
         services.AddWatchpointRemoteHosts(hosts);
@@ -80,6 +80,25 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         }
 
         return options;
+    }
+
+    /// <summary>Binds the <c>Upgrade:*</c> settings of package upgrades (IRT §9, §11).</summary>
+    /// <param name="options">The connection settings to complete.</param>
+    /// <param name="section">The <c>Upgrade</c> section.</param>
+    /// <returns><paramref name="options"/>.</returns>
+    /// <exception cref="InvalidOperationException">A value is outside its limits.</exception>
+    public static ConnectionsOptions BindUpgrade(ConnectionsOptions options, IConfiguration section)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(section);
+        options.UpgradeHealthWindow = Within(section, "HealthWindow", options.UpgradeHealthWindow, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(30));
+        options.UpgradeStability = Within(section, "Stability", options.UpgradeStability, TimeSpan.Zero, TimeSpan.FromMinutes(10));
+        return options;
+
+        static TimeSpan Within(IConfiguration section, string key, TimeSpan fallback, TimeSpan min, TimeSpan max) =>
+            Duration(section, key) is not { } value ? fallback
+            : value >= min && value <= max ? value
+            : throw new InvalidOperationException($"Upgrade:{key} must be between {System.Xml.XmlConvert.ToString(min)} and {System.Xml.XmlConvert.ToString(max)}.");
     }
 
     /// <summary>Binds the <c>Hosts:*</c> settings of isolated hosts (IHO §11; durations in ISO 8601).</summary>

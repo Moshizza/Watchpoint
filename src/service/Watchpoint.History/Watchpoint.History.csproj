@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <RootNamespace>Watchpoint.History</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- LibraryImport: fsync of an archive folder -->
     <Description>History of Watchpoint: writers of events, alarms, commands and property changes, and history queries (spec HIS).</Description>
   </PropertyGroup>
 
@@ -12,6 +13,7 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Parquet.Net" />
   </ItemGroup>
 
   <ItemGroup>

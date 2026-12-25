@@ -18,4 +18,10 @@ internal interface IConnectorHost
 
     /// <summary>An instance stopped answering (consecutive timeouts): the host is restarted (isolated) or its session renewed (remote).</summary>
     void ReportHung(string reason);
+
+    /// <summary>Ends an instance that does not end by itself (<see cref="Contracts.IHostedInstance.AbandonAsync"/>).</summary>
+    /// <param name="instance">The instance; detached from now on.</param>
+    /// <param name="session">The session of the process it runs in, if it ran in one.</param>
+    /// <returns>Whether the instance is certainly gone.</returns>
+    Task<bool> AbandonAsync(RemoteConnector instance, NodeHostSession? session);
 }

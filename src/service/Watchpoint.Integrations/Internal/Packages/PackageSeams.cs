@@ -11,6 +11,9 @@ internal interface IPackageConnections
 
     /// <summary>Stops the connections of the package version (state <c>Disabled</c> by package).</summary>
     Task StopForPackageAsync(PackageId id, SemVersion version, string reason, CancellationToken ct);
+
+    /// <summary>Gets whether a running upgrade may go back to the package version.</summary>
+    bool IsRollbackTarget(PackageId id, SemVersion version) => false;
 }
 
 /// <summary>No connections exist until the connection manager is registered (T1.16).</summary>

@@ -26,8 +26,8 @@ client kinds (API §5).
 ## 2. Dependencies
 
 `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `operation` (shared shell parts,
-`EntityPicker`), React Router 7, TanStack Query 5, TanStack Table/Virtual, react-hook-form 7 +
-Ajv 8 (JSON Schema validation, MIT), Monaco editor (`monaco-editor`, MIT, lazy-loaded editor core
+`EntityPicker`), React Router 7, TanStack Query 5, TanStack Table/Virtual, react-hook-form 7,
+Monaco editor (`monaco-editor`, MIT, lazy-loaded editor core
 only; CEL editor via `@watchpoint/expressions`, the TS implementation of EXP for syntax/type
 checking, completion and hover), `jsondiffpatch` (MIT) for diff display,
 SheetJS CE (`xlsx`, Apache-2.0) for import preview, `react-markdown` + `rehype-sanitize` (MIT, lazy-loaded)
@@ -40,7 +40,7 @@ packages/configuration/src/
 ├── app/ConfigurationApp.tsx          route tree under /config, permission gating; createConfigurationExtension({ objectTypes, routes })
 ├── shell/                            ConfigNavigator (sections by permission), SideSwitch, ConfigBanner (maintenance, licence)
 ├── drafts/                           DraftProvider, DraftBar (+ ConfigFooter, ConfigNotices), DraftPicker, DraftMark, DiffView, PublishDialog, ApprovalPanel, ConflictResolver, pages (drafts, versions)
-├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, validation (Ajv)
+├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, validation (JSON Schema)
 ├── validation/                       ValidationPanel, ProblemItem, FixButton
 ├── integrations/  (T3.11)            ConnectionsList, PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionTest, DiscoveryReview, ConnectionDetails, ConnectionEditor, Diagnostics, StateTimeline, SettingsForm (+ settings.ts: parameter schema → form), live.ts (`connections` and `jobs` topics)
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
@@ -152,9 +152,11 @@ every 60 s; if another user holds it, the editor opens read-only with "being edi
 
 - `ObjectEditor<T>`: page layout (title, toolbar: save, revert, delete, history), sections from
   schema `x-wp-ui.groups`, `SchemaForm` (UIC) for schema-driven parts, custom components for
-  typed parts (pickers, CEL editor). Unsaved changes guard on navigation: the shell's `TabsApi.setLeaveGuard` holds
+  typed parts (pickers, CEL editor). Read-only until the document is loaded: what is typed before would be saved as the whole
+  object. Unsaved changes guard on navigation: the shell's `TabsApi.setLeaveGuard` holds
   navigate, back/forward, another tab or side and closing the active tab until the user confirms leaving.
-- Client-side validation with Ajv against the same JSON Schemas (from SCM `schemas/` build
+- Client-side validation against the same JSON Schemas, interpreted by the editor's own validator (the page's
+  Content-Security-Policy, DSK §8, allows no generated code, which rules out compiling validators such as Ajv) (from SCM `schemas/` build
   output or package settings schema endpoints) — immediate feedback; server problems are the
   authority and merged by JSON pointer path.
 - `FieldProblems` shows problems for a field (translated with `translateError`, args formatted).
@@ -224,8 +226,8 @@ Steps:
    proposed location (own choice, else with its parent, else the default location, REG §9); select all/none,
    per subtree; set location/tags for selection; devices of unknown types (`irt.inventory.type_unknown`)
    flagged and devices already imported shown, neither selectable. **Import** creates exactly the selected
-   devices **at once** (`POST …/discovered/import`, needs `config.registry.edit`). The summary is read back
-   from the server and names what was not imported.
+   devices **at once** (`POST …/discovered/import`, needs `config.registry.edit` and `config.publish`). The summary is read back
+   from the server and names what was not imported. Refused (e.g. because devices need approval, CFG §6.4), the page says why and keeps the selection.
 
 ### 7.3 Connection details (`/config/integrations/connections/:id`)
 
@@ -420,7 +422,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-020 | Soft lock acquire/renew/release; read-only when held by other; take over with permission |
 | UIF-U-021 | ObjectEditor unsaved changes guard |
 | UIF-U-022 | Schema groups and advanced toggle render |
-| UIF-U-023 | Ajv client validation messages translated |
+| UIF-U-023 | Client validation messages translated |
 | UIF-U-024 | Server problems merged by JSON pointer onto fields |
 | UIF-U-025 | Validation panel grouping and filtering |
 | UIF-U-026 | Validation panel click navigates and focuses field |

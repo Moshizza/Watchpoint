@@ -27,6 +27,9 @@ internal interface IConnectionHost
 {
     HostMode Mode { get; }
 
+    /// <summary>As <see cref="Create(Connection)"/>, in a process of its own where the host can (isolated).</summary>
+    Result<HostedConnector> Create(Connection connection, bool ownProcess) => Create(connection);
+
     /// <summary>Gets whether connections of <paramref name="mode"/> can run here.</summary>
     bool Supports(HostMode mode) => mode == Mode;
 
@@ -106,11 +109,13 @@ internal sealed class IsolatedHost(PackageCatalog catalog, IIsolatedHosts hosts)
 {
     public HostMode Mode => HostMode.Isolated;
 
-    public Result<HostedConnector> Create(Connection connection)
+    public Result<HostedConnector> Create(Connection connection) => Create(connection, ownProcess: false);
+
+    public Result<HostedConnector> Create(Connection connection, bool ownProcess)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return SpecOf(catalog, connection).TryGetValue(out var specOf, out var error)
-            ? new HostedConnector(hosts.CreateConnector(specOf.Spec), specOf.Spec.Permissions, null) { Limits = specOf.Limits }
+            ? new HostedConnector(hosts.CreateConnector(specOf.Spec with { OwnProcess = ownProcess }), specOf.Spec.Permissions, null) { Limits = specOf.Limits }
             : error;
     }
 
@@ -278,11 +283,13 @@ internal sealed class ConnectionHostRouter(IEnumerable<IConnectionHost> hosts) :
         return Array.Find(_hosts, h => h.Supports(connection.HostMode))?.ReadyHost(connection);
     }
 
-    public Result<HostedConnector> Create(Connection connection)
+    public Result<HostedConnector> Create(Connection connection) => Create(connection, ownProcess: false);
+
+    public Result<HostedConnector> Create(Connection connection, bool ownProcess)
     {
         ArgumentNullException.ThrowIfNull(connection);
         return Array.Find(_hosts, h => h.Supports(connection.HostMode)) is { } host
-            ? host.Create(connection)
+            ? host.Create(connection, ownProcess)
             : IntegrationErrors.HostModeUnavailable(ConnectionColumns.HostModeText(connection.HostMode));
     }
 
