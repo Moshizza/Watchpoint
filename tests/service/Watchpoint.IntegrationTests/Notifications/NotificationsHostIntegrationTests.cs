@@ -114,4 +114,62 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         var messages = JsonNode.Parse(await admin.GetStringAsync($"api/v1/notifications/messages?alarmId={alarm!.Id}", Ct))!["items"]!.AsArray();
         messages.Single()!["status"]!.GetValue<string>().ShouldBe("sent");
     }
+    [Fact]
+    public async Task NOT_I_008_An_alarm_raised_while_the_messages_cannot_be_stored_is_sent_after_the_node_was_killed()
+    {
+        using (var admin = node.Client(await node.SignInAsync("desktop", Ct)))
+        {
+            await ApiNodeFixture.PollAsync(async () => (await AlarmsAsync(admin)).Count > 0, _wait, "the rule works", Ct);
+        }
+
+        AlarmDto? alarm = null;
+        await using (var connection = new Npgsql.NpgsqlConnection(node.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var transaction = await connection.BeginTransactionAsync(Ct);
+            await using (var hold = new Npgsql.NpgsqlCommand("LOCK TABLE wp_notifications.requests IN ACCESS EXCLUSIVE MODE", connection, transaction))
+            {
+                await hold.ExecuteNonQueryAsync(Ct);
+            }
+
+            var from = DateTimeOffset.UtcNow;
+            using var admin = node.Client(await node.SignInAsync("desktop", Ct));
+            await ApiNodeFixture.PollAsync(async () =>
+            {
+                foreach (var open in await AlarmsAsync(admin))
+                {
+                    if (open.RaisedAt > from)
+                    {
+                        alarm = open;
+                    }
+                    else
+                    {
+                        // Out of the way: a new alarm of the door, not one more occurrence.
+                        (await admin.PostAsync($"api/v1/alarms/{open.Id}/acknowledge", null, Ct)).Dispose();
+                    }
+                }
+
+                return alarm is not null;
+            }, _wait, "a new alarm while no message can be stored", Ct);
+
+            // Its record is in the log, its message nowhere.
+            await ApiNodeFixture.PollAsync(async () =>
+                JsonNode.Parse(await admin.GetStringAsync($"api/v1/alarms/{alarm!.Id}", Ct))!["timeline"]!.AsArray().Any(e => e!["kind"]!.GetValue<string>() == "alarm.raised"),
+                _wait, "the alarm is in the log", Ct);
+            await node.Host.KillHostOnlyAsync(Ct);
+        }
+
+        await node.RestartHostAsync(Ct);
+        using var after = node.Client(node.AdminToken);
+        JsonArray messages = [];
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            messages = JsonNode.Parse(await after.GetStringAsync($"api/v1/notifications/messages?alarmId={alarm!.Id}", Ct))!["items"]!.AsArray();
+            return messages.Any(m => m!["status"]!.GetValue<string>() == "sent");
+        }, _wait, "the message of the alarm is sent by the new process", Ct);
+        messages.Count.ShouldBe(1);
+    }
+
+    private static async Task<List<AlarmDto>> AlarmsAsync(HttpClient admin) =>
+        [.. (await admin.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmActionNodeFixture.Json, Ct))!.Where(a => a.RuleKey == NotificationsNodeFixture.Rule)];
 }

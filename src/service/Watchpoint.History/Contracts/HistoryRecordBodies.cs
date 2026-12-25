@@ -123,6 +123,7 @@ public sealed record AlarmActor(Guid? User, Guid? Session, short? ClientKind, st
 /// <param name="FalseAlarm">Whether the operator called it a false alarm (procedure answer).</param>
 /// <param name="Actor">Who caused the transition.</param>
 /// <param name="Detail">Kind-specific detail kept in the timeline (comment text, shelve duration, answer…).</param>
+/// <param name="Notify">The notifications the transition asks for, for the reader that sends them (ALM §14.1). They may name addresses: neither history nor the live journal carries them.</param>
 public sealed record AlarmTransitionBody(
     Guid Id,
     Guid RuleId,
@@ -148,7 +149,8 @@ public sealed record AlarmTransitionBody(
     long? ProcedureVersion = null,
     bool? FalseAlarm = null,
     AlarmActor? Actor = null,
-    JsonElement? Detail = null)
+    JsonElement? Detail = null,
+    JsonElement? Notify = null)
 {
     /// <summary>
     /// Gets the state to read. Records written before T5.01c named a closed alarm <c>shelved</c> and a shelved one <c>closed</c>; only a
