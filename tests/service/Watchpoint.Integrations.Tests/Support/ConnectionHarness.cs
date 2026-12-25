@@ -226,7 +226,10 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         Clock.AdvanceTo(utc);
     }
 
-    /// <summary>Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time); each step waits for the work of the one before.</summary>
+    /// <summary>
+    /// Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time); each step waits for the work of the
+    /// one before, and the end for what the condition was only a part of (an upgrade is stored as rolled back before its connection runs the old version).
+    /// </summary>
     public async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan step, string because)
     {
         await Eventually.UntilAsync(async () =>
@@ -245,6 +248,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
             Clock.Advance(step);
             return condition();
         }, TestTimeouts.Default, because, TimeSpan.FromMilliseconds(5), TestContext.Current.CancellationToken);
+        await SettledAsync();
     }
 
     public async ValueTask DisposeAsync()

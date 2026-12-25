@@ -8,6 +8,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Log;
+using Watchpoint.Pipeline.Internal.Nats;
 using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.IntegrationTests.Cluster;
@@ -55,7 +57,7 @@ internal sealed class ClusterTestNode : IAsyncDisposable
     /// <summary>Builds a node on <paramref name="natsUrl"/> and starts the cluster loops.</summary>
     public static async Task<ClusterTestNode> StartAsync(
         string natsUrl, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, CancellationToken ct, bool provisionStreams = false,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null, Func<ILogBroker, ILogBroker>? broker = null)
     {
         var logs = new LogCollector();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
@@ -64,6 +66,11 @@ internal sealed class ClusterTestNode : IAsyncDisposable
         services.AddSingleton(new EventLogEndpoint(natsUrl, null));
         configure?.Invoke(services);
         services.AddPipeline(pipeline);
+        if (broker is not null)
+        {
+            services.AddSingleton(sp => broker(sp.GetRequiredService<NatsLogBroker>()));
+        }
+
         var id = NodeId.New();
         var node = new ClusterNodeOptions(id, "node-" + id.Value.ToString("N")[..6], Enum.GetValues<NodeRole>().ToHashSet(), "1.0.0", [], Guid.Parse("01937b5e-8c00-7000-8000-0000000000aa"));
         services.AddWatchpointCluster(configuration, node);
