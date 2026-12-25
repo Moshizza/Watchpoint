@@ -16,7 +16,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "not_found": "Custom field {id} was not found."
+      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "not_found": "Custom field {id} was not found.",
+      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -134,7 +136,11 @@
       "same_version": "The connection already runs version {version}.",
       "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
       "not_in_progress": "No upgrade of this connection is under way.",
-      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed.",
+      "batch_not_found": "This bulk upgrade was not found.",
+      "batch_not_open": "This bulk upgrade can no longer be changed ({status}).",
+      "mixed_packages": "The selected connections must use the same package.",
+      "canary_not_connected": "The connection to try first must be connected."
     }
   },
   "commands": {

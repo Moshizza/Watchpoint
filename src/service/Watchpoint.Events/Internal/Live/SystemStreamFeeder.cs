@@ -10,7 +10,7 @@ namespace Watchpoint.Events.Internal.Live;
 /// </summary>
 internal sealed class SystemStreamFeeder(
     ILogConsumerFactory consumers, ILogRecordTypeRegistry registry, RecordProjector projector, EventsTopic topic, TimeProvider time,
-    ILogger<SystemStreamFeeder> logger) : BackgroundService
+    ILogger<SystemStreamFeeder> logger, IEventLogIdentity? identity = null) : BackgroundService
 {
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
@@ -20,10 +20,18 @@ internal sealed class SystemStreamFeeder(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         long? position = null;
+        var generation = identity?.Generation(LogStream.Sys) ?? 0;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                // Replaced while the follower was not running: its position is one of the earlier stream.
+                if (identity is not null && identity.Generation(LogStream.Sys) is var now && now != generation)
+                {
+                    generation = now;
+                    position = position is null ? null : identity.ResumeFrom(LogStream.Sys) - 1;
+                }
+
                 await foreach (var batch in consumers.FollowAsync(LogStream.Sys, _kinds, position + 1, 100, _pollInterval, stoppingToken).ConfigureAwait(false))
                 {
                     foreach (var record in batch.Records.Where(registry.CanRead))
@@ -32,6 +40,7 @@ internal sealed class SystemStreamFeeder(
                     }
 
                     position = batch.Position;
+                    generation = batch.Generation;
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

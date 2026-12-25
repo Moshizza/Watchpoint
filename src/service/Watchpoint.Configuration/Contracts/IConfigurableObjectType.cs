@@ -83,7 +83,11 @@ public sealed record DraftObjectState(DraftObjectSource Source, ConfigDocument? 
 /// <param name="NewVersion">The new version.</param>
 /// <param name="Before">The document before.</param>
 /// <param name="After">The document after.</param>
-public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After);
+public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After)
+{
+    /// <summary>Gets how many devices lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
+    public int? DevicesCleared { get; init; }
+}
 
 /// <summary>
 /// A kind of configuration object a module makes configurable (spec CFG §4). Modules register their types at start-up
