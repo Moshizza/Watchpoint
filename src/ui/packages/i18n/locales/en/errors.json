@@ -102,7 +102,8 @@
       "unreadable": "The package could not be read ({reason}).",
       "file_missing": "The package file {file} is missing; connections still use this version.",
       "reserved_id": "The package id {package} is reserved for Watchpoint packages.",
-      "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg."
+      "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg.",
+      "in_upgrade": "Package {package} {version} cannot be disabled while an upgrade may go back to it."
     },
     "connection": {
       "action_unknown": "This connector offers no action {action}.",
@@ -130,7 +131,10 @@
     },
     "upgrade": {
       "migration_failed": "The settings cannot be converted to version {to} (operation {operation}, {op}).",
-      "same_version": "The connection already runs version {version}."
+      "same_version": "The connection already runs version {version}.",
+      "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
+      "not_in_progress": "No upgrade of this connection is under way.",
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
     }
   },
   "commands": {
@@ -150,7 +154,8 @@
     },
     "connection": {
       "missing": "Device {deviceId} has no connection to run commands.",
-      "down": "The connection of this device is not running ({state})."
+      "down": "The connection of this device is not running ({state}).",
+      "upgrading": "The connection of this device is being upgraded."
     },
     "not_before": {
       "too_far": "A command can be scheduled at most {maxHours} hours ahead."
