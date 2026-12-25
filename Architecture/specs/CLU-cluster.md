@@ -203,7 +203,8 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
 - **When it fails** the node goes on alone with the log it had (1166, health); the next start tries again.
 - **The old store** stays until a later start has found every stream with at least the last number copied. Its size is in health until then.
 - **The same log**: numbers, holes and positions stay, only the creation time of the streams changes. Positions stay valid (PIP §5.6).
-- **Time** (measured): 1 GB 5.5 s, 14.5 GB with 58 million records 83 s.
+- **Time** (measured with the start of the host, 4 cores): 5 GB 1 min 36 s, 20 GB with 68 million records 3 min 42 s, 40 s of it the wait of step 3; the next start
+  alone 6 s.
 - **A member that starts alone** needs a route before JetStream begins. The first node has one to itself, and a helper server without JetStream runs until
   JetStream answers (about a second). `peers.json` alone decides that the server is a member: without `Cluster:Enabled` it stays one, a single server would
   not find the streams.
