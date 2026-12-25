@@ -808,7 +808,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-067 | Snapshot participant serialises open alarms and evaluation state |
 | ALM-U-068 | Recovery restores alarms before replay; idempotent replay |
 | ALM-U-069 | Closed alarms removed from snapshots |
-| ALM-U-070 | M2 fallback permissions |
+| ALM-U-070 | An action needs somebody whose rights can be asked: none for the system itself |
 | ALM-U-071 | StartDelay: continuous true raises after delay |
 | ALM-U-072 | StartDelay: interruption cancels without record |
 | ALM-U-073 | EndDelay symmetrical |

@@ -525,7 +525,7 @@ public static class Program
     /// endpoints: for the OpenAPI export (<c>tools/export-openapi</c>, API §5.7) and the endpoint convention tests.
     /// </summary>
     /// <returns>The application, not started; the caller disposes it.</returns>
-    public static WebApplication ComposeForInspection()
+    public static WebApplication ComposeForInspection(Action<IServiceCollection>? inspect = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -552,6 +552,7 @@ public static class Program
             module.ConfigureServices(builder.Services, context);
         }
 
+        inspect?.Invoke(builder.Services);
         var app = builder.Build();
         foreach (var module in ModuleCatalog.All)
         {

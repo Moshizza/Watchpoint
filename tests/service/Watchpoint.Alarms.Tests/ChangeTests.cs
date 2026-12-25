@@ -5,7 +5,6 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Rules;
-using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts;
@@ -308,24 +307,15 @@ public sealed class ChangeTests : AlarmRig
         Guid.Parse(ids[0]).Version.ShouldBe(7);
     }
 
-    private sealed class ScopedPermissions(DeviceId allowed) : IAlarmPermissions
-    {
-        public bool Allows(AlarmActor actor, string permission, Alarm alarm) => alarm.Source.Device == allowed;
-
-        public TimeSpan? MaxShelve(AlarmActor actor, Alarm alarm) => null;
-
-        public bool MayCloseWithoutReport(AlarmActor actor, Alarm alarm) => false;
-    }
-
     [Fact]
     public async Task ALM_U_109_Batch_acknowledge_checks_the_permission_per_alarm_scope()
     {
         var rule = Load();
         var inScope = Raise(rule, Ids.D1);
         var outOfScope = Raise(rule, Ids.D2);
-        var service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, TimeProvider.System), _partitions), new ScopedPermissions(Ids.D1), TimeProvider.System);
+        _granted.Grants = (_, permission, alarm) => new AlarmRight(permission == AlarmPermissions.View || alarm.Source.Device == Ids.D1);
 
-        var result = (await service.AcknowledgeManyAsync([inScope.Id, outOfScope.Id], _op, Ct)).Value;
+        var result = (await _service.AcknowledgeManyAsync([inScope.Id, outOfScope.Id], _op, Ct)).Value;
 
         result.Items.Select(i => (i.Id, i.Error?.Code.Value)).ShouldBe([(inScope.Id, (string?)null), (outOfScope.Id, AlarmErrors.Forbidden)]);
         Current(inScope.Id).State.ShouldBe(AlarmState.Acknowledged);

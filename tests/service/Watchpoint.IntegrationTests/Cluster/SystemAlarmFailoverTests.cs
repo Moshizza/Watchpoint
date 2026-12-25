@@ -15,6 +15,7 @@ using Watchpoint.History.Internal;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
@@ -185,6 +186,16 @@ public sealed class SystemAlarmFailoverTests
         public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
     }
 
+    /// <summary>These tests are about the partitions, not about rights.</summary>
+    private sealed class EverythingAllowed : IAlarmAuthorizer
+    {
+        public Error? Unconfirmed => null;
+
+        public AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null) => new(true);
+
+        public IReadOnlyCollection<UserId> MembersOf(UserGroupId group) => [];
+    }
+
     /// <summary>The pipeline and the system alarms of a node.</summary>
     private sealed class Node : IAsyncDisposable
     {
@@ -215,10 +226,11 @@ public sealed class SystemAlarmFailoverTests
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
             _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
             var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
-            Service = new AlarmService(_runtime, services.GetRequiredService<IPartitionOperations>(), new FallbackAlarmPermissions(), TimeProvider.System);
+            var rights = new AlarmActionRights(new EverythingAllowed());
+            Service = new AlarmService(_runtime, services.GetRequiredService<IPartitionOperations>(), rights, TimeProvider.System);
             if (actions is not null)
             {
-                actions.Handler = new AlarmActionHandler(_runtime, TimeProvider.System, _log);
+                actions.Handler = new AlarmActionHandler(_runtime, rights, TimeProvider.System, _log);
             }
 
             _worker = new SystemAlarmWorker(services.GetRequiredService<ILogConsumerFactory>(), services.GetRequiredService<IEventLogReader>(), registry, processor, _log,

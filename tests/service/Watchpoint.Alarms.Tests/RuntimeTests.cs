@@ -14,6 +14,7 @@ using AlarmActor = Watchpoint.Alarms.Contracts.AlarmActor;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
@@ -98,6 +99,26 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
     }
 }
 
+/// <summary>Who may do what: everybody everything, until a test says otherwise.</summary>
+internal sealed class FakeRights : IAlarmAuthorizer
+{
+    public Func<UserId, string, Alarm, AlarmRight> Grants { get; set; } = (_, _, _) => new AlarmRight(true);
+
+    public Dictionary<UserGroupId, UserId[]> Groups { get; } = [];
+
+    public List<ClientKind?> Clients { get; } = [];
+
+    public Error? Unconfirmed { get; set; }
+
+    public AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null)
+    {
+        Clients.Add(client);
+        return Grants(identity, permission, alarm);
+    }
+
+    public IReadOnlyCollection<UserId> MembersOf(UserGroupId group) => Groups.GetValueOrDefault(group, []);
+}
+
 internal sealed class RecordingHook : IAlarmNotificationHook
 {
     private readonly Lock _gate = new();
@@ -161,6 +182,8 @@ public abstract class AlarmRig : IDisposable
     internal readonly AlarmRuntime _runtime;
     internal readonly FakePartitions _partitions = new(_t0);
     internal readonly AlarmService _service;
+    internal readonly FakeRights _granted = new();
+    internal readonly AlarmActionRights _rights;
     internal readonly AlarmQuery _query;
     internal readonly PriorityBands _bands = new();
     internal readonly RecordingHook _hook = new();
@@ -175,7 +198,8 @@ public abstract class AlarmRig : IDisposable
         var codec = new AlarmRecordCodec(registry);
         codec.Register();
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
-        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, new FixedTime(_t0)), _partitions), new FallbackAlarmPermissions(), new FixedTime(_t0));
+        _rights = new AlarmActionRights(_granted);
+        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _rights, new FixedTime(_t0)), _partitions), _rights, new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
 
@@ -300,13 +324,11 @@ public sealed class RuntimeTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_070_Fallback_permissions_limit_shelving_to_one_hour_and_need_an_authenticated_user()
+    public async Task ALM_U_070_An_action_needs_somebody_whose_rights_can_be_asked()
     {
         var alarm = Raise(Load(), Ids.D1);
 
-        (await _service.AcknowledgeAsync(alarm.Id, AlarmActor.System, TestContext.Current.CancellationToken)).Error.Code.Value.ShouldBe(AlarmErrors.Forbidden);
-        (await _service.ShelveAsync(alarm.Id, _op, TimeSpan.FromHours(2), "x", TestContext.Current.CancellationToken)).Error.Code.Value.ShouldBe(AlarmErrors.ShelveTooLong);
-        (await _service.ShelveAsync(alarm.Id, _op, TimeSpan.FromHours(1), "x", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await _service.AcknowledgeAsync(alarm.Id, AlarmActor.System, TestContext.Current.CancellationToken)).Error.Code.Value.ShouldBe(AlarmErrors.NotFound);
     }
 
     [Fact]
@@ -836,7 +858,7 @@ public sealed class SystemAlarmTests : AlarmRig
         public Task<bool> Act(int partition, AlarmAction action)
         {
             var request = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(action, AlarmJson.Info<AlarmAction>());
-            return new AlarmActionHandler(_runtime, TimeProvider.System, _log)
+            return new AlarmActionHandler(_runtime, new AlarmActionRights(new FakeRights()), TimeProvider.System, _log)
                 .Run(new FakeEmitter(partition, _t0, []), new PartitionOperation(Guid.NewGuid(), request)).Written.ShouldNotBeNull();
         }
 

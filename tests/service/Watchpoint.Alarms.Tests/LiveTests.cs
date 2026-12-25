@@ -158,11 +158,13 @@ public sealed class LiveTests : AlarmRig
         (again.AcknowledgedByName, again.OwnerUser, again.OwnerUserName).ShouldBe(("Olga Renamed", _member.Value, null));
 
         // A group, in the reader's language; an unknown one has no name.
+        var unknown = UserGroupId.New();
+        _granted.Groups[_operators] = _granted.Groups[unknown] = [_member];
         (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, _operators), null, ct)).IsSuccess.ShouldBeTrue();
         await subscription.SettledAsync();
         (sink.Deltas[^1].OwnerGroup, sink.Deltas[^1].OwnerGroupName).ShouldBe((_operators.Value, "Operators (en)"));
         _topic.Dto(_query.Get(alarm.Id).Value, "fr").OwnerGroupName.ShouldBe("Operators (fr)");
-        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, UserGroupId.New()), null, ct)).IsSuccess.ShouldBeTrue();
+        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, unknown), null, ct)).IsSuccess.ShouldBeTrue();
         _topic.Dto(_query.Get(alarm.Id).Value, "en").OwnerGroupName.ShouldBeNull();
     }
 

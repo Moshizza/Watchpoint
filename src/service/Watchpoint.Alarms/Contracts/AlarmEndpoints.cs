@@ -22,8 +22,23 @@ public static class AlarmPermissions
     /// <summary>See active alarms.</summary>
     public const string View = "alarms.view";
 
-    /// <summary>Acknowledge alarms.</summary>
+    /// <summary>Acknowledge alarms and answer the steps of their procedure.</summary>
     public const string Acknowledge = "alarms.acknowledge";
+
+    /// <summary>Comment on alarms.</summary>
+    public const string Comment = "alarms.comment";
+
+    /// <summary>Transfer alarms, and take them.</summary>
+    public const string Transfer = "alarms.transfer";
+
+    /// <summary>Shelve alarms, for as long as the grant allows, and end the shelving.</summary>
+    public const string Shelve = "alarms.shelve";
+
+    /// <summary>Close alarms.</summary>
+    public const string Close = "alarms.close";
+
+    /// <summary>Close alarms without the report their rule asks for.</summary>
+    public const string CloseWithoutReport = "alarms.closeWithoutReport";
 
     /// <summary>See rules.</summary>
     public const string ConfigView = "config.alarms.view";
@@ -50,22 +65,22 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.Acknowledge).Repeatable().WithName("Alarms_Acknowledge").WithSummary("Acknowledge an alarm");
         g.MapPost("/{id:guid}/comment", (Guid id, CommentBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.CommentAsync(AlarmId.From(id), a, b?.Text ?? string.Empty, b?.Attachments?.Select(FileId.From).ToList(), ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Comment").WithSummary("Comment on an alarm");
+            .RequirePermission(AlarmPermissions.Comment).Repeatable().WithName("Alarms_Comment").WithSummary("Comment on an alarm");
         g.MapPost("/{id:guid}/transfer", (Guid id, TransferBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.TransferAsync(AlarmId.From(id), a, new AlarmOwner(b?.User is { } u ? UserId.From(u) : null, b?.Group is { } gr ? UserGroupId.From(gr) : null), b?.Message, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
+            .RequirePermission(AlarmPermissions.Transfer).Repeatable().WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
         g.MapPost("/{id:guid}/take", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.TakeOwnershipAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
+            .RequirePermission(AlarmPermissions.Transfer).Repeatable().WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
         g.MapPost("/{id:guid}/shelve", (Guid id, ShelveBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.ShelveAsync(AlarmId.From(id), a, TimeSpan.FromSeconds(b?.DurationSeconds ?? 0), b?.Reason ?? string.Empty, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
+            .RequirePermission(AlarmPermissions.Shelve).Repeatable().WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
         g.MapPost("/{id:guid}/unshelve", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.UnshelveAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
+            .RequirePermission(AlarmPermissions.Shelve).Repeatable().WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
         g.MapPost("/{id:guid}/close", (Guid id, CloseBody? b, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.CloseAsync(AlarmId.From(id), a, b?.Report, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Close").WithSummary("Close an alarm");
+            .RequirePermission(AlarmPermissions.Close).Repeatable().WithName("Alarms_Close").WithSummary("Close an alarm");
         g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+            .RequirePermission(AlarmPermissions.Acknowledge).Repeatable().WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
         AlarmHistoryEndpoints.Map(endpoints);
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
