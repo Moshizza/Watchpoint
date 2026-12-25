@@ -107,7 +107,7 @@ public sealed class RegistryFieldRulesTests
     }
 
     [Fact]
-    public async Task CFG_U_118_The_same_rules_for_locations()
+    public async Task CFG_U_131_The_same_rules_for_locations()
     {
         var zone = Field(4, "zone", CustomFieldKind.Enum, "red", "blue") with { Target = CustomFieldTarget.Location, Required = true };
         _registry.Fields = [_owner, zone];
