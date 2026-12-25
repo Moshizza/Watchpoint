@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
@@ -30,7 +31,7 @@ internal sealed class ImportHarness : IDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "wp-lic-imp-" + Guid.NewGuid().ToString("N"));
     private readonly bool _ownsDatabase;
 
-    public ImportHarness(ImportHarness? sharedWith = null)
+    public ImportHarness(ImportHarness? sharedWith = null, bool trial = false, string node = "node-a", Footprint? footprint = null)
     {
         Directory.CreateDirectory(_folder);
         Time = sharedWith?.Time ?? TestTime.CreateProvider();
@@ -39,11 +40,19 @@ internal sealed class ImportHarness : IDisposable
         Guard = new ClockGuard(Database, Path.Combine(_folder, "clock-guard.json"), Time);
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), Time);
-        Validator = new LicenceValidator(Database, new FakeFootprintCollector(), Guard, usage,
+        Trial = new TrialService(Database, TrialFile, Time);
+        Validator = new LicenceValidator(Database, new FakeFootprintCollector(footprint ?? FakeFootprintCollector.MatchingFootprint), Guard, usage,
             new InstallationIdProvider(Site, Path.Combine(_folder, "installation-id")), new Today(Time), Time,
-            NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+            NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: trial ? Trial : null,
+            options: new LicensingOptions { NodeId = node });
         Importer = new LicenceImporter(Database, Validator, Guard, LicenceDbFixtures.Trusted, Audit, Time, NullLogger<LicenceImporter>.Instance);
     }
+
+    public string TrialFile => Path.Combine(_folder, "trial.json");
+
+    public string GuardFile => Path.Combine(_folder, "clock-guard.json");
+
+    public TrialService Trial { get; }
 
     public FakeTimeProvider Time { get; }
 

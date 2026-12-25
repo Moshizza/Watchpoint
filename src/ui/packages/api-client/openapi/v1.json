@@ -12383,6 +12383,241 @@
         }
       }
     },
+    "/api/v1/report-templates": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The reports the caller can run",
+        "operationId": "ReportTemplates_List",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.run"
+      }
+    },
+    "/api/v1/report-templates/{key}": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "One report and its parameters",
+        "operationId": "ReportTemplates_Get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.run"
+      }
+    },
+    "/api/v1/report-data-sources": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The data sources of templates",
+        "operationId": "ReportDataSources_List",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSourceListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.reports.edit",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/reports/preview": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "A report as an HTML document, tables cut at 200 rows",
+        "operationId": "Reports_Preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PreviewBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.run"
+      }
+    },
     "/api/v1/health/history": {
       "get": {
         "tags": [
@@ -15756,6 +15991,117 @@
           }
         }
       },
+      "DataArgument": {
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ParameterKind"
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "options": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DataColumnDto": {
+        "required": [
+          "name",
+          "labelKey",
+          "type",
+          "numeric"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "labelKey": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/DataType"
+          },
+          "numeric": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DataSourceDto": {
+        "required": [
+          "key",
+          "labelKey",
+          "arguments",
+          "columns",
+          "sensitive"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "labelKey": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataArgument"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataColumnDto"
+            }
+          },
+          "sensitive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DataSourceListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataSourceDto"
+            }
+          }
+        }
+      },
+      "DataType": {
+        "enum": [
+          "text",
+          "term",
+          "wholeNumber",
+          "number",
+          "percent",
+          "duration",
+          "time",
+          "date",
+          "boolean"
+        ]
+      },
       "DirectoryGroupMapping": {
         "required": [
           "group",
@@ -16842,7 +17188,9 @@
           "missing",
           "tampered",
           "clockRollback",
-          "featureMissing"
+          "featureMissing",
+          "trialEnding",
+          "unverifiable"
         ]
       },
       "LicenceModelKind": {
@@ -17265,6 +17613,19 @@
         },
         "description": "Settings of an OpenID Connect provider (spec IDN §9). The client secret, if any, is a vault secret."
       },
+      "ParameterKind": {
+        "enum": [
+          "timeRange",
+          "scope",
+          "users",
+          "userGroups",
+          "priority",
+          "text",
+          "number",
+          "boolean",
+          "enum"
+        ]
+      },
       "PasswordBody": {
         "required": [
           "password"
@@ -17326,6 +17687,17 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "PreviewDto": {
+        "required": [
+          "html"
+        ],
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": "string"
           }
         }
       },
@@ -17638,6 +18010,39 @@
           "newAlarm"
         ],
         "default": "counter"
+      },
+      "ReportParameter": {
+        "required": [
+          "name",
+          "kind",
+          "label"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ParameterKind"
+          },
+          "label": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "default": { },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "options": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "RequestBody": {
         "required": [
@@ -18577,12 +18982,76 @@
           }
         }
       },
+      "TemplateDto": {
+        "required": [
+          "id",
+          "key",
+          "name",
+          "description",
+          "parameters",
+          "standard",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "description": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedName"
+              }
+            ]
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportParameter"
+            }
+          },
+          "standard": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "TemplateFormat": {
         "enum": [
           "text",
           "html",
           "json"
         ]
+      },
+      "TemplateListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateDto"
+            }
+          }
+        }
       },
       "TestBody": {
         "required": [
@@ -19025,6 +19494,9 @@
     },
     {
       "name": "Notifications"
+    },
+    {
+      "name": "Reports"
     },
     {
       "name": "System"

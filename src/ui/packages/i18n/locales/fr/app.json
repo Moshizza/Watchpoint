@@ -171,6 +171,9 @@
         "retentionPurged": "Enregistrements d’audit purgés",
         "exported": "Journal d’audit exporté"
       },
+      "reports": {
+        "run": "Rapport créé"
+      },
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
@@ -452,6 +455,16 @@
             "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
         },
+        "reports": {
+          "view": {
+            "label": "Voir les modèles de rapport",
+            "description": "Voir les modèles de rapport dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les modèles de rapport",
+            "description": "Modifier les modèles de rapport."
+          }
+        },
         "automations": {
           "view": {
             "label": "Voir la configuration des automatisations",
@@ -475,6 +488,16 @@
         "licence": {
           "label": "Gérer la licence",
           "description": "Consulter la page de licence, demander une licence et en importer une."
+        }
+      },
+      "reports": {
+        "run": {
+          "label": "Créer des rapports",
+          "description": "Créer des rapports. Chacun ne montre que ce que la personne peut voir."
+        },
+        "operators": {
+          "label": "Voir le travail des opérateurs",
+          "description": "Voir combien d'alarmes chaque personne a traitées et en combien de temps. Chaque rapport qui le montre est audité."
         }
       },
       "automations": {
@@ -509,7 +532,8 @@
         "automations": "Automatisations"
       },
       "configuration": "Configuration",
-      "administration": "Administration"
+      "administration": "Administration",
+      "reports": "Rapports"
     }
   },
   "commands": {
@@ -545,7 +569,8 @@
       "unverified": "Non vérifiée",
       "expired": "Expirée",
       "cancelled": "Annulée",
-      "withReason": "{status} : {reason}"
+      "withReason": "{status} : {reason}",
+      "requested": "Demandée"
     },
     "approval": {
       "hint": "Un autre opérateur habilité doit approuver cette commande avant {time}.",
@@ -626,7 +651,9 @@
       "device": "Équipement",
       "health": "Santé",
       "system": "Système",
-      "operator": "Opérateur"
+      "operator": "Opérateur",
+      "alarm": "Alarme",
+      "command": "Commande"
     },
     "severity": {
       "unknown": "Inconnue",
@@ -1306,7 +1333,6 @@
       }
     },
     "publish": {
-      "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau.",
       "title": "Publier le brouillon",
       "comment": "Commentaire",
       "when": "Quand",
@@ -1320,7 +1346,8 @@
       "published": "Publié en version {version}",
       "awaitingApproval": "Envoyé pour approbation.",
       "scheduled": "Publication planifiée.",
-      "failed": "La publication a échoué."
+      "failed": "La publication a échoué.",
+      "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau."
     },
     "approval": {
       "title": "En attente d’approbation",
@@ -1383,8 +1410,6 @@
       "delete": "Supprimer",
       "history": "Historique",
       "saved": "Enregistré et publié.",
-      "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
-      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
       "savedInDraft": "Enregistré dans le brouillon.",
       "needsDraft": "Choisissez un brouillon pour modifier cet objet.",
       "conflict": "Quelqu’un a modifié cet objet entre-temps.",
@@ -1393,7 +1418,9 @@
       "awaitingApproval": "Votre modification attend une approbation.",
       "leaveTitle": "Quitter sans enregistrer ?",
       "leaveText": "Vos modifications non enregistrées seront perdues.",
-      "leave": "Quitter"
+      "leave": "Quitter",
+      "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon"
     },
     "problems": {
       "title": "Problèmes",
@@ -2082,6 +2109,7 @@
         "integrations": "Intégrations",
         "privacy": "Confidentialité",
         "audit": "Audit",
+        "reports": "Rapports",
         "licence": "Licence"
       },
       "columns": {
@@ -2849,6 +2877,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Enregistrements d’audit de {node}",
       "auditChain": "Chaîne d’audit",
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
@@ -2863,7 +2892,6 @@
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
-      "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
       "failedSignIns": "Connexions échouées sur {node}",
@@ -2876,7 +2904,6 @@
       "historyCompression": "Compression de l’historique",
       "historyCompressionNode": "Compression de l’historique sur {node}",
       "historyPrivacyNode": "Suppression des données personnelles sur {node}",
-      "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "historyRetention": "Rétention de l’historique",
       "historyRetentionNode": "Rétention de l’historique sur {node}",
       "host": "Hôte d’intégration {name}",
@@ -2889,10 +2916,15 @@
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
-      "calendars": "Calendriers utilisés"
+      "calendars": "Calendriers utilisés",
+      "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
+      "historyArchiveNode": "Archivage de l’ancien historique sur {node}"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
+      "auditInFiles": "{count, plural, one {# enregistrement d’audit est} other {# enregistrements d’audit sont}} dans un fichier du nœud ; lecture au prochain démarrage du service.",
+      "auditLost": "{count, plural, one {# commande manque} other {# commandes manquent}} dans l’audit, qui n’a rien accepté pendant trop longtemps. L’historique des commandes les contient.",
+      "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "connectionFlooding": "La connexion submerge le pipeline.",
@@ -2901,8 +2933,6 @@
       "databaseUnreachable": "La base de données est injoignable.",
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
       "eventLogRecordsLost": "Le journal d'événements a été perdu ou restauré ; des enregistrements peuvent manquer",
-      "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
-      "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
       "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
@@ -2911,16 +2941,21 @@
       "historyNoCompression": "Pas de compression sans TimescaleDB.",
       "historyNoJob": "Aucune tâche d’historique de ce type n’a été trouvée dans la base de données.",
       "historyPassFailing": "Cette passe du nœud a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
-      "historyArchiveWaiting": "{days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} l’archivage, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
-      "historyArchiveFailing": "L’archivage a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}). {days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} dans la base, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
-      "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
-      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
+      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
+      "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
+      "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",
+      "historyArchiveWaiting": "{days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} l’archivage, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
+      "historyArchiveFailing": "L’archivage a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}). {days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} dans la base, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
+      "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
+      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
+      "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
     },
     "recommendations": {
       "pipeline": {
@@ -3095,6 +3130,172 @@
       "records": "enregistrements",
       "days": "jours",
       "hours": "h"
+    }
+  },
+  "reports": {
+    "site": "Site",
+    "generatedAt": "Créé le",
+    "timeZone": "Fuseau horaire",
+    "before": "Période précédente :",
+    "total": "Total",
+    "noData": "Aucune donnée sur cette période.",
+    "none": "Non renseigné",
+    "other": "Autres",
+    "numbers": "Afficher les chiffres",
+    "truncated": "Seules les {rows} premières lignes sont affichées.",
+    "hiddenCategories": "{count} autres ne sont pas affichés.",
+    "yes": "Oui",
+    "no": "Non",
+    "units": {
+      "d": "j",
+      "h": "h",
+      "min": "min",
+      "s": "s"
+    },
+    "columns": {
+      "period": "Période",
+      "rule": "Règle",
+      "band": "Priorité",
+      "location": "Emplacement",
+      "source": "Source",
+      "raised": "Alarmes",
+      "acknowledged": "Acquittées",
+      "closed": "Closes",
+      "falseAlarms": "Fausses alarmes",
+      "acknowledgeMean": "Temps moyen d'acquittement",
+      "acknowledgeP90": "90 % acquittées en moins de",
+      "acknowledgeMax": "Temps d'acquittement le plus long",
+      "closeMean": "Temps moyen de clôture",
+      "closeP90": "90 % closes en moins de",
+      "raisedAt": "Déclenchée le",
+      "priority": "Numéro de priorité",
+      "state": "État",
+      "acknowledgedAt": "Acquittée le",
+      "acknowledgedBy": "Acquittée par",
+      "timeToAcknowledge": "Temps d'acquittement",
+      "closedAt": "Close le",
+      "closedBy": "Close par",
+      "report": "Rapport",
+      "falseAlarm": "Fausse alarme",
+      "kind": "Événement",
+      "category": "Catégorie",
+      "severity": "Gravité",
+      "count": "Nombre",
+      "time": "Date et heure",
+      "granted": "Autorisés",
+      "denied": "Refusés",
+      "duress": "Sous contrainte",
+      "deniedShare": "Part refusée",
+      "reason": "Motif",
+      "holder": "Titulaire",
+      "outages": "Interruptions",
+      "offline": "Hors ligne",
+      "longest": "Interruption la plus longue",
+      "availability": "Disponibilité",
+      "faults": "Défauts",
+      "by": "Par",
+      "expectedAt": "Attendu à",
+      "result": "Résultat",
+      "armedAt": "Armé à",
+      "delay": "Retard",
+      "operator": "Opérateur",
+      "command": "Commande",
+      "user": "Utilisateur",
+      "completedAt": "Terminée le",
+      "failed": "En échec",
+      "unverified": "Non vérifiées",
+      "action": "Action",
+      "object": "Objet",
+      "outcome": "Résultat",
+      "startedAt": "Début",
+      "endedAt": "Fin",
+      "duration": "Durée",
+      "author": "Auteur",
+      "note": "Note"
+    },
+    "sources": {
+      "alarms": {
+        "stats": {
+          "label": "Statistiques des alarmes"
+        },
+        "list": {
+          "label": "Alarmes"
+        }
+      },
+      "events": {
+        "counts": {
+          "label": "Nombres d'événements"
+        },
+        "list": {
+          "label": "Événements"
+        }
+      },
+      "notes": {
+        "list": {
+          "label": "Notes des opérateurs"
+        }
+      },
+      "access": {
+        "summary": {
+          "label": "Passages par porte"
+        },
+        "denials": {
+          "label": "Passages refusés"
+        }
+      },
+      "devices": {
+        "availability": {
+          "label": "Disponibilité des équipements"
+        }
+      },
+      "intrusion": {
+        "list": {
+          "label": "Armements et désarmements"
+        },
+        "arming": {
+          "label": "Armement à l'heure"
+        }
+      },
+      "operators": {
+        "performance": {
+          "label": "Travail des opérateurs"
+        }
+      },
+      "commands": {
+        "list": {
+          "label": "Commandes"
+        },
+        "stats": {
+          "label": "Nombres de commandes"
+        }
+      },
+      "audit": {
+        "list": {
+          "label": "Journal d'audit"
+        }
+      },
+      "maintenance": {
+        "periods": {
+          "label": "Périodes de maintenance"
+        }
+      }
+    },
+    "denials": {
+      "noRights": "Aucun droit",
+      "outsideSchedule": "Hors des heures permises",
+      "expired": "Expiré",
+      "blocked": "Bloqué",
+      "unknownCredential": "Identifiant inconnu",
+      "antipassback": "Anti-retour",
+      "other": "Autre motif"
+    },
+    "arming": {
+      "onTime": "À l'heure",
+      "late": "En retard",
+      "missed": "Non armé"
+    },
+    "notes": {
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
     }
   }
 }

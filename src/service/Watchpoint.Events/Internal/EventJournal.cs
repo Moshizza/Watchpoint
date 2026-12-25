@@ -26,6 +26,11 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
         }
 
         var mapped = Map(query);
+        if (mapped.Categories is { Count: 0 } && query.Categories is { Count: > 0 })
+        {
+            return new Page<JournalEvent>([], null);
+        }
+
         var result = await history.QueryEventsAsync(mapped, page, ct).ConfigureAwait(false);
         if (!result.TryGetValue(out var rows, out var error))
         {

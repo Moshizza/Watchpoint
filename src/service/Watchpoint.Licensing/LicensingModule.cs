@@ -60,7 +60,10 @@ public static class LicensingModule
         services.TryAddSingleton<UsageCalculator>();
         services.TryAddSingleton(sp => new LastKnownStatus(sp.GetRequiredService<LicensingOptions>().LastStatusFilePath,
             sp.GetRequiredService<ILogger<LicenceValidator>>()));
-        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LastKnownStatus>()));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LastKnownStatus>(),
+            sp.GetRequiredService<TrialService>(), sp.GetRequiredService<LicensingOptions>()));
+        services.TryAddSingleton(sp => new TrialService(sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
+            sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ValidationScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<ValidationScheduler>());
@@ -68,6 +71,7 @@ public static class LicensingModule
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<ClockGuard>(),
             TrustedKeys.Embedded, sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LicenceImporter>>()));
         services.AddHostedService<LicenceWatch>();
+        services.AddHostedService<LicenceBanner>();
         services.TryAddSingleton<ILicenceStepUp>(sp => new OnceStepUp(
             (token, session) => sp.GetRequiredService<IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));
         return services;
