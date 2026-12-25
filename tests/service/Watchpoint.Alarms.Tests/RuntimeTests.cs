@@ -738,6 +738,37 @@ public sealed class SystemAlarmTests : AlarmRig
         await b.StopAsync();
     }
 
+    [Fact]
+    public async Task ALM_U_206_An_action_on_a_system_alarm_is_confirmed_when_its_record_is_in_the_stream()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        using var node = new SystemNode(this, stream, owns);
+        await node.StartAsync();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => node.Current?.Count == 1 && stream.Count == 2, ct: Ct);
+
+        // The stream takes nothing: no answer. Then it does.
+        stream.Refuses = true;
+        var acknowledged = node.Act(partition, new AlarmAction(AlarmActionVerb.Acknowledge, [node.Current!.Id], _op));
+        await Eventually.UntilAsync(() => stream.Refused > 1, ct: Ct);
+        acknowledged.IsCompleted.ShouldBeFalse();
+        stream.Refuses = false;
+        (await acknowledged.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        stream.Count.ShouldBe(3);
+
+        // The partition goes to another node before the record is written: not confirmed.
+        stream.Refuses = true;
+        var said = node.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [node.Current!.Id], _op) { Text = "seen" });
+        owns.Lose(partition);
+        (await said.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
+        stream.Count.ShouldBe(3);
+        await node.StopAsync();
+    }
+
     private sealed class SystemNode : IDisposable
     {
         private readonly GlobalSystemAlarmLog _log;
@@ -761,6 +792,14 @@ public sealed class SystemAlarmTests : AlarmRig
         public System.Collections.Concurrent.ConcurrentBag<AlarmId> Raised { get; } = [];
 
         public Alarm? Current => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault();
+
+        /// <summary>Does what a person asks for; ends with whether it is in the stream.</summary>
+        public Task<bool> Act(int partition, AlarmAction action)
+        {
+            var request = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(action, AlarmJson.Info<AlarmAction>());
+            return new AlarmActionHandler(_runtime, TimeProvider.System, _log)
+                .Run(new FakeEmitter(partition, _t0, []), new PartitionOperation(Guid.NewGuid(), request)).Written.ShouldNotBeNull();
+        }
 
         public async Task StartAsync()
         {
@@ -788,6 +827,7 @@ public sealed class SystemAlarmTests : AlarmRig
     {
         private readonly List<LogRecord> _records = [];
         private volatile bool _refuses;
+        private int _refused;
         private TaskCompletionSource _added = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Count
@@ -815,8 +855,19 @@ public sealed class SystemAlarmTests : AlarmRig
         /// <summary>The stream takes no record of a node.</summary>
         public bool Refuses { get => _refuses; set => _refuses = value; }
 
-        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct) =>
-            _refuses ? throw new PipelineException(PipelineErrors.LogUnavailable("test")) : ValueTask.FromResult(Add(record));
+        /// <summary>How often it refused.</summary>
+        public int Refused => Volatile.Read(ref _refused);
+
+        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
+        {
+            if (!_refuses)
+            {
+                return ValueTask.FromResult(Add(record));
+            }
+
+            Interlocked.Increment(ref _refused);
+            throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+        }
 
         public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {

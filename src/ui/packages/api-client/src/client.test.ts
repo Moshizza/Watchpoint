@@ -211,9 +211,17 @@ describe('api client', () => {
       vi.useRealTimers();
     }
 
-    expect(transport.requests.map((r) => r.headers.get('Idempotency-Key'))).toEqual(
-      ['key-1', 'key-1', 'key-1', 'key-2', 'key-3', 'key-3', 'key-4', 'key-5', 'key-6'],
-    );
+    expect(transport.requests.map((r) => r.headers.get('Idempotency-Key'))).toEqual([
+      'key-1',
+      'key-1',
+      'key-1',
+      'key-2',
+      'key-3',
+      'key-3',
+      'key-4',
+      'key-5',
+      'key-6',
+    ]);
   });
 
   it('UIC-U-011 upload reports progress', async () => {
