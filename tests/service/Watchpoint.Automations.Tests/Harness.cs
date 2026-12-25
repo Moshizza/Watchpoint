@@ -73,10 +73,13 @@ internal sealed class Harness : IDisposable
         Uses = new AutomationCalendars(Store, Compiler);
         Records = _library.GetRequiredService<ILogRecordTypeRegistry>();
         AutomationRecords.Register(Records);
+        Watchpoint.Commands.Internal.CommandRecordCodec.Register(Records);
+        Watchpoint.Commands.Internal.CommandRecordCodec.RegisterGroups(Records);
         States = new FakeStates(catalog, Registry);
         Catalog = new AutomationCatalog(Store, Compiler, NullLogger<AutomationCatalog>.Instance);
         Applier = new AutomationApplier(Store, Uses, Calendars, Catalog, Time);
         Positions = new TriggerPositions();
+        Devices = new TriggerDevice(Registry, catalog, States);
         Subscriber = new AutomationSubscriber(Catalog, Registry, catalog, States, () => Commands, Rights, Calendars, new SiteZone(Registry), Records, Positions,
             NullLogger<AutomationSubscriber>.Instance);
     }
@@ -131,6 +134,8 @@ internal sealed class Harness : IDisposable
 
     public TriggerPositions Positions { get; }
 
+    public TriggerDevice Devices { get; }
+
     public AutomationSubscriber Subscriber { get; }
 
     /// <summary>The fields of an event the type library marks as personal.</summary>
@@ -139,13 +144,14 @@ internal sealed class Harness : IDisposable
 
     public DeviceTypeDefinition TypeOf(DeviceId device) => _library.GetRequiredService<ITypeCatalog>().Get(Registry.GetDevice(device).Value.Type).Value;
 
-    /// <summary>Puts a document in force, checked as a publish does.</summary>
-    public async Task<AutomationId> PublishAsync(JsonObject document)
+    /// <summary>Puts a document in force, checked as a publish does; with an id, in the place of the version there is.</summary>
+    public async Task<AutomationId> PublishAsync(JsonObject document, AutomationId? replaces = null)
     {
-        var id = Guid.NewGuid();
+        var id = replaces?.Value ?? Guid.NewGuid();
         var content = Element(document);
         Compiler.Compile(id, content, _ => true).Problems.Lines().ShouldBeEmpty();
-        Store.Rows[id] = new AutomationRecord { Id = id, Key = document["key"]!.ToString(), Document = content.GetRawText(), Version = 3, PublishedAt = Time.GetUtcNow() };
+        Store.Rows[id] = new AutomationRecord { Id = id, Key = document["key"]!.ToString(), Document = content.GetRawText(), Version = (Store.Rows.GetValueOrDefault(id)?.Version ?? 2) + 1, PublishedAt = Time.GetUtcNow() };
+        Store.Versions[(id, Store.Rows[id].Version)] = content.GetRawText();
         await Catalog.LoadAsync(Ct);
         return AutomationId.From(id);
     }
@@ -237,6 +243,12 @@ internal sealed class FakeStore : IAutomationStore
     public Task<IReadOnlyList<AutomationRecord>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<AutomationRecord>>([.. Rows.Values]);
 
     public Task<AutomationRecord?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Rows.GetValueOrDefault(id));
+
+    public Dictionary<(Guid, long), string> Versions { get; } = [];
+
+    public Task<string?> FindVersionAsync(Guid id, long version, CancellationToken ct) => Task.FromResult(Versions.GetValueOrDefault((id, version)));
+
+    public Task PruneVersionsAsync(DateTimeOffset before, IReadOnlyCollection<(Guid Id, long Version)> used, CancellationToken ct) => Task.CompletedTask;
 
     public Task WriteAsync(AutomationWrite write, DbConnection connection, DbTransaction transaction, CancellationToken ct)
     {
@@ -455,7 +467,20 @@ internal sealed class FakeCommands : ICommandService
 
     public Result<Command> Get(CommandId id) => Known.TryGetValue(id, out var command) ? command : Error.NotFound("commands.command.not_found");
 
-    public Task<Result<CommandAccepted>> RequestAsync(CommandRequest request, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>What the command service does with a request.</summary>
+    public Func<CommandRequest, Task<Result<CommandAccepted>>>? OnRequest { get; set; }
+
+    public List<CommandRequest> Requests { get; } = [];
+
+    public Task<Result<CommandAccepted>> RequestAsync(CommandRequest request, CancellationToken ct)
+    {
+        lock (Requests)
+        {
+            Requests.Add(request);
+        }
+
+        return OnRequest!(request);
+    }
 
     public Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 

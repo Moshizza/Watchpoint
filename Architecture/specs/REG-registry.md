@@ -408,6 +408,10 @@ parent, and status `new | ignored | imported`. `ImportAsync` takes selected nati
 optional name/location/tag overrides and creates devices (children follow their parent
 unless excluded).
 
+The list follows the registry and the last complete report (T3.02i): a device that is registered is `imported`, one that was deleted and is still reported is
+`new` again, and what a complete report does not have is taken off, unless it is `ignored`. `IDiscoveredDevices` gives the discovered devices to whoever imports
+them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, which locks them and sets them to `imported` in that transaction.
+
 ## 9. Errors
 
 | Code | Kind | Args | Invariant |
@@ -433,6 +437,10 @@ unless excluded).
 | `registry.custom_field.in_use` | Conflict | `key`, `target` (`device`, `location`), `count` | §6 step 9 |
 | `registry.custom_field.values_deleted` | (warning) | `key`, `target`, `count` | §6 step 9, in drafts (CFG §4) |
 | `registry.batch.too_large` | Validation | `max` (change count, T1.07c) and `bytes` (record size, T1.09c) | §6 |
+| `registry.discovered.not_found` | NotFound | `nativeId` | §8, in drafts (CFG §4) |
+| `registry.discovered.ignored` / `registry.discovered.in_draft` | Conflict | `nativeId` | §8, in drafts |
+| `registry.discovered.changed` | Conflict | `nativeId`, `field` (`type`, `serverId`, `parentId`) | §8, in drafts |
+| `registry.discovered.parent_missing` | Unprocessable | `nativeId`, `parentNativeId` | §8, in drafts |
 | `registry.reconcile.type_major_change` | (warning) | `nativeId`, `from`, `to` | §8 |
 | `registry.reconcile.link_unresolved` | (warning) | `nativeId`, `toNativeId` | §8 |
 

@@ -2328,6 +2328,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drafts/{id}/discovered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import discovered devices with the draft: one entry per device, up to 500 (If-Match: draft version) */
+        post: operations["Drafts_AddDiscovered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drafts/{id}/entries/{entryId}": {
         parameters: {
             query?: never;
@@ -3062,6 +3079,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licensing/requests/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a previewed request to the portal (step-up) */
+        post: operations["Licensing_SubmitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/messages": {
         parameters: {
             query?: never;
@@ -3540,6 +3574,40 @@ export interface paths {
         };
         /** One run with its files */
         get: operations["Reports_GetRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The users a report can be about: names only; with id only these */
+        get: operations["Reports_ListPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-people/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The user groups a report can be about: names only; with id only these */
+        get: operations["Reports_ListPeopleGroups"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4352,6 +4420,16 @@ export interface components {
             /** Format: int32 */
             generation: number;
         };
+        AddDiscoveredBody: {
+            /** Format: uuid */
+            connectionId: string;
+            nativeIds: null | string[];
+            overrides: null | {
+                [key: string]: components["schemas"]["DiscoveredOverridesBody"];
+            };
+            /** Format: uuid */
+            defaultLocation: null | string;
+        };
         AggregatesBody: {
             scopes: null | components["schemas"]["ScopeBody"][];
         };
@@ -4581,6 +4659,12 @@ export interface components {
             templateUserId: null | components["schemas"]["UserId"];
             /** @description The user groups the user is put in while they belong to Group. */
             userGroupIds: unknown[];
+        };
+        DiscoveredOverridesBody: {
+            name: null | components["schemas"]["LocalizedName"];
+            /** Format: uuid */
+            locationId: null | string;
+            tags: null | string[];
         };
         EmailSettings: {
             host: string;
@@ -4918,6 +5002,7 @@ export interface components {
         };
         LicenceRequestListDto: {
             items: components["schemas"]["LicenceRequestSummaryDto"][];
+            online: boolean;
         };
         LicenceRequestSummaryDto: {
             /** Format: uuid */
@@ -4928,6 +5013,7 @@ export interface components {
             createdAt: unknown;
             /** Format: uuid */
             createdBy: string;
+            message: null | string;
         };
         /** @enum {unknown} */
         LicenceState: "trial" | "licensed" | "grace" | "restricted" | "unlicensed" | "unknown";
@@ -5062,7 +5148,7 @@ export interface components {
             effectiveClaims?: components["schemas"]["OidcClaimMap"];
         };
         /** @enum {unknown} */
-        ParameterKind: "timeRange" | "scope" | "users" | "userGroups" | "priority" | "text" | "number" | "boolean" | "enum";
+        ParameterKind: "timeRange" | "scope" | "users" | "userGroups" | "priority" | "text" | "number" | "boolean" | "enum" | "devices" | "property";
         PasswordBody: {
             password: null | string;
             /** @default true */
@@ -5427,6 +5513,10 @@ export interface components {
         };
         SubjectBody: {
             personRef: null | string;
+        };
+        SubmitRequestBody: {
+            sha256: null | string;
+            stepUpToken: null | string;
         };
         SubscriptionBody: {
             kinds: string[];
@@ -11557,6 +11647,24 @@ export interface operations {
                 };
             };
             /** @description Problem details (RFC 9457) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -16197,6 +16305,93 @@ export interface operations {
             };
         };
     };
+    Drafts_AddDiscovered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddDiscoveredBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     Drafts_GetEntry: {
         parameters: {
             query?: never;
@@ -19396,6 +19591,75 @@ export interface operations {
             };
         };
     };
+    Licensing_SubmitRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitRequestBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     Notifications_ListMessages: {
         parameters: {
             query?: {
@@ -21846,6 +22110,138 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunDto"];
                 };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Reports_ListPeople: {
+        parameters: {
+            query?: {
+                id?: string[];
+                text?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Reports_ListPeopleGroups: {
+        parameters: {
+            query?: {
+                id?: string[];
+                text?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Problem details (RFC 9457) */
             400: {

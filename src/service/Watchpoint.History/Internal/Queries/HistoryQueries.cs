@@ -138,7 +138,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             }
 
             var binding = HistoryCursor.Binding(query.Reader, query.From, query.To, query.Devices, query.IssuerUser, query.States, query.Path, query.MinRisk,
-                query.LocationsSubtree, query.Descending);
+                query.LocationsSubtree, query.Descending, query.Issuers);
             if (!HistoryCursor.Decode(page.Cursor, binding).TryGetValue(out var after, out var cursorError))
             {
                 return cursorError;
@@ -152,7 +152,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
 
             var filter = new HistoryCommandFilter(
                 query.From, query.To, query.Devices?.Select(d => d.Value).ToList(), query.IssuerUser?.Value, query.States?.Select(x => (short)x).ToList(),
-                query.Path, query.MinRisk, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.OwnUser?.Value);
+                query.Path, query.MinRisk, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.OwnUser?.Value, query.Issuers?.Select(u => u.Value).ToList());
             var rows = await store.QueryCommandsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToCommandRow, binding);
         });
