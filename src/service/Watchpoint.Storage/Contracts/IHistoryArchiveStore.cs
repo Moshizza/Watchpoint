@@ -49,14 +49,25 @@ public enum HistoryArchiveType
 /// <summary>An archived column.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Type">The type.</param>
-public sealed record HistoryArchiveColumn(string Name, HistoryArchiveType Type);
+public sealed record HistoryArchiveColumn(string Name, HistoryArchiveType Type)
+{
+    /// <summary>Gets a value indicating whether files written by an older version lack the column; its values are then empty.</summary>
+    public bool Added { get; init; }
+}
 
 /// <summary>The columns of an archived table.</summary>
 /// <param name="Table">The table.</param>
 /// <param name="Columns">The columns.</param>
 /// <param name="Key">The column that identifies a row.</param>
 /// <param name="Version">The column that tells a newer state of the same row; null for rows that never change.</param>
-public sealed record HistoryArchiveTable(string Table, IReadOnlyList<HistoryArchiveColumn> Columns, string Key, string? Version);
+public sealed record HistoryArchiveTable(string Table, IReadOnlyList<HistoryArchiveColumn> Columns, string Key, string? Version)
+{
+    /// <summary>
+    /// Gets the column of the event log generation that <see cref="Version"/> is counted in: a newer state has the greater (generation,
+    /// version); an empty value is generation 0. Null when versions have none.
+    /// </summary>
+    public string? Generation { get; init; }
+}
 
 /// <summary>Rows to archive, by column.</summary>
 /// <param name="Count">The number of rows.</param>

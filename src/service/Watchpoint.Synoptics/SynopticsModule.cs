@@ -5,6 +5,7 @@ using Watchpoint.Files.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Synoptics.Contracts;
 using Watchpoint.Synoptics.Internal;
+using Watchpoint.Synoptics.Internal.Backgrounds;
 using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Synoptics.Internal.Storage;
 
@@ -38,7 +39,11 @@ public static class SynopticsModule
         services.TryAddSingleton<PlanFileAccess>();
         services.TryAddSingleton<PlanIndex>();
         services.TryAddSingleton<SynopticReader>();
-        foreach (var category in (string[])[SynopticTypes.PlanCategory, SynopticTypes.SymbolCategory])
+        services.TryAddSingleton<BackgroundService>();
+        services.TryAddSingleton<ThumbnailBuilder>();
+        services.TryAddSingleton<TileReader>();
+        services.TryAddSingleton<SymbolLibrary>();
+        foreach (var category in (string[])[SynopticTypes.PlanCategory, SynopticTypes.SymbolCategory, SynopticTypes.TilesCategory])
         {
             services.AddSingleton<IFileAccessPolicy>(sp => new PlanFilePolicy(category, sp.GetRequiredService<PlanFileAccess>(), sp.GetRequiredService<ISights>()));
         }
@@ -55,6 +60,8 @@ public static class SynopticsModule
             new HashSet<string>(StringComparer.Ordinal) { "image/png", "image/jpeg", "image/svg+xml", "application/pdf" }));
         categories.Register(new FileCategory(SynopticTypes.SymbolCategory, SynopticConfigApplier.OwnerModule, 1024 * 1024,
             new HashSet<string>(StringComparer.Ordinal) { "image/svg+xml", "image/png" }));
+        categories.Register(new FileCategory(SynopticTypes.TilesCategory, SynopticConfigApplier.OwnerModule, 1024L * 1024 * 1024,
+            new HashSet<string>(StringComparer.Ordinal) { TileArchive.ContentType }));
     }
 
     /// <summary>Makes plans and smart symbols configuration objects.</summary>

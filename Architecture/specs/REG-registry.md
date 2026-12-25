@@ -235,6 +235,11 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 
 `ApplyAsync` semantics:
 
+0. **Take the revision** (T9.02n): the row of table `revision` is locked first, until the transaction ends, so the writes of all nodes come
+   one after the other. When it is not the revision of this node's snapshot, another node wrote: its changes are read in the same
+   transaction and put in force (§7.1) before anything is checked, so nothing is decided or written on top of old data. A node that
+   waits longer than 10 s for the row gets `registry.write.busy`; nothing is written and the same request can be sent again
+   (measured: a batch of 5,000 new devices holds it for 4.4 s, 10,000 for 5.4 s).
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
    (Validation error with field errors whose paths are `/changes/<index>/…`).
@@ -246,8 +251,8 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
    commit time, `ChangeContext` and the `EntityChange` list — is written to the **outbox** table
    (§10). `EntityChange` lists the entities named by the batch (for a link: its source device).
    A rejected batch takes no revision and writes no record. The revision therefore increases by
-   one per committed batch, survives restarts and is never reused; a concurrent writer on
-   another node fails on the revision's concurrency token instead of reusing a value.
+   one per committed batch, survives restarts and is never reused. The outbox row also says **everything the batch wrote** (`touched`,
+   ids by kind), what it named and what followed from it: that is what the other nodes read again. It is `null` above 2,000 ids.
 4. Build a new snapshot (incremental: copy-on-write of changed indexes), swap atomically.
 5. Signal the outbox (`IRegistryOutbox.WaitForRecordsAsync` completes) and raise `Changed`
    in-process. The record reaches the event log (stream `WP_CFG`, PIP §5.3) through the pipeline
@@ -286,9 +291,7 @@ public interface IRegistryRecordLimit
 }
 ```
 
-Writes are serialised by a single async lock per node (writes are rare; correctness first).
-In a cluster (M9) the configuration publish path (CFG) is the only writer; REG relies on the
-database transaction + version checks.
+Writes are serialised by a single async lock per node (writes are rare; correctness first), and between nodes by the revision row (step 0).
 
 **Publish transaction (CFG §7.1, T3.02).** The writer also implements `IRegistryTransactionalWriter.PrepareAsync(batch,
 context, connection, transaction)`: the same staging, invariants, revision, record-size check and outbox record as
@@ -314,6 +317,14 @@ migrations, before the history start and every other reader), or by a write that
 `IRegistryReader` are synchronous and never open a connection (STO §5: connections open asynchronously only, #369);
 all its queries run in one repeatable-read transaction, so a commit of another node meanwhile is read whole or not at
 all, and the writes of this node wait for the load. A read before the load throws `InvalidOperationException`, and the health check reports the node not ready (§12).
+
+**The other nodes (T9.02n).** Every 2 s a node of a cluster compares the revision row with its snapshot (`RegistryFollower`); a node on its
+own compares nothing. When another node wrote, it takes the outbox rows after its own revision, reads the rows they name in `touched` by id,
+all missed batches together, swaps the snapshot once and raises `Changed` once, with a batch that names every entity that is different
+(origin `node`). It reads everything again when a revision is missing (sent rows go after 24 h), when `touched` is `null` (more than
+2,000 ids, or written by an older version) or when the revision went back (a restored database); an entity that kept its version is then not
+told again, except after a restore. Measured with 50,000 devices: 33 to 42 ms for up to 100 changed devices, 64 ms for 1,900, 196 ms for everything;
+the reads go on meanwhile (longest 1.2 ms). When the revision cannot be read, the last state stays in force (logs 1507, 1508).
 
 Expected size: 50,000 devices ≈ 60 MB; start-up load ≤ 3 s for 50,000 devices (REG-I-009).
 
@@ -393,6 +404,7 @@ unless excluded).
 
 | Code | Kind | Args | Invariant |
 |---|---|---|---|
+| `registry.write.busy` | Conflict | — | §6 step 0: another node writes a large change; the same request can be sent again |
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
 | `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
 | `registry.location.cycle` | Validation | | R2 |
@@ -444,7 +456,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `custom_fields` | id, target text, key text, label jsonb, kind text, required bool, options jsonb null, default_value jsonb null (unused since T3.12b, dropped one release later), row_version, … | PK id; unique (target, key) |
 | `discovered_items` | connection_id uuid, native_id text, kind text (`device`), server_native_id text, parent_native_id text null, type_id, type_version, vendor_name, vendor_attributes jsonb, status text, first_seen, last_seen | PK (connection_id, native_id) |
 | `revision` | id int (always 1), value bigint | PK id; `value` is a concurrency token; one row inserted by the migration (value 0; created on first use where the migration did not run) |
-| `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
+| `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), touched jsonb null (everything the batch wrote, for the other nodes, §7.1; T9.02n), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
 
 `connection_id` is a plain uuid (owned by IRT, no cross-schema FK).
 
@@ -526,6 +538,9 @@ JSON shape of a device (API):
 | 1503 | Warning | Registry optimistic concurrency conflict: {ErrorMessage} |
 | 1504 | Warning | Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site |
 | 1505 | Warning | Registry invariant violation: {Rule} - {ErrorMessage} |
+| 1506 | Information | Registry changed by another node: revision {From} to {To}, {ChangeCount} changes, everything read: {Everything}, in {DurationMs} ms |
+| 1507 | Warning | The registry changes of the other nodes cannot be read: this node goes on with what it has and tries again every 2 s |
+| 1508 | Information | The registry changes of the other nodes are read again |
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
 

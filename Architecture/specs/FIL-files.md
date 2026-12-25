@@ -75,6 +75,8 @@ public interface IFileStore
     Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct);                      // soft delete; refs must be gone or force
     Task<Result<FileInfo>> CopyAsync(FileId id, FileCategory target, string? newName, CancellationToken ct);  // dedup: same blob
     // Signed URLs: IFileUrls.CreateSignedUrlAsync (§6.2)
+    Task<IReadOnlyList<FileInfo>> ListAsync(string category, CancellationToken ct);   // available files, newest first; a module
+                                                                                    // gives a caller only those they may read
 }
 public sealed record NewFile(string Name, string? ContentType, FileCategory Category, UserId? CreatedBy, string? CreatedByModule,
     TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null, bool Generated = false);
@@ -120,6 +122,7 @@ stored in a registered category. v1 categories:
 |---|---|---|---|---|---|
 | `synoptic.plan` | SYN | 50 MB | image/png, image/jpeg, image/svg+xml, application/pdf | while referenced | no |
 | `synoptic.symbol` | SYN | 1 MB | image/svg+xml, image/png | while referenced | no |
+| `synoptic.tiles` | SYN (generated) | 1 GB | application/octet-stream (`*.wptiles`) | while referenced | no |
 | `video.snapshot` | VID | 5 MB | image/jpeg, image/png | 90 days | yes |
 | `video.export` | VID | 4 GB | video/mp4, application/zip | 30 days | yes |
 | `report.output` | RPT | 200 MB | application/pdf, xlsx, text/csv, text/html | 90 days | yes |
