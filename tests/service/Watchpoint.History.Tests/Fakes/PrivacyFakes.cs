@@ -17,6 +17,9 @@ internal sealed class FakePrivacyStore : IHistoryPrivacyStore
 
     public DateOnly? FailsOn { get; set; }
 
+    /// <summary>The limits of the last plan that come before the one of the personal data.</summary>
+    public IReadOnlyDictionary<string, DateOnly>? Sooner { get; private set; }
+
     /// <summary>Called while a day is purged.</summary>
     public Action<DateOnly>? Purging { get; set; }
 
@@ -78,8 +81,11 @@ internal sealed class FakePrivacyStore : IHistoryPrivacyStore
             return Task.CompletedTask;
         }
 
-        public Task<HistoryPurgePlan> PlanAsync(DateOnly before, CancellationToken ct) =>
-            Task.FromResult(new HistoryPurgePlan([.. store.Days.Keys.Where(d => d < before).Select(d => new HistoryPurgeDay("events", d))], store.FirstPurge));
+        public Task<HistoryPurgePlan> PlanAsync(DateOnly before, IReadOnlyDictionary<string, DateOnly> sooner, CancellationToken ct)
+        {
+            store.Sooner = sooner;
+            return Task.FromResult(new HistoryPurgePlan([.. store.Days.Keys.Where(d => d < before).Select(d => new HistoryPurgeDay("events", d))], store.FirstPurge));
+        }
 
         public async Task<long> PurgeDayAsync(
             HistoryPurgeDay day, Func<IReadOnlyList<string>, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>> pseudonyms, CancellationToken ct)

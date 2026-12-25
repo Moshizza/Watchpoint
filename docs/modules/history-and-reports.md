@@ -28,8 +28,8 @@ retention (see [Users and rights §8](users-and-rights.md#8-privacy-gdpr-and-sim
   per location/type, min/avg/max of measurements.
 - Source snapshots (names, location path) are stored with each row, so history remains
   readable after configuration changes.
-- Archive option: export old chunks to compressed files (Parquet) on a file share or S3
-  compatible storage before dropping.
+- Archive option: old days are written to compressed files (Parquet) in a folder or on a file share before
+  they are dropped (S3 compatible storage: planned).
 
 ## 3. History views in clients
 

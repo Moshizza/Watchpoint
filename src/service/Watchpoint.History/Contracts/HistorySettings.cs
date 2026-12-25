@@ -42,6 +42,21 @@ public sealed record HistorySettings
     /// <summary>Gets the longest rest of the privacy purge between two days; it rests as long as the day before took.</summary>
     public TimeSpan PrivacyRestMax { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary><c>History:Archive:Enabled</c> and <c>History:Archive:Path</c>: the folder of the archive (spec HIS §11); null without one.</summary>
+    public string? ArchivePath { get; init; }
+
+    /// <summary>Gets how often the archive looks for rows past their limit; shortened in tests.</summary>
+    public TimeSpan ArchiveInterval { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>Gets how long a node without an archive waits for another one that archived and is not seen any more, before retention drops rows again.</summary>
+    public TimeSpan ArchiveKeep { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>Gets the id of this node.</summary>
+    public Guid NodeId { get; init; }
+
+    /// <summary>Gets the number of rows the archive reads and writes at once.</summary>
+    public int ArchiveBatchSize { get; init; } = 20_000;
+
     /// <summary>Gets how often the fallback aggregate jobs tick without TimescaleDB (spec HIS §10: 15 min for the hourly aggregates); shortened in tests.</summary>
     public TimeSpan AggregateRefreshInterval { get; init; } = TimeSpan.FromMinutes(15);
 }
