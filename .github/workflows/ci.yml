@@ -107,6 +107,14 @@ jobs:
           path: ci-output/tests
           retention-days: 7
 
+      # The times that the last full run of main measured, for the plan of every shard of this run (tools/ci/shards.py).
+      - name: Measured times of main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/test-timings.json
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-timings-
+
       - name: Cache nats-server
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -168,9 +176,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Integration tests, split by class with the measured times in tools/ci/test-timings.json (TST §8.1).
-  integration:
-    name: Integration tests (${{ matrix.shard }})
+  # Integration tests and contract tests between modules and processes (Architecture/tests/integration-matrix.md), split together by
+  # class with the measured times (TST §8.1): every runner gets the same amount of work, whichever of the two assemblies it is from.
+  service:
+    name: Integration and contract tests (${{ matrix.shard }})
     needs: [changes, build]
     if: ${{ needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
     runs-on: ubuntu-latest
@@ -178,7 +187,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -188,10 +197,9 @@ jobs:
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
         run: |
-          python3 tools/ci/shards.py classes --tests ci-output/tests/Watchpoint.IntegrationTests.json \
-            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/filter
-          mapfile -t filter < ci-output/filter
-          printf '%s\n' "${filter[@]}" | grep -v '^--'
+          python3 tools/ci/shards.py classes --out ci-output/filters \
+            --tests ci-output/tests/Watchpoint.IntegrationTests.json ci-output/tests/Watchpoint.ContractTests.json \
+            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }}
           # The test runner prints no name until a test has ended: name the tests that run longer than 2 minutes
           # (xunit.runner.json) while they run, so a hang can be traced.
           diagnostics="$GITHUB_WORKSPACE/TestResults/diagnostics"
@@ -205,51 +213,22 @@ jobs:
             done
           ) &
           trap "kill $!" EXIT
-          dotnet test --test-modules tests/service/Watchpoint.IntegrationTests/bin/Release/net10.0/Watchpoint.IntegrationTests.dll \
-            --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$diagnostics" \
-            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}"
+          # One assembly after the other: each starts its own containers. A failure in the first does not hide the second.
+          failed=0
+          for file in ci-output/filters/*; do
+            assembly=$(basename "$file")
+            mapfile -t filter < "$file"
+            dotnet test --test-modules "tests/service/$assembly/bin/Release/net10.0/$assembly.dll" \
+              --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$diagnostics" \
+              --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}" || failed=1
+          done
+          exit "$failed"
 
       - name: Upload test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reports-integration-${{ matrix.shard }}
-          path: TestResults
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # Contract tests between modules and processes (Architecture/tests/integration-matrix.md), split the same way.
-  contract:
-    name: Contract tests (${{ matrix.shard }})
-    needs: [changes, build]
-    if: ${{ needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: ./.github/actions/dotnet-output
-
-      - name: Test
-        env:
-          WATCHPOINT_REQUIRE_CONTAINERS: "1"
-        run: |
-          python3 tools/ci/shards.py classes --tests ci-output/tests/Watchpoint.ContractTests.json \
-            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/filter
-          mapfile -t filter < ci-output/filter
-          printf '%s\n' "${filter[@]}" | grep -v '^--'
-          dotnet test --test-modules tests/service/Watchpoint.ContractTests/bin/Release/net10.0/Watchpoint.ContractTests.dll \
-            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}"
-
-      - name: Upload test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reports-contract-${{ matrix.shard }}
+          name: reports-service-${{ matrix.shard }}
           path: TestResults
           if-no-files-found: ignore
           retention-days: 7
@@ -504,7 +483,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, build, unit, integration, contract, specs, dotnet-windows, ui, e2e, secret-scan, semgrep]
+    needs: [changes, build, unit, service, specs, dotnet-windows, ui, e2e, secret-scan, semgrep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -558,6 +537,26 @@ jobs:
           mkdir -p reports e2e-results
           if [ -n "$(ls e2e-results)" ]; then e2e=e2e-results; else e2e=reports; fi
           python3 tools/ci/shards.py timings --reports reports --e2e "$e2e"
+
+      # So the shards stay even when tests are added or get slower: a green full run of main hands its times to the runs after it.
+      - name: Measured times so far
+        if: ${{ success() && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/test-timings.json
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-timings-
+
+      - name: Blend in this run
+        if: ${{ success() && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
+        run: python3 tools/ci/shards.py timings --reports reports --e2e e2e-results --blend ci-output/test-timings.json > /dev/null
+
+      - name: Keep the measured times
+        if: ${{ success() && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/test-timings.json
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The last step: the proof that a full run tested exactly this content (tools/ci/proof.py). Nothing was left out, nothing failed.
       - name: Name the tested content

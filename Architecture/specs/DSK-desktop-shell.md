@@ -173,7 +173,7 @@ and proxies `/api` and `/hub` to the node (§8).
 ```ts
 // window.watchpointDesktop (exposed by preload; all methods async)
 interface WatchpointDesktopBridge {
-  getInfo(): Promise<{ shellVersion: string; platform: "win32" | "linux" | "darwin"; profileId: string; clientInstanceId: string; workstationId?: string }>;
+  getInfo(): Promise<{ shellVersion: string; platform: "win32" | "linux" | "darwin"; profileId: string; clientInstanceId: string; workstationId?: string; workstationName?: string }>;
   tokens: { load(userKey: string): Promise<string | undefined>; save(userKey: string, token: string | undefined): Promise<void> };
   failover(): Promise<void>;                               // try next node URL
   openExternal(url: string): Promise<void>;                // asks confirmation
@@ -351,7 +351,9 @@ notAfter?, expired? }` for the window's profile. `workstation.enroll(code)` (cod
 `-`/spaces removed, Crockford `O→0`, `I/L→1`) generates the key and CSR (§11, DSK-U-030) and posts them through
 the UI session (pins apply). The answer is accepted only when the certificate's public key is the generated one and
 (pinned profiles) it chains to the pinned CA; then it is stored. A new enrolment replaces the previous one.
-`getInfo().workstationId` is set while enrolled and not expired. The desktop UI signs in through
+`getInfo().workstationId` is set while enrolled and not expired. `getInfo().workstationName` is the computer's name without the
+characters the node refuses (IDN §12), or missing: the UI sends it with every sign-in, nobody edits it, and the node uses it only when no
+certificate proves the workstation (T3.16d). The desktop UI signs in through
 `workstation.signIn(body)` when enrolled and the node advertises `desktopSignInPort`. The main process posts the
 body there over `node:https` with the key and certificate, checking the server against the profile's pinned CA (or
 the system CAs for `trustMode=system`) and the host name. It returns `{ status, body }` unchanged; any other
@@ -367,7 +369,7 @@ code creator's login.
   serve it. It enrols against the node shown, or else the profile's first reachable URL. The node UI channels
   `wp:workstation.status()`, `wp:workstation.enroll(code ≤ 40)` and `wp:workstation.signIn(body)` answer the
   active profile origin only. `body` is a strict object: login, password, `clientKind: "desktop"`,
-  `clientInstanceId`, `workstationId?`, `side?`. An installer option to pass the code is left to DEP.
+  `clientInstanceId`, `workstationId?`, `side?`, `workstationName?`. An installer option to pass the code is left to DEP.
 - Desktop UI: when `getInfo().workstationId` is set, the auth provider gets `signInWithCertificate` (api-client
   `AuthProviderOptions`). Its answer is used when 2xx and thrown as an `ApiError` when refused. `status: 0` and
   `401 identity.signin.workstation_certificate_invalid` fall back to `POST /api/v1/auth/sign-in`. The node then

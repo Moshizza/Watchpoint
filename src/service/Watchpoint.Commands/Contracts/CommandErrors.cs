@@ -76,6 +76,14 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error ApprovalExpired() => Error.Conflict("commands.approval.expired");
 
+    /// <summary><c>commands.requester_right_lost</c>: the requester lost the right to this command while it waited.</summary>
+    /// <returns>The error.</returns>
+    public static Error RequesterRightLost() => Error.Conflict("commands.requester_right_lost");
+
+    /// <summary><c>commands.approver_right_lost</c>: the approver lost the right to approve this command before it was sent.</summary>
+    /// <returns>The error.</returns>
+    public static Error ApproverRightLost() => Error.Conflict("commands.approver_right_lost");
+
     /// <summary><c>commands.approval.not_pending</c>: the command is not awaiting approval.</summary>
     /// <param name="state">Its state.</param>
     /// <returns>The error.</returns>

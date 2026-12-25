@@ -277,6 +277,86 @@ describe('drafts', () => {
     expect((await within(dialog).findByTestId('publish-result')).textContent).toBe('Publication scheduled.');
   });
 
+  it('UIF-U-129 a publish that asks for a proof: confirm, wrong password, cancel; the form stays', async () => {
+    const user = userEvent.setup();
+    const published: unknown[] = [];
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')] }),
+      timeZone: 'Asia/Tokyo',
+      routes: {
+        'POST /api/v1/auth/step-up': ({ body }) =>
+          (body as { password: string }).password === 'right'
+            ? { stepUpToken: 'proof-1', expiresAt: '2026-12-24T20:00:00Z' }
+            : problem(403, 'identity.stepup.invalid'),
+        'POST /api/v1/drafts/{id}/publish': ({ body }) => {
+          published.push(body);
+          if ((body as { stepUpToken?: string }).stepUpToken === undefined) {
+            return problem(403, 'identity.stepup.required');
+          }
+          // The first proof is no longer good when it arrives.
+          return published.length < 4
+            ? problem(403, 'identity.stepup.invalid')
+            : new Response(JSON.stringify({ status: 'scheduled', version: null }), {
+                status: 202,
+                headers: { 'Content-Type': 'application/json' },
+              });
+        },
+      },
+    });
+    const dialog = () => screen.findByTestId('publish-dialog');
+    const press = async (label: string) => {
+      const button = within(await dialog()).getByRole('button', { name: label });
+      await waitFor(() => expect(button).toHaveProperty('disabled', false));
+      await user.click(button);
+    };
+    const typed = async () => {
+      const form = await dialog();
+      expect(within(form).getByRole('textbox')).toHaveProperty('value', 'Night plan');
+      expect(within(form).getByRole('radio', { name: 'Schedule at' })).toHaveProperty('checked', true);
+      expect(within(form).getByTestId('datetime-native-input')).toHaveProperty('value', '2027-03-01T09:30');
+    };
+    const confirm = async (password: string) => {
+      await user.type(await screen.findByTestId('step-up-secret'), password);
+      await user.click(screen.getByRole('button', { name: 'Verify' }));
+    };
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    await user.type(within(await dialog()).getByRole('textbox'), 'Night plan');
+    await user.click(within(await dialog()).getByRole('radio', { name: 'Schedule at' }));
+    fireEvent.change(within(await dialog()).getByTestId('datetime-native-input'), {
+      target: { value: '2027-03-01T09:30' },
+    });
+
+    // Cancelled: back to the form.
+    await press('Schedule');
+    expect(await screen.findByText('Publishing this draft requires you to sign in again.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await typed();
+
+    // A wrong password keeps asking; a proof the publish refuses goes back to the form and says so.
+    await press('Schedule');
+    await confirm('wrong');
+    expect((await screen.findByTestId('step-up-error')).textContent).toBe('The confirmation failed; try again.');
+    await user.clear(screen.getByTestId('step-up-secret'));
+    await confirm('right');
+    expect((await dialog()).textContent).toContain('The confirmation failed; try again.');
+    await typed();
+    expect(published).toHaveLength(3);
+
+    published.push('the next proof is accepted');
+    await press('Schedule');
+    await confirm('right');
+    expect((await screen.findByTestId('publish-result')).textContent).toBe('Publication scheduled.');
+    expect(published.at(-1)).toEqual({
+      comment: 'Night plan',
+      publishAt: '2027-03-01T00:30:00.000Z',
+      stepUpToken: 'proof-1',
+    });
+    // The password goes to the step-up only, and the draft stays the active one.
+    expect(JSON.stringify(published)).not.toContain('right');
+    expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d1');
+  });
+
   it('UIF-U-016 publish results: version link, awaiting approval, failure with problems', async () => {
     const user = userEvent.setup();
     const answers = [

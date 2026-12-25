@@ -107,7 +107,8 @@
         "rejected": "Configuration rejected",
         "lockBroken": "Lock broken",
         "imported": "Configuration imported",
-        "exported": "Configuration exported"
+        "exported": "Configuration exported",
+        "changedDirectly": "Configuration changed directly"
       },
       "rights": {
         "grantsChanged": "Rights changed",
@@ -446,6 +447,38 @@
             "label": "Edit history settings",
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
+        },
+        "automations": {
+          "view": {
+            "label": "View automation configuration",
+            "description": "See the automations in the configuration."
+          },
+          "edit": {
+            "label": "Edit automations",
+            "description": "Create and change automations."
+          }
+        }
+      },
+      "automations": {
+        "view": {
+          "label": "View automations",
+          "description": "See automations, their runs and what they did."
+        },
+        "run": {
+          "label": "Start automations",
+          "description": "Start automations by hand."
+        },
+        "control": {
+          "label": "Control automations",
+          "description": "Pause, continue and cancel running automations."
+        },
+        "answer": {
+          "label": "Answer automations",
+          "description": "Answer the questions an automation asks operators."
+        },
+        "testReal": {
+          "label": "Test automations on real devices",
+          "description": "Let a test of an automation send commands to chosen test devices."
         }
       }
     },
@@ -454,7 +487,8 @@
         "alarms": "Alarms",
         "commands": "Commands",
         "devices": "Devices",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "automations": "Automations"
       },
       "configuration": "Configuration",
       "administration": "Administration"
@@ -1093,6 +1127,7 @@
     },
     "timeline": {
       "workstation": "workstation {name}",
+      "workstationUnverified": "workstation {name} (not verified)",
       "title": "Timeline",
       "behind": "The history may be incomplete.",
       "reload": "Reload",
@@ -1250,6 +1285,7 @@
       }
     },
     "publish": {
+      "stepUp": "Publishing this draft requires you to sign in again.",
       "title": "Publish the draft",
       "comment": "Comment",
       "when": "When",
@@ -1326,6 +1362,8 @@
       "delete": "Delete",
       "history": "History",
       "saved": "Saved and published.",
+      "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
+      "saveInNewDraft": "Save in a new draft",
       "savedInDraft": "Saved in the draft.",
       "needsDraft": "Choose a draft to change this object.",
       "conflict": "Someone changed this object meanwhile.",
@@ -2065,6 +2103,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (not verified)",
       "none": "There is no active session.",
       "select": "Select",
       "actions": "Actions",

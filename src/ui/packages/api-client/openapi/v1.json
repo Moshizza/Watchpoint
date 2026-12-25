@@ -15932,6 +15932,12 @@
               "null",
               "string"
             ]
+          },
+          "workstationName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17044,6 +17050,12 @@
           },
           "publishAt": {
             "format": "date-time"
+          },
+          "stepUpToken": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17797,6 +17809,12 @@
             ]
           },
           "side": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workstationName": {
             "type": [
               "null",
               "string"

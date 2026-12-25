@@ -99,7 +99,8 @@ public static class ConfigurationModule
         }
 
         services.AddSingleton<Watchpoint.Registry.Contracts.IRegistryQuickEditRouter>(sp => new RegistryQuickEditRouter(
-            sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>()));
+            sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
+            sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetRequiredService<IApprovalPolicy>(), sp.GetRequiredService<ILogger<RegistryQuickEditRouter>>(), sp.GetService<IConfigAudit>()));
         services.TryAddSingleton(sp => new PublishOrchestrator(
             sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
             sp.GetServices<IConfigApplier>(), sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(),
@@ -109,7 +110,7 @@ public static class ConfigurationModule
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<IPublishService>(),
             sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetRequiredService<IApprovalPolicy>(),
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
-            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>()));
+            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>(), sp.GetService<IAuthenticationService>() is { } sessions ? new Adapters.IdentityPublishStepUp(sessions) : null));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
@@ -156,7 +157,7 @@ public static class ConfigurationModule
         {
             if (modules.TryGetValue(definition.Module, out var documents))
             {
-                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync, DraftRule = documents.ValidateDraftAsync }, documents));
+                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync, DraftRule = documents.ValidateDraftAsync, StepUp = documents.RequiresStepUpAsync }, documents));
             }
             else if (definition.Module is "Registry" or "Integrations")
             {

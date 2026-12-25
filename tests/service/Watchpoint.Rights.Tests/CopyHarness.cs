@@ -78,7 +78,9 @@ internal sealed class CopyHarness : IDisposable
     public UserId TemplateWith(string name, params (string Permission, GrantScope? Scope)[] grants)
     {
         var id = NewUser(name, UserKind.Template);
-        H.Store.SetCommitted([(id, [.. grants.Select(g => Harness.Grant(id, g.Permission, g.Scope))])]);
+        IReadOnlyList<RightGrant> given = [.. grants.Select(g => Harness.Grant(id, g.Permission, g.Scope))];
+        _ = H.Persistence.SaveGrantsAsync(id, given, Ct); // in memory: done at once
+        H.Store.SetCommitted([(id, given)]);
         return id;
     }
 

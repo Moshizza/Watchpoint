@@ -146,7 +146,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_096_Upgrade_is_kept_once_the_new_version_stays_connected_and_imports_only_then()
+    public async Task IRT_U_106_Upgrade_is_kept_once_the_new_version_stays_connected_and_imports_only_then()
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
