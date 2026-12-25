@@ -55,7 +55,7 @@ public sealed record ReportTemplate(string Key, LocalizedName Name, LocalizedNam
     IReadOnlyList<ReportBlock> Blocks, PageSetup Page);
 public sealed record ReportParameter(string Name /* ^[a-z][a-zA-Z0-9]{0,31}$ */, ParameterKind Kind, LocalizedName Label, JsonElement? Default,
     bool Required, IReadOnlyList<string>? Options /* Enum */);
-public enum ParameterKind { TimeRange, Scope /* locations */, Users, UserGroups, Priority, Text, Number, Boolean, Enum }
+public enum ParameterKind { TimeRange, Scope /* locations */, Users, UserGroups, Priority, Text, Number, Boolean, Enum, Devices, Property /* arguments only */ }
 
 public abstract record ReportBlock(string Id);      // JSON member "type": title | text | kpi | table | chart | group | pageBreak
 public sealed record TitleBlock(string Id, LocalizedName Text, int Level /* 1–3 */);
@@ -74,7 +74,8 @@ public sealed record PageSetup(PaperSize Size /* A4 | Letter */, PageOrientation
 - An argument whose value is `"{{param.x}}"` is the value of that parameter, of the same kind. Texts may hold `{{param.x}}`,
   `{{site.name}}`, `{{range.from}}`, `{{range.to}}` and, within a group, `{{group}}`. What a value holds is not read again.
 - Values: a time range is `{ "from", "to" }` or `{ "relative": "previousDays:7" }` (§8.1), at most 366 days; locations, users and groups are
-  lists of ids (≤ 200); a text has at most 200 characters.
+  lists of ids (≤ 200), devices of 1 to 8 (`too_many`); a text has at most 200 characters. A property is a path (`climate.temperature`) and only
+  an argument: which properties there are depends on the devices.
 - Templates of the site are the CFG object type `reports.template` (`config.reports.view`, `config.reports.edit`, `config.publish`). The
   standard ones (`std.*`) ship with the product and are read-only: a copy is made to change one.
 - Validation, at every check of a draft and again before a run: sources, arguments and columns exist, numbers where something is measured,
@@ -114,6 +115,7 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 | `commands.list` / `commands.stats` | commands / numbers per command, device, user, state | none: the own ones; with `commands.viewAll` those of others |
 | `audit.list` | audit trail. **Sensitive** | `admin.audit.view` |
 | `maintenance.periods` | maintenance periods | `config.maintenance` or `admin.audit.view` |
+| `property.series` | per period and device: mean, smallest and largest value of one numeric property, with its unit | `operate.history.view` |
 
 - A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
   record there is no report.
@@ -125,7 +127,14 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
   counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no
   events (EVT §5): the server is listed, not each device.
 - `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
-- `property.series` (values of a property) comes with the template editor (T5.07), which can choose devices.
+- `property.series`: 1 to 8 `devices`, one `property`, a `range` and a `period`. A device whose history the reader may not see is left out, and
+  each block with this data says that some are missing, without a name or a number; a deleted one reads the same. **A period without a value is a
+  gap, never 0.** The mean is that of the recorded values, not weighted by how long each lasted. It reads the numbers per hour (HIS §10), and
+  the last 3 hours from the values themselves, because those numbers come later. The hour in which the range starts counts in whole; in a time zone with half hours an
+  hour belongs to the period it starts in. The window of a restricted site applies (LIC §10).
+- `operators.performance`, `commands.list` and `commands.stats` take `users` and `userGroups`: only the work of these people, both together. The
+  members of a group are those of the time of the run; a group without members, or a deleted one, is nobody and not everybody. **To choose persons makes a report about
+  named people**, as grouping by them does.
 - The alarms of deleted rules are only for who sees everything (ALM §13). For the others a line of the report says that they are not included,
   without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
@@ -281,7 +290,7 @@ Operation side (`operation/src/reports`): the entry **Reports** of the navigator
   `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts. A contact without an e-mail address cannot be chosen.
 - The choice to attach the files says that they stay in the mailbox. A schedule of somebody else says that who changes it becomes its owner. What
   somebody else saved meanwhile is not overwritten.
-- Parameters of the kinds `users` and `userGroups` cannot be chosen here yet; no standard report has one.
+- Devices are chosen by name among those the person sees. Users and groups are offered only with `reports.operators`; without it the field says so.
 
 ### 8.5 Template editor (T5.07)
 
@@ -296,7 +305,8 @@ standard ones. A standard one is changed as a copy, which gets a key of the site
   who edits** and audited as any other run, in the frame of §8.4: a text of the template is never markup (§6.2). While the template is not complete, the last
   preview stays and the reason is shown.
 - The problems of the server (§4) stand at the block, the data or the field they are about, in words.
-- Not yet: `property.series`, fixed `users` and `userGroups`.
+- The property of `property.series` is chosen among the numeric ones that the types of the devices have and the history keeps. When the devices are asked,
+  those the preview is tried with say which. Choosing persons says what it means for the report (§5).
 
 Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
@@ -321,6 +331,7 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
 | `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
 | `GET /api/v1/report-schedules/recipients` | `reports.schedule.manage` | Enabled persons and contacts to choose: `{ kind, id, name, hasEmail? }`, by a part of the name (`text`) or by `id` (≤ 100), in pages. Addresses are neither shown nor searched |
+| `GET /api/v1/report-people` and `…/groups` | `reports.operators` | Persons, also disabled ones, and user groups to choose: `{ id, name }`, by a part of the name (`text`) or by `id` (≤ 100), in pages |
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |

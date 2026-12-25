@@ -336,7 +336,7 @@ EVT §7.1). History stores events, health events, system events and operator not
 | `GET /api/v1/history/alarms/{id}?raisedAt=` | ALM | same | One alarm with its timeline, for alarms `GET /alarms/{id}` no longer remembers (closed for 24 h) |
 
 - They live in CMD and ALM, which know who may read what. Events go through EVT (`/events`). `/history/series` and `/history/counts` are
-  not served yet; property series will need `operate.history.view`.
+  not served yet; property series need `operate.history.view` (the reports check it, RPT §5).
 - **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
   Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
   `raisedAt` is the range of the single read.

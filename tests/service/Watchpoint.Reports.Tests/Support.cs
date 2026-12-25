@@ -10,6 +10,9 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Catalogue;
@@ -118,6 +121,9 @@ internal sealed class Names : IReportNames
 
     public Task<IReadOnlyList<string>> LocationsAsync(IReadOnlyList<LocationId> ids, ICurrentUser reader, string culture, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>([.. ids.Select(i => "Place " + i.Value.ToString("N")[^1])]);
+
+    public Task<IReadOnlyList<string>> DevicesAsync(IReadOnlyList<DeviceId> ids, ICurrentUser reader, string culture, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>([.. ids.Select(i => "Device " + i.Value.ToString("N")[^1])]);
 }
 
 /// <summary>A registry with a site, two buildings and a floor of the same name in each.</summary>
@@ -161,7 +167,13 @@ internal sealed class Places : IRegistryReader
 
     public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
 
-    public Result<Device> GetDevice(DeviceId id) => throw new NotSupportedException();
+    public Dictionary<DeviceId, Device> Devices { get; } = [];
+
+    /// <summary>A thermometer, or another type.</summary>
+    public void Add(int device, string name, string type = "env.sensor") => Devices[TestIds.Device(device)] = new Device(TestIds.Device(device), new TypeRef(TypeId.FromTrusted(type), new SemVersion(1, 0, 0)),
+        ServerId.New(), null, "n" + device, null, name, NorthFloor, [], new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false, R.Now, 1);
+
+    public Result<Device> GetDevice(DeviceId id) => Devices.TryGetValue(id, out var device) ? device : Error.NotFound("registry.device.not_found");
 
     public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) => throw new NotSupportedException();
 

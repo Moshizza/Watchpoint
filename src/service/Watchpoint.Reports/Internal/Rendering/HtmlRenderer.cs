@@ -153,6 +153,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
                 _html.Append("</div>");
             }
 
+            NotesOf(kpi.Items.Select(i => View(i.Data)));
             _html.Append("</section>\n");
         }
 
@@ -223,6 +224,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
                 Note(format.Texts.Of("reports.truncated", ("rows", format.Number(rows, DataType.WholeNumber))));
             }
 
+            NotesOf(data);
             _html.Append("</section>\n");
         }
 
@@ -253,6 +255,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
                 Numbers(model);
             }
 
+            NotesOf(data);
             _html.Append("</figure></section>\n");
         }
 
@@ -327,6 +330,14 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             }
 
             _html.Append("</td>");
+        }
+
+        private void NotesOf(params IEnumerable<DataSet> data)
+        {
+            foreach (var note in data.SelectMany(d => d.BlockNotes ?? []).Distinct(StringComparer.Ordinal))
+            {
+                Note(format.Texts.Of(note));
+            }
         }
 
         private void Note(string text) => _html.Append("<p class=\"note\">").Append(Html.Encode(text)).Append("</p>");

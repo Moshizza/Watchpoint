@@ -29,6 +29,9 @@ internal sealed record ReportData(ReportTemplate Template, string Culture, strin
     /// <summary>Gets what the reader must know about the data, each once.</summary>
     public IReadOnlyList<string> Notes => [.. Data.Values.SelectMany(d => d.Notes ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
+    /// <summary>Gets the same with what the blocks say, for a file without blocks.</summary>
+    public IReadOnlyList<string> AllNotes => [.. Notes, .. Data.Values.SelectMany(d => d.BlockNotes ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
     public DataSet Of(DataBinding binding) => Data[Keys.Of(binding, previous: false)];
 
     public DataSet PreviousOf(DataBinding binding) => Data[Keys.Of(binding, previous: true)];

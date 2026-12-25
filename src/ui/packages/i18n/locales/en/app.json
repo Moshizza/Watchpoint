@@ -3012,7 +3012,10 @@
         "text": "Text",
         "number": "Number",
         "boolean": "Yes or no",
-        "enum": "One of several values"
+        "enum": "One of several values",
+        "devices": "Devices",
+        "users": "Users",
+        "userGroups": "User groups"
       },
       "content": "Content",
       "placeholders": "In texts these words are replaced:",
@@ -3053,7 +3056,11 @@
         "maxPriority": "Up to this priority number",
         "falseAlarms": "False alarms",
         "action": "Action",
-        "calendar": "Calendar (key)"
+        "calendar": "Calendar (key)",
+        "devices": "Devices",
+        "property": "Property",
+        "users": "Users",
+        "userGroups": "User groups"
       },
       "options": {
         "hour": "Hour",
@@ -3109,7 +3116,9 @@
       "period": "Period",
       "noPreview": "You need the right to make reports to see a preview.",
       "emptyPreview": "Add something to see a preview.",
-      "making": "The preview is being made…"
+      "making": "The preview is being made…",
+      "people": "Choosing persons makes this a report about their work: it needs the right for it, and each report is written to the audit trail.",
+      "noProperty": "Choose the devices first. Only properties with numbers are offered."
     }
   },
   "jobs": {
@@ -3495,7 +3504,12 @@
       "endedAt": "End",
       "duration": "Duration",
       "author": "Author",
-      "note": "Note"
+      "note": "Note",
+      "property": "Property",
+      "mean": "Mean",
+      "smallest": "Smallest",
+      "largest": "Largest",
+      "unit": "Unit"
     },
     "sources": {
       "alarms": {
@@ -3562,6 +3576,11 @@
         "periods": {
           "label": "Maintenance periods"
         }
+      },
+      "property": {
+        "series": {
+          "label": "Values of a property"
+        }
       }
     },
     "denials": {
@@ -3585,7 +3604,8 @@
     "value": "Value",
     "valueBefore": "Period before",
     "notes": {
-      "deletedRules": "Alarms of deleted rules are not included."
+      "deletedRules": "Alarms of deleted rules are not included.",
+      "hiddenDevices": "Some of the chosen devices are not included."
     }
   },
   "reportPages": {
@@ -3602,7 +3622,6 @@
     "calendar": "Calendar",
     "allLocations": "All locations you may see",
     "missing": "Still needed: {names}.",
-    "notChoosable": "{name} cannot be chosen here yet; the report uses its default.",
     "formats": "Formats",
     "format": {
       "html": "HTML",
@@ -3716,6 +3735,8 @@
       "template": "No report: its template does not exist any more.",
       "timeout": "No report: it took too long. Choose a shorter period or fewer locations.",
       "busy": "Left out: the reports of the time before were not all made yet."
-    }
+    },
+    "noPeople": "You need the right for reports about the work of persons to choose them.",
+    "everybody": "Everybody"
   }
 }
