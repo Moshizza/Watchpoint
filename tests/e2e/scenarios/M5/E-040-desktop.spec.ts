@@ -144,11 +144,8 @@ test('E-040 an alarm goes to the mailboxes of a group', async () => {
   // Step 3: the timeline of the alarm names both.
   await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
   await page.getByTestId('alarm-row').filter({ hasText: 'Door 0001' }).first().dblclick();
-  const sent = page
-    .getByTestId('alarm-timeline')
-    .getByTestId('timeline-entry')
-    .filter({ hasText: 'Message sent' });
-  await expect(sent).toHaveCount(2, { timeout: 15_000 });
+  const sent = page.getByTestId('alarm-timeline').getByTestId('timeline-entry').filter({ hasText: 'Message sent' });
+  await expect(sent).toHaveCount(2, { timeout: 30_000 });
   for (const { name } of people) {
     await expect(sent.filter({ hasText: name })).toHaveCount(1);
   }

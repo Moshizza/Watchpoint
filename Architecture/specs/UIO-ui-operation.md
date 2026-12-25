@@ -239,8 +239,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   again, after 0.25, 0.5, 1, 2 and 4 s at most, while the timeline does not hold what the panel shows: the newest
   transition's state, priority and count, the escalation level (`alarm.escalated`), the owner (`alarm.transferred`)
   and the user's own comment or procedure answer. Still behind after that: "The history may be incomplete." with
-  *Reload* (which starts over), and no further read until the alarm changes. Nothing is polled while the timeline is
-  complete or the panel is closed. Toolbar: acknowledge, take (hidden when already the owner), transfer (user or
+  *Reload* (which starts over), and no further read until the alarm changes. A message about the alarm changes nothing in the live
+  item (NOT §7) and can go out much later: while the timeline is complete, open details are read again every 15 s, closed ones never. Toolbar: acknowledge, take (hidden when already the owner), transfer (user or
   group: `GET /users`, `GET /user-groups`), shelve (15 min…24 h + required reason → `durationSeconds`; the maximum
   is server-enforced, `alarms.shelve.too_long`), unshelve, close (report; `alarms.close.report_required` reopens the
   dialog with the report mandatory; unanswered mandatory reachable steps block the button). Comment ≤ 2,000
