@@ -41,6 +41,7 @@ public static class IntegrationsServiceCollectionExtensions
         services.TryAddSingleton<IFolderChangeSourceFactory, FileSystemFolderChangeSource.Factory>();
         services.AddSingleton<PackageCatalog>(sp => ActivatorUtilities.CreateInstance<PackageCatalog>(sp));
         services.AddSingleton<IPackageCatalog>(sp => sp.GetRequiredService<PackageCatalog>());
+        services.AddSingleton<ISelfRevisionedPart>(sp => new PackagesPart(sp.GetRequiredService<PackageCatalog>()));
         services.AddSingleton<PackageWatcher>();
         services.AddSingleton<IPackageWatcher>(sp => sp.GetRequiredService<PackageWatcher>());
         services.AddSingleton<IntegrationsMetrics>();

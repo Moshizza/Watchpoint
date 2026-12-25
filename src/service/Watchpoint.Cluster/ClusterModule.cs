@@ -94,11 +94,20 @@ public static class ClusterModule
             sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
             sp.GetRequiredService<OwnershipService>(), settings, Time(sp))));
         services.AddSingleton(sp => new JoinService(sp.GetRequiredService<ClusterBuckets>().JoinTokens, sp.GetRequiredService<IClusterJoinSecrets>(), Time(sp)));
+        services.AddSingleton(sp => new PeerDirectory(
+            sp.GetRequiredService<ClusterBuckets>().Nodes, sp.GetService<IClusterPeers>(), sp.GetRequiredService<ClusterNodeIdentity>(), settings, Time(sp),
+            Logger<PeerDirectory>(sp)));
+        services.AddSingleton<IClusterNodesStatus>(sp => sp.GetRequiredService<PeerDirectory>());
+        services.AddSingleton(sp => new NodeRemoval(
+            sp.GetRequiredService<PeerDirectory>(), sp.GetService<IClusterPeers>(), sp.GetRequiredService<MembershipService>(),
+            sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<IAuditSink>(), Logger<NodeRemoval>(sp)));
         services.AddSingleton(sp => new ClusterStepUp(new SingleUseStepUp(sp.GetRequiredService<IAuthenticationService>(), Time(sp))));
         services.AddSingleton(sp => new ClusterJoin(
             sp.GetRequiredService<JoinService>(), sp.GetRequiredService<ClusterNodeIdentity>(), sp.GetRequiredService<ClusterJoinSettings>(),
             () => sp.GetRequiredService<MembershipService>().Members,
-            async ct => (await sp.GetRequiredService<IEventLogStatistics>().ReadAsync(ct).ConfigureAwait(false))?.MembersTotal,
+            async ct => await sp.GetRequiredService<PeerDirectory>().CountServersAsync(ct).ConfigureAwait(false)
+                ?? (await sp.GetRequiredService<IEventLogStatistics>().ReadAsync(ct).ConfigureAwait(false))?.MembersTotal,
+            sp.GetRequiredService<PeerDirectory>(),
             sp.GetRequiredService<ISiteCertificateService>(), sp.GetRequiredService<IClusterJoinSecrets>(), sp.GetRequiredService<IAuditSink>(), Time(sp),
             Logger<ClusterJoin>(sp)));
         services.AddSingleton(sp => new ClusterMetrics(
@@ -111,7 +120,7 @@ public static class ClusterModule
             return new ClusterRuntime(
                 () => nats.Create("watchpoint-cluster"), settings, sp.GetRequiredService<ClusterBuckets>(),
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
-                sp.GetRequiredService<OwnershipService>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
+                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);

@@ -110,6 +110,10 @@
       "connector_invalid": "The connector class {class} is invalid ({reason}).",
       "not_active": "Package {package} {version} is not active.",
       "shared_assembly_shadowed": "The package ships its own copy of the shared assembly {assembly}; the host's copy is used.",
+      "not_stored": "Package {package} {version} could not be stored for all nodes. Try again.",
+      "in_use": "Package {package} {version} is used by {count, plural, one {# connection} other {# connections}} and cannot be removed.",
+      "builtin": "Package {package} {version} is part of the product and cannot be removed.",
+      "removed": "This package version was removed. Upload it again to use it.",
       "version_conflict": "Package {package} {version} is already provided by {other}.",
       "unreadable": "The package could not be read ({reason}).",
       "file_missing": "The package file {file} is missing; connections still use this version.",
@@ -339,6 +343,9 @@
     }
   },
   "history": {
+    "series": {
+      "not_found": "Nothing recorded to show for this value."
+    },
     "query": {
       "invalid": "The history query is not valid ({field}: {reason}).",
       "range_too_large": "The period is too long (at most {maxDays} days).",
@@ -679,7 +686,9 @@
       "incompatible": "This node runs version {actual}, the cluster runs {expected}. Install the same version first."
     },
     "node": {
-      "not_found": "Node {node} was not found in the cluster."
+      "not_found": "Node {node} was not found in the cluster.",
+      "not_drained": "Node {node} still works. Stop it first, then remove it.",
+      "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first."
     },
     "lease": {
       "held": "{key} is held by node {owner}.",
@@ -1045,8 +1054,8 @@
     "block": {
       "not_available": "“{type}” is not available in this version yet. Remove it to publish the automation."
     },
-    "engine": {
-      "not_available": "This version cannot start an automation by hand yet."
+    "automation": {
+      "not_found": "This automation does not exist, or you may not see it."
     },
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
@@ -1103,6 +1112,9 @@
       "outcome_unknown": "The service stopped while this step was under way. Whether the command was sent is not known, so it was not sent again."
     },
     "run": {
+      "cancelled": "Somebody ended this run.",
+      "not_found": "This run does not exist, or you may not see it.",
+      "not_running": "This run has ended already.",
       "automation_deleted": "The automation was deleted.",
       "replaced": "A newer run took the place of this one.",
       "interrupted": "The log of the automations lost records. What this run did last is not known, so it was ended.",
@@ -1110,6 +1122,8 @@
       "version_gone": "The version of the automation this run was on is no longer there or cannot run."
     },
     "start": {
+      "not_manual": "This automation is started by an event, not by a person.",
+      "cannot_run": "This automation cannot run at the moment: something it needs has changed since it was published.",
       "too_old": "The reason for this start was too long ago.",
       "disabled": "The automation was switched off meanwhile.",
       "running": "The automation was running already.",

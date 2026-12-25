@@ -20,7 +20,7 @@ internal sealed class PublishGuard(
     IDeviceLicenceClassResolver classes,
     Func<IVersionService?> versions) : ILicenceProjection
 {
-    private const string Device = "registry.device";
+    internal const string Device = "registry.device";
 
     // Who is notified, who may do what, how long data is kept.
     private static readonly string[] _alwaysOpen = ["identity.", "rights.", "notifications.", "history.", "scheduling."];
@@ -148,13 +148,13 @@ internal sealed class PublishGuard(
         foreach (var entry in entries.Where(e => e.Ref.Type == Device))
         {
             var before = entry.Operation == EntryOperation.Create ? null : await view.GetLiveAsync(entry.Ref, ct).ConfigureAwait(false);
-            added += Units(entry.Operation == EntryOperation.Delete ? null : entry.Content) - Units(before?.Content);
+            added += Units(entry.Operation == EntryOperation.Delete ? null : entry.Content, classes) - Units(before?.Content, classes);
         }
 
         return added;
     }
 
-    private decimal Units(JsonElement? device) =>
+    internal static decimal Units(JsonElement? device, IDeviceLicenceClassResolver classes) =>
         device is { } content && Enabled(content) && TypeOf(content) is { } type && classes.Resolve(type) is { } licenceClass
             ? Forecast.Weight(licenceClass)
             : 0m;
