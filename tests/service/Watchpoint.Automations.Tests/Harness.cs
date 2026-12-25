@@ -75,7 +75,7 @@ internal sealed class Harness : IDisposable
         AutomationRecords.Register(Records);
         States = new FakeStates(catalog, Registry);
         Catalog = new AutomationCatalog(Store, Compiler, NullLogger<AutomationCatalog>.Instance);
-        Applier = new AutomationApplier(Store, Uses, Calendars, Catalog);
+        Applier = new AutomationApplier(Store, Uses, Calendars, Catalog, Time);
         Positions = new TriggerPositions();
         Subscriber = new AutomationSubscriber(Catalog, Registry, catalog, States, () => Commands, Rights, Calendars, new SiteZone(Registry), Records, Positions,
             NullLogger<AutomationSubscriber>.Instance);
@@ -145,7 +145,7 @@ internal sealed class Harness : IDisposable
         var id = Guid.NewGuid();
         var content = Element(document);
         Compiler.Compile(id, content, _ => true).Problems.Lines().ShouldBeEmpty();
-        Store.Rows[id] = new AutomationRecord { Id = id, Key = document["key"]!.ToString(), Document = content.GetRawText(), Version = 3 };
+        Store.Rows[id] = new AutomationRecord { Id = id, Key = document["key"]!.ToString(), Document = content.GetRawText(), Version = 3, PublishedAt = Time.GetUtcNow() };
         await Catalog.LoadAsync(Ct);
         return AutomationId.From(id);
     }
@@ -361,7 +361,10 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
     public event EventHandler<RegistryChangedEventArgs>? Changed;
 #pragma warning restore CS0067
 
-    public long Revision => _devices.Count;
+    public long Revision { get; set; }
+
+    /// <summary>Runs during the next query: something changes while somebody asks.</summary>
+    public Action? During { get; set; }
 
     public Site Site { get; } = new(SiteId.New(), LocalizedName.Of("Site"), "UTC", 1);
 
@@ -371,7 +374,14 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
         var definition = catalog.GetLatest(TypeId.FromTrusted(type), 1).Value;
         _devices[id] = new Device(id, definition.Ref, ServerId.New(), null, "n", null, type, location, [], new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(),
             new HashSet<CapabilityId>(), null, true, false, false, DateTimeOffset.UnixEpoch, 1);
+        Revision++;
         return id;
+    }
+
+    public void Move(DeviceId device, LocationId location)
+    {
+        _devices[device] = _devices[device] with { LocationId = location };
+        Revision++;
     }
 
     public Result<Device> GetDevice(DeviceId id) => _devices.TryGetValue(id, out var d) ? d : Error.NotFound("registry.device.not_found");
@@ -382,6 +392,8 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
         var found = _devices.Values.Where(d => query.Ids?.Contains(d.Id) != false && query.LocationsSubtree?.Contains(d.LocationId) != false
             && query.Types?.Any(types[d.Id].IsA) != false && query.Categories?.Contains(types[d.Id].Category) != false && query.TagsAll is null or { Count: 0 } && query.TagsAny is null)
             .OrderBy(d => d.Id.Value).ToList();
+        (var during, During) = (During, null);
+        during?.Invoke();
         var from = page.Cursor is { } c ? int.Parse(c, System.Globalization.CultureInfo.InvariantCulture) : 0;
         return new([.. found.Skip(from).Take(2)], from + 2 < found.Count ? (from + 2).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
     }

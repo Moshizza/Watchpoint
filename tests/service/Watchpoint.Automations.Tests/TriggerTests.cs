@@ -205,4 +205,28 @@ public sealed class TriggerTests : IDisposable
         without.Keys.ShouldNotContain("payload." + fields[0]);
         without["payload.direction"].AsString().ShouldBe("in");
     }
+
+    [Fact]
+    public async Task AUT_U_100_A_record_from_before_the_publish_does_not_start_the_automation()
+    {
+        // After a stop the node looks at records again; the automation was published after one of them.
+        var before = Event(_h.DoorA1, "doorPosition.forced");
+        _h.Time.Advance(TimeSpan.FromSeconds(1));
+        await _h.PublishAsync(_h.Document());
+        var after = Event(_h.DoorA1, "doorPosition.forced");
+
+        Requests(before, after).ShouldHaveSingleItem().At.ShouldBe(after.Envelope.Ts);
+    }
+
+    [Fact]
+    public async Task AUT_U_101_A_device_that_moves_while_the_scope_is_looked_at_counts_where_it_is_now()
+    {
+        await _h.PublishAsync(_h.Document());
+        _h.Registry.During = () => _h.Registry.Move(_h.DoorA1, _h.BuildingB);
+
+        Requests(Event(_h.DoorA1, "doorPosition.forced")).ShouldHaveSingleItem("asked just before the move");
+        Requests(Event(_h.DoorA1, "doorPosition.forced")).ShouldBeEmpty("the old answer is not kept");
+        _h.Registry.Move(_h.DoorA1, _h.BuildingA);
+        Requests(Event(_h.DoorA1, "doorPosition.forced")).ShouldHaveSingleItem();
+    }
 }

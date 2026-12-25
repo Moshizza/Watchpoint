@@ -95,6 +95,12 @@ internal sealed class AutomationSubscriber(AutomationCatalog catalog, IRegistryR
         var then = new Lazy<Dictionary<PropertyPath, WpValue>>(() => ValuesAt(batch, index, device));
         foreach (var live in input.Automations)
         {
+            if (e.Ts < live.PublishedAt)
+            {
+                // Looked at again after a stop: it happened before anybody published this version.
+                continue;
+            }
+
             Dictionary<string, WpValue>? values;
             try
             {

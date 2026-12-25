@@ -151,6 +151,8 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
 - **Nothing is remembered between records.** How far a partition was looked at is stored with the snapshots (consumer `automations`); after a
   stop the records behind it are looked at again, and a match whose request was not written is found then. The age of the start decides
   whether it still runs (§4, `maxStartAge`).
+- **A record from before the publish of a version does not start it** (`published_at`): after a stop, records are looked at again with the
+  automations of now.
 - **`property` starts when its condition becomes true**: it holds with the new value of the record and did not hold with the value before
   (`prev`). A first value is no change, nor is one that only changes its quality. The condition must name a property
   (`aut.trigger.no_property`); a lost connection starts through an alarm.
@@ -278,7 +280,7 @@ Permissions added to RGT: `automations.view` (Locations), `automations.run` (Loc
 
 ## 11. Data, API, errors, observability
 
-The published automations are in `wp_automations.definitions` (id, key, document jsonb, version), written in the publish transaction
+The published automations are in `wp_automations.definitions` (id, key, document jsonb, version, published_at), written in the publish transaction
 (CFG §7.1).
 
 Run summaries are projected to `wp_automations.runs` (id, automation_id, version, status,

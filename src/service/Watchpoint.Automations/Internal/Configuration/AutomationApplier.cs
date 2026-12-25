@@ -16,7 +16,8 @@ namespace Watchpoint.Automations.Internal.Configuration;
 /// <param name="uses">The calendars of a document.</param>
 /// <param name="calendars">Keeps a calendar from going while this publish starts to use it.</param>
 /// <param name="catalog">The automations in force.</param>
-internal sealed class AutomationApplier(IAutomationStore store, AutomationCalendars uses, ICalendarUsage calendars, AutomationCatalog catalog) : IConfigApplier
+/// <param name="time">The clock.</param>
+internal sealed class AutomationApplier(IAutomationStore store, AutomationCalendars uses, ICalendarUsage calendars, AutomationCatalog catalog, TimeProvider time) : IConfigApplier
 {
     private readonly ConcurrentDictionary<ChangeSetId, IDisposable> _held = new();
 
@@ -57,7 +58,14 @@ internal sealed class AutomationApplier(IAutomationStore store, AutomationCalend
             if (entry.Operation != EntryOperation.Delete)
             {
                 version = (before?.Version ?? 0) + 1;
-                written.Add(new AutomationRecord { Id = entry.Ref.Id, Key = AutomationReader.KeyOf(entry.Content)!, Document = entry.Content!.Value.GetRawText(), Version = version });
+                written.Add(new AutomationRecord
+                {
+                    Id = entry.Ref.Id,
+                    Key = AutomationReader.KeyOf(entry.Content)!,
+                    Document = entry.Content!.Value.GetRawText(),
+                    Version = version,
+                    PublishedAt = time.GetUtcNow(),
+                });
             }
 
             applied.Add(new AppliedEntry(entry.Ref, entry.Operation, version, before is null ? null : AutomationDocuments.Of(before).Content,

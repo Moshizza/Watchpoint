@@ -22,12 +22,13 @@ internal sealed class ScopeMatcher(IRegistryReader registry)
     {
         ArgumentNullException.ThrowIfNull(scope);
         var key = (scope, device);
+        var revision = registry.Revision;
         lock (_lock)
         {
-            if (registry.Revision != _revision)
+            if (revision > _revision)
             {
                 _known.Clear();
-                _revision = registry.Revision;
+                _revision = revision;
             }
 
             if (_known.TryGetValue(key, out var known))
@@ -38,9 +39,14 @@ internal sealed class ScopeMatcher(IRegistryReader registry)
 
         var query = scope.Widest();
         var found = query.Ids?.Contains(device) != false && registry.QueryDevices(query with { Ids = [device] }, new PageRequest(1)).Items.Count > 0;
+
+        // Read before the question and unchanged after it: only then is the answer one of this revision.
         lock (_lock)
         {
-            _known[key] = found;
+            if (revision == _revision && registry.Revision == revision)
+            {
+                _known[key] = found;
+            }
         }
 
         return found;

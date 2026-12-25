@@ -10,9 +10,10 @@ namespace Watchpoint.Automations.Internal.Triggers;
 /// <summary>A published automation in memory.</summary>
 /// <param name="Id">The automation.</param>
 /// <param name="Version">Its version.</param>
+/// <param name="PublishedAt">When this version was published.</param>
 /// <param name="Compiled">What runs; <see langword="null"/> when it cannot any more, although it could when it was published.</param>
 /// <param name="Problems">Why it cannot.</param>
-internal sealed record LiveAutomation(AutomationId Id, long Version, CompiledAutomation? Compiled, IReadOnlyList<Problem> Problems);
+internal sealed record LiveAutomation(AutomationId Id, long Version, DateTimeOffset PublishedAt, CompiledAutomation? Compiled, IReadOnlyList<Problem> Problems);
 
 /// <summary>The published automations in force on this node.</summary>
 /// <param name="store">The published automations.</param>
@@ -42,7 +43,7 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
             {
                 // A calendar that is gone makes its condition false, as for alarm rules (SCH §8); the module reports it.
                 var compilation = compiler.Compile(row.Id, AutomationDocuments.Of(row).Content, _ => true);
-                var live = new LiveAutomation(AutomationId.From(row.Id), row.Version, compilation.Compiled,
+                var live = new LiveAutomation(AutomationId.From(row.Id), row.Version, row.PublishedAt, compilation.Compiled,
                     [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error)]);
                 automations[live.Id] = live;
                 if (live.Compiled is null)
