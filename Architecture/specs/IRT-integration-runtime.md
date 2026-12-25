@@ -624,6 +624,8 @@ Live stream topic `connections` (API §8): status changes.
   or `IEventCatchUp`.
 - A new version that does not stop during a rollback is abandoned as any hung instance (§7.2), the old one starts (the
   devices do not stay unwatched), and the record says so (`instanceAbandoned`).
+- **Known limit**: secrets given to an upgrade are stored in the vault before the record that names them; a crash in between
+  leaves them in the vault, owned by the connection and referenced by nothing.
 - The version an upgrade may go back to cannot be disabled (`irt.package.in_upgrade`), and both versions count as in use.
 - Bulk upgrade (part 3): same per connection, sequentially, stopping on the first failure.
 - Old package versions become `Removed` when no connection references them and the file is

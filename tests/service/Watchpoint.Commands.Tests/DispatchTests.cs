@@ -115,7 +115,7 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_093_Fail_fast_during_an_upgrade_says_so_even_while_starting()
+    public async Task CMD_U_095_Fail_fast_during_an_upgrade_says_so_even_while_starting()
     {
         _h.Connections.UpgradingNow.Add(_h.Connection);
         _h.Connections.Set(_h.Connection, ConnectionState.Starting);
