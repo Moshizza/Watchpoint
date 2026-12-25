@@ -304,8 +304,7 @@ public static class AlarmEndpoints
     /// <summary>The session's workstation, for the audience check (ALM §13).</summary>
     /// <param name="user">The reader.</param>
     /// <returns>The workstation, or <see langword="null"/>.</returns>
-    internal static WorkstationId? Workstation(ICurrentUser user) =>
-        Guid.TryParse(user.WorkstationId, out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
+    internal static WorkstationId? Workstation(ICurrentUser user) => AlarmActionRights.WorkstationOf(user.WorkstationId);
 
     internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)
     {

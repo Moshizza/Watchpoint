@@ -27,7 +27,7 @@ public sealed partial class StandInTests
     private static readonly Type[] _deciders =
     [
         typeof(IPermissionEvaluator), typeof(IRightsEvaluator), typeof(IRightsDelegation), typeof(ICommandAuthorizer), typeof(IConfigurationAuthorizer), typeof(IRegistryWriteAuthorizer),
-        typeof(IAlarmAuthorizer), typeof(IAlarmViewerDirectory), typeof(IConnectionAdmission), typeof(ISessionAdmission), typeof(ILicenceGate), typeof(IApiWriteGate),
+        typeof(IAlarmAuthorizer), typeof(IConnectionAdmission), typeof(ISessionAdmission), typeof(ILicenceGate), typeof(IApiWriteGate),
     ];
 
     /// <summary>The stand-ins the product may use, by the name of the type, with the reason.</summary>

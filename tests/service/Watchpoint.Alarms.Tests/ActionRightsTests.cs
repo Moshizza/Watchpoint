@@ -167,6 +167,7 @@ public sealed class ActionRightsTests : AlarmRig
         (await DoAsync(AlarmActionVerb.Comment, alarm.Id, automation)).IsSuccess.ShouldBeTrue();
         (await DoAsync(AlarmActionVerb.Close, alarm.Id, automation)).Error.Code.Value.ShouldBe(AlarmErrors.Forbidden);
         _granted.Clients.ShouldAllBe(c => c == null, "it has no client");
+        _granted.Grants = (_, _, _) => new AlarmRight(true);
         await DoAsync(AlarmActionVerb.Comment, alarm.Id);
         _granted.Clients[^1].ShouldBe(ClientKind.Web);
     }

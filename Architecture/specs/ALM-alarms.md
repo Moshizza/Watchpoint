@@ -40,7 +40,6 @@ Watchpoint.Alarms/
 │   ├── Lifecycle/AlarmStateMachine.cs, AlarmStore.cs (per partition), OperatorActions.cs
 │   ├── Escalation/EscalationScheduler.cs
 │   ├── Actions/AlarmActionRunner.cs
-│   ├── Audience/AudienceResolver.cs
 │   ├── Live/AlarmsTopic.cs
 │   └── Storage/AlarmsDbContext.cs (rules, overrides, procedures, settings)
 ├── AlarmsModule.cs
@@ -415,6 +414,8 @@ public interface IAlarmAuthorizer                        // in memory, no I/O
 {
     Error? Unconfirmed { get; }
     AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null);   // place and priority, now
+    IReadOnlyList<AlarmSight> SightOf(UserId identity);      // what Decide lets it see, for a query (§13)
+    string? GroupName(UserGroupId group, string language);
     IReadOnlyCollection<UserId> MembersOf(UserGroupId group);
 }
 public readonly record struct AlarmRight(bool Allowed, TimeSpan? MaxDuration = null);
@@ -484,7 +485,7 @@ The workstation of a reader and of an actor is the one of the session (token cla
 **Names** (T2.16c). Whoever may read an alarm may read the names of who acted on it and of who owns it: the alarm DTO (REST and
 live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the reader's language) next to the ids, a timeline entry
 `actorUserName` and `actorWorkstationName`. The server reads them when it answers: users (`IUserNames`, IDN §4) and groups
-(`IAlarmViewerDirectory`) from memory, workstations from their store with one query. So a rename shows with the next answer or
+(`IAlarmAuthorizer`) from memory, workstations from their store with one query. So a rename shows with the next answer or
 change of the alarm; `null` for an unknown or deleted one. Records hold no names. The body of a timeline entry holds the id of the
 `workstation` when the session of the actor has one, else the `workstationName` its client gave (IDN §12); `actorWorkstationVerified` tells
 them apart, and an unverified name is shown as such.
@@ -656,19 +657,20 @@ their parameters in the detail DTO; REG has no phone field yet, so `phone` is em
 
 ## 13. Audience (T2.11)
 
-Visible to a user iff: RGT scope includes the source (or system alarms permission), priority within
-the user's `alarms.view` priority range, and (audience empty, or user in one of the audience
-groups, or session workstation in audience workstations). A system alarm under a restricted scope
-needs `alarms.view` on the system target. `AudienceResolver` caches the viewer per user (groups from
-RGT user groups, priority range from the `alarms.view` constraints) for at most 1 minute, and is
-invalidated on rights/groups changes (`IAlarmAudienceCache`). The audience applies to what a user asks
-for (REST list/counters/detail, live topic); internal callers see everything.
+Visible to a user iff `alarms.view` covers the **place** of the alarm (its device; a system alarm: the system) **with its priority**, and the audience is
+empty or names one of the user's groups or the workstation of the session. The range of priorities is that of the grants for this place: "1 to 299 in
+building A, all in building B" shows an alarm of priority 300 in B and not in A.
+
+There is one rule, `AlarmActionRights.Sees`, for the list, the counters, the details, the live topic, the popups and every action (§7.3): what is not listed is
+not there for an action either. It asks `IAlarmAuthorizer` each time; rights and groups are in memory and nothing is kept in between, so a change counts for the
+next read. The audience applies to what a user asks for; internal callers see everything. Messages (NOT §4) ask the same decision of RGT, without the audience.
 
 **History** (`/history/alarms`, HIS §7.1) follows the same rules, with the final priority. History does not keep the audience of an
 alarm, so the audience is the one its **rule has today**: who may see the alarms of a rule now may see its old ones. A column with the
 audience of the moment would not help older rows, and would keep an alarm visible to a group after the rule was taken away from it.
 The audience of a **deleted rule** is not known any more: its alarms are only for users with an unrestricted scope.
 `IAlarmHistoryReader` applies these rules for one person, for lists and statistics; the endpoints and the reports use it.
+The database gets the places with their priorities as parts (`IAlarmAuthorizer.SightOf`, RGT `GetPriorityScopes`): a row is visible when one of them covers it.
 
 ## 14. Actions (T2.12)
 
@@ -891,7 +893,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-094 | Audience by user group |
 | ALM-U-095 | Audience by workstation |
 | ALM-U-096 | Audience + scope + priority range combined |
-| ALM-U-097 | Audience cache invalidation |
+| ALM-U-097 | A change of rights or groups counts for the next read; the list, the counters and an action agree |
 | ALM-U-098 | Procedure CRUD validation (ids unique, branches reference existing steps, no cycles) |
 | ALM-U-099 | Override CRUD validation |
 | ALM-U-100 | Rule deletion closes its open alarms with system reason |

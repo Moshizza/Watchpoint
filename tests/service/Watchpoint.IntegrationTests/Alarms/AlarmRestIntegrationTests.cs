@@ -248,6 +248,49 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
         }
     }
 
+    [Fact]
+    public async Task ALM_I_032_The_priorities_of_a_grant_count_at_its_place_wherever_an_alarm_is_read()
+    {
+        using var admin = await AdminAsync();
+        var (narrow, wide) = await OnTwoDoorsAsync(admin);
+        object On(AlarmDto alarm) => new { devices = new[] { alarm.Device!.Value } };
+
+        // The urgent ones on one door, all on the other; both alarms have the priority 300.
+        var (reader, _) = await UserAsync(admin, "alarm-two-ranges",
+        [
+            new { permission = "alarms.view", scope = On(narrow), constraints = new { priorityMin = 1, priorityMax = 299 } },
+            new { permission = "alarms.view", scope = On(wide) },
+            new { permission = "alarms.comment", scope = new { everything = true } },
+        ]);
+        using (reader)
+        {
+            var open = (await reader.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!;
+            open.ShouldContain(a => a.Id == wide.Id);
+            open.ShouldAllBe(a => a.Device == wide.Device || (a.Device == narrow.Device && a.Priority < 300));
+            using (var hidden = await reader.GetAsync($"api/v1/alarms/{narrow.Id}", Ct))
+            {
+                hidden.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            }
+
+            (await PostAsync(reader, $"api/v1/alarms/{narrow.Id}/comment", new { text = "seen" })).ShouldBe((HttpStatusCode.NotFound, "alarms.not_found"));
+            (await PostAsync(reader, $"api/v1/alarms/{wide.Id}/comment", new { text = "seen" })).Status.ShouldBe(HttpStatusCode.NoContent);
+
+            var counted = (await reader.GetFromJsonAsync<JsonNode>("api/v1/alarms/counters?minPriority=300", Ct))!;
+            var listed = (await reader.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms?minPriority=300", AlarmNodeFixture.Json, Ct))!;
+            listed.ShouldAllBe(a => a.Device == wide.Device);
+            counted["active"]!.GetValue<int>().ShouldBe(listed.Count);
+
+            // The history, for who sees all and for the reader.
+            static string Iso(DateTimeOffset t) => Uri.EscapeDataString(t.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+            var path = $"api/v1/history/alarms?from={Iso(narrow.RaisedAt.AddHours(-1))}&to={Iso(narrow.RaisedAt.AddHours(1))}&limit=200&minPriority=300";
+            async Task<List<Guid>> HistoryAsync(HttpClient client) => [.. (await client.GetFromJsonAsync<JsonNode>(path, Ct))!["items"]!.AsArray().Select(a => a!["id"]!.GetValue<Guid>())];
+            await ApiNodeFixture.PollAsync(async () => (await HistoryAsync(admin)).Intersect([narrow.Id, wide.Id]).Count() == 2, _wait, "both alarms are in the history", Ct);
+            var past = await HistoryAsync(reader);
+            past.ShouldContain(wide.Id);
+            past.ShouldNotContain(narrow.Id);
+        }
+    }
+
     /// <summary>What the details and the list tell the interface about the rights of the reader.</summary>
     private static async Task ReadsRightsAsync(HttpClient reader, Guid alarm, object rights, bool mayAcknowledge)
     {
