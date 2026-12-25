@@ -576,10 +576,10 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         (await ListAsync()).ShouldBe("door-2:Imported door-3:New door-4:New reader-1:Imported");
         (await node.ScalarAsync<string>("SELECT after->>'nativeId' FROM wp_config.version_entries WHERE object_id = @id", Ct, ("id", child.Id.Value))).ShouldBe("reader-1");
 
-        // Gone from discovery between the draft and its publish, and imported by somebody else meanwhile: a problem, and nothing is written.
+        // Gone from discovery between the draft and its approval: a problem, and nothing is written.
         var second = await AddAsync(await NewDraftAsync(node), "door-3", "door-4");
         await ReportAsync("door-1", "door-2", "door-4", "reader-1");
-        var refused = (await publisher.PublishDraftAsync(second.Id, _alice, second.Version, null, null, Ct)).Error;
+        var refused = (await ApprovedAsync(second)).Error;
         refused.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
         (await Drafts(node).GetAsync(second.Id, _alice, Ct)).Value.Problems.Select(p => p.Code).ShouldBe(["registry.discovered.not_found"]);
         (await ListAsync()).ShouldBe("door-2:Imported door-4:New reader-1:Imported");
@@ -602,7 +602,7 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         (await ApprovedAsync((await Drafts(node).GetAsync(undo, _alice, Ct)).Value)).Value.Version.ShouldBe(2);
         node.Registry.FindDeviceByNativeId(serverId, "door-2").IsSuccess.ShouldBeFalse();
         var redo = (await Drafts(node).GetAsync((await Versions(node).CreateRollbackDraftAsync(2, _alice, restore: false, Ct)).Value, _alice, Ct)).Value;
-        (await publisher.PublishDraftAsync(redo.Id, _alice, redo.Version, null, null, Ct)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
+        (await ApprovedAsync(redo)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
         await ReportAsync("door-1", "door-2", "door-4", "reader-1");
         (await ListAsync()).ShouldBe("door-2:New door-4:New reader-1:New");
 
@@ -616,6 +616,25 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         (await ApprovedAsync(byHand)).Value.Version.ShouldBe(3);
         node.Registry.GetDevice(DeviceId.From(childId)).Value.ParentId!.Value.Value.ShouldBe(parentId);
         node.Registry.FindDeviceByNativeId(serverId, "reader-1").IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CFG_I_029_Nested_locations_are_created_from_the_outside_and_deleted_from_the_inside_whatever_their_ids()
+    {
+        await using var node = await StartAsync("i029");
+        Guid[] sorted = [.. Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7()).Order()];
+        Guid[] ids = [sorted[1], sorted[0], sorted[2]];
+        var draft = await NewDraftAsync(node);
+        for (var i = 0; i < ids.Length; i++)
+        {
+            draft = await SetAsync(node, draft, "registry.location", ids[i], EntryOperation.Create,
+                $$"""{"name":{"default":"L{{i}}"},"kind":"zone","parentId":"{{(i == 0 ? node.Root.Value : ids[i - 1])}}"}""");
+        }
+
+        (await PublishAsync(node, draft)).Version.ShouldBe(1);
+        var undo = (await Versions(node).CreateRollbackDraftAsync(1, _alice, restore: false, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(undo, _alice, Ct)).Value)).Version.ShouldBe(2);
+        ids.ShouldAllBe(id => !node.Registry.GetLocation(LocationId.From(id)).IsSuccess);
     }
 
     private Task<ConnectionNode> StartAsync(string name, bool crashAfterCommit = false, Dictionary<string, string?>? settings = null, bool alarms = false) =>

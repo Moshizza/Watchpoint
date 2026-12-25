@@ -595,6 +595,8 @@ public sealed class RegistryConfigSource(IRegistryReader registry) : IConfigDocu
 /// <param name="discovered">The discovered devices a draft can import.</param>
 public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTransactionalWriter writer, IDiscoveredDevices discovered) : IConfigApplier
 {
+    private const string LocationType = "registry.location";
+
     private readonly Dictionary<ChangeSetId, IPreparedRegistryBatch> _prepared = [];
 
     /// <inheritdoc />
@@ -613,7 +615,7 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
         var creates = DiscoveredImport.Creates(entries).ToList();
         var import = creates.Count == 0 ? null : new DiscoveredImport(registry,
             await discovered.TakeAsync([.. creates.Select(DiscoveredDeviceRules.KeyOf).OfType<DiscoveredKey>()], connection, transaction, ct).ConfigureAwait(false), entries);
-        foreach (var entry in entries)
+        foreach (var entry in InOrder(entries))
         {
             var made = import is not null && entry is { Ref.Type: DiscoveredDeviceRules.DeviceType, Operation: EntryOperation.Create }
                 ? import.DeviceOf(entry, definitions).Map(RegistryChange (device) => new RegistryChange.UpsertDevice(device))
@@ -656,6 +658,41 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
             var after = e.Operation == EntryOperation.Delete ? null : RegistryDocuments.Load(prepared.Staged, e.Ref.Type, e.Ref.Id);
             return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content) { ValuesDeleted = cleared.TryGetValue(e.Ref, out var count) ? count : null };
         }).ToList();
+    }
+
+    /// <summary>
+    /// The entries in an order the registry takes: a location is written after the one it is in, and a location or device is deleted after what
+    /// is under it. The ids do not say so: those of an import are made in the same moment.
+    /// </summary>
+    private IEnumerable<DraftEntry> InOrder(IReadOnlyList<DraftEntry> entries)
+    {
+        var parents = entries.Where(e => e.Ref.Type == LocationType && e.Operation != EntryOperation.Delete)
+            .ToDictionary(e => e.Ref.Id, e => Guid.TryParse(DiscoveredDeviceRules.Text(e.Content, "parentId"), out var parent) ? parent : (Guid?)null);
+        return
+        [
+            .. entries.Where(e => e.Operation != EntryOperation.Delete).GroupBy(e => e.Ref.Type, StringComparer.Ordinal)
+                .SelectMany(g => g.Key == LocationType ? g.OrderBy(e => Depth(e.Ref.Id, id => parents.GetValueOrDefault(id))) : g.AsEnumerable()),
+            .. entries.Where(e => e.Operation == EntryOperation.Delete).GroupBy(e => e.Ref.Type, StringComparer.Ordinal)
+                .SelectMany(g => g.Key switch
+                {
+                    LocationType => g.OrderByDescending(e => Depth(e.Ref.Id, id => registry.GetLocation(LocationId.From(id)).TryGetValue(out var l, out _) ? l.ParentId?.Value : null)),
+                    DiscoveredDeviceRules.DeviceType => g.OrderByDescending(e => Depth(e.Ref.Id, id => registry.GetDevice(DeviceId.From(id)).TryGetValue(out var d, out _) ? d.ParentId?.Value : null)),
+                    _ => g.AsEnumerable(),
+                }),
+        ];
+    }
+
+    /// <summary>How many objects are above one; a circle (which the registry refuses) ends too.</summary>
+    private static int Depth(Guid id, Func<Guid, Guid?> parentOf)
+    {
+        const int max = 64;
+        var depth = 0;
+        for (var at = parentOf(id); at is { } parent && depth < max; at = parentOf(parent))
+        {
+            depth++;
+        }
+
+        return depth;
     }
 
     /// <inheritdoc />

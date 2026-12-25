@@ -179,7 +179,7 @@ public sealed class DiscoveredDeviceTests
 
         var full = await AddAsync(draft, all[..DiscoveredToDraft.MaxItems]);
         (full.Added, full.Refused.Count, full.Draft.Entries.Count, full.Draft.Problems.Count).ShouldBe((500, 0, 500, 0));
-        (await _config.Drafts.DiscardAsync(draft.Id, ConfigHarness.Alice, Ct)).IsSuccess.ShouldBeTrue();
+        (await _config.Drafts.RequestApprovalAsync(full.Draft, ConfigHarness.Alice, null, Ct)).IsSuccess.ShouldBeTrue();
         (await RefusedAsync(["d500"], full.Draft.Version + 1)).ShouldBe("config.draft.not_open");
     }
 
