@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Watchpoint.Kernel.Results;
 
@@ -17,6 +18,9 @@ public static class LicenceFormatErrors
 
     /// <summary>This build has no release key, so no licence can verify.</summary>
     public const string NoReleaseKey = "licensing.licence.no_release_key";
+
+    /// <summary>The document is longer than <see cref="LicenceDocument.MaxLength"/>.</summary>
+    public const string TooLarge = "licensing.licence.too_large";
 }
 
 /// <summary>Customer reference (spec LIC §4); no personal data, only the portal account identifiers.</summary>
@@ -141,6 +145,11 @@ public sealed class LicenceDocument
     private const string FormatPrefix = "watchpoint-licence/";
     private const int SupportedMajorVersion = 1;
 
+    /// <summary>The longest document that is parsed, in characters; a real licence is a few kilobytes.</summary>
+    public const int MaxLength = 256 * 1024;
+
+    private static readonly JsonDocumentOptions _jsonOptions = new() { MaxDepth = 32, AllowDuplicateProperties = false };
+
     private LicenceDocument(string format, LicencePayload payload, LicenceSignature signature)
     {
         Format = format;
@@ -169,88 +178,103 @@ public sealed class LicenceDocument
     internal static Result<LicenceDocument> Parse(string json, TrustedKeys keys)
     {
         ArgumentNullException.ThrowIfNull(json);
+        ArgumentNullException.ThrowIfNull(keys);
+        if (json.Length > MaxLength)
+        {
+            return Refused(LicenceFormatErrors.TooLarge, "size");
+        }
+
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(json);
+            document = JsonDocument.Parse(json, _jsonOptions);
         }
         catch (JsonException)
         {
-            return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "malformed_json"));
+            return Refused(LicenceFormatErrors.InvalidSignature, "malformed_json");
         }
 
         using (document)
         {
-            var root = document.RootElement;
-            if (!root.TryGetProperty("format", out var formatElement) || formatElement.ValueKind != JsonValueKind.String)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.FormatUnsupported, ("format", null));
-            }
-
-            var format = formatElement.GetString()!;
-            if (!format.StartsWith(FormatPrefix, StringComparison.Ordinal)
-                || !int.TryParse(format.AsSpan(FormatPrefix.Length), out var major)
-                || major > SupportedMajorVersion)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.FormatUnsupported, ("format", format));
-            }
-
-            if (!root.TryGetProperty("payload", out var payloadElement) || payloadElement.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("signature", out var signatureElement) || signatureElement.ValueKind != JsonValueKind.Object)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "missing_section"));
-            }
-
-            LicenceSignature signature;
-            LicencePayload payload;
-            try
-            {
-                signature = new LicenceSignature(
-                    signatureElement.GetProperty("alg").GetString()!,
-                    signatureElement.GetProperty("keyId").GetString()!,
-                    signatureElement.GetProperty("value").GetString()!);
-                payload = ParsePayload(payloadElement);
-            }
-            catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "malformed_payload"));
-            }
-
-            if (!string.Equals(signature.Alg, "Ed25519", StringComparison.Ordinal))
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "unsupported_algorithm"));
-            }
-
-            if (keys.IsEmpty)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.NoReleaseKey);
-            }
-
-            var key = keys.Find(signature.KeyId, payload.IssuedAt);
-            if (key is null)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.UnknownKey, ("keyId", signature.KeyId));
-            }
-
-            byte[] signatureBytes;
-            try
-            {
-                signatureBytes = Convert.FromBase64String(signature.Value);
-            }
-            catch (FormatException)
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "malformed_signature"));
-            }
-
-            var canonicalPayload = CanonicalJson.CanonicalizeToUtf8(payloadElement);
-            if (!Signatures.Verify(canonicalPayload, signatureBytes, key.PublicKey))
-            {
-                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "mismatch"));
-            }
-
-            return new LicenceDocument(format, payload, signature);
+            return Read(document.RootElement, keys);
         }
     }
+
+    // The order matters: the format, then the signature over the payload as it is, and only then what the payload says.
+    private static Result<LicenceDocument> Read(JsonElement root, TrustedKeys keys)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("format", out var formatElement) || formatElement.ValueKind != JsonValueKind.String)
+        {
+            return Refused(LicenceFormatErrors.FormatUnsupported, "format");
+        }
+
+        var format = formatElement.GetString()!;
+        if (!format.StartsWith(FormatPrefix, StringComparison.Ordinal)
+            || !int.TryParse(format.AsSpan(FormatPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var major)
+            || major != SupportedMajorVersion)
+        {
+            return Refused(LicenceFormatErrors.FormatUnsupported, "format");
+        }
+
+        if (!root.TryGetProperty("payload", out var payloadElement) || payloadElement.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("signature", out var signatureElement) || signatureElement.ValueKind != JsonValueKind.Object)
+        {
+            return Refused(LicenceFormatErrors.InvalidSignature, "missing_section");
+        }
+
+        if (Text(signatureElement, "alg") is not { } alg || Text(signatureElement, "keyId") is not { } keyId || Text(signatureElement, "value") is not { } value)
+        {
+            return Refused(LicenceFormatErrors.InvalidSignature, "malformed_signature");
+        }
+
+        if (!string.Equals(alg, "Ed25519", StringComparison.Ordinal))
+        {
+            return Refused(LicenceFormatErrors.InvalidSignature, "unsupported_algorithm");
+        }
+
+        if (keys.IsEmpty)
+        {
+            return Refused(LicenceFormatErrors.NoReleaseKey, "no_release_key");
+        }
+
+        if (keys.Named(keyId) is not { } key)
+        {
+            return Refused(LicenceFormatErrors.UnknownKey, "unknown_key");
+        }
+
+        var signatureBytes = new byte[(value.Length / 4 * 3) + 3];
+        if (!Convert.TryFromBase64String(value, signatureBytes, out var written))
+        {
+            return Refused(LicenceFormatErrors.InvalidSignature, "malformed_signature");
+        }
+
+        LicencePayload payload;
+        try
+        {
+            if (!Signatures.Verify(CanonicalJson.CanonicalizeToUtf8(payloadElement), signatureBytes.AsSpan(0, written), key.PublicKey))
+            {
+                return Refused(LicenceFormatErrors.InvalidSignature, "mismatch");
+            }
+
+            payload = ParsePayload(payloadElement);
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException or OverflowException or ArgumentException)
+        {
+            return Refused(LicenceFormatErrors.InvalidSignature, "malformed_payload");
+        }
+
+        if (!TrustedKeys.ValidAt(key, payload.IssuedAt))
+        {
+            return Refused(LicenceFormatErrors.UnknownKey, "key_not_valid");
+        }
+
+        return new LicenceDocument(format, payload, new LicenceSignature(alg, keyId, value));
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+
+    private static Error Refused(string code, string reason) => Error.Create(ErrorKind.Validation, code, ("reason", reason));
 
     private static LicencePayload ParsePayload(JsonElement payload)
     {
