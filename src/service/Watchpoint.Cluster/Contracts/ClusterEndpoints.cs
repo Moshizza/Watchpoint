@@ -1,20 +1,29 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Cluster.Internal.Membership;
 
 namespace Watchpoint.Cluster.Contracts;
 
 /// <summary>
 /// The cluster endpoints (spec CLU §12): the cluster overview and the leases (T9.01), the public node list clients reconnect
-/// to (T9.02). Join tokens, node changes, drain and moves come with their tasks (T9.01b, T9.03). Without the cluster module
+/// to (T9.02), join tokens and the join itself (T9.01b). Node changes, drain and moves come with T9.03. Without the cluster module
 /// the node answers as a single node.
 /// </summary>
 public static class ClusterEndpoints
 {
     /// <summary>Permission of the reads.</summary>
     public const string ViewPermission = "admin.health.view";
+
+    /// <summary>Permission of the changes: whoever has it can give a machine every secret of the site.</summary>
+    public const string EditPermission = "config.system.cluster";
+
+    /// <summary>The largest request to join.</summary>
+    public const int MaxJoinBytes = 16 * 1024;
 
     /// <summary>Maps the endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -27,6 +36,11 @@ public static class ClusterEndpoints
         cluster.MapGet("/leases", ListLeases).WithName("Cluster_ListLeases").WithSummary("Lease owners and fencing tokens, optionally by key prefix");
         endpoints.MapGet("/api/v1/cluster/nodes/public", ListPublicNodes).AllowAnonymous().WithTags("Cluster").WithName("Cluster_ListPublicNodes")
             .WithSummary("Front node URLs clients reconnect to (no internal details)");
+        endpoints.MapPost("/api/v1/cluster/join-tokens", CreateJoinTokenAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_CreateJoinToken")
+            .WithSummary("Create a join token, shown once: valid 15 minutes for one node").Produces<JoinTokenDto>(StatusCodes.Status201Created);
+        endpoints.MapPost("/api/v1/cluster/join", JoinAsync).AllowAnonymous().WithTags("Cluster").WithName("Cluster_Join")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxJoinBytes))
+            .WithSummary("A new node joins: a proof that it knows a join token, for certificates and secrets encrypted for it").Produces<JoinAnswerDto>();
         return endpoints;
     }
 
@@ -54,6 +68,43 @@ public static class ClusterEndpoints
             members, new LeaseSummaryDto(all.Count, byNode)));
     }
 
+    internal static async Task<IResult> CreateJoinTokenAsync(HttpContext http, JoinTokenBody? body)
+    {
+        if (http.RequestServices.GetService<ClusterJoin>() is not { } join)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var user = http.CurrentUser();
+        var proof = http.RequestServices.GetRequiredService<ClusterStepUp>().Proofs.Consume(body?.StepUpToken, user.SessionId);
+        if (!proof.IsSuccess)
+        {
+            return HttpResults.Problem(proof.Error);
+        }
+
+        var created = await join.CreateTokenAsync(user.UserId.Value, body!.WithoutWitness, http.RequestAborted).ConfigureAwait(false);
+        http.Response.Headers.CacheControl = "no-store";
+        return HttpResults.From(created, t => Results.Json(new JoinTokenDto(t.Id, t.Value, t.ExpiresAt), ApiJson.Options, statusCode: StatusCodes.Status201Created));
+    }
+
+    internal static async Task<IResult> JoinAsync(HttpContext http, JoinBody? body)
+    {
+        if (http.RequestServices.GetService<ClusterJoin>() is not { } join)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var answer = await join.JoinAsync(body?.TokenId ?? Guid.Empty, body?.Payload ?? [], body?.Proof ?? [], http.Connection.RemoteIpAddress, http.RequestAborted)
+            .ConfigureAwait(false);
+        http.Response.Headers.CacheControl = "no-store";
+        if (!answer.IsSuccess && answer.Error.Args.TryGetValue("retryAfterSeconds", out var after))
+        {
+            http.Response.Headers.RetryAfter = Convert.ToString(after, CultureInfo.InvariantCulture);
+        }
+
+        return HttpResults.From(answer, a => ApiResults.Ok(new JoinAnswerDto(a.EphemeralPublicKey, a.Nonce, a.Ciphertext, a.Tag)));
+    }
+
     internal static IResult ListPublicNodes(HttpContext context)
     {
         var nodes = context.RequestServices.GetService<IClientNodeList>()?.Nodes ?? [];
@@ -66,6 +117,30 @@ public static class ClusterEndpoints
         return ApiResults.Page([.. leases.Select(l => new LeaseDto(l.Key.Value, l.Owner.Value, l.Token.Value, l.AcquiredAt, l.ExpiresAt))], null);
     }
 }
+
+/// <summary>Asks for a join token.</summary>
+/// <param name="StepUpToken">The step-up proof (IDN §10), used once.</param>
+/// <param name="WithoutWitness">Accepts a cluster of two nodes without a witness: one that stops, stops both.</param>
+public sealed record JoinTokenBody(string? StepUpToken, bool WithoutWitness = false);
+
+/// <summary>A join token.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Token">The token, for <c>wpctl cluster join</c> on the new node; shown this once.</param>
+/// <param name="ExpiresAt">When it expires.</param>
+public sealed record JoinTokenDto(Guid Id, string Token, DateTimeOffset ExpiresAt);
+
+/// <summary>A request to join.</summary>
+/// <param name="TokenId">The id of the join token.</param>
+/// <param name="Payload">The request (<see cref="JoinRequest"/>) as JSON, base64: the proof is about these bytes.</param>
+/// <param name="Proof">The proof (<see cref="JoinCrypto.Prove"/>).</param>
+public sealed record JoinBody(Guid TokenId, byte[]? Payload, byte[]? Proof);
+
+/// <summary>The answer to a node that joined (<see cref="WrappedJoinBundle"/>).</summary>
+/// <param name="EphemeralPublicKey">The answering node's ephemeral key.</param>
+/// <param name="Nonce">The nonce.</param>
+/// <param name="Ciphertext">The encrypted bundle.</param>
+/// <param name="Tag">The tag.</param>
+public sealed record JoinAnswerDto(byte[] EphemeralPublicKey, byte[] Nonce, byte[] Ciphertext, byte[] Tag);
 
 /// <summary>The cluster overview.</summary>
 /// <param name="Enabled">Whether the cluster module runs (otherwise a single node owns everything).</param>

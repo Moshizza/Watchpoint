@@ -33,11 +33,17 @@ public static class ConfigurationParts
     /// <summary>Health thresholds.</summary>
     public const string Health = "Health";
 
+    /// <summary>Maintenance periods.</summary>
+    public const string Maintenance = "Maintenance";
+
     /// <summary>The published automations.</summary>
     public const string Automations = "Automations";
 
     /// <summary>Report templates.</summary>
     public const string Reports = "Reports";
+
+    /// <summary>The published plans: nothing of them is kept in memory, the open viewers are told (SYN §7.4).</summary>
+    public const string Synoptics = "Synoptics";
 
     /// <summary>The user accounts.</summary>
     public const string Identity = "Identity";
@@ -64,6 +70,10 @@ public static class ConfigurationParts
         new(Health, "Health", "settings", []),
         new(Automations, "Automations", "definitions", []),
         new(Reports, "Reports", "templates", []),
+        new(Synoptics, "Synoptics", "documents", []),
+
+        // When a reminder was sent.
+        new(Maintenance, "Maintenance", "periods", ["last_notice_at"]),
 
         // A sign-in writes the time of it, and the row version with it.
         new(Identity, "Identity", "users", ["last_sign_in_at", "row_version", "updated_at"]),

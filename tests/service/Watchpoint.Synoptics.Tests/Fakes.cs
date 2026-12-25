@@ -27,11 +27,11 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public Site Site => throw new NotSupportedException();
 
-    public event EventHandler<RegistryChangedEventArgs>? Changed
-    {
-        add { }
-        remove { }
-    }
+    public event EventHandler<RegistryChangedEventArgs>? Changed;
+
+    public void Remove(DeviceId device) => Devices.Remove(device);
+
+    public void RaiseChanged() => Changed?.Invoke(this, new RegistryChangedEventArgs(new RegistryChangeBatch([]), new ChangeContext(null, "test")));
 
     public LocationId AddLocation(long n, LocationId? parent = null)
     {
@@ -264,7 +264,22 @@ internal sealed class FakeStore : ISynopticStore
 {
     public Dictionary<(string Type, Guid Id), StoredDocument> Documents { get; } = [];
 
-    public Task<StoredDocument?> LoadAsync(string type, Guid id, CancellationToken ct) => Task.FromResult(Documents.GetValueOrDefault((type, id)));
+    /// <summary>Makes every read of a document fail, as a database that does not answer.</summary>
+    public bool Down { get; set; }
+
+    /// <summary>Holds the reads of documents until it completes.</summary>
+    public Task Gate { get; set; } = Task.CompletedTask;
+
+    private int _loads;
+
+    public int Loads => Volatile.Read(ref _loads);
+
+    public async Task<StoredDocument?> LoadAsync(string type, Guid id, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _loads);
+        await Gate;
+        return Down ? throw new TimeoutException("down") : Documents.GetValueOrDefault((type, id));
+    }
 
     public async IAsyncEnumerable<StoredDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
     {

@@ -371,6 +371,13 @@ public interface INotificationHealthSource
     ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct);
 }
 
+/// <summary>How far the reader that turns alarm records into messages is behind (ALM §14.1).</summary>
+public interface IAlarmNotifierHealthSource
+{
+    /// <summary>Gets the age of the oldest alarm record whose messages are not stored yet, or null on a node that does not read.</summary>
+    TimeSpan? Behind { get; }
+}
+
 /// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>
 /// <param name="Calendars">The missing calendar keys, sorted.</param>
 /// <param name="AlarmRules">Alarm rules that name one.</param>

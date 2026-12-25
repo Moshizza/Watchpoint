@@ -45,11 +45,14 @@ function RangeField(props: {
   required: boolean;
   /** Whether fixed dates can be chosen: not for a schedule, whose reports would all be the same. */
   dates: boolean;
+  /** Whether a period of a calendar can be chosen: not in a template (RPT §8.1). */
+  calendars: boolean;
   onChange: (value: unknown) => void;
 }) {
   const { t, zone } = useReportText();
-  // What is typed is kept here: a half-filled range has no value.
-  const [form, setForm] = useState<RangeForm>(() => readRange(props.value));
+  // What is typed is kept here: a half-filled range has no value. A value set from outside replaces it.
+  const [typed, setForm] = useState<RangeForm>(() => readRange(props.value));
+  const form = JSON.stringify(writeRange(typed)) === JSON.stringify(props.value) ? typed : readRange(props.value);
   const set = (patch: Partial<RangeForm>) => {
     const next = { ...form, ...patch };
     if (next.choice === 'dates' && next.from === '') {
@@ -67,7 +70,7 @@ function RangeField(props: {
     ...plainRanges,
     'previousDays',
     'previousHours',
-    'calendar',
+    ...(props.calendars || form.choice === 'calendar' ? (['calendar'] as const) : []),
     ...(props.dates || form.choice === 'dates' ? (['dates'] as const) : []),
   ];
   return (
@@ -157,11 +160,13 @@ function LocationsField(props: {
   );
 }
 
-function Field(props: {
+/** One parameter as a field; also a fixed value of the same kind in the template editor. */
+export function ParameterField(props: {
   id: string;
   parameter: ReportParameter;
   value: unknown;
   dates: boolean;
+  calendars?: boolean;
   onChange: (value: unknown) => void;
 }) {
   const { t, name } = useReportText();
@@ -171,7 +176,15 @@ function Field(props: {
   switch (parameter.kind) {
     case 'timeRange':
       return (
-        <RangeField id={id} label={label} value={value} required={required} dates={props.dates} onChange={onChange} />
+        <RangeField
+          id={id}
+          label={label}
+          value={value}
+          required={required}
+          dates={props.dates}
+          calendars={props.calendars !== false}
+          onChange={onChange}
+        />
       );
     case 'scope':
       return (
@@ -245,7 +258,7 @@ export function ParameterForm(props: {
   return (
     <div className="flex flex-col gap-3" data-testid="report-parameters">
       {props.template.parameters.map((parameter) => (
-        <Field
+        <ParameterField
           key={parameter.name}
           id={`${base}-${parameter.name}`}
           parameter={parameter}

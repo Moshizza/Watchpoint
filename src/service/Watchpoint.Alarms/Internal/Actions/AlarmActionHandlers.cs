@@ -72,22 +72,6 @@ internal sealed class CommandActionHandler(IAlarmActionIdentity identity, Func<I
         Error.Validation(AlarmErrors.RuleActionInvalid, [FieldError.Create("/parameters" + pointer, ErrorCode.FromTrusted(AlarmErrors.RuleActionInvalid))]);
 }
 
-/// <summary><c>Notify</c> actions (spec ALM §14): the notification hook, with the action's parameters (channels, recipients, template) for NOT (M5).</summary>
-/// <param name="hook">The hook.</param>
-internal sealed class NotifyActionHandler(IAlarmNotificationHook hook) : IAlarmActionHandler
-{
-    /// <inheritdoc />
-    public AlarmActionKind Kind => AlarmActionKind.Notify;
-
-    /// <inheritdoc />
-    public Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        hook.Notify(new AlarmNotification(request.Alarm, "action", [], Parameters: request.Action.Parameters, On: request.Action.On, At: request.At));
-        return Task.FromResult(Result.Success());
-    }
-}
-
 /// <summary>A popup an action asks for: the live topic shows it to the sessions that see the alarm.</summary>
 /// <param name="Alarm">The alarm.</param>
 /// <param name="Audience">The user groups and workstations (none: everyone who sees the alarm).</param>

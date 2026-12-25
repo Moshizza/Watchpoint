@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Commands.Internal.Dispatch;
 
 namespace Watchpoint.Commands.Internal;
 
@@ -18,6 +19,8 @@ namespace Watchpoint.Commands.Internal;
 [JsonSerializable(typeof(CommandGroupRequestedBody))]
 [JsonSerializable(typeof(CommandGroupProgressBody))]
 [JsonSerializable(typeof(CommandOperation))]
+[JsonSerializable(typeof(DispatchStep))]
+[JsonSerializable(typeof(DispatchAnswer))]
 [JsonSerializable(typeof(CommandOperationOutcome))]
 internal sealed partial class CommandsJsonContext : JsonSerializerContext;
 
