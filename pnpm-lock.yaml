@@ -643,18 +643,54 @@ importers:
       '@playwright/test':
         specifier: 1.65.2
         version: 1.65.2
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0))
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      '@vitejs/plugin-react':
+        specifier: 6.3.1
+        version: 6.3.1(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0))
       '@watchpoint/api-client':
         specifier: workspace:*
         version: link:../../src/ui/packages/api-client
+      '@watchpoint/i18n':
+        specifier: workspace:*
+        version: link:../../src/ui/packages/i18n
+      '@watchpoint/live':
+        specifier: workspace:*
+        version: link:../../src/ui/packages/live
+      '@watchpoint/model':
+        specifier: workspace:*
+        version: link:../../src/ui/packages/model
+      '@watchpoint/operation':
+        specifier: workspace:*
+        version: link:../../src/ui/packages/operation
+      '@watchpoint/ui':
+        specifier: workspace:*
+        version: link:../../src/ui/packages/ui
       prettier:
         specifier: 3.9.10
         version: 3.9.10
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      vite:
+        specifier: 8.3.7
+        version: 8.3.7(@types/node@24.19.2)(jiti@2.7.0)
 
   tests/ui/contract:
     devDependencies:

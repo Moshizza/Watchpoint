@@ -24,6 +24,7 @@ import { pick, readPlan, type Plan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures } from './pictures.ts';
 import { createPlanStage, type Background, type PlanStage, type View } from './stage.ts';
+import { createDrawSchedule } from './drawRate.ts';
 import { createEvaluator } from './expressions.ts';
 import { looksOf, type LiveLook } from './looks.ts';
 import type { Pyramid } from './tiles.ts';
@@ -73,23 +74,11 @@ export function PlanPage() {
   );
 }
 
-/**
- * State changes are gathered for a tenth of a second and applied in one frame: redrawing thousands of symbols costs
- * tens of milliseconds, so the frames between stay free for the pointer and the blink.
- */
-const drawnAtMostEveryTenth = (apply: () => void) => {
-  setTimeout(() => {
-    requestAnimationFrame(() => {
-      apply();
-    });
-  }, 100);
-};
-
 /** The device states of a plan: asked for 200 ms after the view stops changing (spec SYN §7.2). */
 function PlanStates({ children }: { children: ReactNode }) {
   const live = useLiveClient();
   const manager = useMemo(
-    () => createDeviceStateManager({ client: live, debounceMs: 200, requestFrame: drawnAtMostEveryTenth }),
+    () => createDeviceStateManager({ client: live, debounceMs: 200, requestFrame: createDrawSchedule() }),
     [live],
   );
   return <DeviceStateProvider manager={manager}>{children}</DeviceStateProvider>;
