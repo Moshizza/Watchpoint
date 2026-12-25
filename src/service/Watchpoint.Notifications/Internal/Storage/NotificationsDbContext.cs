@@ -93,6 +93,7 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Attachments).HasColumnName("attachments");
             b.Property(e => e.AdmittedAt).HasColumnName("admitted_at");
             b.Property(e => e.SummaryId).HasColumnName("summary_id");
+            b.Property(e => e.OnDuty).HasColumnName("on_duty");
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
             b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             b.HasIndex(e => new { e.ChannelInstance, e.Status, e.Priority, e.NextAttemptAt });
@@ -305,6 +306,9 @@ internal sealed class MessageRecord
 
     /// <summary>Gets or sets the summary that stands for it.</summary>
     public Guid? SummaryId { get; set; }
+
+    /// <summary>Gets or sets whether a roster called this person: the message does not wait for room in a quota (spec NOT §11).</summary>
+    public bool OnDuty { get; set; }
 
     public string? Attachments { get; set; }
 

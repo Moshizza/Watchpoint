@@ -141,12 +141,14 @@ internal sealed partial class NotificationRouter(
 
         // 5. Per recipient × channel: address, quiet hours, render.
         var rows = new List<MessageRecord>();
+        var others = new Dictionary<string, List<ChannelKind>>(StringComparer.Ordinal);
         void AddMessages(ResolvedRecipient recipient)
         {
             var channels = request.Channels ?? recipient.Channels;
             // Critical fallback candidates (spec NOT §7): the recipient's other channels with an address, e-mail → SMS by default.
             var usable = recipient.Channels.Concat([ChannelKind.Email, ChannelKind.Sms]).Distinct()
                 .Where(c => !channels.Contains(c) && request.Kind != NotificationKind.ContactVerification && recipient.AddressFor(c) is not null).ToList();
+            others[recipient.Key] = usable;
             foreach (var channel in channels)
             {
                 if (recipient.AddressFor(channel, request.Kind == NotificationKind.ContactVerification) is not { } address)
@@ -235,6 +237,17 @@ internal sealed partial class NotificationRouter(
 
                 if (called.Exists(p => queuedFor.Contains(p.Key)))
                 {
+                    if (WaitsForSomebody(request.Kind))
+                    {
+                        // Also the messages these people get for another reason: the next call counts on them.
+                        var keys = called.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+                        foreach (var row in rows.Where(r => keys.Contains(RecipientKey(r))))
+                        {
+                            row.OnDuty = true;
+                            row.FallbackChannels = others.GetValueOrDefault(RecipientKey(row)) is { Count: > 0 } more ? NotificationsJson.Serialize(more) : null;
+                        }
+                    }
+
                     if (turn + 1 < plan.Turns.Count && request.Context.AlarmId is { } alarmCalled && WaitsForSomebody(request.Kind))
                     {
                         next.Add(RosterCalls.Next(plan.Origin ?? requestId, requestId, alarmCalled, now, plan.Step, request.Channels,

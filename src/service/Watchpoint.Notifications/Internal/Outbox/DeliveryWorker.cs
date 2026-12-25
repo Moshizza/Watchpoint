@@ -80,7 +80,9 @@ internal sealed class DeliveryWorker(
         var attempts = message.Attempts + 1;
         var isSummary = message.Kind == NotificationKind.AlarmSummary.Value;
         var now = time.GetUtcNow();
-        var priority = (NotificationPriority)message.Priority;
+
+        // Somebody on duty whose message finds no room in a quota is told over another channel at once, as for Critical.
+        var priority = message.OnDuty && result.Error == NotificationErrors.QuotaExceeded ? NotificationPriority.Critical : (NotificationPriority)message.Priority;
         var fallbackChannels = message.FallbackChannels is { } f ? NotificationsJson.Deserialize<List<ChannelKind>>(f) ?? [] : [];
         var decision = policy.Decide(result.Outcome, attempts, priority, fallbackChannels.Count > 0, now);
         var recorded = await outbox.CompleteAsync(message.Id, message.ClaimedUntil, decision.Status, attempts, decision.NextAttemptAt,
