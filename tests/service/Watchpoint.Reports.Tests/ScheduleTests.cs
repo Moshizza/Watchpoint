@@ -660,6 +660,20 @@ public sealed class ScheduleTests : IDisposable
         (await recipients.ListAsync(null, [], new PageRequest(10, "x"), R.Ct)).ShouldFailWith("common.cursor.invalid");
     }
 
+    [Fact]
+    public void RPT_U_068_The_persons_and_groups_a_report_can_be_about_have_a_name_and_no_more()
+    {
+        var groups = new FakeGroups();
+        var night = groups.Add(R.Text("Night shift", "Équipe de nuit"), TestIds.User(1));
+        groups.Add(R.Text("Day shift", "Équipe de jour"));
+        var people = new ReportPeople(_people, groups);
+        people.Users(null, [], new PageRequest(100)).ShouldBeSuccess().Items.Count.ShouldBe(30);
+        people.Users(null, [TestIds.User(3).Value], new PageRequest(100)).ShouldBeSuccess().Items.ShouldHaveSingleItem().ShouldBe(new ReportPerson(TestIds.User(3).Value, "U"));
+        people.Groups("fr", "equipe de nuit", [], new PageRequest(100)).ShouldBeSuccess().Items.ShouldHaveSingleItem().ShouldBe(new ReportPerson(night, "Équipe de nuit"));
+        people.Groups("en", null, [], new PageRequest(1)).ShouldBeSuccess().ShouldSatisfyAllConditions(p => p.Items[0].Name.ShouldBe("Day shift"), p => p.NextCursor.ShouldNotBeNull());
+        new ReportPeople(_people).Groups("en", null, [], new PageRequest(1)).ShouldBeSuccess().Items.ShouldBeEmpty();
+    }
+
     private ScheduleWorker Worker(TimeProvider? time = null) => new(new AlwaysHeldLeaseGate(), _runs, _maker, _delivery, _signal, time ?? _clock, NullLogger<ScheduleWorker>.Instance);
 
     /// <summary>Says when the worker has nothing to do: it waits for its interval.</summary>

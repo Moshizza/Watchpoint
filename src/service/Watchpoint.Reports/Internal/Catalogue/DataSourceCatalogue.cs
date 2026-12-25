@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Providers;
 
@@ -7,11 +8,12 @@ namespace Watchpoint.Reports.Internal.Catalogue;
 internal sealed class DataSourceCatalogue(IEnumerable<IReportDataSource> sources)
 {
     private static readonly string[] _groupArguments = [SourceArguments.GroupByName, SourceArguments.ThenByName];
+    private static readonly string[] _peopleArguments = [SourceArguments.UsersName, SourceArguments.UserGroupsName];
     private readonly Dictionary<string, IReportDataSource> _sources = sources.ToDictionary(s => s.Descriptor.Key, StringComparer.Ordinal);
 
     public IReadOnlyCollection<IReportDataSource> All => _sources.Values;
 
-    /// <summary>Where a template arranges its data by a person: the JSON pointers. Such a report is about named people.</summary>
+    /// <summary>Where a template arranges its data by a person, or chooses whose it is: the JSON pointers. Such a report is about named people.</summary>
     public IEnumerable<string> ByPerson(IReadOnlyList<ReportBlock?>? blocks, string path = "/blocks")
     {
         for (var i = 0; i < (blocks?.Count ?? 0); i++)
@@ -19,7 +21,7 @@ internal sealed class DataSourceCatalogue(IEnumerable<IReportDataSource> sources
             var at = $"{path}/{i}";
             foreach (var (data, place) in DataOf(blocks![i]))
             {
-                foreach (var argument in _groupArguments.Where(a => Groups(data, a)))
+                foreach (var argument in _groupArguments.Where(a => Groups(data, a)).Concat(_peopleArguments.Where(a => Chosen(data, a))))
                 {
                     yield return $"{at}{place}/arguments/{argument}";
                 }
@@ -59,6 +61,9 @@ internal sealed class DataSourceCatalogue(IEnumerable<IReportDataSource> sources
         // A placeholder can become any of the groups when the report is made.
         bool Groups(DataBinding? data, string argument) => data?.Arguments is { } arguments && SourceArguments.TextOf(arguments, argument) is { } column
             && (column.Contains("{{", StringComparison.Ordinal) ? Find(data.Source)?.Descriptor.Columns.Any(c => c.Person) == true : Person(data, column));
+
+        // A parameter without a value chooses nobody, but whoever runs the report can give it one.
+        static bool Chosen(DataBinding? data, string argument) => data?.Arguments?.TryGetValue(argument, out var value) == true && value.ValueKind != JsonValueKind.Null;
 
         bool Person(DataBinding? data, string? column) => Find(data?.Source)?.Descriptor.Columns.Any(c => c.Person && c.Name == column) == true;
     }

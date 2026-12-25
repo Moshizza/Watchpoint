@@ -21,6 +21,11 @@ const templates = '/api/v1/report-templates';
 const runs = '/api/v1/reports/runs';
 const schedules = '/api/v1/report-schedules';
 
+interface NamedItem {
+  id: string;
+  name: string;
+}
+
 interface List<T> {
   items: T[];
 }
@@ -229,6 +234,31 @@ export function useRecipientNames(ids: readonly string[], enabled: boolean) {
   return keptQuery(
     useApiQuery<Page<Recipient>>(
       `${schedules}/recipients`,
+      { query: { id, limit: 100 } },
+      { enabled: enabled && id.length > 0, staleTime: 60_000 },
+    ),
+  );
+}
+
+const people = { users: '/api/v1/report-people', userGroups: '/api/v1/report-people/groups' } as const;
+
+/** The users or groups a report can be about, by a part of the name (`reports.operators`). */
+export function usePeopleSearch(kind: keyof typeof people, text: string, enabled: boolean) {
+  return keptQuery(
+    useApiQuery<Page<NamedItem>>(
+      people[kind],
+      { query: { ...(text.trim() === '' ? {} : { text: text.trim() }), limit: 20 } },
+      { enabled },
+    ),
+  );
+}
+
+/** The names of the chosen ones; who is not there any more has none. */
+export function usePeopleNames(kind: keyof typeof people, ids: readonly string[], enabled: boolean) {
+  const id = [...new Set(ids)].sort().slice(0, 100);
+  return keptQuery(
+    useApiQuery<Page<NamedItem>>(
+      people[kind],
       { query: { id, limit: 100 } },
       { enabled: enabled && id.length > 0, staleTime: 60_000 },
     ),

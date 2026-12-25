@@ -349,6 +349,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_095_Automations_that_do_not_do_what_they_should()
+    {
+        var source = new FakeAutomations();
+        async Task<(HealthStatus?, string?)> ItemAsync() => (await RunAsync(new AutomationsCollector(source)))["configuration.automations"] is var i ? (i.Status, i.Message?.Key) : default;
+        (await ItemAsync()).ShouldBe((HealthStatus.Ok, null));
+        source.Now = new AutomationFaultsSample(0, 2);
+        (await ItemAsync()).ShouldBe((HealthStatus.Warning, "health.messages.automationsNotFirst"));
+        source.Now = new AutomationFaultsSample(1, 2);
+        (await ItemAsync()).ShouldBe((HealthStatus.Error, "health.messages.automationsCannotRun"));
+        (await new AutomationsCollector(null).CollectAsync(DateTimeOffset.UnixEpoch, Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task HLT_U_096_A_node_that_cannot_read_what_another_one_changed()
     {
         var revisions = new FakeRevisions();
@@ -459,6 +472,13 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeAutomations : IAutomationHealthSource
+    {
+        public AutomationFaultsSample Now { get; set; } = new(0, 0);
+
+        public AutomationFaultsSample Sample() => Now;
     }
 
     private static HealthNode ThisNode { get; } = new(Guid.Parse("0f000000-0000-0000-0000-000000000001"), "node-a", []);

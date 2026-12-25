@@ -745,6 +745,11 @@
         "title": "Le journal d'événements a été remplacé"
       }
     },
+    "automations": {
+      "runsInterrupted": {
+        "title": "Des exécutions d'automatisations ont été interrompues"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "Retard d’écriture de l’historique"
@@ -3031,7 +3036,10 @@
         "text": "Texte",
         "number": "Nombre",
         "boolean": "Oui ou non",
-        "enum": "Une valeur parmi plusieurs"
+        "enum": "Une valeur parmi plusieurs",
+        "devices": "Équipements",
+        "users": "Utilisateurs",
+        "userGroups": "Groupes d’utilisateurs"
       },
       "content": "Contenu",
       "placeholders": "Dans les textes, ces mots sont remplacés :",
@@ -3072,7 +3080,11 @@
         "maxPriority": "Jusqu’à ce numéro de priorité",
         "falseAlarms": "Fausses alarmes",
         "action": "Action",
-        "calendar": "Calendrier (clé)"
+        "calendar": "Calendrier (clé)",
+        "devices": "Équipements",
+        "property": "Propriété",
+        "users": "Utilisateurs",
+        "userGroups": "Groupes d’utilisateurs"
       },
       "options": {
         "hour": "Heure",
@@ -3128,7 +3140,9 @@
       "period": "Période",
       "noPreview": "Le droit de créer des rapports est nécessaire pour voir un aperçu.",
       "emptyPreview": "Ajoutez un élément pour voir un aperçu.",
-      "making": "Création de l’aperçu…"
+      "making": "Création de l’aperçu…",
+      "people": "Choisir des personnes en fait un rapport sur leur travail : il faut le droit correspondant, et chaque rapport est inscrit dans le journal d’audit.",
+      "noProperty": "Choisissez d’abord les équipements. Seules les propriétés numériques sont proposées."
     }
   },
   "jobs": {
@@ -3212,6 +3226,7 @@
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
+      "automations": "Automatisations",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
@@ -3249,6 +3264,8 @@
       "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
       "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
+      "automationsCannotRun": "{count, plural, one {# automatisation activée ne peut pas} other {# automatisations activées ne peuvent pas}} s''exécuter : l''utilisateur de script est désactivé ou absent, ou l''automatisation ne correspond plus à ses équipements. Le journal du service les nomme.",
+      "automationsNotFirst": "{count, plural, one {# automatisation de sécurité envoie} other {# automatisations de sécurité envoient}} ses commandes en priorité normale seulement : l''utilisateur de script a perdu le droit « commands.priority.critical ».",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
       "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",
@@ -3516,7 +3533,12 @@
       "endedAt": "Fin",
       "duration": "Durée",
       "author": "Auteur",
-      "note": "Note"
+      "note": "Note",
+      "property": "Propriété",
+      "mean": "Moyenne",
+      "smallest": "Minimum",
+      "largest": "Maximum",
+      "unit": "Unité"
     },
     "sources": {
       "alarms": {
@@ -3583,6 +3605,11 @@
         "periods": {
           "label": "Périodes de maintenance"
         }
+      },
+      "property": {
+        "series": {
+          "label": "Valeurs d’une propriété"
+        }
       }
     },
     "denials": {
@@ -3606,7 +3633,9 @@
     "value": "Valeur",
     "valueBefore": "Période précédente",
     "notes": {
-      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses.",
+      "hiddenDevices": "Certains des équipements choisis ne sont pas inclus.",
+      "recordedMean": "La moyenne est celle des valeurs enregistrées, sans tenir compte de la durée de chacune."
     }
   },
   "reportPages": {
@@ -3623,7 +3652,6 @@
     "calendar": "Calendrier",
     "allLocations": "Tous les emplacements que vous pouvez voir",
     "missing": "Il manque encore : {names}.",
-    "notChoosable": "{name} ne peut pas encore être choisi ici ; le rapport utilise sa valeur par défaut.",
     "formats": "Formats",
     "format": {
       "html": "HTML",
@@ -3737,6 +3765,8 @@
       "template": "Pas de rapport : son modèle n’existe plus.",
       "timeout": "Pas de rapport : la création a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.",
       "busy": "Omis : les rapports de la fois précédente n’étaient pas encore tous créés."
-    }
+    },
+    "noPeople": "Il faut le droit sur les rapports du travail des personnes pour les choisir.",
+    "everybody": "Tout le monde"
   }
 }

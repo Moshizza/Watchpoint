@@ -126,7 +126,7 @@ internal sealed partial class TemplateValidator(DataSourceCatalogue catalogue)
                     Add(path + "/name", "duplicate");
                 }
 
-                if (!Enum.IsDefined(p.Kind))
+                if (!Enum.IsDefined(p.Kind) || p.Kind == ParameterKind.Property)
                 {
                     Add(path + "/kind", "unknown");
                     continue;

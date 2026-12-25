@@ -77,27 +77,19 @@ internal sealed class TemplateInstaller(IDefaultRuleDemand demand, IEnumerable<I
             foreach (var template in wanted.Values.OrderBy(t => t.Key, StringComparer.Ordinal))
             {
                 var state = known.GetValueOrDefault(template.Key);
-                if (existing.Any(r => r.TemplateKey == template.Key || r.Key == template.Key))
+                var installed = existing.Any(r => r.TemplateKey == template.Key);
+                if (installed ? state?.Hash is not null : state is { Dismissed: true } || existing.Any(r => r.Key == template.Key))
                 {
-                    // A rule installed before the states were kept: from now on, changes of the template are flagged.
-                    if (state?.Hash is null && existing.Any(r => r.TemplateKey == template.Key))
+                    continue;
+                }
+
+                var result = await rules.InstallAsync(template, ct).ConfigureAwait(false);
+                if (result.TryGetValue(out var isNew, out _))
+                {
+                    if (isNew)
                     {
-                        await states.InstalledAsync(template, ct).ConfigureAwait(false);
+                        created.Add(template.Key);
                     }
-
-                    continue;
-                }
-
-                if (state is { Dismissed: true })
-                {
-                    continue;
-                }
-
-                var result = await rules.SaveAsync(template with { TemplateKey = template.Key, Enabled = true }, create: true, ct).ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    await states.InstalledAsync(template, ct).ConfigureAwait(false);
-                    created.Add(template.Key);
                 }
                 else
                 {

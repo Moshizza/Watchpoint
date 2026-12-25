@@ -26,6 +26,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<NodeFootprintRecord> NodeFootprints => Set<NodeFootprintRecord>();
 
+    public DbSet<CheckInRecord> CheckIns => Set<CheckInRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_licensing");
@@ -112,6 +114,9 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Status).HasColumnName("status").IsRequired();
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
             b.Property(e => e.CreatedBy).HasColumnName("created_by");
+            b.Property(e => e.Message).HasColumnName("message");
+            b.Property(e => e.NextPollAt).HasColumnName("next_poll_at");
+            b.Property(e => e.Failures).HasColumnName("failures");
         });
 
         modelBuilder.Entity<InstallationKeyRecord>(b =>
@@ -131,6 +136,18 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Version).HasColumnName("version");
             b.Property(e => e.Components).HasColumnName("components").IsRequired();
             b.Property(e => e.SeenAt).HasColumnName("seen_at");
+        });
+
+        modelBuilder.Entity<CheckInRecord>(b =>
+        {
+            b.ToTable("check_in");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.LicenceId).HasColumnName("licence_id").IsRequired();
+            b.Property(e => e.LastSuccessAt).HasColumnName("last_success_at");
+            b.Property(e => e.NextAt).HasColumnName("next_at");
+            b.Property(e => e.Failures).HasColumnName("failures");
+            b.Property(e => e.Flag).HasColumnName("flag");
         });
 
         modelBuilder.Entity<MobileSightingRecord>(b =>
@@ -247,6 +264,13 @@ internal sealed class LicenceRequestRecord
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid CreatedBy { get; set; }
+
+    /// <summary>What the portal said of it, or why its answer was not imported.</summary>
+    public string? Message { get; set; }
+
+    public DateTimeOffset? NextPollAt { get; set; }
+
+    public int Failures { get; set; }
 }
 
 /// <summary>Which secret holds the installation's private key, and its public key; a single row.</summary>
@@ -269,4 +293,20 @@ internal sealed class NodeFootprintRecord
     public string Components { get; set; } = "{}";
 
     public DateTimeOffset SeenAt { get; set; }
+}
+
+/// <summary>The check-ins of the online-validated licence (spec LIC §9); a single row.</summary>
+internal sealed class CheckInRecord
+{
+    public int Id { get; set; }
+
+    public string LicenceId { get; set; } = string.Empty;
+
+    public DateTimeOffset? LastSuccessAt { get; set; }
+
+    public DateTimeOffset? NextAt { get; set; }
+
+    public int Failures { get; set; }
+
+    public string? Flag { get; set; }
 }

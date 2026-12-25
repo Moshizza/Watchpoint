@@ -23,6 +23,20 @@ internal interface IAutomationStore
     /// <returns>The automation, or <see langword="null"/>.</returns>
     Task<AutomationRecord?> FindAsync(Guid id, CancellationToken ct);
 
+    /// <summary>Reads a version, also one that was replaced or whose automation is gone.</summary>
+    /// <param name="id">The automation.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Its document, or <see langword="null"/>.</returns>
+    Task<string?> FindVersionAsync(Guid id, long version, CancellationToken ct);
+
+    /// <summary>Forgets versions that were replaced a while ago and that no run is on.</summary>
+    /// <param name="before">Those replaced later stay: a start can still be on its way.</param>
+    /// <param name="used">The versions of the runs.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task PruneVersionsAsync(DateTimeOffset before, IReadOnlyCollection<(Guid Id, long Version)> used, CancellationToken ct);
+
     /// <summary>Writes changes within the publish transaction.</summary>
     /// <param name="write">The changes.</param>
     /// <param name="connection">The connection.</param>
@@ -35,7 +49,8 @@ internal interface IAutomationStore
 
 /// <summary>The published automations in the database.</summary>
 /// <param name="factory">The context factory.</param>
-internal sealed class AutomationStore(IDbContextFactory<AutomationsDbContext> factory) : IAutomationStore
+/// <param name="time">The clock.</param>
+internal sealed class AutomationStore(IDbContextFactory<AutomationsDbContext> factory, TimeProvider time) : IAutomationStore
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<AutomationRecord>> ListAsync(CancellationToken ct)
@@ -49,6 +64,24 @@ internal sealed class AutomationStore(IDbContextFactory<AutomationsDbContext> fa
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         return await db.Definitions.FirstOrDefaultAsync(d => d.Id == id, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FindVersionAsync(Guid id, long version, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Versions.Where(v => v.Id == id && v.Version == version).Select(v => v.Document).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task PruneVersionsAsync(DateTimeOffset before, IReadOnlyCollection<(Guid Id, long Version)> used, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var old = await db.Versions.Where(v => v.ReplacedAt < before).Select(v => new { v.Id, v.Version }).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var row in old.Where(v => !used.Contains((v.Id, v.Version))))
+        {
+            await db.Versions.Where(v => v.Id == row.Id && v.Version == row.Version).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />
@@ -66,6 +99,16 @@ internal sealed class AutomationStore(IDbContextFactory<AutomationsDbContext> fa
             {
                 throw new StorageException(StorageErrors.ConcurrencyConflict(nameof(AutomationRecord)));
             }
+
+            var now = time.GetUtcNow();
+            await db.Versions.Where(v => v.Id == id && v.ReplacedAt == null).ExecuteUpdateAsync(s => s.SetProperty(v => v.ReplacedAt, now), ct).ConfigureAwait(false);
+        }
+
+        foreach (var row in write.Written)
+        {
+            // An id that was deleted and comes back counts its versions from 1 again.
+            await db.Versions.Where(v => v.Id == row.Id && v.Version == row.Version).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            db.Versions.Add(new AutomationVersion { Id = row.Id, Version = row.Version, Document = row.Document });
         }
 
         db.Definitions.AddRange(write.Written);
