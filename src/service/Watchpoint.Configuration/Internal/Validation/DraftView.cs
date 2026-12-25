@@ -18,6 +18,8 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
 
     public bool IsRollback => of?.Rollback is not null;
 
+    public long? UndoesVersion => of?.Rollback is { Restore: false } undo ? undo.Version : null;
+
     public IReadOnlyCollection<UserId> Editors => of is null
         ? (actor is { } alone ? [alone] : [])
         : [.. _entries.Values.Select(e => e.UpdatedBy ?? of.Owner).Append(of.Owner).Distinct()];

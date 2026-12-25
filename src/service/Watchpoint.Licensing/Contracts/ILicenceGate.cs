@@ -25,6 +25,12 @@ public interface ILicenceGate
     /// <returns>The check result.</returns>
     QuotaCheck CheckQuota(QuotaName quota, decimal projected);
 
+    /// <summary>
+    /// Gets whether schedules of reports are paused: the site is restricted (spec LIC §10). False while the status is not
+    /// yet known.
+    /// </summary>
+    bool ReportSchedulesPaused { get; }
+
     /// <summary>Raised whenever <see cref="Status"/> changes (published on the <c>system</c> topic as <c>licensing.statusChanged</c>).</summary>
     event Action<LicenceStatus>? Changed;
 }

@@ -30,6 +30,15 @@ public static class LicensingErrors
     /// <summary>A later version of the same licence was accepted before (args: <c>version</c>).</summary>
     public const string Superseded = "licensing.licence.superseded";
 
+    /// <summary>The site is restricted: nothing new until a valid licence is imported.</summary>
+    public const string Restricted = "licensing.restricted.connection";
+
+    /// <summary>The licence does not include the feature (args: <c>feature</c>).</summary>
+    public const string FeatureMissing = "licensing.feature.missing";
+
+    /// <summary>Every seat of the client kind is taken (args: <c>kind</c>, <c>since</c>).</summary>
+    public const string SeatsExhausted = "licensing.seats.exhausted";
+
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";
 }

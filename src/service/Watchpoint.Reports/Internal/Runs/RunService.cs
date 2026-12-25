@@ -71,7 +71,7 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
         }
 
         // A relative range is the one of the request: a report asked for before midnight is about that day.
-        if (!ParameterResolver.Resolve(template.Template, request.Parameters, time.GetUtcNow(), zone).TryGetValue(out var parameters, out error)
+        if (!executor.Resolve(template.Template, request.Parameters, time.GetUtcNow(), zone).TryGetValue(out var parameters, out error)
             || !queue.Enter(user.UserId).TryGetValue(out var place, out error))
         {
             return error;
@@ -104,6 +104,15 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
         return (run.Id, jobs.Start(JobKind, user.UserId, (progress, stop) => RunAsync(run, parameters, [.. request.Formats.Distinct().Order()], reader, place, progress, stop)));
     }
 
+    /// <summary>Makes the report of a schedule that waits in the database; when <paramref name="stop"/> comes first, it waits again.</summary>
+    public async Task MakeAsync(RunRecord run, CancellationToken stop)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var parameters = JsonSerializer.Deserialize(run.Parameters, ReportJson.Default.DictionaryStringJsonElement)!;
+        var formats = JsonSerializer.Deserialize(run.Formats, ReportJson.Default.ListReportFormat)!;
+        await RunAsync(run, parameters, [.. formats.Distinct().Order()], new ReportReader(UserId.From(run.Reader), null, users, evaluator, time), queue.EnterScheduled(), NoProgress.Instance, stop).ConfigureAwait(false);
+    }
+
     private async Task<Result<JsonElement?>> RunAsync(RunRecord run, IReadOnlyDictionary<string, JsonElement> parameters, IReadOnlyList<ReportFormat> formats, ReportReader reader,
         ReportQueue.Place place, IJobProgress progress, CancellationToken stop)
     {
@@ -114,7 +123,12 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
             {
                 await place.WaitAsync(stop).ConfigureAwait(false);
                 var started = time.GetTimestamp();
-                await runs.StartedAsync(run.Id, time.GetUtcNow(), stop).ConfigureAwait(false);
+                if (!await runs.StartedAsync(run, node.Id, time.GetUtcNow(), stop).ConfigureAwait(false))
+                {
+                    // Its schedule was deleted while it waited.
+                    return ReportErrors.RunNotFound(run.Id);
+                }
+
                 progress.Report(5);
                 using var clock = new CancellationTokenSource(Timeout, time);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop, clock.Token);
@@ -134,7 +148,7 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
-                error = ReportErrors.Interrupted();
+                error = run.Schedule is null ? ReportErrors.Interrupted() : null;
                 throw;
             }
             catch (Exception)
@@ -149,7 +163,10 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
                     LogFailed(run.Id, error.Code.Value);
                 }
 
-                await runs.FinishedAsync(run.Id, time.GetUtcNow(), outputs, rows, error?.Code.Value, CancellationToken.None).ConfigureAwait(false);
+                if (outputs is not null || error is not null)
+                {
+                    await runs.FinishedAsync(run, time.GetUtcNow(), outputs, rows, error?.Code.Value, CancellationToken.None).ConfigureAwait(false);
+                }
             }
 
             return error is not null ? error : JsonSerializer.SerializeToElement(new ReportRunResult(run.Id, outputs!), ReportJson.Default.ReportRunResult);
@@ -228,6 +245,16 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
 
     [LoggerMessage(EventId = 3251, Level = LogLevel.Warning, Message = "Report run {RunId} failed: {Error}")]
     private partial void LogFailed(Guid runId, string error);
+}
+
+/// <summary>Nobody watches the report of a schedule being made.</summary>
+internal sealed class NoProgress : IJobProgress
+{
+    public static readonly NoProgress Instance = new();
+
+    public void Report(int percent, string? messageKey = null)
+    {
+    }
 }
 
 /// <summary>The node that makes the runs.</summary>

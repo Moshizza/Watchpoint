@@ -704,7 +704,9 @@
           "System.Management": "[10.0.16, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Integrations": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Licensing.Format": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
@@ -800,6 +802,7 @@
         "type": "Project",
         "dependencies": {
           "ClosedXML": "[0.105.1, )",
+          "Cronos": "[0.13.0, )",
           "Markdig": "[1.8.0, )",
           "NodaTime": "[3.3.7, )",
           "PuppeteerSharp": "[26.3.0, )",
@@ -816,6 +819,7 @@
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },

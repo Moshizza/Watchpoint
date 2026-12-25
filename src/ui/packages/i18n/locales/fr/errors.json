@@ -232,7 +232,8 @@
       "not_found": "La version de configuration {version} est introuvable."
     },
     "licence": {
-      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}."
+      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}.",
+      "restricted": "La licence ne permet pas ce changement. Tant qu'une licence valide n'est pas importée, seuls les suppressions, les désactivations et les réglages de sécurité peuvent être publiés."
     },
     "secret": {
       "invalid": "Un secret doit être du texte.",
@@ -892,6 +893,15 @@
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
+    },
+    "restricted": {
+      "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit."
+    },
+    "feature": {
+      "missing": "La licence n'inclut pas {feature}."
+    },
+    "seats": {
+      "exhausted": "Tous les postes {kind} de la licence sont occupés. Déconnectez-en un d'abord."
     }
   },
   "health": {
@@ -984,6 +994,14 @@
     },
     "run": {
       "not_found": "Cette création de rapport n'existe pas."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {Une planification crée au plus un rapport par heure.} never {Ce moment n’arrive jamais.} other {Cette expression horaire n’est pas valide.}}",
+      "not_found": "Cette planification n’existe pas.",
+      "too_many": "Vous avez déjà {max} planifications. Supprimez-en une d’abord.",
+      "calendar_unknown": "Le calendrier {calendar} n’existe pas.",
+      "owner_rights": "Le propriétaire de cette planification n’a plus les droits nécessaires. Elle est désactivée ; la personne qui la modifie en devient propriétaire.",
+      "paused": "La licence met les planifications en pause. Un rapport lancé à la main fonctionne toujours."
     }
   },
   "aut": {
