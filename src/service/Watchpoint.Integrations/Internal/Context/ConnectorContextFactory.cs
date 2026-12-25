@@ -29,6 +29,9 @@ internal sealed class InstanceServices
 
     public required ConnectorHttp Http { get; init; }
 
+    /// <summary>Gets what says that the instance is over; ended before the services are released.</summary>
+    public required InstanceEnd End { get; init; }
+
     /// <summary>Releases everything but the connector: loops, inbound registrations, then the sink (drained within <paramref name="drain"/>).</summary>
     public async Task ReleaseAsync(TimeSpan drain)
     {
@@ -71,7 +74,8 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
             map.Update(DeviceMapSnapshot.Load(registry, id));
         }
 
-        var sink = new ObservationSink(id, ingest, map, counters, inventory, options.SinkBuffer, options.UnknownDeviceHold, time, logger);
+        var end = new InstanceEnd(id.Value, () => counters.AddRejected(1), logger);
+        var sink = new ObservationSink(id, ingest, map, counters, inventory, options.SinkBuffer, options.UnknownDeviceHold, time, logger, end);
         var allowHttp = Flag(settings, AllowInsecureHttpSetting);
         if (allowHttp)
         {
@@ -89,9 +93,9 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
         var logging = new ConnectorLoggerFactory(loggers, id.Value, package, redaction, trace ?? new ProtocolTrace(time));
         var context = new ConnectorContext(
             new ConnectionInfo(id.Value, connection.Name.Default, package, connection.PackageVersion.ToString(), connection.ServerType, options.Culture),
-            settings, secrets, sink, map, store, scheduler, gate, new ConnectionHealthReporter(health), http, inbound,
+            settings, secrets, sink, map, new InstanceStore(store, end), scheduler, gate, new ConnectionHealthReporter(health), http, inbound,
             new ConnectorMetrics(meter, id.Value.ToString("D"), package), logging, time, stopping);
-        return new InstanceServices { Context = context, Sink = sink, Map = map, Scheduler = scheduler, Gate = gate, Inbound = inbound, Http = http };
+        return new InstanceServices { Context = context, Sink = sink, Map = map, Scheduler = scheduler, Gate = gate, Inbound = inbound, Http = http, End = end };
     }
 
     /// <summary>The gate size: the connection's <c>maxConcurrency</c> setting, else the manifest's <c>limits.maxConcurrency</c>, else 4 (spec IRT §8).</summary>

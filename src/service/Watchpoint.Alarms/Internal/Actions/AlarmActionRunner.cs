@@ -234,6 +234,20 @@ internal sealed class AlarmActionRunner
         }, CancellationToken.None).ConfigureAwait(false);
     }
 
+    /// <summary>The audience of the popup that an <c>alarm.actionExecuted</c> record says was shown; <see langword="null"/> for any other action or outcome.</summary>
+    /// <param name="detail">The detail of the record.</param>
+    /// <param name="rule">The rule of the alarm, as it is now.</param>
+    /// <returns>The audience.</returns>
+    internal static PopupActionParameters? PopupOf(System.Text.Json.JsonElement? detail, AlarmRule rule) =>
+        detail is { ValueKind: System.Text.Json.JsonValueKind.Object } d
+        && d.TryGetProperty("kind", out var kind) && kind.ValueEquals(AlarmMetrics.Camel(nameof(AlarmActionKind.Popup)))
+        && d.TryGetProperty("outcome", out var outcome) && outcome.ValueEquals(Succeeded)
+        && d.TryGetProperty("action", out var action) && action.TryGetInt32(out var index)
+        && index >= 0 && index < rule.Actions.Count && rule.Actions[index].Kind == AlarmActionKind.Popup
+        && AlarmActionParameters.ParsePopup(rule.Actions[index].Parameters, out var audience) is null
+            ? audience
+            : null;
+
     /// <summary>The idempotency key of an action: the same transition never runs an action twice on a node.</summary>
     private static Guid EffectId(AlarmTransition transition, int index)
     {

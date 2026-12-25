@@ -991,5 +991,34 @@
     "safety": {
       "not_allowed": "Il vous faut le droit {permission} pour marquer une automatisation comme sécurité des personnes."
     }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "Le plan n'est pas valide ({reason}).",
+      "too_large": "Le plan est trop volumineux ({limit} : {actual}, au plus {max}).",
+      "version_unsupported": "Le plan a été enregistré par une version plus récente (version {version}, au plus {max})."
+    },
+    "binding": {
+      "device_missing": "Un équipement utilisé par le plan n'existe pas.",
+      "location_missing": "Un emplacement utilisé par le plan n'existe pas.",
+      "file_missing": "Un fichier utilisé par le plan n'existe pas ou ne peut pas être utilisé ici.",
+      "synoptic_missing": "Un plan lié n'existe pas.",
+      "symbol_missing": "Un symbole intelligent utilisé par le plan n'existe pas.",
+      "automation_missing": "Une automatisation utilisée par le plan n'existe pas.",
+      "property_unknown": "L'équipement n'a pas de propriété {property}.",
+      "command_invalid": "La commande {command} ne peut pas être utilisée ici ({reason})."
+    },
+    "expression": {
+      "invalid": "Une expression n'est pas valide ({diagnostic}, position {start})."
+    },
+    "url": {
+      "not_allowed": "Cette adresse n'est pas autorisée."
+    },
+    "warning": {
+      "outside_location": "Un équipement est en dehors de l'emplacement du plan.",
+      "symbols_overlap": "Deux symboles d'équipement se recouvrent.",
+      "translation_missing": "Un texte n'a pas de traduction ({language}).",
+      "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
+    }
   }
 }
