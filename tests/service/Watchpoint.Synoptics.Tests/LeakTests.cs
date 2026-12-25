@@ -198,3 +198,36 @@ public sealed class LeakTests : IDisposable
         }
     }
 }
+
+public sealed class IdFormTests : IDisposable
+{
+    private readonly Harness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    [Theory]
+    [InlineData("D")]
+    [InlineData("N")]
+    [InlineData("B")]
+    [InlineData("P")]
+    public async Task SYN_U_123_An_id_written_in_any_form_is_a_binding_and_is_judged(string form)
+    {
+        var theirs = _h.DoorB.Value.ToString(form).ToUpperInvariant();
+        var instance = Element("smartSymbolInstance", 2, ("definition", TestIds.Uuid(900).ToString(form)), ("parameters", new JsonObject { ["door"] = theirs }));
+        var zone = Element("zone", 3, ("devices", new JsonArray(theirs)));
+        var value = Element("value", 4, ("device", theirs), ("property", "doorPosition.position"));
+        var plan = Plan(_h.DoorElement(1), instance, zone, value);
+
+        // However it got into the store: the schema asks for the hyphenated form, and reading does not rely on it.
+        _h.Publish(plan);
+        var summary = PlanSummary.Of(Harness.Json(plan));
+        _h.Store.Documents[("synoptics.document", PlanId)] = _h.Store.Documents[("synoptics.document", PlanId)] with { Summary = summary.Write() };
+
+        var (seen, _) = (await _h.Get<SynopticReader>().GetAsync(PlanId, new FakeSight { Devices = [_h.Door], Covered = [] }, TestContext.Current.CancellationToken))
+            .ShouldBeSuccess();
+
+        summary.Devices.ShouldBe([_h.Door.Value, _h.DoorB.Value], ignoreOrder: true);
+        seen["elements"]!.AsArray().ShouldHaveSingleItem();
+        seen.ToJsonString().ShouldNotContain(theirs);
+    }
+}

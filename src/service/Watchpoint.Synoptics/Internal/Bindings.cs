@@ -92,7 +92,7 @@ internal static class Bindings
                     var index = 0;
                     foreach (var item in value.EnumerateArray())
                     {
-                        if (Text(item, "device") is { } text && Guid.TryParse(text, out var of))
+                        if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("device", out var named) && TryId(named, out var of))
                         {
                             yield return new Binding(BindingKind.Device, of, path + "/series/" + index + "/device") { List = "series", Index = index };
                         }
@@ -159,8 +159,17 @@ internal static class Bindings
     public static IEnumerable<JsonElement> Items(JsonElement owner, string name) =>
         owner.ValueKind == JsonValueKind.Object && owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [];
 
+    /// <summary>
+    /// An id in whatever form it is written: the schema asks for one, but what is not read here would be given out unjudged.
+    /// </summary>
+    private static bool TryId(JsonElement value, out Guid id)
+    {
+        id = Guid.Empty;
+        return value.ValueKind == JsonValueKind.String && (value.TryGetGuid(out id) || Guid.TryParse(value.GetString(), out id));
+    }
+
     private static Binding? Id(JsonElement value, BindingKind kind, string path, string field) =>
-        value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id) ? new Binding(kind, id, path + field) : null;
+        TryId(value, out var id) ? new Binding(kind, id, path + field) : null;
 
     private static IEnumerable<Binding> List(JsonElement value, BindingKind kind, string path, string list)
     {
@@ -173,7 +182,7 @@ internal static class Bindings
         foreach (var item in value.EnumerateArray())
         {
             var at = index++;
-            if (item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id))
+            if (TryId(item, out var id))
             {
                 yield return new Binding(kind, id, path + "/" + list + "/" + at) { List = list, Index = at };
             }

@@ -15,8 +15,22 @@ internal sealed class PlanIndex(ISynopticStore store)
     public async Task<Dictionary<Guid, (long Version, PlanSummary Summary)>> AllAsync(CancellationToken ct)
     {
         var stamps = await store.StampsAsync(ct).ConfigureAwait(false);
-        var unread = stamps.Where(s => !_read.TryGetValue(s.Id, out var kept) || kept.Stamp != s).ToDictionary(s => s.Id);
         Dictionary<Guid, (long, PlanSummary)> all = new(stamps.Count);
+        Dictionary<Guid, StoredStamp> unread = [];
+
+        // What is kept is taken as it is looked up: another request may drop it at any time after.
+        foreach (var stamp in stamps)
+        {
+            if (_read.TryGetValue(stamp.Id, out var kept) && kept.Stamp == stamp)
+            {
+                all[stamp.Id] = (stamp.Version, kept.Summary);
+            }
+            else
+            {
+                unread[stamp.Id] = stamp;
+            }
+        }
+
         if (unread.Count > 0)
         {
             foreach (var summary in await store.SummariesAsync(unread.Count == stamps.Count ? null : unread.Keys, ct).ConfigureAwait(false))
@@ -29,11 +43,6 @@ internal sealed class PlanIndex(ISynopticStore store)
                     _read[summary.Id] = (stamp, read);
                 }
             }
-        }
-
-        foreach (var stamp in stamps.Where(s => !unread.ContainsKey(s.Id)))
-        {
-            all[stamp.Id] = (stamp.Version, _read[stamp.Id].Summary);
         }
 
         if (_read.Count > stamps.Count)
