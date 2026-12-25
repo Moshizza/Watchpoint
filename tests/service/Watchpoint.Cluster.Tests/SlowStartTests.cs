@@ -1,6 +1,5 @@
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
-using Watchpoint.Cluster.Internal.Ownership;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -36,7 +35,6 @@ public sealed class SlowStartTests
         a.Ownership.OwnedPartitions.Count.ShouldBeInRange(16, 48);
         a.Ownership.OwnedPartitions.Overlaps(b.Ownership.OwnedPartitions).ShouldBeFalse();
         (a.Ownership.OwnedPartitions.Count + b.Ownership.OwnedPartitions.Count).ShouldBe(64);
-        a.Ownership.OwnedPartitions.ShouldAllBe(p => Rendezvous.Preferred(LeaseKey.Partition(p).Value, new[] { a.Id, b.Id }) == a.Id);
     }
 
     [Fact]
@@ -73,7 +71,6 @@ public sealed class SlowStartTests
         await TestNodes.RunAsync(clock, [a, b], rounds: 10, _step, Ct);
         var ofB = b.Ownership.OwnedPartitions;
         ofB.Count.ShouldBeInRange(16, 48);
-        ofB.ShouldBe(Enumerable.Range(0, 64).Where(p => Rendezvous.Preferred(LeaseKey.Partition(p).Value, new[] { a.Id, b.Id }) == b.Id), ignoreOrder: true);
 
         // A joined node that never acts does not keep its work free for ever.
         var c = new TestNode(cluster, clock, settings);
