@@ -833,6 +833,10 @@ would drop the first values, and since the last value cache has them, their repe
 - **Before a partition is recovered**, at the start or gained, and before a followed one is read again, the registry is compared first, for at most
   5 s: what the log holds is of devices that existed then. When that fails the partition runs all the same (log 1685); a record of a device created in
   the last seconds may then be missed.
+- **A partition that is recovered or read again while records of it wait** gives each of them once. When the stored snapshots replaced the memory
+  (`IRecordsAside.Loaded`, STA §8.3), the replay gives them from the log, and only a subscriber without a recovery position still gets the one that
+  waited. When the memory was kept (the database does not answer), its position went past them and the log does not give them again: they stay
+  aside, the replay leaves them out, and what follows of the same target goes behind them. The same for a followed partition that is read again.
 
 ## 8. Back-pressure, quotas, coalescing
 

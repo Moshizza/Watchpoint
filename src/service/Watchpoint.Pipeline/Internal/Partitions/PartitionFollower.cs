@@ -152,16 +152,18 @@ internal sealed class PartitionFollower : IAsyncDisposable
             if (_following[partition] && _services.Aside is { } aside)
             {
                 ran = true;
-                if (aside.Take(partition) is { Count: > 0 } records)
+                var (withPosition, without) = aside.Take(partition);
+                var context = Prepare(partition, false);
+                foreach (var follower in _followers)
                 {
-                    var context = Prepare(partition, false);
-                    foreach (var follower in _followers)
+                    var records = follower.GetFollowedPosition(partition) is null ? without : withPosition;
+                    if (records.Count > 0)
                     {
                         Guard(follower, records[0].Envelope.Id, () => follower.OnFollowed(context, records));
                     }
-
-                    context.TakeFollowUps();
                 }
+
+                context.TakeFollowUps();
             }
 
             return Task.CompletedTask;
@@ -437,10 +439,11 @@ internal sealed class PartitionFollower : IAsyncDisposable
         var context = Prepare(partition, recovering);
         var last = records[^1].Sequence;
         context.CurrentSequence = last;
-        if (!recovering && records[0].Sequence > delivered && _services.Aside is { } aside)
+        if (!recovering && _services.Aside is { } aside)
         {
-            // Of a device another node just created (spec PIP §7.6).
-            records = aside.Known(partition, records);
+            // Read again: without what still waits. New: without what is of a device another node just created (spec PIP §7.6).
+            var known = aside.Known(partition, records.FindAll(r => r.Sequence > delivered));
+            records = [.. aside.Again(partition, records.FindAll(r => r.Sequence <= delivered)), .. known];
         }
 
         foreach (var follower in _followers)

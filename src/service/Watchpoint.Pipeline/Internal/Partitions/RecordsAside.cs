@@ -132,18 +132,24 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     /// partition runs.
     /// </summary>
     /// <param name="partition">The partition.</param>
-    /// <returns>The records, in order.</returns>
-    public List<LogRecord> Take(int partition)
+    /// <returns>The records, in order: those for a subscriber with a recovery position, and those for one without.</returns>
+    public (List<LogRecord> WithPosition, List<LogRecord> Without) Take(int partition)
     {
         lock (_gate)
         {
             var taken = new List<LogRecord>();
+            var waited = new List<LogRecord>();
             for (var node = _entries[partition].First; node is not null;)
             {
                 var next = node.Next;
                 if (node.Value.Ticket <= _compared || IsKnown(node.Value.Target))
                 {
                     taken.Add(node.Value.Record);
+                    if (!node.Value.FromLog)
+                    {
+                        waited.Add(node.Value.Record);
+                    }
+
                     Remove(node.Value);
                 }
 
@@ -156,8 +162,66 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
                 PipelineLog.AsideEmptied(_logger, _dropped);
             }
 
-            return taken;
+            return (waited, taken);
         }
+    }
+
+    /// <inheritdoc />
+    public void Loaded(int partition)
+    {
+        lock (_gate)
+        {
+            foreach (var entry in _entries[partition])
+            {
+                entry.FromLog = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The records of a partition read from the log a second time (a recovery, or a followed partition that was behind), without those that still
+    /// wait here: they are handed out once, by <see cref="Take"/>. What follows them of the same target goes behind them.
+    /// </summary>
+    /// <param name="partition">The partition; its worker does not run.</param>
+    /// <param name="records">The records.</param>
+    /// <returns>The same list when nothing waits.</returns>
+    public IReadOnlyList<LogRecord> Again(int partition, IReadOnlyList<LogRecord> records)
+    {
+        if (!Any(partition))
+        {
+            return records;
+        }
+
+        var waiting = new HashSet<Guid>();
+        var last = new Dictionary<Guid, long>();
+        lock (_gate)
+        {
+            foreach (var entry in _entries[partition].Where(e => !e.FromLog))
+            {
+                waiting.Add(entry.Record.Envelope.Id);
+                last[entry.Target] = entry.Record.Sequence;
+            }
+        }
+
+        var rest = new List<LogRecord>(records.Count);
+        foreach (var record in records)
+        {
+            if (waiting.Contains(record.Envelope.Id))
+            {
+                continue;
+            }
+
+            if (TargetOf(record) is { } target && last.TryGetValue(target, out var before) && record.Sequence > before)
+            {
+                Put(partition, record);
+            }
+            else
+            {
+                rest.Add(record);
+            }
+        }
+
+        return rest;
     }
 
     public async ValueTask DisposeAsync()
@@ -328,6 +392,9 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
         public LogRecord Record { get; } = record;
 
         public long Ticket { get; } = ticket;
+
+        /// <summary>The log gave it again to the subscribers with a recovery position (<see cref="Loaded"/>).</summary>
+        public bool FromLog { get; set; }
 
         public LinkedListNode<Entry>? InPartition { get; set; }
 

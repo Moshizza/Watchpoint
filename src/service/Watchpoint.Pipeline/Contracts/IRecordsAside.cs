@@ -17,4 +17,11 @@ public interface IRecordsAside
     /// <param name="partition">The partition.</param>
     /// <returns><see langword="true"/> when some wait.</returns>
     bool Any(int partition);
+
+    /// <summary>
+    /// The stored snapshots of a gained partition replaced everything this node held of it: its recovery reads what waits from the log, or the
+    /// snapshot has it. Not called when the memory was kept: that went past the records that wait, and the log does not give them again.
+    /// </summary>
+    /// <param name="partition">The partition; its worker does not run.</param>
+    void Loaded(int partition);
 }

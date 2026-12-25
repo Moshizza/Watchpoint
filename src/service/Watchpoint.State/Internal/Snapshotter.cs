@@ -66,6 +66,9 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
         _ownership = ownership ?? new SingleNodeWorkOwnership();
     }
 
+    /// <summary>The records that wait for the registry (spec PIP §7.6).</summary>
+    public IRecordsAside? Aside => _aside;
+
     /// <summary>Gets the snapshot participants, in registration order.</summary>
     public IReadOnlyList<ISnapshotParticipant> Participants => _participants;
 

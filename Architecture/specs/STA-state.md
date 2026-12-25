@@ -370,6 +370,8 @@ changes afterwards; this matters only if the database itself lost data.
 If the database does not answer within 10 s, or fails, the partitions go on from the state in memory (log 1723): it is older, so the replay is
 longer, but a failover does not need PostgreSQL. Only the registry is followed then.
 
+For a partition of which every consumer was loaded, `IRecordsAside.Loaded` is called: what waits for the registry comes from the replay (PIP §7.6).
+
 ### 8.4 The event log was lost or restored (T9.02k, #469)
 
 The stream can be emptied, lost or put back from an older backup while the database is not. A stored position is then not in it, and the node

@@ -239,6 +239,35 @@ public sealed class SnapshotTests
         public long Dropped => 0;
 
         public bool Any(int partition) => partition == Partition;
+
+        public List<int> FromTheLog { get; } = [];
+
+        public void Loaded(int partition) => FromTheLog.Add(partition);
+    }
+
+    [Fact]
+    public async Task STA_U_100_What_waits_comes_from_the_log_only_when_the_stored_snapshot_replaced_the_memory()
+    {
+        var aside = new Waiting { Partition = 3 };
+        var fixture = new StateFixture(aside: aside);
+        await fixture.Recovery.RestoreAsync(CancellationToken.None);
+        aside.FromTheLog.ShouldBeEmpty();
+
+        await fixture.Recovery.LoadGainedAsync([3, 4], CancellationToken.None);
+        aside.FromTheLog.ShouldBe([3, 4], ignoreOrder: true);
+
+        // The memory is further than a stored snapshot that ends before the log begins, and it went past what waits.
+        aside.FromTheLog.Clear();
+        fixture.Retention.First = 100;
+        fixture.Store.PartitionStore(3).Sequence = 200;
+        await fixture.Recovery.LoadGainedAsync([3, 4], CancellationToken.None);
+        aside.FromTheLog.ShouldNotContain(3);
+
+        // Nor without the database.
+        aside.FromTheLog.Clear();
+        fixture.Persistence.FailReads = true;
+        await fixture.Recovery.LoadGainedAsync([3, 4], CancellationToken.None);
+        aside.FromTheLog.ShouldBeEmpty();
     }
 
     [Fact]

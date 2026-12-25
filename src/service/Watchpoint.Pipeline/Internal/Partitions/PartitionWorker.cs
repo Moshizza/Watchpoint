@@ -114,6 +114,8 @@ internal sealed class PartitionWorker : IAsyncDisposable
             RemoveReplayed(_recoveryFollowUps, records);
         }
 
+        // What waits for the registry and was not in a loaded snapshot is handed out once, when the registry has it (spec PIP §7.6).
+        var replayed = _services.Aside?.Again(Partition, records) ?? records;
         for (var i = 0; i < _services.Subscribers.Count; i++)
         {
             if (checkpoints[i] is not { } checkpoint)
@@ -122,17 +124,17 @@ internal sealed class PartitionWorker : IAsyncDisposable
             }
 
             var first = 0;
-            while (first < records.Count && records[first].Sequence <= checkpoint)
+            while (first < replayed.Count && replayed[first].Sequence <= checkpoint)
             {
                 first++;
             }
 
-            if (first == records.Count)
+            if (first == replayed.Count)
             {
                 continue;
             }
 
-            var slice = first == 0 ? records : records.Skip(first).ToList();
+            var slice = first == 0 ? replayed : replayed.Skip(first).ToList();
             Invoke(_services.Subscribers[i], slice[0].Envelope.Id, s => s.OnRecords(_context, slice));
         }
 
@@ -743,9 +745,19 @@ internal sealed class PartitionWorker : IAsyncDisposable
     /// <summary>Hands out the records of this partition that waited for the registry (spec PIP §7.6). Runs on the worker's loop, as posted work.</summary>
     public void DispatchAside()
     {
-        if (_services.Aside?.Take(Partition) is { Count: > 0 } records)
+        if (_services.Aside is not { } aside)
         {
-            Invoke(null, records[0].Envelope.Id, s => s.OnRecords(_context, records));
+            return;
+        }
+
+        var (withPosition, without) = aside.Take(Partition);
+        foreach (var subscriber in _services.Subscribers)
+        {
+            var records = subscriber.GetRecoveryCheckpoint(Partition) is null ? without : withPosition;
+            if (records.Count > 0)
+            {
+                Invoke(subscriber, records[0].Envelope.Id, s => s.OnRecords(_context, records));
+            }
         }
     }
 
