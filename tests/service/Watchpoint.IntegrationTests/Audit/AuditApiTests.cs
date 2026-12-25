@@ -92,8 +92,9 @@ public sealed class AuditApiTests(ApiNodeFixture node) : IClassFixture<ApiNodeFi
                 .Select(i => i!["id"]!.GetValue<long>())];
         var newest = await Ids(string.Empty);
         newest.Count.ShouldBeGreaterThan(1);
-        (await Ids("&sort=desc")).ShouldBe(newest);
-        (await Ids("&sort=asc")).ShouldBe(newest.AsEnumerable().Reverse());
+        // The node is shared and stores in batches: a later answer may have more records, never fewer.
+        (await Ids("&sort=desc")).Where(newest.Contains).ShouldBe(newest);
+        (await Ids("&sort=asc")).Where(newest.Contains).ShouldBe(newest.AsEnumerable().Reverse());
         (await admin.GetAsync("api/v1/audit?sort=actor&" + Range(), Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
