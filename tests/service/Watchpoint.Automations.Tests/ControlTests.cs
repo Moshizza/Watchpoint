@@ -383,4 +383,27 @@ public sealed class ControlTests : IDisposable
         var context = new FlowContext(DateTimeOffset.UnixEpoch, SiteTimeZone.FromIana("UTC").Value, RunLogic.Objects(run), (_, _) => false);
         ((RunEvent.Finished)((RunMove.Happens)RunLogic.Next(compiled, run, context).Single()).Event).Personal.ShouldBe(personal);
     }
+
+    [Fact]
+    public async Task AUT_U_133_A_run_is_found_at_once_after_its_start_also_when_it_did_not_run_and_the_database_is_behind()
+    {
+        _s.Answer = null;
+        var id = await PublishAsync(d => d["concurrency"] = JsonNode.Parse("""{"policy":"skipIfRunning"}"""));
+        await using var engine = await EngineNode.CreateAsync(_s);
+        await using var other = await EngineNode.CreateAsync(_s);
+        engine.TakeLease();
+        var first = await StartAsync(engine, id);
+        (await other.Control.FindAsync(first, Harness.Ct))!.Value.Run.AutomationId.ShouldBe(id.Value, "on another node, before the database has it");
+        await _s.UntilAsync(() => engine.Store.Find(first)?.Sent is not null, "it runs");
+        var second = await StartAsync(engine, id);
+        await _s.UntilAsync(() => _s.Skipped().Count == 1, "the second one does not run");
+
+        var asked = other.Control.FindAsync(second, Harness.Ct);
+        await _s.PassAsync(TimeSpan.FromSeconds(1));
+        asked.IsCompleted.ShouldBeFalse("its row is on the way");
+        engine.WriteHistory();
+        await _s.UntilAsync(() => asked.IsCompleted, "the row is there");
+        (await asked)!.Value.Run.Status.ShouldBe(RunStage.Skipped);
+        (await other.Control.FindAsync(AutomationRunId.New(), Harness.Ct)).ShouldBeNull();
+    }
 }
