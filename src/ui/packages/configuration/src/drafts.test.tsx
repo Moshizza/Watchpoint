@@ -340,6 +340,32 @@ describe('drafts', () => {
     ]);
   });
 
+  it('UIF-U-158 nothing left to take over, because somebody undid it: back to the form', async () => {
+    const user = userEvent.setup();
+    let first = true;
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')] }),
+      routes: {
+        'POST /api/v1/drafts/{id}/publish': () => {
+          const conflict = first;
+          first = false;
+          return conflict ? problem(409, 'config.publish.conflict') : { status: 'published', version: 12 };
+        },
+        'GET /api/v1/drafts/{id}/diff': () => ({ items: [] }),
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    await user.type(within(await screen.findByTestId('publish-dialog')).getByRole('textbox'), 'Night plan');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await user.click(await screen.findByRole('button', { name: 'Take over the other changes' }));
+
+    const publish = await screen.findByRole('button', { name: 'Publish' });
+    expect(screen.getByDisplayValue('Night plan')).toBeTruthy();
+    await user.click(publish);
+    expect(plain((await screen.findByTestId('publish-result')).textContent)).toBe('Published as version 12');
+  });
+
   it('UIF-U-129 a publish that asks for a proof: confirm, wrong password, cancel; the form stays', async () => {
     const user = userEvent.setup();
     const published: unknown[] = [];

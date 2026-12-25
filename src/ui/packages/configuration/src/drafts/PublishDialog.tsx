@@ -98,7 +98,12 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
   const merge = async () => {
     try {
       const diff = await api.diff(draft.id);
-      setMerging(diff.items.filter((item) => item.changedMeanwhile).map((item) => item.entryId));
+      const changed = diff.items.filter((item) => item.changedMeanwhile).map((item) => item.entryId);
+      setMerging(changed);
+      if (changed.length === 0) {
+        // Somebody undid it meanwhile: nothing is left to take over, back to the form.
+        setResult(undefined);
+      }
     } catch (error) {
       setResult({ kind: 'failed', error });
     }
