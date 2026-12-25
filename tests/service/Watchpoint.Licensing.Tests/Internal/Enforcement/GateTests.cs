@@ -8,6 +8,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Enforcement;
 using Watchpoint.Licensing.Internal.UsageCalculation;
@@ -225,6 +226,22 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_074_History_older_than_seven_days_is_not_shown_while_restricted()
+    {
+        var window = new HistoryWindowGuard(_guard, _node.Time);
+        window.OldestShown.ShouldBeNull();
+
+        await RestrictAsync();
+
+        var oldest = _node.Time.GetUtcNow() - HistoryWindowGuard.Shown;
+        window.OldestShown.ShouldBe(oldest);
+        window.Refuse(oldest).ShouldBeNull();
+        var refused = window.Refuse(oldest.AddSeconds(-1))!;
+        refused.Code.Value.ShouldBe(HistoryWindows.Refused);
+        refused.Args["from"].ShouldBe(oldest);
+    }
+
+    [Fact]
     public async Task LIC_U_075_Report_schedules_are_paused_while_the_site_is_restricted()
     {
         var gate = new Watchpoint.Licensing.Internal.Validation.LicenceGate(_node.Validator, _node.Time);
@@ -244,7 +261,7 @@ public sealed class GateTests : IDisposable
 
         services.Where(s => s.ServiceType.IsInterface && s.ServiceType.Assembly != typeof(LicensingModule).Assembly && s.ServiceType.Assembly.GetName().Name!.StartsWith("Watchpoint", StringComparison.Ordinal))
             .Select(s => s.ServiceType.Name).Where(n => n != "IModuleStorageRegistration").Distinct().Order(StringComparer.Ordinal)
-            .ShouldBe(["IConnectionAdmission", "ILicenceProjection", "ISessionAdmission"]);
+            .ShouldBe(["IConnectionAdmission", "IHistoryWindow", "ILicenceProjection", "ISessionAdmission"]);
     }
 
     [Fact]

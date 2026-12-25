@@ -1060,7 +1060,8 @@
       "title": "History (last 30 days)",
       "empty": "No alarm closed in the last 30 days",
       "closed": "Closed",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
     "console": "Alarm console",
     "tab": "Alarms",
