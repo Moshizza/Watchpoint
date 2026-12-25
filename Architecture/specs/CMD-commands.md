@@ -442,6 +442,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
   (a child failing validation is `Rejected` with its reason; others continue). The children of a partition go to its owner together, at most 100 and about
   512 KB in one operation (§6.2), the partitions side by side. The request is answered after at most one operation per partition without an owner (5 s); its
   children follow, with the same ids, as soon as it has one. One whose time (`ExpiresAt`) is over by then expires and is not sent.
+  Known limit: a node killed while children still wait for an owner loses them. The group is in the log, they are not requested by anybody else.
 - Batch dispatch: when the command definition is `Batchable` and the connection supports batch,
   the dispatcher groups queued children of the same group and connection into batches of up to
   `Commands:BatchSize` (100) and calls `ExecuteBatchAsync`; results mapped per child.
