@@ -14,6 +14,8 @@ export interface OperationExtension {
   bottomPanel?: ReactNode;
   /** Entries of the navigator's *Journals* section (UIO §5.1). */
   journals?: JournalLink[];
+  /** Entries of the navigator that are screens of their own, below its trees (the synoptic plans, SYN §7). */
+  screens?: JournalLink[];
   /** Extra tabs of the device page (`Commands`, `Events`, `Alarms`). */
   deviceTabs?: DeviceTabExtension[];
   /**

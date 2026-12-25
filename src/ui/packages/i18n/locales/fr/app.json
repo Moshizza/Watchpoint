@@ -873,7 +873,8 @@
     "noFavourites": "Aucun favori",
     "journals": "Journaux",
     "events": "Événements",
-    "commands": "Commandes"
+    "commands": "Commandes",
+    "synoptics": "Synoptiques"
   },
   "deviceList": {
     "title": "Équipements",
@@ -3779,5 +3780,24 @@
     },
     "noPeople": "Il faut le droit sur les rapports du travail des personnes pour les choisir.",
     "everybody": "Tout le monde"
+  },
+  "synoptics": {
+    "title": "Plans",
+    "none": "Aucun plan à afficher",
+    "loading": "Chargement du plan…",
+    "closed": "Ce plan n’est pas disponible",
+    "unreadable": "Cette version ne sait pas lire ce plan",
+    "elements": "Sur ce plan",
+    "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
+    "device": "Équipement",
+    "deviceUnknown": "{name} (état inconnu)",
+    "deleted": "Supprimé",
+    "unavailable": "Pas encore disponible",
+    "broken": "Élément impossible à afficher",
+    "backgroundMissing": "Le fond de plan est absent",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "fit": "Plan entier",
+    "plan": "Plan"
   }
 }
