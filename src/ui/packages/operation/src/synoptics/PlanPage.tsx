@@ -1,19 +1,31 @@
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { useSynopticWatch } from '@watchpoint/live';
-import { ErrorView } from '@watchpoint/ui';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DeviceStateProvider,
+  createDeviceStateManager,
+  useAggregates,
+  useDeviceStates,
+  useLiveClient,
+  useSynopticWatch,
+  type DeviceStateView,
+} from '@watchpoint/live';
+import { ErrorView, StateBadge } from '@watchpoint/ui';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useTabs } from '../shell/tabs.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
+import { toBadgeState } from '../shared/states.ts';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { TabLink } from '../shell/TabLink.tsx';
 import { pick, readPlan, type Plan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures } from './pictures.ts';
 import { createPlanStage, type Background, type PlanStage, type View } from './stage.ts';
+import { looksOf, type LiveLook } from './looks.ts';
 import type { Pyramid } from './tiles.ts';
+import { place, wantedIn, type Wanted } from './visible.ts';
 
 /** `/synoptics/:id`: one plan. It follows the `synoptics` topic: read again when that says so, closed when it says so. */
 export function PlanPage() {
@@ -50,7 +62,30 @@ export function PlanPage() {
       </p>
     );
   }
-  return plan === undefined ? <ErrorView title={t('synoptics.unreadable')} /> : <PlanView plan={plan} />;
+  return plan === undefined ? (
+    <ErrorView title={t('synoptics.unreadable')} />
+  ) : (
+    <PlanStates>
+      <PlanView plan={plan} />
+    </PlanStates>
+  );
+}
+
+/** The device states of a plan: asked for 200 ms after the view stops changing (spec SYN §7.2). */
+function PlanStates({ children }: { children: ReactNode }) {
+  const live = useLiveClient();
+  const manager = useMemo(() => createDeviceStateManager({ client: live, debounceMs: 200 }), [live]);
+  return <DeviceStateProvider manager={manager}>{children}</DeviceStateProvider>;
+}
+
+const nothing: Wanted = { devices: [], locations: [], tooMany: false };
+
+/** The colour of a state: `normalActive` is `--wp-state-normal-active`. */
+function stateColour(element: Element) {
+  return (state: string) =>
+    getComputedStyle(element)
+      .getPropertyValue(`--wp-state-${state.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`)
+      .trim() || '#888';
 }
 
 /** The theme's colours, read from the page so that the canvas follows the theme. */
@@ -132,6 +167,25 @@ function PlanView({ plan }: { plan: Plan }) {
     return { kind: 'picture', file: from.file, vector: from.kind === 'svg', opacity: from.opacity };
   }, [plan, pyramid.data]);
 
+  // What is in view is what is followed.
+  const [wanted, setWanted] = useState<Wanted>(nothing);
+  const placed = useMemo(() => place(items), [items]);
+  const onView = useRef<() => void>(() => undefined);
+  const stale = useLiveStale();
+  const devices = useDeviceStates(wanted.devices);
+  const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
+  const aggregates = useAggregates(scopes);
+  const looks = useMemo(
+    () =>
+      looksOf(items, {
+        devices,
+        counts: new Map([...aggregates.values()].map((c) => [c.scopeId, c])),
+        connected: !stale,
+        culture,
+      }),
+    [items, devices, aggregates, stale, culture],
+  );
+
   useEffect(() => {
     const element = host.current;
     if (element === null) {
@@ -141,6 +195,11 @@ function PlanView({ plan }: { plan: Plan }) {
     const created = createPlanStage(element, {
       pictures,
       initial: viewsOf(api).get(viewKey),
+      stateColour: stateColour(element),
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onView: () => {
+        onView.current();
+      },
       rtl: getComputedStyle(element).direction === 'rtl',
       colour: themeColour(element),
       onBroken: (broken, cause) => {
@@ -181,6 +240,32 @@ function PlanView({ plan }: { plan: Plan }) {
     });
   }, [stage, plan, items, background]);
 
+  useEffect(() => {
+    onView.current = () => {
+      const seen = stage?.view();
+      if (stage === undefined || seen === undefined) {
+        return;
+      }
+      const next = wantedIn(
+        placed,
+        {
+          left: -seen.x / seen.scale,
+          top: -seen.y / seen.scale,
+          right: (stage.konva.width() - seen.x) / seen.scale,
+          bottom: (stage.konva.height() - seen.y) / seen.scale,
+        },
+        seen.scale,
+        plan.symbolsFrom,
+      );
+      setWanted((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    };
+    onView.current();
+  }, [stage, placed, plan.symbolsFrom]);
+
+  useEffect(() => {
+    stage?.apply(looks);
+  }, [stage, looks]);
+
   const name = pick(plan.name, culture);
   const button = 'rounded border border-wp-border px-2 py-1';
   return (
@@ -190,6 +275,7 @@ function PlanView({ plan }: { plan: Plan }) {
           {name}
         </h1>
         {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
+        {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
         <span className="ms-auto flex gap-1">
           <button
             type="button"
@@ -221,30 +307,44 @@ function PlanView({ plan }: { plan: Plan }) {
           className="min-h-0 min-w-0 flex-1 overflow-hidden"
           dir="ltr"
         />
-        <ElementList items={items} />
+        <ElementList items={items} looks={looks} devices={devices} />
       </div>
     </section>
   );
 }
 
-function ElementList({ items }: { items: readonly DrawItem[] }) {
+function ElementList(props: {
+  items: readonly DrawItem[];
+  looks: ReadonlyMap<string, LiveLook>;
+  devices: ReadonlyMap<string, DeviceStateView>;
+}) {
   const t = useT('app');
-  // Decoration without a text of its own says nothing to read.
-  const listed = items.filter((i) => i.type === 'device' || i.label !== '');
+  // Decoration without a text of its own says nothing to read. What is hidden on the drawing is not listed either.
+  const listed = props.items.filter(
+    (i) => (i.type === 'device' || i.label !== '' || i.value !== undefined) && props.looks.get(i.id)?.visible !== false,
+  );
   return (
     <nav aria-label={t('synoptics.elements')} className="w-56 shrink-0 overflow-auto border-s border-wp-border ps-2">
       <ul>
-        {listed.map((item) => (
-          <li key={item.id}>
-            {item.type !== 'device' || item.device === undefined ? (
-              item.label
-            ) : (
+        {listed.map((item) => {
+          const look = props.looks.get(item.id);
+          const name = item.label || props.devices.get(item.device ?? '')?.displayName || '';
+          if (item.type !== 'device' || item.device === undefined) {
+            return (
+              <li key={item.id}>
+                {name} {look?.text}
+              </li>
+            );
+          }
+          return (
+            <li key={item.id} className="flex items-center justify-between gap-1">
               <TabLink to={`/devices/${item.device}`} className="text-wp-accent hover:underline">
-                {t('synoptics.deviceUnknown', { name: item.label || t('synoptics.device') })}
+                {name || t('synoptics.device')}
               </TabLink>
-            )}
-          </li>
-        ))}
+              <StateBadge state={toBadgeState(look?.state)} />
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );

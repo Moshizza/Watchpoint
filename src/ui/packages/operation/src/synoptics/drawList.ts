@@ -64,6 +64,13 @@ export type Shape =
   | { readonly draw: 'symbol'; readonly device: string; readonly symbol: string | undefined; readonly size: number }
   | { readonly draw: 'picture'; readonly file: string; readonly w: number; readonly h: number };
 
+export interface ValueBinding {
+  readonly property: string;
+  readonly decimals: number | undefined;
+  readonly prefix: string;
+  readonly suffix: string;
+}
+
 export interface DrawItem {
   /** The element's id; of an element inside a group or smart symbol, with the ids above it. */
   readonly id: string;
@@ -81,6 +88,10 @@ export interface DrawItem {
   /** Of a zone: the location it stands for, or the devices. */
   readonly location: string | undefined;
   readonly members: readonly string[];
+  /** Of a device element: the symbol it names, when it names one. */
+  readonly symbol: string | undefined;
+  /** Of a value element: what it reads. */
+  readonly value: ValueBinding | undefined;
   /** The element's appearance rules (§4.2), as written. */
   readonly appearance: unknown;
   readonly visibleWhen: unknown;
@@ -253,6 +264,20 @@ function within(outer: Placement, inner: Placement): Placement {
   };
 }
 
+function valueOf(e: Fields): ValueBinding | undefined {
+  const property = str(e.property);
+  const format = isRecord(e.format) ? (e.format as Readonly<Record<string, unknown>>) : {};
+  const decimals = format['decimals'];
+  return property === undefined
+    ? undefined
+    : {
+        property,
+        decimals: typeof decimals === 'number' ? decimals : undefined,
+        prefix: str(e.prefix) ?? '',
+        suffix: str(e.suffix) ?? '',
+      };
+}
+
 /** What stands for an element that cannot be read, on the drawing and in the list beside it. */
 function placeholder(id: string, placement: Placement, options: DrawOptions): DrawItem {
   return {
@@ -270,7 +295,14 @@ function placeholder(id: string, placement: Placement, options: DrawOptions): Dr
 }
 
 /** What an item that nothing drives holds. */
-const plain = { location: undefined, members: [], appearance: undefined, visibleWhen: undefined } as const;
+const plain = {
+  location: undefined,
+  members: [],
+  symbol: undefined,
+  value: undefined,
+  appearance: undefined,
+  visibleWhen: undefined,
+} as const;
 
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
@@ -375,6 +407,8 @@ export function drawList(
           type === 'zone' && Array.isArray(e.devices)
             ? e.devices.filter((d): d is string => typeof d === 'string')
             : [],
+        symbol: type === 'device' ? str(e.symbol) : undefined,
+        value: type === 'value' ? valueOf(e) : undefined,
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,
       },

@@ -3732,7 +3732,6 @@
     "elements": "On this plan",
     "drawing": "Drawing of {name}; its elements are listed beside it",
     "device": "Device",
-    "deviceUnknown": "{name} (state unknown)",
     "deleted": "Deleted",
     "unavailable": "Not available yet",
     "broken": "Element cannot be shown",
@@ -3740,6 +3739,7 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "fit": "Whole plan",
-    "plan": "Plan"
+    "plan": "Plan",
+    "zoomForDevices": "Zoom in to see the devices"
   }
 }

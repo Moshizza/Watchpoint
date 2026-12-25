@@ -1,5 +1,6 @@
 import Konva from 'konva';
 import type { DrawItem, Paint, Shape } from './drawList.ts';
+import type { LiveLook } from './looks.ts';
 import { filePath, symbolPath, tilePath, type Pictures } from './pictures.ts';
 import { levelFor, tilesIn, type Pyramid } from './tiles.ts';
 
@@ -31,6 +32,12 @@ export interface StageOptions {
   readonly rtl: boolean;
   /** The colour the theme gives a role. */
   readonly colour: (role: 'text' | 'muted' | 'accent' | 'surface') => string;
+  /** The colour the theme gives a state. */
+  readonly stateColour?: (state: string) => string;
+  /** Asked for no motion: what would blink gets a thick outline instead. */
+  readonly reducedMotion?: boolean;
+  /** Told after the view moved. */
+  readonly onView?: () => void;
   readonly onBroken: (id: string, cause: unknown) => void;
   /** The view to come back to. */
   readonly initial?: View | undefined;
@@ -40,6 +47,8 @@ export interface PlanStage {
   readonly konva: Konva.Stage;
   /** Draws the scene; the view stays unless the plan's size changed. */
   show(scene: Scene): void;
+  /** Shows the live looks; only items whose look changed are drawn again. Returns how many changed. */
+  apply(looks: ReadonlyMap<string, LiveLook>): number;
   /** Draws again with the colours of now. */
   redraw(): void;
   /** `undefined` until the plan was first placed. */
@@ -326,13 +335,17 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const scale = konva.scaleX();
     for (const { item, node, label } of drawn) {
       const symbol = item.type === 'device';
-      node.visible(scale >= item.minZoom && scale <= item.maxZoom && (!symbol || scale >= scene.symbolsFrom));
+      const hidden = looks.get(item.id)?.visible === false;
+      node.visible(
+        !hidden && scale >= item.minZoom && scale <= item.maxZoom && (!symbol || scale >= scene.symbolsFrom),
+      );
       label?.visible(scale >= scene.labelsFrom);
     }
     if (scene.background?.kind === 'tiles') {
       loadTiles(scene, scene.background);
     }
     konva.batchDraw();
+    options.onView?.();
   };
 
   const fit = () => {
@@ -371,8 +384,11 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     background.destroyChildren();
     elements.destroyChildren();
     tiles.clear();
+    [...shown.keys()].forEach(clear);
+    blinking.clear();
     drawn = scene.items.map(itemNode);
     elements.add(...drawn.map((d) => d.node));
+    apply(looks);
     if (scene.background?.kind === 'picture') {
       const { file, vector, opacity } = scene.background;
       const node = pictureNode(filePath(file), { x: 0, y: 0, width: scene.width, height: scene.height }, vector);
@@ -384,6 +400,151 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     } else {
       place();
     }
+  };
+
+  /** What an item shows now, and what was added to show it. */
+  const shown = new Map<string, { key: string; added: Konva.Node[]; release: (() => void) | undefined }>();
+  const blinking = new Set<Konva.Group>();
+  let looks: ReadonlyMap<string, LiveLook> = new Map();
+  // One animation for everything that blinks: 1 Hz, between full and faint.
+  const blink = new Konva.Animation((frame) => {
+    const faint = Math.floor((frame?.time ?? 0) / 500) % 2 === 1;
+    blinking.forEach((node) => node.opacity(faint ? 0.3 : 1));
+  }, elements);
+
+  const clear = (id: string) => {
+    const was = shown.get(id);
+    was?.added.forEach((node) => node.destroy());
+    was?.release?.();
+    shown.delete(id);
+  };
+
+  const dress = (item: DrawItem, node: Konva.Group, look: LiveLook) => {
+    const colour = options.stateColour?.(look.state) ?? options.colour('muted');
+    const painted = (value: string | undefined) => (value === 'state' ? colour : value);
+    const added: Konva.Node[] = [];
+    let release: (() => void) | undefined;
+    const still = look.blink && options.reducedMotion === true;
+    const symbol = item.shapes.find((s) => s.draw === 'symbol');
+    if (symbol !== undefined) {
+      const half = symbol.size / 2;
+      added.push(
+        new Konva.Circle({
+          radius: half + 3,
+          stroke: painted(look.stroke) ?? colour,
+          strokeWidth: still ? 6 : 3,
+          ...(look.state === 'unknown' ? { dash: [4, 3] } : {}),
+        }),
+      );
+      if (look.symbol !== undefined) {
+        const picture = options.pictures.hold(symbolPath(look.symbol, look.state), true);
+        release = picture.release;
+        const image = new Konva.Image({
+          x: -half,
+          y: -half,
+          width: symbol.size,
+          height: symbol.size,
+          image: undefined,
+        });
+        const asked = generation;
+        void picture.image.then((found) => {
+          if (asked === generation && found !== undefined && image.getParent() !== null) {
+            image.image(found);
+            elements.batchDraw();
+          }
+        });
+        added.push(image);
+      }
+    } else if (item.type === 'zone' && item.shapes[0]?.draw === 'line') {
+      const points = item.shapes[0].points.flat();
+      added.push(
+        new Konva.Line(
+          set({
+            points,
+            closed: true,
+            fill: painted(look.fill) ?? (look.state === 'unknown' ? undefined : colour),
+            opacity: 0.3,
+          }),
+        ),
+      );
+      added.push(
+        new Konva.Line(
+          set({
+            points,
+            closed: true,
+            stroke: painted(look.stroke) ?? colour,
+            strokeWidth: still ? 6 : 2,
+            ...(look.state === 'unknown' ? { dash: [6, 4] } : {}),
+          }),
+        ),
+      );
+    } else {
+      const own = node.getChildren()[0];
+      if (own instanceof Konva.Shape) {
+        const fill = painted(look.fill);
+        const stroke = painted(look.stroke);
+        if (fill !== undefined) {
+          own.fill(fill);
+        }
+        if (stroke !== undefined) {
+          own.stroke(stroke);
+        }
+      }
+    }
+    if (look.text !== undefined && look.text !== '') {
+      if (item.value === undefined) {
+        const [first] = item.shapes;
+        const at = first?.draw === 'line' ? first.points[0] : undefined;
+        added.push(
+          new Konva.Text({ x: (at?.[0] ?? 0) + 4, y: (at?.[1] ?? 0) + 4, text: look.text, fontSize: 16, fill: colour }),
+        );
+      } else {
+        node.findOne<Konva.Text>('Text')?.text(look.text);
+      }
+    }
+    if (look.badge !== undefined) {
+      added.push(new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text') })));
+    }
+    added.forEach((child) => {
+      node.add(child as Konva.Shape);
+    });
+    return { added, release };
+  };
+
+  const apply = (next: ReadonlyMap<string, LiveLook>) => {
+    looks = next;
+    let changed = 0;
+    for (const { item, node } of drawn) {
+      const look = next.get(item.id);
+      const key = look === undefined ? '' : JSON.stringify(look);
+      if ((shown.get(item.id)?.key ?? '') === key) {
+        continue;
+      }
+      changed += 1;
+      clear(item.id);
+      blinking.delete(node);
+      node.opacity(1);
+      if (look !== undefined) {
+        try {
+          shown.set(item.id, { key, ...dress(item, node, look) });
+        } catch (cause) {
+          options.onBroken(item.id, cause);
+          shown.set(item.id, { key, added: [], release: undefined });
+        }
+        if (look.blink && options.reducedMotion !== true) {
+          blinking.add(node);
+        }
+      }
+    }
+    if (blinking.size > 0 && !blink.isRunning()) {
+      blink.start();
+    } else if (blinking.size === 0 && blink.isRunning()) {
+      blink.stop();
+    }
+    if (changed > 0) {
+      viewed();
+    }
+    return changed;
   };
 
   const zoomBy = (by: number, at = { x: konva.width() / 2, y: konva.height() / 2 }) => {
@@ -411,6 +572,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       draw();
     },
     redraw: draw,
+    apply,
     view() {
       return scene === undefined || !placed
         ? undefined
@@ -428,6 +590,8 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     zoomBy,
     destroy() {
       generation += 1;
+      blink.stop();
+      [...shown.keys()].forEach(clear);
       releaseAll();
       konva.destroy();
     },

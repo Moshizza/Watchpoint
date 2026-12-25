@@ -6,6 +6,7 @@ import { readPlan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures } from './pictures.ts';
 import { createPlanStage, type Scene } from './stage.ts';
+import type { LiveLook } from './looks.ts';
 import { levelFor, tilesIn } from './tiles.ts';
 
 function required<T>(value: T | undefined): T {
@@ -17,7 +18,7 @@ function required<T>(value: T | undefined): T {
 
 const options = { culture: 'en', words: { deleted: 'gone', unavailable: 'later', broken: 'broken' } };
 
-function setup(size = { width: 800, height: 600 }, colour = () => '#000000') {
+function setup(size = { width: 800, height: 600 }, colour = () => '#000000', reducedMotion = false) {
   const container = document.createElement('div');
   Object.defineProperty(container, 'clientWidth', { value: size.width });
   Object.defineProperty(container, 'clientHeight', { value: size.height });
@@ -35,6 +36,7 @@ function setup(size = { width: 800, height: 600 }, colour = () => '#000000') {
     rtl: false,
     colour,
     onBroken: broken,
+    reducedMotion,
   });
   return { stage, asked, broken };
 }
@@ -201,5 +203,60 @@ describe('plan stage', () => {
     pictures.close();
     await vi.waitFor(() => expect(closed.sort()).toEqual(['a', 'b', 'c', 'd', 'drawn']));
     vi.unstubAllGlobals();
+  });
+
+  it('SYN-U-032 draws again only the items whose look changed', () => {
+    const { stage, asked } = setup();
+    const all = items([
+      { type: 'device', device: 'd' },
+      { type: 'device', device: 'e' },
+    ]);
+    stage.show(scene(all));
+    const look: LiveLook = {
+      state: 'normal',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+    };
+    const looks = new Map([
+      ['e0', look],
+      ['e1', look],
+    ]);
+    expect(stage.apply(looks)).toBe(2);
+    expect(stage.apply(new Map(looks))).toBe(0);
+    expect(stage.apply(new Map([...looks, ['e1', { ...look, state: 'alarm' }]]))).toBe(1);
+    expect(asked).toEqual(['/api/v1/symbols/ac.door/normal.svg', '/api/v1/symbols/ac.door/alarm.svg']);
+
+    stage.apply(new Map([['e0', { ...look, visible: false }]]));
+    expect(stage.konva.findOne('#e0')?.visible()).toBe(false);
+    stage.destroy();
+  });
+
+  it('SYN-U-033 blinks by opacity, or with a thick outline for who asks for less motion', () => {
+    const look: LiveLook = {
+      state: 'alarm',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: true,
+      visible: true,
+      symbol: undefined,
+      text: undefined,
+    };
+    const ring = (reducedMotion: boolean) => {
+      const { stage } = setup({ width: 800, height: 600 }, undefined, reducedMotion);
+      stage.show(scene(items([{ type: 'device', device: 'd' }])));
+      stage.apply(new Map([['e0', look]]));
+      const node = stage.konva.findOne('#e0') as unknown as { find: (s: string) => { strokeWidth: () => number }[] };
+      const width = node.find('Circle').at(-1)?.strokeWidth();
+      stage.destroy();
+      return width;
+    };
+    expect(ring(false)).toBe(3);
+    expect(ring(true)).toBe(6);
   });
 });

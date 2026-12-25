@@ -3732,7 +3732,6 @@
     "elements": "Sur ce plan",
     "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
     "device": "Équipement",
-    "deviceUnknown": "{name} (état inconnu)",
     "deleted": "Supprimé",
     "unavailable": "Pas encore disponible",
     "broken": "Élément impossible à afficher",
@@ -3740,6 +3739,7 @@
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière",
     "fit": "Plan entier",
-    "plan": "Plan"
+    "plan": "Plan",
+    "zoomForDevices": "Zoomez pour voir les équipements"
   }
 }

@@ -48,7 +48,8 @@ describe('plan pages', () => {
     act(() => app.live.emitSnapshot('synoptics', [decode(item('a'))], 1));
     expect(await screen.findByRole('heading', { name: 'Ground floor 1' })).toBeDefined();
     const list = screen.getByRole('navigation', { name: 'On this plan' });
-    expect(within(list).getByRole('link', { name: /Front door.*\(state unknown\)/ })).toBeDefined();
+    expect(within(list).getByRole('link', { name: 'Front door' })).toBeDefined();
+    expect(within(list).getByLabelText(/unknown/i)).toBeDefined();
 
     // A button that commands a device is not the device: no link, no state.
     expect(within(list).getAllByRole('link')).toHaveLength(1);
@@ -86,6 +87,35 @@ describe('plan pages', () => {
     rows = [];
     act(() => app.live.emitResync('synoptics', 'rightsChanged'));
     expect(await screen.findByText('No plan to show')).toBeDefined();
+  });
+
+  it('SYN-U-162 follows the devices in view and shows their states, none while the connection is down', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const app = await open('/synoptics/p1');
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    await waitFor(() => expect(app.live.subscriptions.get('devices')?.filter).toEqual({ ids: ['d1'] }));
+
+    const state = {
+      id: 'd1',
+      displayName: 'Door 1',
+      typeId: 'ac.door',
+      overall: 'alarm',
+      serverUnavailable: false,
+      health: { connectivity: 'online' },
+      properties: {},
+    };
+    act(() => app.live.emitSnapshot('devices', [state], 1));
+    expect(await within(list).findByLabelText(/alarm/i)).toBeDefined();
+
+    act(() => app.liveStatus.set('disconnected'));
+    await waitFor(() => expect(within(list).queryByLabelText(/alarm/i)).toBeNull());
+    expect(within(list).getByLabelText(/unknown/i)).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
   });
 
   it('SYN-U-157 reads every page of the list', async () => {
