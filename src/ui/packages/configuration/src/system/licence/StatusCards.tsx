@@ -1,4 +1,5 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { ShieldAlert } from 'lucide-react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
 
@@ -17,17 +18,26 @@ export function StatusCard({ status }: { status: LicenceStatus }) {
   // As of the last evaluation of the licence, a few minutes old at most.
   const now = Date.parse(status.evaluatedAt);
   const licence = status.licence;
+  const serious = status.state === 'restricted' || status.state === 'unlicensed';
   return (
-    <section className={cardClass} data-testid="licence-status">
-      <h2 className="font-semibold">{t(`config.licence.states.${status.state}`)}</h2>
+    <section
+      className={serious ? `${cardClass} border-2 border-wp-state-alarm-fg` : cardClass}
+      data-testid="licence-status"
+    >
+      <h2 className="flex items-center gap-2 font-semibold">
+        {serious ? <ShieldAlert className="h-5 w-5 text-wp-state-alarm-fg" aria-hidden="true" /> : null}
+        {t(`config.licence.states.${status.state}`)}
+      </h2>
       {status.issues.length === 0 ? null : (
         <ul className="text-sm">
           {status.issues.map((issue) => (
-            <li key={issue.kind} data-testid={`licence-issue-${issue.kind}`}>
-              {t(`config.licence.issues.${issue.kind}`)}
+            <li key={issue.kind} className="flex gap-2" data-testid={`licence-issue-${issue.kind}`}>
+              <span>{t(`config.licence.issues.${issue.kind}`)}</span>
               {issue.graceUntil === null ? null : (
-                <span className="ms-2 text-wp-state-warning-fg">
-                  {t('config.licence.daysLeft', { count: daysLeft(issue.graceUntil, now) })}
+                <span className="text-wp-state-warning-fg">
+                  {daysLeft(issue.graceUntil, now) === 0
+                    ? t('config.licence.graceOver')
+                    : t('config.licence.daysLeft', { count: daysLeft(issue.graceUntil, now) })}
                 </span>
               )}
             </li>
@@ -42,7 +52,11 @@ export function StatusCard({ status }: { status: LicenceStatus }) {
           </dd>
           <dt>{t('config.licence.edition')}</dt>
           <dd>
-            <bdi>{licence.edition}</bdi>
+            <bdi>
+              {['essential', 'professional', 'enterprise'].includes(licence.edition)
+                ? t(`config.licence.editions.${licence.edition}`)
+                : licence.edition}
+            </bdi>
           </dd>
           <dt>{t('config.licence.model')}</dt>
           <dd>{t(`config.licence.models.${licence.modelKind}`)}</dd>
@@ -53,6 +67,44 @@ export function StatusCard({ status }: { status: LicenceStatus }) {
             </>
           )}
         </dl>
+      )}
+    </section>
+  );
+}
+
+/** The options and integrations: what the licence includes, and what is used without being included. */
+function Features({ status }: { status: LicenceStatus }) {
+  const t = useT('app');
+  const used = new Set(status.usage?.features ?? []);
+  const licensed = new Set(status.licensedFeatures ?? []);
+  const all = [...new Set([...licensed, ...used])].sort();
+  const name = (key: string) => {
+    if (key.startsWith('int.')) {
+      return t('config.licence.integration', { name: key.slice(4) });
+    }
+    const known = t(`config.licence.featureNames.${key}`);
+    return known.startsWith('⟦') ? key : known;
+  };
+  return (
+    <section className={cardClass} data-testid="licence-features">
+      <h2 className="font-semibold">{t('config.licence.features')}</h2>
+      {all.length === 0 ? (
+        <p className="text-sm text-wp-text-muted">{t('config.licence.noFeatures')}</p>
+      ) : (
+        <ul className="text-sm">
+          {all.map((key) => (
+            <li key={key} data-testid={`licence-feature-${key}`}>
+              <bdi>{name(key)}</bdi>
+              {licensed.has(key) ? (
+                <span className="ms-2 text-wp-text-muted">
+                  {t(used.has(key) ? 'config.licence.inUse' : 'config.licence.included')}
+                </span>
+              ) : (
+                <span className="ms-2 font-semibold text-wp-state-alarm-fg">{t('config.licence.notLicensed')}</span>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -101,27 +153,14 @@ export function UsageCards({ status, forecast }: { status: LicenceStatus; foreca
           <ul className="text-sm">
             {licence.nodeMatches.map((node) => (
               <li key={node.nodeId}>
-                <bdi>{node.nodeId}</bdi>
+                <bdi>{status.nodeNames?.[node.nodeId] ?? node.nodeId}</bdi>
                 <span className="ms-2">{t('config.licence.match', { matched: node.matchedCount })}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
-      <section className={cardClass} data-testid="licence-features">
-        <h2 className="font-semibold">{t('config.licence.features')}</h2>
-        {usage.features.length === 0 ? (
-          <p className="text-sm text-wp-text-muted">{t('config.licence.noFeatures')}</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2 text-sm">
-            {usage.features.map((feature) => (
-              <li key={feature} className="rounded border border-wp-border px-2">
-                <bdi>{feature}</bdi>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Features status={status} />
     </>
   );
 }

@@ -157,6 +157,21 @@ public sealed class OnlineTests : IDisposable
         _node.Audit.Records.Select(r => r.Action.Value).ShouldContain("licence.requestClosed");
     }
 
+    [Theory]
+    [InlineData("pending", "abandoned")]
+    [InlineData("issued", "issued")]
+    public async Task LIC_U_143_Ending_the_wait_during_a_poll_keeps_an_answer_that_arrived_and_nothing_older(string answer, string kept)
+    {
+        var prepared = await SubmittedAsync();
+        Answers(new { status = answer, licence = Licence() });
+        _portal.Meanwhile = async () => (await _online.StopWaitingAsync(prepared.Id, _user, Ct)).IsSuccess.ShouldBeTrue();
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+
+        await _online.PollDueAsync(Ct);
+
+        (await OneAsync()).Status.ShouldBe(kept);
+    }
+
     [Fact]
     public async Task LIC_U_048_An_answer_is_looked_for_until_the_licence_is_imported()
     {

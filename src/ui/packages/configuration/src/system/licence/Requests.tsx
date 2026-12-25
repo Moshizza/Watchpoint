@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { StepUpDialog } from '@watchpoint/operation';
+import { ConfirmDialog } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { PageError } from '../../shared/ConfigPage.tsx';
@@ -33,6 +34,7 @@ export function Requests() {
   const [form, setForm] = useState<RequestForm>(emptyForm);
   const [preview, setPreview] = useState<PreparedRequest | undefined>(undefined);
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState<string | undefined>(undefined);
   const list = useQuery({ queryKey: requestsKey, queryFn: () => api.requests() });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: requestsKey });
   const prepare = useMutation({ mutationFn: () => api.prepare(form), onSuccess: setPreview, onSettled: refresh });
@@ -174,8 +176,26 @@ export function Requests() {
           }}
         />
       ) : null}
+      <ConfirmDialog
+        open={stopping !== undefined}
+        title={t('config.licence.history.stop')}
+        description={t('config.licence.history.stopConfirm')}
+        confirmLabel={t('config.licence.history.stop')}
+        isDestructive
+        onOpenChange={(open) => {
+          if (!open) {
+            setStopping(undefined);
+          }
+        }}
+        onConfirm={() => {
+          if (stopping !== undefined) {
+            close.mutate(stopping);
+          }
+          setStopping(undefined);
+        }}
+      />
       {list.data === undefined || list.data.items.length === 0 ? null : (
-        <table className="w-full text-sm" data-testid="request-history">
+        <table className="w-full text-sm [&_td]:pe-4 [&_td]:align-top [&_th]:pe-4" data-testid="request-history">
           <thead>
             <tr>
               <th scope="col" className="text-start">
@@ -221,7 +241,7 @@ export function Requests() {
                       className={buttonClass}
                       disabled={close.isPending}
                       onClick={() => {
-                        close.mutate(item.id);
+                        setStopping(item.id);
                       }}
                     >
                       {t('config.licence.history.stop')}

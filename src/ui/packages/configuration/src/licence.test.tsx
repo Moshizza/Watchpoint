@@ -33,8 +33,10 @@ const status = {
     mobileUsers: 0,
     nodes: 1,
     remoteHosts: 0,
-    features: ['sso'],
+    features: ['int.milestone'],
   },
+  licensedFeatures: ['opt.scripting'],
+  nodeNames: { 'node-1': 'Server room' },
   quotas: { deviceUnits: 500, desktopSeats: 5, webSeats: null, mobileUsers: 0, nodes: 1, remoteHosts: 0 },
 };
 
@@ -76,7 +78,12 @@ describe('licence panel', () => {
     expect(plain(card.textContent)).toContain('Grace period');
     expect(plain(card.textContent)).toContain('15 days left');
     expect(plain(card.textContent)).toContain('LIC-7, version 2');
-    expect(plain(screen.getByTestId('licence-nodes').textContent)).toContain('4 of 5 hardware parts match');
+    expect(plain(card.textContent)).toContain('Professional');
+    expect(plain(screen.getByTestId('licence-nodes').textContent)).toContain('Server room4 of 5 hardware parts match');
+    expect(plain(screen.getByTestId('licence-feature-opt.scripting').textContent)).toBe('Scriptinglicensed');
+    expect(plain(screen.getByTestId('licence-feature-int.milestone').textContent)).toBe(
+      'Integration: milestoneIn use without a licence',
+    );
     expect(plain(screen.getByTestId('licence-usage-deviceUnits').textContent)).toContain('491 of 500');
     expect(plain(screen.getByTestId('licence-usage-webSeats').textContent)).toContain('1 of no limit');
     expect(plain((await screen.findByTestId('licence-forecast')).textContent)).toBe(
@@ -84,6 +91,21 @@ describe('licence panel', () => {
     );
     expectNoUntranslatedText(screen.getByTestId('licence-usage'));
     expectNoUntranslatedText(card);
+  });
+
+  it('LIC-U-078 a grace period that has ended says so, not "0 days left"', async () => {
+    await open({
+      'GET /api/v1/licensing/status': () => ({
+        ...status,
+        state: 'restricted',
+        issues: [{ kind: 'termExpired', since: '2026-11-01T00:00:00Z', graceUntil: '2026-12-01T00:00:00Z' }],
+      }),
+    });
+
+    const issue = await screen.findByTestId('licence-issue-termExpired');
+
+    expect(issue.textContent).toContain('grace period over');
+    expect(plain(issue.textContent)).not.toContain('0 days');
   });
 
   it('LIC-U-079 the request shows everything that leaves, then is saved as a file or sent with a step-up', async () => {
@@ -143,6 +165,10 @@ describe('licence panel', () => {
     // What the portal wrote is text, never markup.
     expect(row.textContent).toContain('<b>Please wait</b>');
     await user.click(within(row).getByRole('button', { name: 'Stop waiting' }));
+    const ask = await screen.findByTestId('confirm-dialog');
+    expect(ask.textContent).toContain('import its file here');
+    expect(closed).toEqual([]);
+    await user.click(within(ask).getByRole('button', { name: 'Stop waiting' }));
     await waitFor(() => expect(closed).toEqual(['r9']));
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     const preview = await screen.findByTestId('request-preview');
@@ -190,7 +216,13 @@ describe('licence panel', () => {
 
     act(() => h.live.emitSnapshot('system', state('restricted'), 1));
 
-    expect((await screen.findByTestId('licence-banner')).textContent).toContain('supervision continues');
+    const banner = await screen.findByTestId('licence-banner');
+    expect(banner.textContent).toContain('supervision continues');
+    // More serious than a trial by more than its colour.
+    expect([banner.getAttribute('role'), banner.querySelector('svg')?.getAttribute('class')]).toEqual([
+      'alert',
+      expect.stringContaining('lucide-shield-alert'),
+    ]);
     act(() => h.live.emitDelta('system', state(null)[0] as never, 2));
     await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
   });

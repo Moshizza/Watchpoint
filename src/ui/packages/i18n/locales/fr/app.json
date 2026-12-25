@@ -3199,7 +3199,8 @@
         "status": "État",
         "actions": "Actions",
         "open": "Ouvrir",
-        "stop": "Ne plus attendre"
+        "stop": "Ne plus attendre",
+        "stopConfirm": "Le portail ne sera plus interrogé sur cette demande, et cela ne peut pas être annulé. Si la licence arrive plus tard, importez son fichier ici."
       },
       "statuses": {
         "prepared": "Préparée, non envoyée",
@@ -3217,6 +3218,24 @@
         "tooLarge": "Le fichier de licence est trop volumineux.",
         "stepUp": "Confirmez votre identité pour importer {file}.",
         "done": "La licence a été importée."
+      },
+      "integration": "Intégration : {name}",
+      "inUse": "sous licence, utilisée",
+      "included": "sous licence",
+      "notLicensed": "Utilisée sans licence",
+      "featureNames": {
+        "opt": {
+          "scripting": "Scripts",
+          "reports": {
+            "scheduled": "Rapports planifiés"
+          }
+        }
+      },
+      "graceOver": "période de grâce terminée",
+      "editions": {
+        "essential": "Essential",
+        "professional": "Professional",
+        "enterprise": "Enterprise"
       }
     }
   },

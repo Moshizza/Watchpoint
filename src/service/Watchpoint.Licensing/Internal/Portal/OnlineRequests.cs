@@ -61,18 +61,18 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
             LicenceRequests.Element(new JsonObject { ["requestId"] = row.Id, ["kind"] = row.Kind, ["sha256"] = row.Sha256, ["mode"] = "online" }),
             AuditSeverity.Sensitive), ct).ConfigureAwait(false);
         // From here on the portal may have it, whatever comes back: it is no preview any more and is never removed.
-        row.Status = LicenceRequests.Saved;
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.Requests.Where(r => r.Id == id && r.Status == LicenceRequests.Prepared)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Status, LicenceRequests.Saved), ct).ConfigureAwait(false);
         var sent = await portal.SubmitAsync(id, signed, ct).ConfigureAwait(false);
         if (!sent.IsSuccess)
         {
             return sent;
         }
 
-        row.Status = LicenceRequests.Submitted;
-        row.NextPollAt = time.GetUtcNow() + Backoff.After(PollInterval, 0, PollCeiling);
-        row.Failures = 0;
-        await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+        DateTimeOffset? next = time.GetUtcNow() + Backoff.After(PollInterval, 0, PollCeiling);
+        await db.Requests.Where(r => r.Id == id && r.Status == LicenceRequests.Saved).ExecuteUpdateAsync(
+            set => set.SetProperty(r => r.Status, LicenceRequests.Submitted).SetProperty(r => r.NextPollAt, next).SetProperty(r => r.Failures, 0),
+            CancellationToken.None).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -93,7 +93,16 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
 
         row.Status = LicenceRequests.Abandoned;
         row.NextPollAt = null;
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Answered at this moment: there is nothing left to wait for.
+            return Error.Create(ErrorKind.Conflict, LicensingErrors.RequestNotOpen);
+        }
+
         await audit.WriteAsync(new AuditRecord(new AuditAction("licence.requestClosed"), AuditOutcome.Success,
             AuditActor.User(user.Value, user.ToString()), [], null, LicenceRequests.Element(new JsonObject { ["requestId"] = id }),
             AuditSeverity.Sensitive), CancellationToken.None).ConfigureAwait(false);
@@ -128,25 +137,39 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
             (status, message) = imported.IsSuccess ? (LicenceRequests.Issued, message) : (LicenceRequests.Refused, imported.Error.Code.Value);
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var row = await db.Requests.AsTracking().FirstOrDefaultAsync(r => r.Id == id, ct).ConfigureAwait(false);
-        if (row is null || row.Status != LicenceRequests.Submitted)
+        var final = status is LicenceRequests.Issued or LicenceRequests.Refused or LicenceRequests.Rejected or LicenceRequests.NeedsCorrection;
+        while (true)
         {
-            return;
-        }
+            await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var row = await db.Requests.AsTracking().FirstOrDefaultAsync(r => r.Id == id, ct).ConfigureAwait(false);
+            // An answer that has arrived wins over a wait that was ended while it was on its way; "no answer yet" does not.
+            if (row is null || (row.Status != LicenceRequests.Submitted && !(final && row.Status == LicenceRequests.Abandoned)))
+            {
+                return;
+            }
 
-        if (status is LicenceRequests.Issued or LicenceRequests.Refused or LicenceRequests.Rejected or LicenceRequests.NeedsCorrection)
-        {
-            row.Status = status;
-            row.Message = message;
-            row.NextPollAt = null;
-        }
-        else
-        {
-            row.Failures = answer.IsSuccess ? 0 : row.Failures + 1;
-            row.NextPollAt = time.GetUtcNow() + Backoff.After(PollInterval, row.Failures, PollCeiling);
-        }
+            if (final)
+            {
+                row.Status = status!;
+                row.Message = message;
+                row.NextPollAt = null;
+            }
+            else
+            {
+                row.Failures = answer.IsSuccess ? 0 : row.Failures + 1;
+                row.NextPollAt = time.GetUtcNow() + Backoff.After(PollInterval, row.Failures, PollCeiling);
+            }
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            try
+            {
+                // Written only if the status is still the one that was read (concurrency token).
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                return;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Changed meanwhile: read it again.
+            }
+        }
     }
 }

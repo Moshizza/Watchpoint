@@ -19919,7 +19919,9 @@
           "evaluatedAt",
           "licence",
           "usage",
-          "quotas"
+          "quotas",
+          "licensedFeatures",
+          "nodeNames"
         ],
         "type": "object",
         "properties": {
@@ -19964,6 +19966,24 @@
                 "$ref": "#/components/schemas/UsageQuotas"
               }
             ]
+          },
+          "licensedFeatures": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "nodeNames": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },

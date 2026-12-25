@@ -3199,7 +3199,8 @@
         "status": "Status",
         "actions": "Actions",
         "open": "Open",
-        "stop": "Stop waiting"
+        "stop": "Stop waiting",
+        "stopConfirm": "The portal is asked about this request no more, and this cannot be undone. If the licence comes later, import its file here."
       },
       "statuses": {
         "prepared": "Prepared, not sent",
@@ -3217,6 +3218,24 @@
         "tooLarge": "The licence file is too large.",
         "stepUp": "Confirm who you are to import {file}.",
         "done": "The licence was imported."
+      },
+      "integration": "Integration: {name}",
+      "inUse": "licensed, in use",
+      "included": "licensed",
+      "notLicensed": "In use without a licence",
+      "featureNames": {
+        "opt": {
+          "scripting": "Scripting",
+          "reports": {
+            "scheduled": "Scheduled reports"
+          }
+        }
+      },
+      "graceOver": "grace period over",
+      "editions": {
+        "essential": "Essential",
+        "professional": "Professional",
+        "enterprise": "Enterprise"
       }
     }
   },

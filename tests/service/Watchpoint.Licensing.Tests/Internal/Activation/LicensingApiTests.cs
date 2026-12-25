@@ -114,6 +114,8 @@ public sealed class LicensingApiTests : IAsyncLifetime
         var details = await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct);
         details.GetProperty("licence").GetProperty("licenceId").GetString().ShouldBe("LIC-2026-000123");
         details.GetProperty("quotas").ValueKind.ShouldBe(JsonValueKind.Object);
+        details.GetProperty("licensedFeatures").ValueKind.ShouldBe(JsonValueKind.Array);
+        details.GetProperty("nodeNames").ValueKind.ShouldBe(JsonValueKind.Object);
     }
 
     [Fact]

@@ -4992,6 +4992,10 @@ export interface components {
             licence: null | components["schemas"]["LicenceSummary"];
             usage: null | components["schemas"]["Usage"];
             quotas: null | components["schemas"]["UsageQuotas"];
+            licensedFeatures: null | string[];
+            nodeNames: null | {
+                [key: string]: string;
+            };
         };
         LicenceSummary: {
             licenceId: string;

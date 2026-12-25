@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -44,7 +45,8 @@ public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since
 
 /// <summary>The licence status; everyone signed in sees the state and its issues, the rest needs <c>config.licence</c>.</summary>
 public sealed record LicenceStatusDto(LicenceState State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
-    LicenceSummary? Licence, Usage? Usage, UsageQuotas? Quotas);
+    LicenceSummary? Licence, Usage? Usage, UsageQuotas? Quotas,
+    IReadOnlyList<string>? LicensedFeatures, IReadOnlyDictionary<string, string>? NodeNames);
 
 /// <summary>What publishing a draft would do to the device units.</summary>
 public sealed record UnitsForecastDto(decimal Current, decimal Added, decimal Projected, decimal? Limit);
@@ -169,14 +171,14 @@ public static class LicensingEndpoints
         group.MapGet("forecast", async Task<IResult> (Guid draft, HttpContext http, [FromServices] IDraftService drafts,
             [FromServices] DraftForecast forecast) =>
         {
-            // The draft is read as its reader may see it; only the number leaves.
-            var read = await drafts.ReadAsync(DraftId.From(draft), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
-            if (!read.TryGetValue(out var reading, out var error))
+            // Its makers only, who see the whole draft: a part of it would give a number too low. Only the number leaves.
+            var read = await drafts.GetAsync(DraftId.From(draft), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            if (!read.TryGetValue(out var own, out var error))
             {
                 return HttpResults.Problem(error);
             }
 
-            var units = await forecast.ComputeAsync(reading.Draft.Entries, http.RequestAborted).ConfigureAwait(false);
+            var units = await forecast.ComputeAsync(own.Entries, http.RequestAborted).ConfigureAwait(false);
             return ApiResults.Ok(new UnitsForecastDto(units.Current, units.Added, units.Projected, units.Limit));
         }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Forecast")
             .WithSummary("Device units after publishing a draft").Produces<UnitsForecastDto>();
@@ -186,7 +188,16 @@ public static class LicensingEndpoints
 
     private static LicenceRequestDto Dto(PreparedRequest r) => new(r.Id, r.Kind, r.Document, r.Sha256, r.Status, r.CreatedAt);
 
-    private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate, [FromServices] LicenceValidator validator)
+    // What the licence calls a node by its id, people call by its name.
+    private static Dictionary<string, string> NodeNames(SystemInfo info, IClusterMembership? cluster)
+    {
+        var names = (cluster?.Members ?? []).ToDictionary(m => m.Id.ToString(), m => m.Name, StringComparer.Ordinal);
+        names[info.NodeId.ToString("D")] = info.NodeName;
+        return names;
+    }
+
+    private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate, [FromServices] LicenceValidator validator,
+        [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null)
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
@@ -199,6 +210,8 @@ public static class LicensingEndpoints
             status.EvaluatedAt,
             details ? status.Licence : null,
             details ? status.Usage : null,
-            details ? validator.CachedQuotas : null));
+            details ? validator.CachedQuotas : null,
+            details ? [.. validator.CachedFeatures.Order(StringComparer.Ordinal)] : null,
+            details ? NodeNames(info, cluster) : null));
     }
 }

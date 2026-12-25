@@ -1,5 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { useLiveSubscription } from '@watchpoint/live';
+import { Info, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 
 /** The codes the `system` topic shows (LIC §11); a licensed or not yet known site shows none. */
@@ -30,12 +31,20 @@ export function LicenceBanner() {
       },
     },
   );
+  // A restricted site looks like what it is, by its icon, its border and its weight, not by its colour alone.
+  const serious = code === 'restricted' || code === 'unlicensed';
+  const Icon = serious ? ShieldAlert : Info;
   return code === undefined ? null : (
     <div
-      role="status"
+      role={serious ? 'alert' : 'status'}
       data-testid="licence-banner"
-      className="border-t border-wp-border bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg"
+      className={
+        serious
+          ? 'flex items-center gap-2 border-y-2 border-wp-state-alarm-fg bg-wp-state-alarm-bg p-2 text-sm font-semibold text-wp-state-alarm-fg'
+          : 'flex items-center gap-2 border-t border-wp-border bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg'
+      }
     >
+      <Icon className={serious ? 'h-5 w-5' : 'h-4 w-4'} aria-hidden="true" />
       {t(`shell.licence.${code}`)}
     </div>
   );

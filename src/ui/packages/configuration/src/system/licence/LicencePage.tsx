@@ -28,7 +28,7 @@ export function LicencePage() {
   });
   return (
     <ConfigPage path="/config/licence" title={t('config.sections.licence')} error={status.error ?? undefined}>
-      <div className="flex flex-col gap-3 overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto" data-testid="licence-page">
         {status.data === undefined ? null : (
           <>
             <StatusCard status={status.data} />

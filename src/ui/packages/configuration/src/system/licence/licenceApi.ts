@@ -24,6 +24,9 @@ export interface LicenceStatus {
   } | null;
   usage: (Record<UsageName, number> & { features: string[] }) | null;
   quotas: Partial<Record<UsageName, number | null>> | null;
+  licensedFeatures: string[] | null;
+  /** Node id to name, for the nodes this site knows. */
+  nodeNames: Record<string, string> | null;
 }
 
 export const usageNames = ['deviceUnits', 'desktopSeats', 'webSeats', 'mobileUsers', 'nodes', 'remoteHosts'] as const;

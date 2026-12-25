@@ -317,11 +317,12 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (device units, seats by
-  kind, mobile users, nodes, remote hosts; units by class and category are not shown yet) with a draft forecast
+  kind, mobile users, nodes, remote hosts; units by class and category are not shown yet, issue #648) with a draft forecast
   line ("publishing the current draft adds 12.4 units → 503.4 / 500").
 - Actions: request activation/modification/rehost/renewal (form: kind, activation code,
   message) → preview of the whole document → "save request file" or "send online" (step-up); import licence
-  file (drag-and-drop, step-up); request history with statuses; "stop waiting" for one that is never answered.
+  file (drag-and-drop, step-up); request history with statuses; "stop waiting" (after a confirmation) for one that is never answered. Configurators are not
+  notified of answers yet (issue #648).
 - Banners in both sides of the desktop client and web client via live `system` topic
   (`licence { state, issues }`).
 
