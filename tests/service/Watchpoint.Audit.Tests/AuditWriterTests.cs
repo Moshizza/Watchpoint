@@ -184,4 +184,48 @@ public sealed class AuditWriterTests
         h.Logs.WithEventId(2864).ShouldHaveSingleItem();
 #endif
     }
+
+    [Fact]
+    public async Task AUD_U_021_A_record_with_an_id_is_stored_once_whoever_writes_it_again_and_the_chain_stays_valid()
+    {
+        var id = Guid.CreateVersion7();
+        await using var h = new AuditHarness();
+        await h.WriteAsync(AuditHarness.Record(id: id));
+        await h.WriteAsync(AuditHarness.Record());
+        await h.WriteAsync(AuditHarness.Record(id: id));
+        var last = h.WriteAsync(AuditHarness.Record(severity: AuditSeverity.Critical)).AsTask();
+        await h.StartAsync();
+        await last;
+
+        // Twice in one batch, then in a batch of its own: a critical one does not wait for something that is never written.
+        h.Store.Rows.Count.ShouldBe(3);
+        await h.WriteAsync(AuditHarness.Record(id: id, severity: AuditSeverity.Critical)).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // Another node writes the same record between the look and the append: the batch fails, and the second try leaves it out.
+        var raced = Guid.CreateVersion7();
+        h.Store.AfterFind = () =>
+        {
+            h.Store.AfterFind = null;
+            h.Store.Rows.Add(h.Store.Rows[0] with { Id = 99, ChainId = "node-2", Sequence = 1, RecordId = raced });
+        };
+        await h.WriteAsync(AuditHarness.Record(id: raced));
+        var after = h.WriteAsync(AuditHarness.Record(id: Guid.CreateVersion7(), severity: AuditSeverity.Critical, reason: "after")).AsTask();
+        await AuditHarness.UntilAsync(() => h.Logs.WithEventId(2861).Any());
+        await AuditHarness.UntilAsync(() =>
+        {
+            h.Clock.Advance(TimeSpan.FromSeconds(1));
+            return h.Store.Rows.Any(r => r.Reason == "after");
+        });
+        await after;
+
+        var own = h.Store.Rows.Where(r => r.ChainId == "node-1").ToList();
+        own.Select(r => r.Sequence).ShouldBe([1L, 2, 3, 4]);
+        own.Count(r => r.RecordId == id).ShouldBe(1);
+        own.ShouldNotContain(r => r.RecordId == raced);
+        (await h.Verifier.VerifyAsync("node-1", 1, null, TestContext.Current.CancellationToken)).Valid.ShouldBeTrue();
+
+        // The id is part of what the chain protects: a changed id would let a record be left out unseen.
+        h.Store.Rows[0] = h.Store.Rows[0] with { RecordId = Guid.CreateVersion7() };
+        (await h.Verifier.VerifyAsync("node-1", 1, null, TestContext.Current.CancellationToken)).Valid.ShouldBeFalse();
+    }
 }
