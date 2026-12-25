@@ -14,6 +14,9 @@ public sealed class LicensingOptions
     /// <summary>The local file the clock guard mirrors its signed record to (spec LIC §7.6), alongside the database row.</summary>
     public string ClockGuardFilePath => Path.Join(DataDirectory, "licensing", "clock-guard.json");
 
+    /// <summary>How often a node looks whether another one imported a licence (spec LIC §9).</summary>
+    public TimeSpan CurrentLicenceCheckInterval { get; set; } = TimeSpan.FromSeconds(15);
+
     /// <summary>The local file holding the last known status (spec LIC §7).</summary>
     public string LastStatusFilePath => Path.Join(DataDirectory, "licensing", "last-status.json");
 

@@ -1,0 +1,82 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Shouldly;
+using Watchpoint.Licensing;
+using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Storage.Contracts;
+using Watchpoint.Storage.Postgres;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Licensing;
+
+[Trait("layer", "I")]
+[Trait("spec", "LIC")]
+public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task LIC_I_007_A_check_that_read_before_a_reset_cannot_write_after_it_and_one_row_is_current()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var now = TimeProvider.System.GetUtcNow();
+        using var ahead = new ClockGuard(factory, Path.Combine(folder, "ahead.json"), new FixedTime(now.AddDays(400)));
+        using var here = new ClockGuard(factory, Path.Combine(folder, "here.json"), new FixedTime(now));
+        using var other = new ClockGuard(factory, Path.Combine(folder, "other.json"), new FixedTime(now));
+        await ahead.CheckAsync(Ct);
+        other.BeforeWrite = async () =>
+        {
+            other.BeforeWrite = null;
+            (await here.ResetAsync(Ct)).ShouldBeTrue();
+        };
+
+        (await other.CheckAsync(Ct)).RolledBack.ShouldBeFalse();
+        (await here.CheckAsync(Ct)).RolledBack.ShouldBeFalse();
+
+        await using var db = await factory.CreateDbContextAsync(Ct);
+        db.Licences.Add(Row(now));
+        await db.SaveChangesAsync(Ct);
+        db.Licences.Add(Row(now));
+        var second = await Should.ThrowAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
+        second.InnerException.ShouldBeOfType<PostgresException>().SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+    }
+
+    private static LicenceRecord Row(DateTimeOffset at) =>
+        new() { Id = Guid.CreateVersion7(), LicenceId = "LIC-1", Version = 1, Document = "{}", ImportedAt = at, Current = true };
+
+    private static async Task<ServiceProvider> ServicesAsync(PostgresDatabase database)
+    {
+        var cs = new NpgsqlConnectionStringBuilder(database.ConnectionString);
+        var settings = new Dictionary<string, string?>
+        {
+            ["Database:Databases:default:Host"] = cs.Host,
+            ["Database:Databases:default:Port"] = cs.Port.ToString(CultureInfo.InvariantCulture),
+            ["Database:Databases:default:Name"] = cs.Database,
+            ["Database:Databases:default:Username"] = cs.Username,
+            ["Database:Databases:default:PasswordDev"] = cs.Password,
+            ["Database:Databases:default:Tls"] = "Disable",
+            ["Database:AllowInsecureRemote"] = "true",
+        };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWatchpointStorage(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), isDevelopment: true);
+        services.AddPostgresStorage();
+        services.AddWatchpointLicensing();
+        var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        return provider;
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}
