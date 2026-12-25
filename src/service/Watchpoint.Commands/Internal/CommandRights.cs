@@ -1,5 +1,3 @@
-using System.Text.Json;
-using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Contracts;
@@ -11,7 +9,7 @@ namespace Watchpoint.Commands.Internal;
 /// The rights of a command that waited, in the queue or for its approval (spec CMD §7.1): the requester, and the approver if it had
 /// one, must still hold theirs when it is approved and when it is sent.
 /// </summary>
-internal sealed class CommandRights(ICommandAuthorizer authorizer, IRegistryReader registry, ITypeCatalog types, IAuditSink? audit = null)
+internal sealed class CommandRights(ICommandAuthorizer authorizer, IRegistryReader registry, ITypeCatalog types)
 {
     /// <summary>
     /// Why the command may not go on, or <see langword="null"/>. Each right is looked up as it is now, for the time it was used: a
@@ -48,32 +46,5 @@ internal sealed class CommandRights(ICommandAuthorizer authorizer, IRegistryRead
     {
         ArgumentNullException.ThrowIfNull(command);
         return command.Issuer is CommandIssuer.User or CommandIssuer.Federation || command.Approval?.ApprovedBy is not null;
-    }
-
-    /// <summary>
-    /// Records the refusal as <c>commands.rejected</c> (spec AUD §4.1). It is in the event log already, so this is not cancelled: a node
-    /// that stops must not lose the record.
-    /// </summary>
-    /// <param name="command">The command.</param>
-    /// <param name="refusal">Why.</param>
-    /// <returns>A task.</returns>
-    public async Task AuditAsync(Command command, Error refusal)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-        ArgumentNullException.ThrowIfNull(refusal);
-        if (audit is null)
-        {
-            return;
-        }
-
-        var details = JsonSerializer.SerializeToElement(new Dictionary<string, string?>
-        {
-            ["code"] = refusal.Code.Value,
-            ["path"] = command.Path.Value,
-            ["requestedBy"] = command.Issuer.Identity.Value.ToString("D"),
-            ["approvedBy"] = command.Approval?.ApprovedBy?.Value.ToString("D"),
-        });
-        await audit.WriteAsync(new AuditRecord(new AuditAction("commands.rejected"), AuditOutcome.Denied, AuditActor.System("commands"),
-            [new AuditObjectRef("device", command.Target.Value)], null, details, AuditSeverity.Sensitive, command.Id.Value), CancellationToken.None).ConfigureAwait(false);
     }
 }
