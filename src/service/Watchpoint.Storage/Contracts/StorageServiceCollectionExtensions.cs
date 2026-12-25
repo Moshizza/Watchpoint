@@ -47,6 +47,7 @@ public static class StorageServiceCollectionExtensions
         services.AddSingleton<ConfigurationRevisions>();
         services.AddSingleton<IConfigurationRevisions>(sp => sp.GetRequiredService<ConfigurationRevisions>());
         services.AddHostedService(sp => sp.GetRequiredService<ConfigurationRevisions>());
+        services.AddSingleton<IConfigurationWriter, ConfigurationWriter>();
         services.AddHealthChecks().AddCheck<StorageHealthCheck>(HealthCheckName, tags: ["ready"]);
         return services;
     }

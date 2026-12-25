@@ -24,7 +24,7 @@ internal sealed record RequestForm(RequestKind Kind, string? ActivationCode, str
 internal sealed record PreparedRequest(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt);
 
 /// <summary>One line of the request history.</summary>
-internal sealed record RequestSummary(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy);
+internal sealed record RequestSummary(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy, string? Message);
 
 /// <summary>
 /// Licence requests (spec LIC §8). The text is made once, shown, stored, and from then on only copied: what the user
@@ -46,6 +46,11 @@ internal sealed class LicenceRequests(
 
     public const string Prepared = "prepared";
     public const string Saved = "saved";
+    public const string Submitted = "submitted";
+    public const string Issued = "issued";
+    public const string Rejected = "rejected";
+    public const string NeedsCorrection = "needsCorrection";
+    public const string Refused = "importRefused";
 
     private static readonly string _version =
         typeof(LicenceRequests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
@@ -126,7 +131,8 @@ internal sealed class LicenceRequests(
             return file;
         }
 
-        row.Status = Saved;
+        // Saving a copy of a request that was sent changes nothing of what became of it.
+        row.Status = row.Status == Prepared ? Saved : row.Status;
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await audit.WriteAsync(new AuditRecord(new AuditAction("licence.requested"), AuditOutcome.Success,
             AuditActor.User(user.Value, user.ToString()), [], null,
@@ -145,9 +151,9 @@ internal sealed class LicenceRequests(
     public async Task<IReadOnlyList<RequestSummary>> ListAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var rows = await db.Requests.Select(r => new { r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy }).ToListAsync(ct).ConfigureAwait(false);
+        var rows = await db.Requests.Select(r => new { r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy, r.Message }).ToListAsync(ct).ConfigureAwait(false);
         return [.. rows.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
-            .Select(r => new RequestSummary(r.Id, Enum.Parse<RequestKind>(r.Kind), r.Status, r.CreatedAt, r.CreatedBy))];
+            .Select(r => new RequestSummary(r.Id, Enum.Parse<RequestKind>(r.Kind), r.Status, r.CreatedAt, r.CreatedBy, r.Message))];
     }
 
     private static PreparedRequest View(LicenceRequestRecord row) =>
@@ -157,7 +163,7 @@ internal sealed class LicenceRequests(
 
     private static Error NotFound() => Error.Create(ErrorKind.NotFound, LicensingErrors.RequestNotFound);
 
-    private static JsonElement Element(JsonObject details)
+    internal static JsonElement Element(JsonObject details)
     {
         using var document = JsonDocument.Parse(details.ToJsonString());
         return document.RootElement.Clone();

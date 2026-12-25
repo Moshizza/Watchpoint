@@ -100,6 +100,23 @@ public static class LicenceRequestFile
             $"\"signature\":\"{Convert.ToBase64String(signature)}\"}}";
     }
 
+    /// <summary>
+    /// The body of a check-in (spec LIC §9): <paramref name="fields"/> with the installation's public key, signed over
+    /// their canonical JSON.
+    /// </summary>
+    /// <param name="fields">The fields of the check-in.</param>
+    /// <param name="rawPublicKey">The installation's public key.</param>
+    /// <param name="rawPrivateKey">The installation's private key.</param>
+    /// <returns>The body.</returns>
+    public static string SignCheckIn(JsonElement fields, ReadOnlySpan<byte> rawPublicKey, ReadOnlySpan<byte> rawPrivateKey)
+    {
+        var body = System.Text.Json.Nodes.JsonObject.Create(fields)!;
+        body["nodePublicKey"] = Convert.ToBase64String(rawPublicKey);
+        var canonical = CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(body));
+        body["signature"] = Convert.ToBase64String(Signatures.Sign(Encoding.UTF8.GetBytes(canonical), rawPrivateKey));
+        return CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(body));
+    }
+
     /// <summary>Reads a request file and verifies its signature with the key it carries.</summary>
     /// <param name="file">The file.</param>
     /// <returns>The request, or a refusal.</returns>

@@ -28,7 +28,7 @@ internal sealed class EventLogStatisticsSource(ILogBrokerStatistics broker, Pipe
         {
             using var deadline = new Deadline(_timeout, time, ct);
             s = await broker.ReadStatisticsAsync(_naming.StreamName(LogStream.Log),
-                [_naming.StreamName(LogStream.Cfg), _naming.StreamName(LogStream.Sys), _naming.StreamName(LogStream.Log)], deadline.Token).ConfigureAwait(false);
+                [_naming.StreamName(LogStream.Cfg), _naming.StreamName(LogStream.Sys), _naming.StreamName(LogStream.Aut), _naming.StreamName(LogStream.Log)], deadline.Token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {

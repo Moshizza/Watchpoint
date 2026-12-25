@@ -195,6 +195,8 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
                 return Times(value) is { } range ? format.Range(range.From, range.To) : string.Empty;
             case ParameterKind.Scope:
                 return string.Join(", ", await names.LocationsAsync([.. ParameterValues.Ids(value)!.Select(LocationId.From)], reader, format.Culture, ct).ConfigureAwait(false));
+            case ParameterKind.Devices:
+                return string.Join(", ", await names.DevicesAsync([.. ParameterValues.Ids(value)!.Select(DeviceId.From)], reader, format.Culture, ct).ConfigureAwait(false));
             case ParameterKind.Users or ParameterKind.UserGroups:
                 return format.Number(value.GetArrayLength(), DataType.WholeNumber);
             case ParameterKind.Boolean:

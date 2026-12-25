@@ -1,5 +1,7 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
 using Watchpoint.Automations.Internal.Engine;
@@ -7,6 +9,7 @@ using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.State.Contracts;
@@ -41,10 +44,23 @@ public static class AutomationsModule
         services.AddSingleton<AutomationCatalog>();
         services.AddConfigurationPart(ConfigurationParts.Automations, (sp, ct) => sp.GetRequiredService<AutomationCatalog>().LoadAsync(ct));
         services.AddSingleton<SiteZone>();
+        services.AddSingleton<TriggerDevice>();
         services.AddSingleton<TriggerPositions>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());
         services.AddSingleton<Func<ICommandService>>(sp => sp.GetRequiredService<ICommandService>);
         services.AddSingleton<IPartitionSubscriber, AutomationSubscriber>();
+
+        // The engine (AUT §7): on the node that holds the lease; the runs are known on every node.
+        services.AddSingleton(sp => AutomationsOptions.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.AddSingleton<RunStore>();
+        services.AddSingleton<AutomationMetrics>();
+        services.AddSingleton<IEngineSnapshotStore, EngineSnapshotStore>();
+        services.AddSingleton<RunJournal>();
+        services.AddSingleton<AutomationEngine>();
+        services.AddSingleton<IAutomationFaults, AutomationFaultFinder>();
+        services.AddSingleton<AutomationService>();
+        services.AddHostedService(sp => sp.GetRequiredService<AutomationService>());
         return services;
     }
 
@@ -59,5 +75,13 @@ public static class AutomationsModule
         ArgumentNullException.ThrowIfNull(services);
         AutomationRecords.Register(services.GetRequiredService<ILogRecordTypeRegistry>());
         return services.GetRequiredService<AutomationCatalog>().LoadAsync(cancellationToken);
+    }
+
+    /// <summary>Lets the engine begin; the host calls it when the partitions run.</summary>
+    /// <param name="services">The service provider.</param>
+    public static void Start(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<AutomationService>().Begin();
     }
 }
