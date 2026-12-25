@@ -7625,7 +7625,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/commands/{id}/approve": {
@@ -7674,7 +7675,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/commands/{id}/reject": {
@@ -7739,7 +7741,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/command-groups/{id}": {
@@ -11825,6 +11828,240 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/licensing/requests": {
+      "post": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Prepare a licence request; nothing is sent",
+        "operationId": "Licensing_PrepareRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenceRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceRequestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      },
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Licence request history",
+        "operationId": "Licensing_Requests",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceRequestListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/requests/{id}": {
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "operationId": "Licensing_Request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceRequestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/requests/{id}/file": {
+      "post": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "The signed request file, to upload at the portal",
+        "operationId": "Licensing_RequestFile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/notifications/messages": {
       "get": {
         "tags": [
@@ -13396,6 +13633,191 @@
           }
         },
         "x-wp-permission": "reports.run"
+      }
+    },
+    "/api/v1/report-template-documents": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The templates of the site and the standard ones",
+        "operationId": "ReportTemplateDocuments_List",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDocumentListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.reports.view",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/report-template-documents/{id}": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "A template by its id or key, as it is stored",
+        "operationId": "ReportTemplateDocuments_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDocumentDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.reports.view",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/report-template-documents/preview": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "A template that is not saved, as an HTML document with the rights of the caller; needs reports.run too",
+        "operationId": "ReportTemplateDocuments_Preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TemplatePreviewBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.reports.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/report-data-sources": {
@@ -18970,6 +19392,113 @@
           "developer"
         ]
       },
+      "LicenceRequestBody": {
+        "required": [
+          "kind",
+          "activationCode",
+          "message",
+          "country"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "activationCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LicenceRequestDto": {
+        "required": [
+          "id",
+          "kind",
+          "document",
+          "sha256",
+          "status",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "document": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time"
+          }
+        }
+      },
+      "LicenceRequestListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenceRequestSummaryDto"
+            }
+          }
+        }
+      },
+      "LicenceRequestSummaryDto": {
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "createdAt",
+          "createdBy"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "LicenceState": {
         "enum": [
           "trial",
@@ -19946,6 +20475,14 @@
           },
           "timeout": { }
         }
+      },
+      "RequestKind": {
+        "enum": [
+          "activation",
+          "modification",
+          "rehost",
+          "renewal"
+        ]
       },
       "RetryBody": {
         "required": [
@@ -21235,6 +21772,48 @@
           }
         }
       },
+      "TemplateDocumentDto": {
+        "required": [
+          "id",
+          "standard",
+          "version",
+          "document"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "standard": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "document": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "TemplateDocumentListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSummaryDto"
+            }
+          }
+        }
+      },
       "TemplateDto": {
         "required": [
           "id",
@@ -21303,6 +21882,88 @@
             "items": {
               "$ref": "#/components/schemas/TemplateDto"
             }
+          }
+        }
+      },
+      "TemplatePreviewBody": {
+        "required": [
+          "document",
+          "parameters",
+          "culture",
+          "timeZone"
+        ],
+        "type": "object",
+        "properties": {
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "parameters": {
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "culture": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TemplateSummaryDto": {
+        "required": [
+          "id",
+          "key",
+          "name",
+          "description",
+          "standard",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "description": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedName"
+              }
+            ]
+          },
+          "standard": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

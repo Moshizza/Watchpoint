@@ -53,6 +53,27 @@ internal sealed class ReportService(TemplateStore templates, ReportExecutor exec
             return error;
         }
 
+        return await PreviewAsync(template, parameters, culture, timeZone, reader, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A preview of a template that is not saved, for who edits it: checked as before a publish, made with that person's rights and audited like any other.</summary>
+    public async Task<Result<string>> PreviewAsync(ReportTemplate? template, IReadOnlyDictionary<string, JsonElement> parameters, string culture, string timeZone, ICurrentUser reader, CancellationToken ct) =>
+        executor.ProblemOf(template) is { } problem ? problem
+        : await executor.ForbiddenSourceAsync(template!, reader, ct).ConfigureAwait(false) is { } source ? ReportErrors.SourceForbidden(source)
+        : await PreviewAsync(new StoredTemplate(null, template!, 0), parameters, culture, timeZone, reader, ct).ConfigureAwait(false);
+
+    /// <summary>The templates of the site and the standard ones, for who may see the configuration.</summary>
+    public async Task<IReadOnlyList<StoredTemplate>> DocumentsAsync(CancellationToken ct) =>
+        [.. (await templates.GetAsync(ct).ConfigureAwait(false)).Values.OrderBy(t => t.Standard).ThenBy(t => t.Template.Key, StringComparer.Ordinal)];
+
+    /// <summary>One of them.</summary>
+    /// <param name="id">Its id, or its key: a standard one has no id.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<Result<StoredTemplate>> DocumentAsync(string id, CancellationToken ct) =>
+        (await DocumentsAsync(ct).ConfigureAwait(false)).FirstOrDefault(t => t.Template.Key == id || (Guid.TryParse(id, out var guid) && t.Id == guid)) is { } found ? found : ReportErrors.TemplateNotFound(id);
+
+    private async Task<Result<string>> PreviewAsync(StoredTemplate template, IReadOnlyDictionary<string, JsonElement> parameters, string culture, string timeZone, ICurrentUser reader, CancellationToken ct)
+    {
         if (!_readers.TryAdd(reader.UserId, 0))
         {
             return ReportErrors.Busy();
@@ -68,7 +89,7 @@ internal sealed class ReportService(TemplateStore templates, ReportExecutor exec
                 try
                 {
                     var request = new ReportRequest(template.Template, parameters, ReportTexts.LanguageOf(culture), timeZone, PreviewRows);
-                    if (!(await executor.RunAsync(request, reader, limit.Token).ConfigureAwait(false)).TryGetValue(out var data, out error))
+                    if (!(await executor.RunAsync(request, reader, limit.Token).ConfigureAwait(false)).TryGetValue(out var data, out var error))
                     {
                         return error;
                     }

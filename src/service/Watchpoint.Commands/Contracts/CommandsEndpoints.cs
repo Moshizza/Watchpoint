@@ -43,9 +43,9 @@ public static class CommandsEndpoints
         g.MapPost("/", RequestAsync).RequireAuthentication().WithName("Commands_Request").WithSummary("Request a command (one device, several devices or a selector)");
         g.MapGet("/", List).RequireAuthentication().WithPaging().OperationRead().WithName("Commands_List").WithSummary("Recent commands (24 h)");
         g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().OperationRead().WithName("Commands_Get").WithSummary("One command with its lifecycle");
-        g.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthentication().WithName("Commands_Cancel").WithSummary("Cancel a queued or awaiting command");
-        g.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthentication().WithName("Commands_Approve").WithSummary("Approve a command awaiting approval");
-        g.MapPost("/{id:guid}/reject", RejectAsync).RequireAuthentication().WithName("Commands_Reject").WithSummary("Refuse a command awaiting approval");
+        g.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthentication().Repeatable().WithName("Commands_Cancel").WithSummary("Cancel a queued or awaiting command");
+        g.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthentication().Repeatable().WithName("Commands_Approve").WithSummary("Approve a command awaiting approval");
+        g.MapPost("/{id:guid}/reject", RejectAsync).RequireAuthentication().Repeatable().WithName("Commands_Reject").WithSummary("Refuse a command awaiting approval");
         endpoints.MapGet("/api/v1/devices/{id:guid}/commands", Available).RequireAuthentication().WithTags("Commands")
             .OperationRead().WithName("Commands_Available").WithSummary("The commands of a device the caller may run");
         var groups = endpoints.MapGroup("/api/v1/command-groups").WithTags("Commands");
@@ -415,21 +415,21 @@ public static class CommandsEndpoints
             return HttpResults.Problem(CommonErrors.Forbidden(PermissionCode.FromTrusted(CancelAnyPermission)));
         }
 
-        var result = await commands.CancelAsync(commandId, IssuerOf(user), ct).ConfigureAwait(false);
+        var result = await commands.CancelAsync(commandId, IssuerOf(user), ct, http.OperationId()).ConfigureAwait(false);
         return HttpResults.From(result, () => Results.NoContent());
     }
 
     private static async Task<IResult> ApproveAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
     {
         var user = http.CurrentUser();
-        var result = await commands.ApproveAsync(CommandId.From(id), user.UserId, user.SessionId, ct).ConfigureAwait(false);
+        var result = await commands.ApproveAsync(CommandId.From(id), user.UserId, user.SessionId, ct, http.OperationId()).ConfigureAwait(false);
         return HttpResults.From(result, () => Results.NoContent());
     }
 
     private static async Task<IResult> RejectAsync(Guid id, ReasonBody? body, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
     {
         var user = http.CurrentUser();
-        var result = await commands.RejectAsync(CommandId.From(id), user.UserId, body?.Reason ?? string.Empty, ct).ConfigureAwait(false);
+        var result = await commands.RejectAsync(CommandId.From(id), user.UserId, body?.Reason ?? string.Empty, ct, http.OperationId()).ConfigureAwait(false);
         return HttpResults.From(result, () => Results.NoContent());
     }
 

@@ -65,7 +65,7 @@ internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateVali
         if (catalogue.ByPerson(template.Blocks).ToList() is { Count: > 0 } people
             && (draft.Actor is not { } actor || !await rights.IsAllowedAsync(actor, PermissionCode.FromTrusted(ReportPermissions.Operators), null, ct).ConfigureAwait(false)))
         {
-            problems.AddRange(people.Select(path => Problem(ReportErrors.TemplateInvalidCode, path, "needs_reports.operators")));
+            problems.AddRange(people.Select(path => Problem(ReportErrors.TemplateInvalidCode, path, "needs_operators")));
         }
 
         if (template.Key?.StartsWith(TemplateStore.StandardPrefix, StringComparison.Ordinal) == true)
@@ -96,8 +96,11 @@ internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateVali
         }
     }
 
-    private static Problem Problem(string code, string? path, string reason) =>
-        new(ProblemSeverity.Error, code, new Dictionary<string, object?> { ["path"] = path, ["reason"] = reason }, null, path, []);
+    private static Problem Problem(string code, string? path, string reason)
+    {
+        var (word, name) = ReportErrors.Split(reason);
+        return new(ProblemSeverity.Error, code, new Dictionary<string, object?> { ["path"] = path, ["reason"] = word, ["name"] = name }, null, path, []);
+    }
 
     private static IEnumerable<DataBinding> Bindings(IReadOnlyList<ReportBlock?>? blocks) => (blocks ?? []).SelectMany(b => b switch
     {

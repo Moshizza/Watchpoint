@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -21,8 +22,8 @@ internal sealed class CommandService(
     CommandValidator validator,
     CommandProcessor processor,
     CommandDirectory directory,
-    ICommandPartitions partitions,
-    CommandRecordCodec codec,
+    IPartitionOperations operations,
+    CommandWaiters waiters,
     IRegistryReader registry,
     ITypeCatalog types,
     IValueValidator values,
@@ -36,6 +37,16 @@ internal sealed class CommandService(
     CommandAudit audit) : ICommandService
 {
     private const int ListCursorVersion = 1;
+
+    /// <summary>How long an answer waits until this node has read what another node wrote.</summary>
+    internal static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(2);
+
+    /// <summary>The children of a group in one operation: at most this many, and about this many bytes.</summary>
+    internal const int MaxChildrenPerOperation = 100;
+    private const int MaxOperationBytes = 512 * 1024;
+    private const int BytesPerChild = 2 * 1024;
+
+    private static readonly TimeSpan _repeatChildren = TimeSpan.FromSeconds(1);
 
     private readonly ConcurrentDictionary<CommandId, CommandAccepted> _groups = InitGroups(processor, groups);
 
@@ -56,14 +67,14 @@ internal sealed class CommandService(
 
         return request.Target switch
         {
-            CommandTargetSpec.Device one => await RequestOneAsync(request, one.Id, null, now, ct).ConfigureAwait(false),
+            CommandTargetSpec.Device one => await RequestOneAsync(request, one.Id, now, ct).ConfigureAwait(false),
             CommandTargetSpec.Devices many => await RequestGroupAsync(request, many.Ids, now, null, ct).ConfigureAwait(false),
             CommandTargetSpec.Selector selector => await RequestGroupAsync(request, Select(selector.Query, request.Issuer), now, null, ct).ConfigureAwait(false),
             _ => throw new ArgumentException("Unknown target.", nameof(request)),
         };
     }
 
-    public async Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct)
+    public async Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct, Guid? operation = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         if (directory.Find(id, time.GetUtcNow()) is not { } known)
@@ -71,30 +82,23 @@ internal sealed class CommandService(
             return CommandErrors.CommandNotFound(id);
         }
 
-        var partition = Partitioning.Of(known.Target);
-        return await partitions.RunAsync(partition, emitter =>
-        {
-            if (processor.Find(partition, id) is not { State: CommandState.Queued or CommandState.AwaitingApproval } command)
-            {
-                return Result.Failure(CommandErrors.CancelTooLate(processor.Find(partition, id)?.State ?? known.State));
-            }
-
-            emitter.Emit(codec.Envelope(CommandRecordKinds.Cancelled, command, new CommandByBody(id, actor.Identity, actor), emitter.Now));
-            return Result.Success();
-        }, ct).ConfigureAwait(false);
+        var item = new CommandOperationItem(id) { By = actor.Identity, Issuer = actor, Known = known.State };
+        return (await SendAsync(known.Target, CommandOperationVerb.Cancel, item, operation, ct).ConfigureAwait(false)).TryGetValue(out var done, out var error)
+            ? ToResult(done)
+            : error;
     }
 
-    public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct) =>
-        DecideAsync(id, approver, approve: true, reason: null, ct);
+    public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct, Guid? operation = null) =>
+        DecideAsync(id, approver, approve: true, reason: null, operation, ct);
 
-    public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct)
+    public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct, Guid? operation = null)
     {
         if (CommandValidator.CheckReason(reason, required: true) is { } reasonError)
         {
             return Task.FromResult(Result.Failure(reasonError));
         }
 
-        return DecideAsync(id, approver, approve: false, reason, ct);
+        return DecideAsync(id, approver, approve: false, reason, operation, ct);
     }
 
     public Result<CommandGroup> GetGroup(CommandId id) => groups.View(id) is { } group ? group : CommandErrors.CommandNotFound(id);
@@ -140,7 +144,7 @@ internal sealed class CommandService(
                 return error;
             }
 
-            if (decoded.KeyValues is not [{ ValueKind: System.Text.Json.JsonValueKind.Number } ticks])
+            if (decoded.KeyValues is not [{ ValueKind: JsonValueKind.Number } ticks])
             {
                 return CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/query/cursor", "cursor")]);
             }
@@ -235,12 +239,12 @@ internal sealed class CommandService(
         return raised;
     }
 
-    private async Task<Result<CommandAccepted>> RequestOneAsync(CommandRequest request, DeviceId target, GroupDecision? group, DateTimeOffset now, CancellationToken ct)
+    private async Task<Result<CommandAccepted>> RequestOneAsync(CommandRequest request, DeviceId target, DateTimeOffset now, CancellationToken ct)
     {
         var path = request.Path.Value;
 
         // Step 1: an idempotent repeat returns the existing command and writes nothing; the key with another content is refused.
-        var key = group is null ? request.ClientCommandId : null;
+        var key = request.ClientCommandId;
         var content = key is null ? null : Groups.GroupClientKeys.ContentOf(request);
         if (key is not null && Duplicate(request.Issuer.Identity, key, content!, now) is { } existing)
         {
@@ -248,36 +252,92 @@ internal sealed class CommandService(
             return existing;
         }
 
+        var (verb, item, refusal) = Prepare(request, target, null, now);
+        if (!(await SendAsync(target, verb, item, null, ct).ConfigureAwait(false)).TryGetValue(out var done, out var error))
+        {
+            metrics.Request(path, "rejected");
+            return error;
+        }
+
+        if (done.Holder is { } holder)
+        {
+            // Asked for at the same moment, here or on another node.
+            metrics.Request(path, "duplicate");
+            return done.HolderContent is { } first && first != content ? CommandErrors.KeyReused() : new CommandAccepted(holder, false, done.State, 1);
+        }
+
+        metrics.Request(path, refusal is null ? "accepted" : "rejected");
+        return refusal is null ? new CommandAccepted(item.Id, false, done.State, 1) : refusal;
+    }
+
+    /// <summary>Checks a request for one device; what its partition is asked for, and the refusal if there is one.</summary>
+    private (CommandOperationVerb Verb, CommandOperationItem Item, Error? Refusal) Prepare(CommandRequest request, DeviceId target, GroupDecision? group, DateTimeOffset now)
+    {
         var id = CommandId.New();
         var validation = validator.Validate(request, id, target, now, group);
-        var outcome = await partitions.RunAsync<Result<CommandAccepted>>(Partitioning.Of(target), emitter =>
+        if (validation.Command is { } command)
         {
-            if (validation.Command is not { } command)
+            return (CommandOperationVerb.Request, new CommandOperationItem(id) { Command = command }, null);
+        }
+
+        // The refused request keeps its id for traceability (CMD §11): it is in the error's arguments.
+        return (
+            CommandOperationVerb.Refuse,
+            new CommandOperationItem(id)
             {
-                var body = new CommandRejectedBody(id, CommandRecordCodec.ToRecord(validation.Error!), request.Path, request.Issuer, request.Reason, group?.GroupId);
-                emitter.Emit(codec.Rejection(body, target, request.Correlation, now));
-
-                // The refused request keeps its id for traceability (CMD §11): it is in the error's arguments.
-                return validation.Error!.WithArg("commandId", id.Value);
-            }
-
-            if (key is not null && directory.Reserve(request.Issuer.Identity, key, id, now, content) is { } holder)
-            {
-                return Repeated(holder, content!);
-            }
-
-            // command.requested and the first state record in one batch (CMD §6).
-            emitter.Emit(codec.Envelope(CommandRecordKinds.Requested, command, command, now));
-            var state = validation.RequiresApproval ? CommandState.AwaitingApproval : CommandState.Queued;
-            emitter.Emit(validation.RequiresApproval
-                ? codec.Envelope(CommandRecordKinds.AwaitingApproval, command, new CommandAwaitingApprovalBody(id, command.Approval!.RequestExpiresAt), now)
-                : codec.Envelope(CommandRecordKinds.Queued, command, new CommandQueuedBody(id, command.Priority), now));
-            return new CommandAccepted(id, false, state, 1);
-        }, ct).ConfigureAwait(false);
-
-        metrics.Request(path, !outcome.IsSuccess ? "rejected" : outcome.Value.Id == id ? "accepted" : "duplicate");
-        return outcome;
+                Refusal = new CommandRejectedBody(id, CommandRecordCodec.ToRecord(validation.Error!), request.Path, request.Issuer, request.Reason, group?.GroupId),
+                Target = target,
+                Correlation = request.Correlation,
+                At = now,
+            },
+            validation.Error!.WithArg("commandId", id.Value));
     }
+
+    private async Task<Result<CommandOperationResult>> SendAsync(DeviceId target, CommandOperationVerb verb, CommandOperationItem item, Guid? operation, CancellationToken ct)
+    {
+        try
+        {
+            return (await SendAsync(Partitioning.Of(target), operation ?? Guid.NewGuid(), new CommandOperation(verb, [item]), ct).ConfigureAwait(false))[0];
+        }
+        catch (PipelineException ex) when (IsUnanswered(ex))
+        {
+            return ex.Error;
+        }
+    }
+
+    /// <summary>Has the owner of the partition do it (PIP §8.3), and waits until this node shows it.</summary>
+    private async Task<IReadOnlyList<CommandOperationResult>> SendAsync(int partition, Guid operation, CommandOperation asked, CancellationToken ct)
+    {
+        // Registered before anything can be written, so that the records cannot be missed.
+        var last = asked.Items.Select(i => CommandOperationHandler.LastRecord(operation, asked.Verb, i.Id)).ToArray();
+        var applied = Array.ConvertAll(last, waiters.Register);
+        try
+        {
+            var result = await operations.InvokeAsync(
+                partition, CommandOperationHandler.OperationName, operation, JsonSerializer.SerializeToUtf8Bytes(asked, CommandRecordCodec.Info<CommandOperation>()), ct).ConfigureAwait(false);
+            var outcome = JsonSerializer.Deserialize(result.Body.Span, CommandRecordCodec.Info<CommandOperationOutcome>())!.Items;
+            var shown = Task.WhenAll(applied.Where((_, i) => outcome[i].Recorded));
+            if (result.Here)
+            {
+                await shown.WaitAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await Task.WhenAny(shown, Task.Delay(ShownWithin, time, ct)).ConfigureAwait(false);
+            }
+
+            return outcome;
+        }
+        finally
+        {
+            Array.ForEach(last, waiters.Forget);
+        }
+    }
+
+    private static bool IsUnanswered(PipelineException ex) =>
+        ex.Error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode;
+
+    private static Result ToResult(CommandOperationResult done) => done.Error is { } error ? Result.Failure(error.ToError()) : Result.Success();
 
     /// <summary>
     /// A group (CMD §10): the group's risk is one level above the highest child risk, and the reason and step-up are
@@ -458,84 +518,129 @@ internal sealed class CommandService(
         return (null, read is null ? null : groupRisk, read);
     }
 
-    /// <summary>One child per device of a recorded group.</summary>
+    /// <summary>
+    /// One child per device of a recorded group: the children of a partition together, the partitions side by side. A partition without an
+    /// owner does not hold the answer longer than one operation takes; its children follow as soon as it has one (CMD §10).
+    /// </summary>
     private async Task<Result<CommandAccepted>> RequestChildrenAsync(CommandId groupId, CommandRequest request, IReadOnlyList<DeviceId> distinct, DateTimeOffset now)
     {
         // From here on the group stands and a repeat returns it: a client that goes away no longer stops its commands half way.
         var decided = new GroupDecision(groupId);
-        var state = CommandState.Rejected;
+        var child = request with { ClientCommandId = null };
+        var prepared = distinct.Select(d => (Target: d, Asked: Prepare(child, d, decided, now))).ToList();
         if (groups.Find(groupId) is { } group)
         {
             audit.GroupRequested(group);
         }
 
-        var refused = new List<(DeviceId Target, string Code)>();
-        foreach (var target in distinct)
+        foreach (var refused in prepared.Where(p => p.Asked.Refusal is not null).GroupBy(p => p.Asked.Refusal!.Code.Value, p => p.Target))
         {
-            var child = await RequestOneAsync(request with { ClientCommandId = null }, target, decided, now, CancellationToken.None).ConfigureAwait(false);
-            if (child.IsSuccess && state != CommandState.Queued)
-            {
-                state = child.Value.State;
-            }
-
-            if (!child.IsSuccess)
-            {
-                refused.Add((target, child.Error!.Code.Value));
-            }
+            audit.ChildrenRefused(groupId, request, [.. refused], refused.Key, now);
         }
 
-        foreach (var reason in refused.GroupBy(r => r.Code, r => r.Target))
-        {
-            audit.ChildrenRefused(groupId, request, [.. reason], reason.Key, now);
-        }
+        var perOperation = Math.Clamp(MaxOperationBytes / (BytesPerChild + ArgumentBytes(request)), 1, MaxChildrenPerOperation);
+        var sent = await Task.WhenAll(prepared
+            .GroupBy(p => Partitioning.Of(p.Target), p => p.Asked)
+            .Select(devices => RequestPartitionAsync(groupId, devices.Key,
+            [
+                .. devices
+                    .GroupBy(c => c.Verb, c => c.Item)
+                    .SelectMany(v => v.Chunk(perOperation).Select(items => (Guid.NewGuid(), new CommandOperation(v.Key, items)))),
+            ]))).ConfigureAwait(false);
 
-        var result = new CommandAccepted(groupId, true, state, distinct.Count);
+        var states = sent.SelectMany(s => s).ToList();
+        var result = new CommandAccepted(groupId, true, Overall(states, distinct.Count), distinct.Count);
         _groups[groupId] = result;
         return result;
     }
 
-    private async Task<Result> DecideAsync(CommandId id, UserId approver, bool approve, string? reason, CancellationToken ct)
+    /// <summary>The state a group is answered with: what its first accepted children are in.</summary>
+    private static CommandState Overall(List<CommandState> states, int expected) =>
+        states.Contains(CommandState.Queued) ? CommandState.Queued
+            : states.FirstOrDefault(s => s != CommandState.Rejected, states.Count < expected ? CommandState.Requested : CommandState.Rejected);
+
+    private static int ArgumentBytes(CommandRequest request) =>
+        request.Arguments.ValueKind == JsonValueKind.Undefined ? 0 : request.Arguments.GetRawText().Length;
+
+    private async Task<IReadOnlyList<CommandState>> RequestPartitionAsync(CommandId group, int partition, IReadOnlyList<(Guid Id, CommandOperation Asked)> asked)
     {
-        if (directory.Find(id, time.GetUtcNow()) is not { } known)
+        var states = new List<CommandState>();
+        for (var i = 0; i < asked.Count; i++)
+        {
+            try
+            {
+                states.AddRange(await RequestChildrenAsync(partition, asked[i].Id, asked[i].Asked).ConfigureAwait(false));
+            }
+            catch (PipelineException ex) when (IsUnanswered(ex))
+            {
+                // The same operations again until each is answered: a child whose time is over by then expires like any that waited.
+                var rest = asked.Skip(i).ToList();
+                groups.InBackground(group, async stop =>
+                {
+                    foreach (var (id, operation) in rest)
+                    {
+                        while (!await TryRequestChildrenAsync(partition, id, operation).ConfigureAwait(false))
+                        {
+                            await Task.Delay(_repeatChildren, time, stop).ConfigureAwait(false);
+                        }
+                    }
+                });
+                break;
+            }
+        }
+
+        return states;
+    }
+
+    private async Task<bool> TryRequestChildrenAsync(int partition, Guid id, CommandOperation asked)
+    {
+        try
+        {
+            await RequestChildrenAsync(partition, id, asked).ConfigureAwait(false);
+            return true;
+        }
+        catch (PipelineException ex) when (IsUnanswered(ex))
+        {
+            return false;
+        }
+    }
+
+    private async Task<IEnumerable<CommandState>> RequestChildrenAsync(int partition, Guid id, CommandOperation asked)
+    {
+        var done = await SendAsync(partition, id, asked, CancellationToken.None).ConfigureAwait(false);
+        foreach (var item in asked.Items)
+        {
+            metrics.Request((item.Command?.Path ?? item.Refusal!.Path!.Value).Value, asked.Verb == CommandOperationVerb.Request ? "accepted" : "rejected");
+        }
+
+        return done.Select(d => d.State);
+    }
+
+    private async Task<Result> DecideAsync(CommandId id, UserId approver, bool approve, string? reason, Guid? operation, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        if (directory.Find(id, now) is not { } known)
         {
             return CommandErrors.CommandNotFound(id);
         }
 
-        var partition = Partitioning.Of(known.Target);
-        return await partitions.RunAsync(partition, emitter =>
+        // The rights are looked at here; the partition looks at the state first and then uses the answer.
+        var lost = approve ? rights.RefusalOf(known) : null;
+        var item = new CommandOperationItem(id)
         {
-            var command = processor.Find(partition, id);
-            if (command is not { State: CommandState.AwaitingApproval, Approval: { } approval })
-            {
-                return Result.Failure(CommandErrors.ApprovalNotPending(command?.State ?? known.State));
-            }
+            By = approver,
+            Reason = reason,
+            Known = known.State,
+            Denied = authorizer.CanApprove(approver, known, now) ? null : OperationError.From(CommonErrors.Forbidden(PermissionCode.FromTrusted("commands.approve"))),
+            Lost = lost is null ? null : OperationError.From(lost),
+        };
+        if (!(await SendAsync(known.Target, approve ? CommandOperationVerb.Approve : CommandOperationVerb.Reject, item, operation, ct).ConfigureAwait(false))
+            .TryGetValue(out var done, out var error))
+        {
+            return error;
+        }
 
-            if (command.Issuer.Identity == approver)
-            {
-                return CommandErrors.ApprovalSelfForbidden();
-            }
-
-            if (emitter.Now >= approval.RequestExpiresAt)
-            {
-                return CommandErrors.ApprovalExpired();
-            }
-
-            if (!authorizer.CanApprove(approver, command, emitter.Now))
-            {
-                return CommonErrors.Forbidden(PermissionCode.FromTrusted("commands.approve"));
-            }
-
-            if (approve && rights.RefusalOf(command) is { } refusal)
-            {
-                // Nobody can approve it any more: it ends here, and the approver is told why.
-                emitter.Emit(codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(id, CommandRecordCodec.ToRecord(refusal)), emitter.Now));
-                return refusal;
-            }
-
-            var kind = approve ? CommandRecordKinds.Approved : CommandRecordKinds.ApprovalRejected;
-            emitter.Emit(codec.Envelope(kind, command, new CommandApprovalBody(id, approver, reason), emitter.Now));
-            return Result.Success();
-        }, ct).ConfigureAwait(false);
+        return ToResult(done);
     }
 
     /// <summary>The group coordinator follows the children the processor applies (CMD §10).</summary>

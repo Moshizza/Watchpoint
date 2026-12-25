@@ -33,6 +33,9 @@ internal sealed class CommandWaiters
     public Task Register(Guid recordId) =>
         _waiting.GetOrAdd(recordId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
+    /// <summary>Nobody waits for the record any more.</summary>
+    public void Forget(Guid recordId) => _waiting.TryRemove(recordId, out _);
+
     public void Complete(Guid recordId)
     {
         if (_waiting.TryRemove(recordId, out var waiter))

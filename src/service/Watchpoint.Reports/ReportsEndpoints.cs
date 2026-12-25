@@ -13,6 +13,7 @@ using Watchpoint.Registry.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
 using Watchpoint.Reports.Internal.Catalogue;
+using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Rendering;
@@ -40,6 +41,30 @@ public static class ReportsEndpoints
         api.MapGet("/report-templates/{key}", async (string key, HttpContext http, [FromServices] ReportService service) =>
             HttpResults.From(await service.GetAsync(key, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), t => ApiResults.Ok(TemplateDto.Of(t))))
             .RequirePermission(ReportPermissions.Run).Produces<TemplateDto>().WithName("ReportTemplates_Get").WithSummary("One report and its parameters");
+
+        api.MapGet("/report-template-documents", async (HttpContext http, [FromServices] ReportService service) =>
+            ApiResults.Ok(new TemplateDocumentListDto([.. (await service.DocumentsAsync(http.RequestAborted).ConfigureAwait(false)).Select(t => new TemplateSummaryDto(t.Id, t.Template.Key, t.Template.Name, t.Template.Description, t.Standard, t.Version))])))
+            .RequirePermission(ReportPermissions.ConfigView).ConfigurationEndpoint().Produces<TemplateDocumentListDto>().WithName("ReportTemplateDocuments_List").WithSummary("The templates of the site and the standard ones");
+
+        api.MapGet("/report-template-documents/{id}", async (string id, HttpContext http, [FromServices] ReportService service) =>
+            HttpResults.From(await service.DocumentAsync(id, http.RequestAborted).ConfigureAwait(false),
+                t => ApiResults.Ok(new TemplateDocumentDto(t.Id, t.Standard, t.Version, JsonSerializer.SerializeToElement(t.Template, ReportJson.Template)))))
+            .RequirePermission(ReportPermissions.ConfigView).ConfigurationEndpoint().Produces<TemplateDocumentDto>().WithName("ReportTemplateDocuments_Get").WithSummary("A template by its id or key, as it is stored");
+
+        api.MapPost("/report-template-documents/preview", async (TemplatePreviewBody? body, HttpContext http, [FromServices] ReportService service, [FromServices] IUserDirectory users, [FromServices] IRegistryReader registry) =>
+        {
+            var user = http.CurrentUser();
+            var run = PermissionCode.FromTrusted(ReportPermissions.Run);
+            if (!await user.HasPermissionAsync(run, http.RequestAborted).ConfigureAwait(false))
+            {
+                return HttpResults.Problem(CommonErrors.Forbidden(run));
+            }
+
+            var html = await service.PreviewAsync(ReportTemplateObjectType.Read(body?.Document), body?.Parameters ?? [], body?.Culture ?? user.Language, TimeZone(body?.TimeZone, user, users, registry), user, http.RequestAborted)
+                .ConfigureAwait(false);
+            return HttpResults.From(html, document => ApiResults.Ok(new PreviewDto(document)));
+        }).RequirePermission(ReportPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().Produces<PreviewDto>().WithName("ReportTemplateDocuments_Preview")
+            .WithSummary("A template that is not saved, as an HTML document with the rights of the caller; needs reports.run too");
 
         api.MapGet("/report-data-sources", ([FromServices] DataSourceCatalogue catalogue) =>
             ApiResults.Ok(new DataSourceListDto([.. catalogue.All.Select(s => s.Descriptor).OrderBy(d => d.Key, StringComparer.Ordinal).Select(DataSourceDto.Of)])))
@@ -207,6 +232,21 @@ internal sealed record PreviewBody(string? Template, Dictionary<string, JsonElem
 internal sealed record PreviewDto(string Html);
 
 internal sealed record CalendarListDto(IReadOnlyList<ReportCalendar> Items);
+
+internal sealed record TemplateDocumentListDto(IReadOnlyList<TemplateSummaryDto> Items);
+
+/// <summary>A template to edit, or a standard one to copy.</summary>
+internal sealed record TemplateSummaryDto(Guid? Id, string Key, LocalizedName Name, LocalizedName? Description, bool Standard, long Version);
+
+/// <summary>A template as it is stored.</summary>
+internal sealed record TemplateDocumentDto(Guid? Id, bool Standard, long Version, JsonElement Document);
+
+/// <summary>A template to preview before it is saved.</summary>
+/// <param name="Document">The template.</param>
+/// <param name="Parameters">The parameters by name.</param>
+/// <param name="Culture">The language; the caller's when not given.</param>
+/// <param name="TimeZone">The IANA time zone; the caller's, else the site's, when not given.</param>
+internal sealed record TemplatePreviewBody(JsonElement? Document, Dictionary<string, JsonElement>? Parameters, string? Culture, string? TimeZone);
 
 internal sealed record TemplateListDto(IReadOnlyList<TemplateDto> Items);
 
