@@ -88,10 +88,12 @@ a documented reason), **may** (optional).
 │   │   └── apps/
 │   │       ├── desktop/            Electron app
 │   │       └── web/                web client (operation only)
-│   └── mobile/                     React Native + Expo app
+│   ├── mobile/                     React Native + Expo app
 ├── schemas/                        JSON Schemas (device types, capabilities, manifest, synoptic, automation…)
 ├── types/                          standard device type and capability library (JSON documents)
+│   └── portal/                     licensing portal of the company (LPT): a product of its own with its own solution `Portal.slnx`, never shipped to a site
 ├── tests/
+│   ├── portal/                     tests of the licensing portal
 │   ├── service/                    Watchpoint.<Module>.Tests (unit), Watchpoint.IntegrationTests, Watchpoint.ArchitectureTests,
 │   │                               helpers Watchpoint.Testing, Watchpoint.Testing.Containers, Watchpoint.Integrations.Testing,
 │   │                               Watchpoint.Storage.Certification (provider certification suite)
@@ -353,6 +355,7 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 | `service` | Code changes, not on a draft | `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` together in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | `e2e` | Changes to the product, the harness or the build, not on a draft | E2E scenarios and UI contract tests in shards, on the output of `build` |
 | `specs` | Documentation-only changes under `Architecture/specs/` | The architecture tests that read the specs (ARCH-9 to ARCH-11) |
+| `portal` | Changes to `src/portal`, `tests/portal`, `Watchpoint.Licensing.Format`, the kernel, the analyzers or the build | The licensing portal ([LPT §3](specs/LPT-licensing-portal.md)): own solution, own tests; a change of nothing else runs none of the product's jobs |
 | `ui` | Code changes | Independent of `build` |
 | `dotnet-windows` | Code changes, not on a draft | Independent of `build` |
 | `secret-scan`, `semgrep` | Always | |
