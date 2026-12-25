@@ -141,6 +141,8 @@ public sealed class ConnectionUpgradeTests
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
         await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the trial is under way", TimeSpan.FromMilliseconds(5), Ct);
 
+        await Eventually.UntilAsync(() => h.Manager.TrialHealthy(id), TestTimeouts.Default, "the trial is up with its inventory", TimeSpan.FromMilliseconds(5), Ct);
+
         // The node lets the host restart itself to end an instance of another connection.
         trial!.RaiseHostRestartExpected(TimeSpan.FromMinutes(1));
         trial.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
@@ -186,6 +188,7 @@ public sealed class ConnectionUpgradeTests
         await StartAsync(h, id);
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
         await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the connect is recorded", TimeSpan.FromMilliseconds(5), Ct);
+        await Eventually.UntilAsync(() => h.Manager.TrialHealthy(id), TestTimeouts.Default, "the inventory is reconciled", TimeSpan.FromMilliseconds(5), Ct);
         trial!.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
 

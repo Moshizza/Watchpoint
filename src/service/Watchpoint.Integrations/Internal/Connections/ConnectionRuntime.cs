@@ -122,6 +122,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _upgrading;
     private bool _canary;
     private bool _trialFaulted;
+    private bool _trialHealthy;
     private long _hostRestartUntil;
     private TaskCompletionSource _moved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -178,12 +179,20 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// <summary>Gets a value indicating whether the version on trial faulted since it was resumed, even if it restarted since.</summary>
     internal bool TrialFaulted => Volatile.Read(ref _trialFaulted);
 
+    /// <summary>
+    /// Gets a value indicating whether the version on trial was connected with its inventory reconciled since it was
+    /// resumed: a drop right after counts as a lost connection, however soon the upgrade looks.
+    /// </summary>
+    internal bool TrialHealthy => Volatile.Read(ref _trialHealthy);
+
     /// <summary>Gets a value indicating whether the host may be restarting for another connection (IHO §9): a version on trial is not judged.</summary>
     internal bool HostRestartExpected => _time.GetUtcNow().UtcTicks < Interlocked.Read(ref _hostRestartUntil);
 
     private void OnHostRestartExpected(TimeSpan within)
     {
         Interlocked.Exchange(ref _hostRestartUntil, within > TimeSpan.Zero ? (_time.GetUtcNow() + within).UtcTicks : 0);
+        // What was up before the restart says nothing about the instance after it.
+        Volatile.Write(ref _trialHealthy, false);
         Signal();
     }
 
@@ -239,6 +248,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _held = false;
         _canary = canary;
         _trialFaulted = false;
+        _trialHealthy = false;
         _blocked = false;
         _describedOnce = false;
         _backoffAttempt = 0;
@@ -1138,7 +1148,15 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         Signal();
     }
 
-    private void Signal() => Interlocked.Exchange(ref _moved, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+    private void Signal()
+    {
+        if (Described && _status.State == ConnectionState.Connected && !HostRestartExpected)
+        {
+            Volatile.Write(ref _trialHealthy, true);
+        }
+
+        Interlocked.Exchange(ref _moved, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+    }
 
     private Task WhenStopped()
     {

@@ -5904,160 +5904,6 @@
         "x-wp-permission": "config.integrations.view"
       }
     },
-    "/api/v1/connections/upgrades": {
-      "get": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "Bulk upgrades and requested upgrades, newest first",
-        "operationId": "Connections_ListUpgradeBatches",
-        "parameters": [
-          {
-            "name": "status",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "403": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "400": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "429": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "500": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          }
-        },
-        "x-wp-permission": "config.integrations.view"
-      },
-      "post": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "Upgrade several connections one after the other",
-        "operationId": "Connections_CreateUpgradeBatch",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "403": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "400": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "429": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "500": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          }
-        },
-        "x-wp-permission": "config.integrations.edit",
-        "x-wp-config": true
-      }
-    },
-    "/api/v1/connections/upgrades/{batchId}": {
-      "get": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "A bulk upgrade or requested upgrade",
-        "operationId": "Connections_GetUpgradeBatch",
-        "parameters": [
-          {
-            "name": "batchId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "401": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "403": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "400": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "429": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          },
-          "500": {
-            "description": "Problem details (RFC 9457)",
-            "content": {
-              "application/problem+json": { }
-            }
-          }
-        },
-        "x-wp-permission": "config.integrations.view"
-      }
-    },
     "/api/v1/connections/{id}/upgrade": {
       "get": {
         "tags": [
@@ -6787,6 +6633,97 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/connections/upgrades": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Upgrade several connections one after the other",
+        "operationId": "Connections_CreateUpgradeBatch",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.edit",
+        "x-wp-config": true
+      },
+      "get": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Bulk upgrades and requested upgrades, newest first",
+        "operationId": "Connections_ListUpgradeBatches",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/connections/upgrades/{batchId}/cancel": {
       "post": {
         "tags": [
@@ -6956,6 +6893,55 @@
         },
         "x-wp-permission": "config.approve",
         "x-wp-config": true
+      }
+    },
+    "/api/v1/connections/upgrades/{batchId}": {
+      "get": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "A bulk upgrade or requested upgrade, with what it would still change",
+        "operationId": "Connections_GetUpgradeBatch",
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
       }
     },
     "/api/v1/connections/{id}/diagnostics": {
