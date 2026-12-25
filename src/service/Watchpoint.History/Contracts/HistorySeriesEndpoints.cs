@@ -17,7 +17,7 @@ public static class HistorySeriesEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         endpoints.MapGroup("/api/v1/history/series").WithTags("History")
-            .MapPost("/", ReadAsync).RequirePermission(HistorySeriesReader.Permission).Heavy().WithName("History_Series")
+            .MapPost("/", ReadAsync).RequirePermission(HistorySeriesReader.Permission).Heavy().Produces<SeriesResponseDto>().WithName("History_Series")
             .WithSummary("Minimum, average and maximum per bucket of up to 100 properties");
         return endpoints;
     }
@@ -33,7 +33,7 @@ public static class HistorySeriesEndpoints
 
     /// <summary>The line of one item: its points, or why there are none.</summary>
     internal sealed record SeriesLineDto(Guid Device, string Property, IReadOnlyList<SeriesPointDto>? Points,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Error);
+        string? Error);
 
     internal sealed record SeriesResponseDto(IReadOnlyList<SeriesLineDto> Series);
 

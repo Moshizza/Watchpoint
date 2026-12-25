@@ -737,6 +737,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/history/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Minimum, average and maximum per bucket of up to 100 properties */
+        post: operations["History_Series"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -5594,6 +5611,42 @@ export interface components {
             payloadCondition: null | string;
             absent: boolean;
         };
+        SeriesItemDto: {
+            /** Format: uuid */
+            device: string;
+            property: null | string;
+        };
+        SeriesLineDto: {
+            /** Format: uuid */
+            device: string;
+            property: string;
+            points: null | components["schemas"]["SeriesPointDto"][];
+            error: null | string;
+        };
+        SeriesPointDto: {
+            /** Format: date-time */
+            time: unknown;
+            /** Format: double */
+            min: number;
+            /** Format: double */
+            avg: number;
+            /** Format: double */
+            max: number;
+            /** Format: int32 */
+            count: number;
+        };
+        SeriesRequestDto: {
+            items: null | components["schemas"]["SeriesItemDto"][];
+            /** Format: date-time */
+            from: unknown;
+            /** Format: date-time */
+            to: unknown;
+            /** Format: int32 */
+            bucket: number;
+        };
+        SeriesResponseDto: {
+            series: components["schemas"]["SeriesLineDto"][];
+        };
         SettingsDto: {
             bands: components["schemas"]["PriorityBand"][];
         };
@@ -8663,6 +8716,75 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    History_Series: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["SeriesRequestDto"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesResponseDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
