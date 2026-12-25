@@ -177,7 +177,7 @@ Every data set is there once, whatever shows it, with the columns that have valu
 
 - XLSX: a sheet with the parameters and a sheet per data set (names from the titles, ≤ 31 characters, different), frozen header, filter, right
   to left for Arabic. Numbers, times (in the report's zone) and durations are values with a format. **Text is always text**, whatever it begins
-  with. At most 1,000,000 values, because a workbook is held in memory (about 200 MB, 5 s): what is left out is said.
+  with. At most 250,000 values, because a workbook is held in memory (about 50 MB): what is left out is said.
 - CSV: a file per data set, a ZIP file for several; RFC 4180, UTF-8 with BOM, written row by row. For programs: numbers with a point,
   durations in seconds, shares from 0 to 1, ISO 8601 times with offset. Text that a spreadsheet would run as a formula gets an apostrophe
   (`CsvText.Field` in Kernel, also used by the exports of events and audit).
