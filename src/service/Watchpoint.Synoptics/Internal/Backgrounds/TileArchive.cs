@@ -36,6 +36,9 @@ internal sealed record TilePyramid(int Width, int Height, int TileSize, int Leve
         return ((width + TileSize - 1) / TileSize, (height + TileSize - 1) / TileSize);
     }
 
+    public bool Has(int level, int column, int row) =>
+        level >= 0 && level < Levels && column >= 0 && row >= 0 && column < Tiles(level).Columns && row < Tiles(level).Rows;
+
     public int Count => Enumerable.Range(0, Levels).Sum(z => Tiles(z).Columns * Tiles(z).Rows);
 }
 
@@ -46,6 +49,9 @@ internal sealed record TilePyramid(int Width, int Height, int TileSize, int Leve
 internal static class TileArchive
 {
     public const string ContentType = "application/octet-stream";
+
+    /// <summary>The longest side of an archive: what is longer is neither written nor read.</summary>
+    public const int MaxSide = 30_000;
 
     private static readonly byte[] _magic = "WPT1"u8.ToArray();
 
@@ -95,15 +101,14 @@ internal static class TileArchive
         var pyramid = new TilePyramid(
             BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4)), BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8)),
             BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(12)), BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(16)));
-        return pyramid is { Width: > 0 and <= 30_000, Height: > 0 and <= 30_000, TileSize: 512, Levels: > 0 and <= 8 }
+        return pyramid is { Width: > 0 and <= MaxSide, Height: > 0 and <= MaxSide, TileSize: 512, Levels: > 0 and <= 8 }
             && pyramid.Levels == TilePyramid.Of(pyramid.Width, pyramid.Height).Levels ? pyramid : null;
     }
 
-    /// <summary>A tile's PNG; <see langword="null"/> when there is no tile at that address.</summary>
-    public static async ValueTask<byte[]?> ReadTileAsync(ReadAt read, int level, int column, int row, CancellationToken ct)
+    /// <summary>A tile's PNG of an archive whose pyramid is known; <see langword="null"/> when there is no tile at that address.</summary>
+    public static async ValueTask<byte[]?> ReadTileAsync(ReadAt read, TilePyramid pyramid, int level, int column, int row, CancellationToken ct)
     {
-        if (await ReadPyramidAsync(read, ct).ConfigureAwait(false) is not { } pyramid || level < 0 || level >= pyramid.Levels
-            || column < 0 || row < 0 || column >= pyramid.Tiles(level).Columns || row >= pyramid.Tiles(level).Rows)
+        if (!pyramid.Has(level, column, row))
         {
             return null;
         }

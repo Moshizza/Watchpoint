@@ -193,8 +193,10 @@ the sender or an editor of the whole site.
   `{ file, kind, width, height }`, to put in `canvas.background`. One file at a time per node; a node that stops cancels the
   job and removes what was half done; asked again it starts over. What the header of a file already says is refused at the
   request, with the size and the limit (the error of a job carries no arguments, API §5.6).
-  - **image** (PNG, JPEG): refused above 100 megapixels (`synoptics.background.too_large`) before anything is decoded (400 MB
-    decoded); a picture that does not decode to its end is `synoptics.background.unsupported` (`broken`). Tiles of 512 px,
+  - **image** (PNG, JPEG): refused above 100 megapixels (`limit: pixels`) or above 30,000 pixels a side (`limit: side`;
+    a tile archive takes no longer side), both `synoptics.background.too_large`, before anything is decoded (400 MB
+    decoded); a picture that does not decode to its end is `synoptics.background.unsupported` (`broken`). The orientation
+    the file states (a photograph) is applied first: width and height are those a browser shows. Tiles of 512 px,
     level 0 the whole picture in one tile, halved per level (SkiaSharp), in one generated `*.wptiles` file of category
     `synoptic.tiles` (header, fixed-width index, PNG tiles).
   - **SVG** (already sanitised by FIL): kept as vector (`kind: svg`) up to 5 MB and 50,000 elements, else refused; the same
@@ -203,9 +205,11 @@ the sender or an editor of the whole site.
   - **DXF**: task T6.01b. **PDF**: converted in the editor with pdf.js to PNG and uploaded as a picture.
 - **Tiles.** `GET /api/v1/synoptics/tiles/{fileId}` → `{ width, height, tileSize, levels }`; `GET …/{fileId}/{z}/{x}/{y}.png`
   with `Cache-Control: private, max-age=31536000, immutable`. Every request is checked against the file's rule (§5.2). Like
-  any file the archive lives on the node that stored it until T9.03 (`files.blob.elsewhere`).
+  any file the archive lives on the node that stored it until T9.03 (`files.blob.elsewhere`). A node keeps the sizes of the
+  last 100 archives in memory (an archive never changes); the right is asked for every tile.
 - **Thumbnail.** Written with the document at publish: the raster background alone at most 320 px, nothing drawn on it; a
-  plan without one has none (`thumbnail: false` in lists). `GET /api/v1/synoptics/{id}/thumbnail` under the rule that opens
+  plan without one has none (`thumbnail: false` in lists). A background of `kind: image` above 16 megapixels gets none
+  either, and one that cannot be made is logged: a publish never fails for its small picture. `GET /api/v1/synoptics/{id}/thumbnail` under the rule that opens
   the plan.
 - **Symbols.** `GET /api/v1/synoptics/symbols` → `{ types, site, smart }`: the symbol ids of the standard library and the
   packages (MOD `ITypeResources.ListSymbols`), the site's `synoptic.symbol` files the caller may read (FIL
@@ -359,6 +363,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 |---|---|---|
 | 3360 | Information | Background {FileId} processed ({Kind}, {Tiles} tiles) in {ElapsedMs} ms |
 | 3361 | Warning | Background processing failed: {Error} |
+| 3362 | Warning | No thumbnail of background {FileId} |
 | 3370 | Debug | Synoptic {Id} migrated v{From} → v{To} on read |
 
 ## 14. Tests

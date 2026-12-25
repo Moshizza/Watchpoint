@@ -168,6 +168,11 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public Dictionary<Guid, string> Names { get; } = [];
 
+    /// <summary>Files whose content cannot be opened: the store throws.</summary>
+    public HashSet<Guid> Failing { get; } = [];
+
+    public int Opens { get; set; }
+
     public Guid Put(byte[] content, string contentType, string category = "synoptic.plan", UserId? by = null, string name = "f")
     {
         var id = Add(category, contentType, by);
@@ -220,6 +225,12 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public async Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct)
     {
+        Opens++;
+        if (Failing.Contains(id.Value))
+        {
+            throw new IOException("The disk gave up.");
+        }
+
         if (!Contents.TryGetValue(id.Value, out var bytes))
         {
             return Error.NotFound("files.file.not_found");

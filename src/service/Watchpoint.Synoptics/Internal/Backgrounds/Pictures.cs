@@ -11,6 +11,9 @@ internal enum PictureProblem
 
     /// <summary>It has more pixels than a node decodes.</summary>
     TooLarge,
+
+    /// <summary>One side is longer than a tile archive takes.</summary>
+    TooLong,
 }
 
 /// <summary>The result of looking at or decoding a picture.</summary>
@@ -25,6 +28,9 @@ internal static class Pictures
     /// <summary>Above this a picture is not decoded: it takes four bytes a pixel (400 MB).</summary>
     public const long MaxPixels = 100_000_000;
 
+    /// <summary>Above this a picture for a list is not made from the file itself (64 MB decoded).</summary>
+    public const long MaxThumbnailSource = 16_000_000;
+
     /// <summary>The largest SVG kept as vector: its bytes.</summary>
     public const long MaxSvgBytes = 5 * 1024 * 1024;
 
@@ -33,44 +39,86 @@ internal static class Pictures
 
     public const int ThumbnailSide = 320;
 
-    /// <summary>What the header says: the size, and why nothing is to be decoded. No pixel is read.</summary>
+    /// <summary>What the header says: the size as the picture is shown, and why nothing is to be decoded. No pixel is read.</summary>
     public static Decoded Measure(Stream picture)
     {
         using var data = SKData.Create(picture);
         using var codec = data is null ? null : SKCodec.Create(data);
-        if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
-        {
-            return new Decoded(null, 0, 0, PictureProblem.Broken);
-        }
-
-        var (width, height) = (codec.Info.Width, codec.Info.Height);
-        return new Decoded(null, width, height, (long)width * height > MaxPixels ? PictureProblem.TooLarge : null);
+        return codec is null ? new Decoded(null, 0, 0, PictureProblem.Broken) : Header(codec);
     }
 
+    /// <summary>The pixels, turned the way the file says (the orientation a phone writes), as a browser shows them.</summary>
     public static Decoded Decode(Stream picture)
     {
         using var data = SKData.Create(picture);
         using var codec = data is null ? null : SKCodec.Create(data);
-        if (codec is null || codec.Info.Width <= 0 || codec.Info.Height <= 0)
+        if (codec is null)
         {
             return new Decoded(null, 0, 0, PictureProblem.Broken);
         }
 
-        var (width, height) = (codec.Info.Width, codec.Info.Height);
-        if ((long)width * height > MaxPixels)
+        var header = Header(codec);
+        if (header.Problem is not null)
         {
-            return new Decoded(null, width, height, PictureProblem.TooLarge);
+            return header;
         }
 
-        var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
         var bitmap = new SKBitmap();
         if (!bitmap.TryAllocPixels(info) || codec.GetPixels(info, bitmap.GetPixels()) != SKCodecResult.Success)
         {
             bitmap.Dispose();
-            return new Decoded(null, width, height, PictureProblem.Broken);
+            return header with { Problem = PictureProblem.Broken };
         }
 
-        return new Decoded(bitmap, width, height, null);
+        if (codec.EncodedOrigin == SKEncodedOrigin.TopLeft)
+        {
+            return header with { Bitmap = bitmap };
+        }
+
+        using (bitmap)
+        {
+            return header with { Bitmap = Upright(bitmap, codec.EncodedOrigin, header.Width, header.Height) };
+        }
+    }
+
+    private static Decoded Header(SKCodec codec)
+    {
+        var (width, height) = (codec.Info.Width, codec.Info.Height);
+        if (width <= 0 || height <= 0)
+        {
+            return new Decoded(null, 0, 0, PictureProblem.Broken);
+        }
+
+        // From LeftTop on the picture lies on a side: what is shown has width and height exchanged.
+        if (codec.EncodedOrigin >= SKEncodedOrigin.LeftTop)
+        {
+            (width, height) = (height, width);
+        }
+
+        PictureProblem? problem = Math.Max(width, height) > TileArchive.MaxSide ? PictureProblem.TooLong
+            : (long)width * height > MaxPixels ? PictureProblem.TooLarge : null;
+        return new Decoded(null, width, height, problem);
+    }
+
+    private static SKBitmap Upright(SKBitmap picture, SKEncodedOrigin origin, int width, int height)
+    {
+        var turned = new SKBitmap(new SKImageInfo(width, height, picture.ColorType, picture.AlphaType));
+        using var canvas = new SKCanvas(turned);
+        var (w, h) = (width, height);
+        canvas.SetMatrix(origin switch
+        {
+            SKEncodedOrigin.TopRight => new SKMatrix(-1, 0, w, 0, 1, 0, 0, 0, 1),
+            SKEncodedOrigin.BottomRight => new SKMatrix(-1, 0, w, 0, -1, h, 0, 0, 1),
+            SKEncodedOrigin.BottomLeft => new SKMatrix(1, 0, 0, 0, -1, h, 0, 0, 1),
+            SKEncodedOrigin.LeftTop => new SKMatrix(0, 1, 0, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightTop => new SKMatrix(0, -1, w, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightBottom => new SKMatrix(0, -1, w, -1, 0, h, 0, 0, 1),
+            SKEncodedOrigin.LeftBottom => new SKMatrix(0, 1, 0, -1, 0, h, 0, 0, 1),
+            _ => SKMatrix.Identity,
+        });
+        canvas.DrawBitmap(picture, 0, 0, new SKSamplingOptions(SKFilterMode.Nearest));
+        return turned;
     }
 
     /// <summary>The tiles of a picture, level 0 first, then row by row. The picture is halved from level to level.</summary>

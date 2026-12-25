@@ -1052,7 +1052,7 @@
     },
     "background": {
       "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
-      "too_large": "{limit, select, pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
+      "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
     }
   }
 }

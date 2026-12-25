@@ -97,31 +97,31 @@ internal sealed class BackgroundService(
         }
 
         var pyramid = TilePyramid.Of(decoded.Width, decoded.Height);
+        // The file disappears with its handle. Where an open file can be removed, its name goes at once, so that even a
+        // process that is killed leaves nothing.
         var path = Path.Combine(Path.GetTempPath(), $"wp-tiles-{Guid.CreateVersion7():N}.tmp");
-        try
+        var archive = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+        await using (archive.ConfigureAwait(false))
         {
-            var archive = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, useAsync: false);
-            await using (archive.ConfigureAwait(false))
+            if (!OperatingSystem.IsWindows())
             {
-                TileArchive.Write(archive, pyramid, Pictures.Tiles(decoded, pyramid, p => progress.Report(Math.Min(p, 99)), ct));
-                archive.Position = 0;
-                var stored = await files.PutAsync(
-                    new NewFile(Path.GetFileNameWithoutExtension(source.Name) + ".wptiles", TileArchive.ContentType, SynopticTypes.TilesCategory, user,
-                        SynopticConfigApplier.OwnerModule, Generated: true),
-                    archive, ct).ConfigureAwait(false);
-                if (!stored.TryGetValue(out var tiles, out var refused))
-                {
-                    return Failed(refused);
-                }
-
-                var (count, elapsed) = (pyramid.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                SynopticsLog.BackgroundProcessed(logger, tiles.Id.Value, "tiles", count, elapsed);
-                return Answer(tiles.Id, "tiles", pyramid);
+                File.Delete(path);
             }
-        }
-        finally
-        {
-            File.Delete(path);
+
+            TileArchive.Write(archive, pyramid, Pictures.Tiles(decoded, pyramid, p => progress.Report(Math.Min(p, 99)), ct));
+            archive.Position = 0;
+            var stored = await files.PutAsync(
+                new NewFile(Path.GetFileNameWithoutExtension(source.Name) + ".wptiles", TileArchive.ContentType, SynopticTypes.TilesCategory, user,
+                    SynopticConfigApplier.OwnerModule, Generated: true),
+                archive, ct).ConfigureAwait(false);
+            if (!stored.TryGetValue(out var tiles, out var refused))
+            {
+                return Failed(refused);
+            }
+
+            var (count, elapsed) = (pyramid.Count, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            SynopticsLog.BackgroundProcessed(logger, tiles.Id.Value, "tiles", count, elapsed);
+            return Answer(tiles.Id, "tiles", pyramid);
         }
     }
 
@@ -131,10 +131,14 @@ internal sealed class BackgroundService(
     private static Error SvgTooLarge() =>
         Error.Create(ErrorKind.Validation, SynopticErrors.BackgroundTooLarge, ("limit", "svg"), ("maxBytes", Pictures.MaxSvgBytes), ("maxNodes", Pictures.MaxSvgNodes));
 
-    private static Error Refusal(Decoded picture, string contentType) => picture.Problem == PictureProblem.TooLarge
-        ? Error.Create(ErrorKind.Validation, SynopticErrors.BackgroundTooLarge, ("limit", "pixels"), ("width", picture.Width), ("height", picture.Height),
-            ("maxPixels", Pictures.MaxPixels))
-        : Unsupported("broken", contentType);
+    private static Error Refusal(Decoded picture, string contentType) => picture.Problem switch
+    {
+        PictureProblem.TooLarge => Error.Create(ErrorKind.Validation, SynopticErrors.BackgroundTooLarge, ("limit", "pixels"),
+            ("width", picture.Width), ("height", picture.Height), ("maxPixels", Pictures.MaxPixels)),
+        PictureProblem.TooLong => Error.Create(ErrorKind.Validation, SynopticErrors.BackgroundTooLarge, ("limit", "side"),
+            ("width", picture.Width), ("height", picture.Height), ("maxSide", TileArchive.MaxSide)),
+        _ => Unsupported("broken", contentType),
+    };
 
     private Result<JsonElement?> Failed(Error error)
     {

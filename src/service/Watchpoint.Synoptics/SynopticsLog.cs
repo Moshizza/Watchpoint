@@ -11,6 +11,9 @@ internal static partial class SynopticsLog
     [LoggerMessage(EventId = 3361, Level = LogLevel.Warning, Message = "Background processing failed: {Error}")]
     public static partial void BackgroundFailed(ILogger logger, string error);
 
+    [LoggerMessage(EventId = 3362, Level = LogLevel.Warning, Message = "No thumbnail of background {FileId}")]
+    public static partial void ThumbnailFailed(ILogger logger, Exception exception, Guid fileId);
+
     [LoggerMessage(EventId = 3370, Level = LogLevel.Debug, Message = "Synoptic {Id} migrated v{From} → v{To} on read")]
     public static partial void MigratedOnRead(ILogger logger, Guid id, int from, int to);
 }

@@ -1,3 +1,4 @@
+using Watchpoint.Files.Contracts;
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -258,6 +259,122 @@ public sealed class BackgroundTests : IDisposable
         symbols.Smart.ShouldHaveSingleItem().Name.ShouldBe("Bloc porte");
         var none = await library.ListAsync("en", Alice, new FakeSight { Looking = false, Configured = [] }, Ct);
         (none.Types.Count, none.Site.Count, none.Smart.Count).ShouldBe((0, 0, 0));
+    }
+
+    /// <summary>A JPEG whose top half is red, with an Exif orientation, as a phone writes it.</summary>
+    private static byte[] Photograph(int width, int height, byte orientation)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(SKColors.Blue);
+            using var red = new SKPaint { Color = SKColors.Red };
+            canvas.DrawRect(0, 0, width, height / 2, red);
+        }
+
+        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var jpeg = data.ToArray();
+
+        // APP1: "Exif", a little-endian TIFF header and one tag, orientation (0x0112).
+        byte[] exif =
+        [
+            0xFF, 0xE1, 0x00, 0x22, (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0, 0, (byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0,
+            1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        return [.. jpeg[..2], .. exif, .. jpeg[2..]];
+    }
+
+    [Theory]
+    [InlineData(30_001, 1)]
+    [InlineData(1, 30_001)]
+    [InlineData(200_000, 400)]
+    public async Task SYN_U_127_A_side_over_30000_is_refused_from_the_header(int width, int height)
+    {
+        var file = _h.Files.Put(Header(width, height), "image/png", by: Alice);
+
+        var error = (await ProcessAsync(file)).Result.ShouldFailWith(SynopticErrors.BackgroundTooLarge);
+
+        error.Args["limit"].ShouldBe("side");
+        error.Args["maxSide"].ShouldBe(30_000);
+    }
+
+    [Theory]
+    [InlineData(30_000, 1)]
+    [InlineData(1, 30_000)]
+    [InlineData(30_000, 3_000)]
+    [InlineData(513, 512)]
+    public async Task SYN_U_127_The_pyramid_of_every_accepted_size_can_be_read_back(int width, int height)
+    {
+        var pyramid = TilePyramid.Of(width, height);
+        using var archive = new MemoryStream();
+        TileArchive.Write(archive, pyramid, Enumerable.Repeat(new byte[] { 1 }, pyramid.Count));
+        var bytes = archive.ToArray();
+
+        var read = await TileArchive.ReadPyramidAsync((offset, length, _) => ValueTask.FromResult<byte[]?>(bytes[(int)offset..((int)offset + length)]), Ct);
+
+        read.ShouldBe(pyramid);
+    }
+
+    [Theory]
+    [InlineData(1, 40, 20, true)]
+    [InlineData(6, 20, 40, false)]
+    [InlineData(8, 20, 40, false)]
+    [InlineData(3, 40, 20, false)]
+    public async Task SYN_U_128_A_photograph_is_tiled_the_way_up_a_browser_shows_it(byte orientation, int width, int height, bool redOnTop)
+    {
+        var file = _h.Files.Put(Photograph(40, 20, orientation), "image/jpeg", by: Alice);
+
+        var answer = (await ProcessAsync(file)).Result.ShouldBeSuccess()!.Value;
+
+        (answer.GetProperty("width").GetInt32(), answer.GetProperty("height").GetInt32()).ShouldBe((width, height));
+        var tiles = answer.GetProperty("file").GetGuid();
+        using var tile = SKBitmap.Decode((await _h.Get<TileReader>().TileAsync(FileId.From(tiles), 0, 0, 0, Alice, new FakeSight(), Ct)).ShouldBeSuccess());
+        (tile.Width, tile.Height).ShouldBe((width, height));
+
+        // Red was the top half of the sensor's rows: on top, at a side (6 right, 8 left) or at the bottom.
+        var (x, y) = orientation switch { 1 => (width / 2, 2), 3 => (width / 2, height - 3), 6 => (width - 3, height / 2), _ => (2, height / 2) };
+        (tile.GetPixel(x, y).Red > 200).ShouldBeTrue($"orientation {orientation}");
+        (tile.GetPixel(width / 2, 2).Red > 200 && tile.GetPixel(width / 2, height - 3).Blue > 200).ShouldBe(redOnTop);
+
+        // The thumbnail of the picture itself is turned the same way.
+        using var thumbnail = SKBitmap.Decode(await _h.Get<ThumbnailBuilder>().OfAsync(file, "image", Ct));
+        (thumbnail.Width, thumbnail.Height).ShouldBe((width, height));
+    }
+
+    [Fact]
+    public async Task SYN_U_129_A_thumbnail_that_cannot_be_made_does_not_stop_the_publish()
+    {
+        var huge = _h.Files.Put(Picture(4100, 4000), "image/png", by: Alice);
+        var throwing = _h.Files.Put(Picture(10, 10), "image/png", by: Alice);
+        _h.Files.Failing.Add(throwing);
+        foreach (var (file, id) in new[] { (huge, TestIds.Uuid(101)), (throwing, TestIds.Uuid(102)) })
+        {
+            var plan = Plan();
+            plan["id"] = id.ToString();
+            plan["canvas"]!["background"] = new JsonObject { ["file"] = file.ToString(), ["kind"] = "image" };
+
+            (await _h.ApplyAsync(1, Entry(plan, id: id))).ShouldHaveSingleItem();
+
+            _h.Store.Documents[("synoptics.document", id)].Thumbnail.ShouldBeNull();
+        }
+
+        _h.Logs.WithEventId(3362).ShouldHaveSingleItem(); // the one that failed; above 16 MP none is tried
+    }
+
+    [Fact]
+    public async Task SYN_U_130_A_pyramid_is_read_once_and_the_right_is_asked_for_every_tile()
+    {
+        var file = _h.Files.Put(Picture(600, 400), "image/png", by: Alice);
+        var tiles = FileId.From((await ProcessAsync(file)).Result.ShouldBeSuccess()!.Value.GetProperty("file").GetGuid());
+        var reader = _h.Get<TileReader>();
+        (await reader.TileAsync(tiles, 0, 0, 0, Alice, new FakeSight(), Ct)).ShouldBeSuccess();
+        _h.Files.Opens = 0;
+
+        (await reader.TileAsync(tiles, 1, 1, 0, Alice, new FakeSight(), Ct)).ShouldBeSuccess();
+
+        _h.Files.Opens.ShouldBe(2); // the index entry and the tile
+        (await reader.TileAsync(tiles, 1, 1, 0, TestIds.User(9), new FakeSight { Devices = [], Covered = [], Configured = [] }, Ct)).ShouldFailWith(FileErrors.FileNotFound);
+        _h.Files.Opens.ShouldBe(2);
     }
 
     private sealed class Progress(Action<int>? then = null) : IJobProgress
