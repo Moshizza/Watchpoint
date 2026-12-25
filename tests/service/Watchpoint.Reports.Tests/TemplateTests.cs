@@ -158,6 +158,8 @@ public sealed class TemplateTests
 
 internal sealed class AlwaysOpen : Watchpoint.Reports.Contracts.IOpeningHours
 {
+    public IReadOnlyList<Watchpoint.Reports.Contracts.ReportCalendar> Calendars => [];
+
     public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) => [new(after, before)];
 
     public DateTimeOffset? NextEdge(string calendar, PeriodEdge edge, DateTimeOffset after) => null;

@@ -38,6 +38,8 @@ public sealed class ReportsModule : IWatchpointModule
     /// <summary>Opening hours from SCH calendars.</summary>
     private sealed class SchedulingOpeningHours(ICalendarService? calendars) : IOpeningHours
     {
+        public IReadOnlyList<ReportCalendar> Calendars => [.. (calendars?.GetAll() ?? []).Select(c => new ReportCalendar(c.Key, c.Name)).OrderBy(c => c.Key, StringComparer.Ordinal)];
+
         public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) =>
             calendars?.Get(calendar).IsSuccess == true ? [.. calendars.GetPeriods(calendar, after, before).Select(p => new OpenPeriod(p.Start, p.End))] : null;
 
@@ -58,7 +60,7 @@ public sealed class ReportsModule : IWatchpointModule
     /// <summary>The schedules pause while the licence restricts the site (spec LIC §10).</summary>
     private sealed class LicencePause(ILicenceGate? licence) : ISchedulePause
     {
-        public bool Paused => licence?.Status.State is LicenceState.Restricted or LicenceState.Unlicensed;
+        public bool Paused => licence?.ReportSchedulesPaused == true;
     }
 
     /// <summary>The schedules as triggers of SCH.</summary>
