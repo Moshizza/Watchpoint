@@ -376,17 +376,20 @@ For a partition of which every consumer was loaded, `IRecordsAside.Loaded` is ca
 
 The stream can be emptied, lost or put back from an older backup while the database is not. A stored position is then not in it, and the node
 would skip every record up to the old number. Every snapshot therefore stores which stream it belongs to (its creation time; `NULL` in a
-database of an older version), and at every recovery, the start and a gained partition, each stored position is compared with the end of its
+database of an older version) plus its generation (PIP §5.6), and at every recovery, the start and a gained partition, each stored position is compared with the end of its
 stream as the leader gives it, `WP_LOG` and, for system alarms, `WP_SYS`:
 
 | Found | Goes on from |
 |---|---|
-| Another stream than the stored one | Its beginning |
+| Another stream than the stored one | The record before its resume point (PIP §5.6), or the stored position if that is lower: what is older the state has |
 | The same stream (or an unknown one), position past its end | Its present end |
 | The end cannot be read | The stored position: nothing is decided on doubt |
 
 A memory past the end of its stream is not kept for a gained partition (§8.3). Keeping the state raises nothing twice: a new stream holds nothing the snapshot already has, and a rolled-back one is gone on from its end. The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
 checkpoint is written only from the one that was read (STO §7.3), so a former owner of the partition cannot do it.
+
+A running node does the same without a restart, as soon as it sees the new generation (PIP §5.6): its positions go back to the resume
+point, the state stays, and the next snapshot replaces the stored positions.
 
 The operator gets one system event per recovery and stream (`eventLog.recordsLost`: stream, old and new position; log 1727 when it cannot
 be written), and the health item `log.positions` is Warning until every affected partition of the node has written a snapshot against the

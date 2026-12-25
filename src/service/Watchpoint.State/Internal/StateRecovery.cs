@@ -493,6 +493,35 @@ internal sealed class StateRecovery : IStateLifecycle
         }
     }
 
+    /// <summary>
+    /// The log was replaced under a running node (spec STA §8.4): the positions of a partition it runs go back to where the new stream is
+    /// new, the state stays, and the next snapshot replaces the stored positions.
+    /// </summary>
+    /// <param name="partition">The partition; called on its worker.</param>
+    /// <param name="position">The position in the new stream of the log.</param>
+    /// <param name="identity">Which streams there are now.</param>
+    public void OnLogReplaced(int partition, long position, IEventLogIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        var store = _store.PartitionStore(partition);
+        store.Sequence = Math.Min(store.Sequence, position);
+        var log = identity.Stream(LogStream.Log);
+        _snapshotter.Replaced(0, partition, log);
+        var systemPosition = identity.ResumeFrom(LogStream.Sys) - 1;
+        var participants = _snapshotter.Participants;
+        for (var i = 0; i < participants.Count; i++)
+        {
+            var memory = participants[i].Position(partition);
+            var next = new SnapshotPosition(
+                Math.Min(memory.Log, position),
+                Math.Min(memory.System, systemPosition),
+                memory.System > 0 ? identity.Stream(LogStream.Sys) : memory.SystemStream);
+            participants[i].RestoreCheckpoint(partition, next.Log);
+            participants[i].GoOn(partition, next, reset: true);
+            _snapshotter.Replaced(i + 1, partition, log);
+        }
+    }
+
     private void Stamp(int slot, int partition, Dictionary<(int Slot, int Partition), Planned> plan)
     {
         var planned = plan[(slot, partition)];
@@ -605,9 +634,10 @@ internal sealed class StateRecovery : IStateLifecycle
             return (saved, false);
         }
 
+        // Another stream: what it holds from its resume point on is new to this position, what is older the state has (spec PIP §5.6).
         if (savedStream is { } stream && stream != end.Stream)
         {
-            return (0, true);
+            return (Math.Min(saved, end.ResumeFrom - 1), true);
         }
 
         return saved > end.LastSequence ? (end.LastSequence, true) : (saved, false);

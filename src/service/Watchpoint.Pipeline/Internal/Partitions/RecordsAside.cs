@@ -34,6 +34,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     private readonly Dictionary<(Guid Target, string Path), Entry> _newest = [];
     private readonly LinkedList<Entry> _facts = [];
     private Func<int, Task<bool>>? _deliver;
+    private IEventLogIdentity? _identity;
     private Task _loop = Task.CompletedTask;
     private long _ticket;
     private long _compared;
@@ -58,7 +59,12 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
 
     /// <summary>Sets what hands the records of a partition out where it runs (<see cref="Take"/>); <see langword="false"/> while it moves.</summary>
     /// <param name="deliver">The delivery.</param>
-    public void DeliverWith(Func<int, Task<bool>> deliver) => _deliver = deliver;
+    /// <param name="identity">Which log it is: what waited while it was replaced must not raise a position past the new one.</param>
+    public void DeliverWith(Func<int, Task<bool>> deliver, IEventLogIdentity? identity)
+    {
+        _deliver = deliver;
+        _identity = identity;
+    }
 
     /// <inheritdoc />
     public bool Any(int partition)
@@ -144,10 +150,11 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
                 var next = node.Next;
                 if (node.Value.Ticket <= _compared || IsKnown(node.Value.Target))
                 {
-                    taken.Add(node.Value.Record);
+                    var record = InThisLog(node.Value);
+                    taken.Add(record);
                     if (!node.Value.FromLog)
                     {
-                        waited.Add(node.Value.Record);
+                        waited.Add(record);
                     }
 
                     Remove(node.Value);
@@ -199,7 +206,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
             foreach (var entry in _entries[partition].Where(e => !e.FromLog))
             {
                 waiting.Add(entry.Record.Envelope.Id);
-                last[entry.Target] = entry.Record.Sequence;
+                last[entry.Target] = InThisLog(entry).Sequence;
             }
         }
 
@@ -232,6 +239,12 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
             await _loop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
+
+    /// <summary>A number of a log that was replaced since says nothing in the new one: it counts as before what is new there (spec PIP §5.6).</summary>
+    private LogRecord InThisLog(Entry entry) =>
+        _identity is null || _identity.Generation(LogStream.Log) == entry.Generation
+            ? entry.Record
+            : entry.Record with { Sequence = Math.Min(entry.Record.Sequence, _identity.ResumeFrom(LogStream.Log) - 1) };
 
     private static Guid? TargetOf(LogRecord record) => record.Envelope.Dev?.Value ?? record.Envelope.Srv?.Value;
 
@@ -277,7 +290,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
                 GiveWay(target, path);
             }
 
-            var entry = new Entry(partition, target, path, record, ++_ticket);
+            var entry = new Entry(partition, target, path, record, ++_ticket, _identity?.Generation(LogStream.Log) ?? 0);
             entry.InPartition = _entries[partition].AddLast(entry);
             entry.InKind = (path is null ? _facts : _values).AddLast(entry);
             if (path is not null)
@@ -380,7 +393,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
         return all;
     }
 
-    private sealed class Entry(int partition, Guid target, string? path, LogRecord record, long ticket)
+    private sealed class Entry(int partition, Guid target, string? path, LogRecord record, long ticket, int generation)
     {
         public int Partition { get; } = partition;
 
@@ -392,6 +405,9 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
         public LogRecord Record { get; } = record;
 
         public long Ticket { get; } = ticket;
+
+        /// <summary>The generation of the log its number belongs to.</summary>
+        public int Generation { get; } = generation;
 
         /// <summary>The log gave it again to the subscribers with a recovery position (<see cref="Loaded"/>).</summary>
         public bool FromLog { get; set; }

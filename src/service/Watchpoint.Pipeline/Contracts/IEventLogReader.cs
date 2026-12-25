@@ -58,6 +58,13 @@ public interface IEventLogReader
 }
 
 /// <summary>A stream and its end (spec PIP §5.4).</summary>
-/// <param name="Stream">What tells this stream from another one of the same name: the ticks of its creation time.</param>
+/// <param name="Stream">What tells this stream from another one of the same name: the ticks of its creation time, plus its generation.</param>
 /// <param name="LastSequence">The sequence of its last record.</param>
-public sealed record LogStreamEnd(long Stream, long LastSequence);
+public sealed record LogStreamEnd(long Stream, long LastSequence)
+{
+    /// <summary>
+    /// Gets the sequence from which the records of this stream are new to one who has a position of an earlier one (spec PIP §5.6): 1 unless
+    /// it was found replaced.
+    /// </summary>
+    public long ResumeFrom { get; init; } = 1;
+}

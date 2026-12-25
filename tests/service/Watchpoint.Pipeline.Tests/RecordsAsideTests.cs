@@ -80,6 +80,28 @@ public sealed class RecordsAsideTests
     }
 
     [Fact]
+    public async Task PIP_U_127_What_waited_while_the_log_was_replaced_does_not_raise_a_position_past_the_new_log()
+    {
+        var state = new RecordingSubscriber("state", 100);
+        await using var h = new IngestHarness(null, state);
+        var fresh = h.AddDoor(77);
+        h.Unknown.Add(fresh.Value);
+        h.CatchUp.HasOtherNodes = true;
+        await h.StartAsync();
+        var compared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.CatchUp.Compare = () => compared.Task;
+        for (var i = 0; i < 6; i++)
+        {
+            await h.IngestAsync(h.Event(fresh));
+        }
+
+        h.Identity.Replaced(1, 4);
+        compared.SetResult();
+        await IngestHarness.UntilAsync(() => h.Aside.Count == 0 && state.Records.Count == 6, "they are handed out");
+        state.Records.Select(r => r.Sequence).ShouldBe([1, 2, 3, 3, 3, 3]);
+    }
+
+    [Fact]
     public async Task PIP_U_123_Without_the_database_the_records_wait_and_old_values_give_way_before_events()
     {
         var state = new RecordingSubscriber("state", 100);
