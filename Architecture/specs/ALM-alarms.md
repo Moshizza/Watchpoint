@@ -477,6 +477,11 @@ partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4),
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
 replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
 
+**A lost or restored event log** (PIP §5.6). The alarms in memory stay as they are, open ones open, also those the new log knows nothing
+of. Every transition record carries the alarm (state, counts, times, who acknowledged, owner, escalation level) and its title arguments
+(`titleArg.*` in the detail), so a node that reads only the new log shows the alarm from its next change. What only earlier records told,
+the answers of a procedure, the steps already escalated and the end of a shelving, it takes from the snapshot when it gains the partition.
+
 ### 9.1 The alarms of other nodes (T9.02b)
 
 Every node shows every alarm, whichever node runs its partition (PIP §7.5, CLU §7). `AlarmSubscriber.OnFollowed` sets the alarm to the state
