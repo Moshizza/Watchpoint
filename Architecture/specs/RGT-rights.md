@@ -254,6 +254,7 @@ public sealed record UserGroup(UserGroupId Id, LocalizedName Name, string? Descr
   extend validity, force password change, sign out, MFA reset), rights-copy targets, alarm
   audiences, notification recipients, escalation targets, handover.
 - Members can be added by `config.users.edit` holders or the group's managers.
+- Who joins or leaves a group may see other alarms (ALM §13): `rights.changed` names them as for a change of grants, on every node that reads the change (§11.1).
 - CFG object type `rights.userGroup`. API: `GET/POST/PATCH/DELETE /api/v1/user-groups…`,
   `POST /api/v1/user-groups/{id}/bulk { action, parameters }` (job).
 

@@ -273,6 +273,7 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         await a.Groups.SetDirectoryMembershipAsync(other, [group.Id], [], Ct);
 
         await Eventually.UntilAsync(() => b.Groups.Get(group.Id).Value.Members.SequenceEqual([other]), TimeSpan.FromSeconds(10), "the other node learns of the membership", ct: Ct);
+        await Eventually.UntilAsync(() => new[] { member, other }.All(u => b.Sink.Calls.ToArray().Any(c => c.Contains(u))), TimeSpan.FromSeconds(10), "and tells who may see other alarms now (ALM §13)", ct: Ct);
     }
 
     [Fact]

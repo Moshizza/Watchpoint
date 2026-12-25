@@ -393,6 +393,8 @@ batch is one operation per partition: when one owner does not answer, its alarms
 | Shelve | `alarms.shelve` | At most as long as the grant (max duration) and the rule allow: `alarms.shelve.too_long` |
 | Unshelve | `alarms.shelve` | |
 | Close | `alarms.close` | Without the report its rule asks for: `alarms.closeWithoutReport` too |
+| Raise the priority (an automation, AUT) | `alarms.acknowledge` | For the old and for the new priority |
+| Lower the priority (an automation, AUT) | `alarms.close` | For the old and for the new priority: a less urgent alarm can leave the sight of those who should act |
 
 - **An alarm the actor may not see (§13) is `alarms.not_found`**, as one that does not exist. One they see and may not act on is
   `alarms.forbidden` (arg `permission`). In a batch each alarm is decided by itself and the others are done.

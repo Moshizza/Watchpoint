@@ -138,6 +138,35 @@ public sealed class SystemAlarmFailoverTests
         (await b.CommentsAsync(Ct)).ShouldBe(["on my way", "door is shut"]);
     }
 
+    [Fact]
+    public async Task ALM_I_031_The_node_that_runs_the_partition_refuses_what_it_knows_to_be_taken_away()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        var (settings, pipeline) = Setup();
+        var (actionsA, actionsB) = (new Actions(), new Actions());
+        var (rightsA, rightsB) = (new Allowed(), new Allowed());
+        await using var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true, configure: actionsA.Register);
+        await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
+        AlarmRule[] rules = [RuleIn(clusterA.OwnedPartitions, "locked")];
+        await using var a = await Node.StartAsync(clusterA, rules, Ct, actionsA, rightsA);
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: actionsB.Register);
+        await using var b = await Node.StartAsync(clusterB, rules, Ct, actionsB, rightsB);
+        await a.RaiseEventAsync(Ct);
+        await Eventually.UntilAsync(() => a.Count("locked") == 1 && b.Count("locked") == 1, timeout: TimeSpan.FromSeconds(30), because: "both show the alarm", ct: Ct);
+        var alarm = b.Find("locked").Id;
+        clusterA.OwnedPartitions.ShouldContain(b.Find("locked").Partition, "the person is on B, the partition on A");
+        var person = new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web);
+
+        // Taken away on A; B, where the person is signed in, has not read it yet.
+        rightsA.Refused = AlarmPermissions.Comment;
+        var refused = (await b.Service.CommentAsync(alarm, person, "too late", null, Ct)).Error;
+        (refused.Kind, refused.Code.Value, refused.Args["permission"]).ShouldBe((ErrorKind.Forbidden, AlarmErrors.Forbidden, AlarmPermissions.Comment));
+
+        rightsA.Refused = null;
+        (await b.Service.CommentAsync(alarm, person, "in time", null, Ct)).ShouldBeSuccess();
+        (await b.CommentsAsync(Ct)).ShouldBe(["in time"]);
+    }
+
     private static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var id = Guid.NewGuid().ToString("N")[..8];
@@ -186,12 +215,14 @@ public sealed class SystemAlarmFailoverTests
         public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
     }
 
-    /// <summary>These tests are about the partitions, not about rights.</summary>
-    private sealed class EverythingAllowed : IAlarmAuthorizer
+    /// <summary>What a node knows of the rights: everything is allowed but one permission.</summary>
+    private sealed class Allowed : IAlarmAuthorizer
     {
+        public volatile string? Refused;
+
         public Error? Unconfirmed => null;
 
-        public AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null) => new(true);
+        public AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null) => new(permission != Refused);
 
         public IReadOnlyCollection<UserId> MembersOf(UserGroupId group) => [];
     }
@@ -205,7 +236,7 @@ public sealed class SystemAlarmFailoverTests
         private readonly SystemAlarmWorker _worker;
         private readonly SystemEventPublisher _events;
 
-        private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored, Actions? actions)
+        private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored, Actions? actions, IAlarmAuthorizer? authorizer)
         {
             _cluster = cluster;
             var services = cluster.Services;
@@ -226,7 +257,7 @@ public sealed class SystemAlarmFailoverTests
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
             _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
             var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
-            var rights = new AlarmActionRights(new EverythingAllowed());
+            var rights = new AlarmActionRights(authorizer ?? new Allowed());
             Service = new AlarmService(_runtime, services.GetRequiredService<IPartitionOperations>(), rights, TimeProvider.System);
             if (actions is not null)
             {
@@ -237,9 +268,10 @@ public sealed class SystemAlarmFailoverTests
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<SystemAlarmWorker>(), cluster.Ownership);
         }
 
-        public static async Task<Node> StartAsync(ClusterTestNode cluster, IReadOnlyList<AlarmRule> rules, CancellationToken ct, Actions? actions = null)
+        public static async Task<Node> StartAsync(ClusterTestNode cluster, IReadOnlyList<AlarmRule> rules, CancellationToken ct, Actions? actions = null,
+            IAlarmAuthorizer? rights = null)
         {
-            var node = new Node(cluster, rules, actions);
+            var node = new Node(cluster, rules, actions, rights);
             await cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(ct);
             await node._log.StartAsync(ct);
             await node._worker.StartAsync(ct);
