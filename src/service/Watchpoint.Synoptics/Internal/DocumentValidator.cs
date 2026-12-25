@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Synoptics.Contracts;
+using Watchpoint.Synoptics.Internal.Backgrounds;
 using Watchpoint.Synoptics.Internal.Reading;
 
 namespace Watchpoint.Synoptics.Internal;
@@ -218,22 +219,26 @@ internal sealed class DocumentValidator(
 
     private async Task BindingsAsync(JsonElement document, Context context, CancellationToken ct)
     {
-        Dictionary<(BindingKind, Guid), bool> known = [];
+        Dictionary<(BindingKind, Guid, bool), bool> known = [];
         var background = Bindings.Object(document, "canvas") is { } canvas ? Bindings.Object(canvas, "background") : null;
         foreach (var binding in Bindings.Of(document))
         {
-            if (!known.TryGetValue((binding.Kind, binding.Id), out var exists))
+            // A file is asked about as what it is used for: the background and a picture may be of different categories.
+            var key = (binding.Kind, binding.Id, binding.Path.StartsWith("/canvas/", StringComparison.Ordinal));
+            if (!known.TryGetValue(key, out var exists))
             {
                 exists = binding.Kind switch
                 {
                     BindingKind.Device => Known(DeviceId.From(binding.Id), context),
                     BindingKind.Location => registry.GetLocation(LocationId.From(binding.Id)).IsSuccess && context.Anyone(s => s.KnowsLocationAsEditor(LocationId.From(binding.Id))),
-                    BindingKind.File => await UsableAsync(binding.Id, context, ct).ConfigureAwait(false),
+                    BindingKind.File => await UsableAsync(
+                        binding.Id, binding.Path.StartsWith("/canvas/", StringComparison.Ordinal) && background is { } b ? SynopticTypes.BackgroundCategory(Bindings.Text(b, "kind")) : SynopticTypes.PlanCategory,
+                        context, ct).ConfigureAwait(false),
                     BindingKind.Synoptic => await ExistsAsync(SynopticTypes.Document, binding.Id, context, ct).ConfigureAwait(false),
                     BindingKind.SmartSymbol => await ExistsAsync(SynopticTypes.SmartSymbol, binding.Id, context, ct).ConfigureAwait(false),
                     _ => await ExistsAsync(SynopticTypes.Automation, binding.Id, context, ct).ConfigureAwait(false),
                 };
-                known[(binding.Kind, binding.Id)] = exists;
+                known[key] = exists;
             }
 
             if (!exists)
@@ -252,21 +257,41 @@ internal sealed class DocumentValidator(
         }
 
         // The background must fit what the document says it is.
-        if (background is { } plan && Guid.TryParse(Bindings.Text(plan, "file"), out var file) && await FileAsync(file, ct).ConfigureAwait(false) is { } info
-            && !(Bindings.Text(plan, "kind") switch
-            {
-                "image" => info.ContentType is "image/png" or "image/jpeg",
-                "svg" => info.ContentType == "image/svg+xml",
-                _ => true,
-            }))
+        if (background is { } plan && Guid.TryParse(Bindings.Text(plan, "file"), out var file)
+            && await FileAsync(file, SynopticTypes.BackgroundCategory(Bindings.Text(plan, "kind")), ct).ConfigureAwait(false) is { } info)
         {
-            context.Problems.Add(Invalid("background_kind", "/canvas/background/kind"));
+            await BackgroundAsync(Bindings.Text(plan, "kind"), info, context, ct).ConfigureAwait(false);
         }
     }
 
-    private async ValueTask<Watchpoint.Files.Contracts.FileInfo?> FileAsync(Guid id, CancellationToken ct) =>
+    private async ValueTask BackgroundAsync(string? kind, Watchpoint.Files.Contracts.FileInfo info, Context context, CancellationToken ct)
+    {
+        var fits = kind switch
+        {
+            "image" => info.ContentType is "image/png" or "image/jpeg",
+            "svg" => info.ContentType == "image/svg+xml",
+            _ => true,
+        };
+        if (!fits)
+        {
+            context.Problems.Add(Invalid("background_kind", "/canvas/background/kind"));
+        }
+        else if (kind == "svg" && (await files.OpenAsync(info.Id, null, ct).ConfigureAwait(false)).TryGetValue(out var content, out _))
+        {
+            await using (content.ConfigureAwait(false))
+            {
+                if (!Pictures.SvgFits(content.Stream, info.Size))
+                {
+                    context.Problems.Add(Error(SynopticErrors.BackgroundTooLarge, "/canvas/background/file", ("limit", "svg"),
+                        ("maxBytes", Pictures.MaxSvgBytes), ("maxNodes", Pictures.MaxSvgNodes)));
+                }
+            }
+        }
+    }
+
+    private async ValueTask<Watchpoint.Files.Contracts.FileInfo?> FileAsync(Guid id, string category, CancellationToken ct) =>
         (await files.GetInfoAsync(FileId.From(id), ct).ConfigureAwait(false)).TryGetValue(out var info, out _)
-        && info.State == FileState.Available && info.Category.Code == SynopticTypes.PlanCategory ? info : null;
+        && info.State == FileState.Available && info.Category.Code == category ? info : null;
 
     /// <summary>
     /// A device that is there and that an editor of the draft knows of: the same answer for "not there" and "not yours", so that
@@ -275,9 +300,9 @@ internal sealed class DocumentValidator(
     private bool Known(DeviceId id, Context context) => registry.GetDevice(id).IsSuccess && context.Anyone(s => s.KnowsAsEditor(id));
 
     /// <summary>A plan file that is there and, when the published plan does not use it already, that an editor may read.</summary>
-    private async ValueTask<bool> UsableAsync(Guid id, Context context, CancellationToken ct)
+    private async ValueTask<bool> UsableAsync(Guid id, string category, Context context, CancellationToken ct)
     {
-        if (await FileAsync(id, ct).ConfigureAwait(false) is not { } info)
+        if (await FileAsync(id, category, ct).ConfigureAwait(false) is not { } info)
         {
             return false;
         }

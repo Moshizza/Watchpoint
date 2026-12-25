@@ -12,7 +12,7 @@ using Watchpoint.Reports.Internal.Rendering;
 namespace Watchpoint.Reports.Internal.Execution;
 
 /// <summary>Reads the data of a report as its reader may see it at this moment (spec RPT §6.1).</summary>
-internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateValidator validator, IReportNames names, ReportTexts texts, TimeProvider time)
+internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateValidator validator, IReportNames names, ReportTexts texts, TimeProvider time, IOpeningHours? hours = null)
 {
     /// <summary>How many sources are asked at the same time.</summary>
     public const int MaxParallel = 4;
@@ -45,6 +45,16 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         return [.. SourcesOf(template).Where(s => catalogue.Find(s)?.Descriptor is { } d && (d.Sensitive || (byPerson && d.Columns.Any(c => c.Person))))];
     }
 
+    /// <summary>Whether a report never goes to somebody outside the users: it has a sensitive source or is about persons (spec RPT §8.2).</summary>
+    public bool StaysInside(ReportTemplate template) => StaysInside(SourcesOf(template), IsByPerson(template));
+
+    /// <summary>The same for a report made earlier; a source that does not exist any more stays inside.</summary>
+    public bool StaysInside(IReadOnlyCollection<string> sources, bool byPerson) => byPerson || sources.Any(s => catalogue.Find(s) is not { Descriptor.Sensitive: false });
+
+    /// <summary>The values of the parameters at a time (spec RPT §6.1).</summary>
+    public Result<IReadOnlyDictionary<string, JsonElement>> Resolve(ReportTemplate template, IReadOnlyDictionary<string, JsonElement> given, DateTimeOffset now, DateTimeZone zone) =>
+        ParameterResolver.Resolve(template, given, now, zone, hours);
+
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {
         var template = request.Template;
@@ -64,7 +74,7 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         }
 
         var now = time.GetUtcNow();
-        if (!ParameterResolver.Resolve(template, request.Parameters, now, zone).TryGetValue(out var parameters, out var parameterError))
+        if (!Resolve(template, request.Parameters, now, zone).TryGetValue(out var parameters, out var parameterError))
         {
             return parameterError;
         }
@@ -142,6 +152,9 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         // None was missing, or none of several was held.
         return !source.AnyPermission;
     }
+
+    /// <summary>The first range among the values of the parameters.</summary>
+    public static (DateTimeOffset From, DateTimeOffset To)? RangeOf(IEnumerable<JsonElement> values) => values.Select(v => v.ValueKind == JsonValueKind.Object ? Times(v) : null).FirstOrDefault(r => r is not null);
 
     private static (DateTimeOffset From, DateTimeOffset To)? Times(JsonElement value) => ReportRange.Parse(value) is { From: { } from, To: { } to } ? (from, to) : null;
 

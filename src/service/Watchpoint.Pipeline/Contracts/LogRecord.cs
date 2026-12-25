@@ -10,6 +10,12 @@ public sealed record LogRecord(long Sequence, LogEnvelope Envelope)
     /// <summary>Gets the body schema version the record was written with (<c>Wp-Schema</c>).</summary>
     public int SchemaVersion { get; init; } = 1;
 
+    /// <summary>
+    /// Gets the generation of the stream this record belongs to (spec PIP §5.6), as a durable consumer delivers it: a record that a
+    /// replaced stream only holds a copy of carries the generation before.
+    /// </summary>
+    public int Generation { get; init; }
+
     /// <summary>Gets the W3C <c>traceparent</c> of the activity that appended the record, if any.</summary>
     public string? TraceParent { get; init; }
 

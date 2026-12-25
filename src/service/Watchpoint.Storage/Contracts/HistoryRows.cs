@@ -110,7 +110,14 @@ public sealed record HistoryAlarmRow(
     int EscalationLevel,
     Guid? ProcedureId,
     long? ProcedureVersion,
-    bool? FalseAlarm);
+    bool? FalseAlarm)
+{
+    /// <summary>
+    /// Gets the generation of the event log stream the newest record of this row was read from (spec PIP §5.6): sequences are
+    /// compared within one generation only.
+    /// </summary>
+    public int Generation { get; init; }
+}
 
 /// <summary>A row of <c>wp_history.alarm_timeline</c> (spec HIS §4).</summary>
 /// <param name="Time">The record time.</param>
@@ -178,7 +185,14 @@ public sealed record HistoryCommandRow(
     DateTimeOffset? VerifiedAt,
     int Attempt,
     string? ApprovalJson,
-    string? CorrelationJson);
+    string? CorrelationJson)
+{
+    /// <summary>
+    /// Gets the generation of the event log stream the newest record of this row was read from (spec PIP §5.6): sequences are
+    /// compared within one generation only.
+    /// </summary>
+    public int Generation { get; init; }
+}
 
 /// <summary>
 /// A row of <c>wp_history.property_changes</c> (spec HIS §4). Exactly one of the value columns is set, none for a null value.

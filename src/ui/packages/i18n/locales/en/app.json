@@ -172,7 +172,12 @@
         "exported": "Audit trail exported"
       },
       "reports": {
-        "run": "Report created"
+        "run": "Report created",
+        "scheduleCreated": "Report schedule created",
+        "scheduleChanged": "Report schedule changed",
+        "scheduleDeleted": "Report schedule deleted",
+        "scheduleStopped": "Report schedule stopped: its owner lacks the rights",
+        "sentExternal": "Report sent to an external contact"
       },
       "licence": {
         "activated": "Licence imported",
@@ -498,6 +503,14 @@
         "operators": {
           "label": "See the work of the operators",
           "description": "See how many alarms each person handled and how fast. Every report with it is audited."
+        },
+        "schedule": {
+          "label": "Schedule reports",
+          "description": "Have reports made for oneself at set times.",
+          "manage": {
+            "label": "Manage all report schedules",
+            "description": "See and change the schedules of everybody, and have reports made for other people. Each person gets a report made with their own rights."
+          }
         }
       },
       "automations": {
@@ -761,6 +774,11 @@
       },
       "recovered": {
         "title": "System health recovered"
+      }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "A message about an alarm reached nobody"
       }
     }
   },
@@ -1194,7 +1212,27 @@
         "closed": "Closed",
         "escalated": "Escalated",
         "actionExecuted": "Action",
-        "notified": "Notification sent"
+        "notified": "Notification sent",
+        "priorityChanged": "Priority changed",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message sent",
+        "delivered": "Message received",
+        "failed": "Message not delivered",
+        "nobodyReached": "The message reached nobody",
+        "reasons": {
+          "noRecipient": "Nobody is named to receive it",
+          "noAddress": "Nobody named has an address for it",
+          "noChannel": "No sending channel is set up for it",
+          "notDelivered": "Every attempt to send it failed"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Mobile notification"
+        }
       },
       "escalatedTo": "Escalated to level {level}",
       "answer": "{step}: {value}"
@@ -1711,6 +1749,7 @@
       "rights": {
         "title": "Rights",
         "add": "Add a permission",
+        "conflict": "Someone changed the rights of this user meanwhile. Your change was not saved: check the rights shown now and make it again.",
         "discard": "Discard changes",
         "none": "No permission is granted.",
         "otherFamily": "Other",
@@ -2864,6 +2903,83 @@
         "segment": "{state}: {from} – {to}",
         "changes": "{count, plural, =0 {No change} one {# change} other {# changes}}",
         "at": "Time"
+      },
+      "upgrades": {
+        "dialogTitle": "Upgrade {count, plural, one {# connection} other {# connections}}",
+        "title": "Upgrades",
+        "choose": "Upgrade",
+        "chooseOne": "Choose {name} for an upgrade",
+        "upgrading": "Upgrading",
+        "available": "Update {version}",
+        "upgradeChosen": "Upgrade chosen ({count})",
+        "upgradeTo": "Upgrade to {version}",
+        "version": "New version",
+        "first": "Try first on",
+        "noneConnected": "None of the chosen connections is connected: none can be tried first.",
+        "start": "Upgrade",
+        "request": "Ask for approval",
+        "needsApproval": "A second person must approve before anything is changed.",
+        "batchRuns": "A bulk upgrade of this package is running or waiting. Upgrade this connection anyway.",
+        "setting": "Setting",
+        "before": "Now",
+        "after": "After the upgrade",
+        "noSettingsChange": "The settings stay as they are.",
+        "section": "Package version",
+        "versions": "Versions",
+        "phase": "Upgrade",
+        "eventsMissing": "Events may be missing since",
+        "instance": "Connector instance",
+        "abandoned": "The new version did not stop by itself.",
+        "cancel": "Give up the upgrade",
+        "none": "No bulk or requested upgrade yet.",
+        "summary": "Version {version}, {count, plural, one {# connection} other {# connections}}",
+        "stoppedAt": "Stopped at {name}.",
+        "stopped": "Stopped at",
+        "requestedBy": "Asked by",
+        "requestedAt": "Asked at",
+        "expiresAt": "Can be approved until",
+        "nextAt": "Next connection at",
+        "changedSinceRequest": "This differs from what was asked: the settings were changed since.",
+        "newSecret": "A new value is given for {field}.",
+        "cancelBatch": "Start no further connection",
+        "rejectTitle": "Reject the upgrade?",
+        "rejectText": "Nothing is changed; secrets given with the request are deleted.",
+        "waiting": "Upgrades awaiting approval",
+        "phases": {
+          "requested": "Asked",
+          "switching": "Stopping the old version",
+          "canary": "Trying the new version",
+          "rollingBack": "Going back",
+          "upgraded": "Done",
+          "rolledBack": "Went back to the old version",
+          "refused": "Refused, nothing changed"
+        },
+        "statuses": {
+          "awaitingApproval": "Awaiting approval",
+          "running": "Running",
+          "completed": "Completed",
+          "stopped": "Stopped by itself",
+          "cancelled": "Cancelled",
+          "rejected": "Rejected",
+          "expired": "Expired"
+        },
+        "items": {
+          "pending": "Waiting",
+          "running": "Upgrading",
+          "upgraded": "Upgraded",
+          "failed": "Not upgraded"
+        },
+        "reasons": {
+          "notConnected": "The new version did not connect in time",
+          "faulted": "The new version failed",
+          "connectionLost": "A connection was lost",
+          "cancelled": "Given up by a person",
+          "startedTooOften": "The new version made the server restart again and again",
+          "oldVersionHung": "The old version did not stop",
+          "rightLost": "The person who asked no longer has the right",
+          "rejected": "Rejected: {reason}"
+        },
+        "secretAlone": "{field} must be given: upgrade this connection on its own."
       }
     }
   },
@@ -2901,7 +3017,8 @@
       "security": "Security",
       "licence": "Licence",
       "backups": "Backups",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Audit records of {node}",
@@ -2916,6 +3033,7 @@
       "databaseLatency": "Database latency",
       "databaseReplication": "Database replication",
       "disk": "Disk {volume} of {node}",
+      "configurationNode": "Configuration of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
@@ -2946,7 +3064,8 @@
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
       "eventLogReplaced": "Event log {stream} was replaced",
-      "historyArchiveNode": "Archive of old history on {node}"
+      "historyArchiveNode": "Archive of old history on {node}",
+      "notificationsUnreached": "Alarm messages that reached nobody"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2955,6 +3074,7 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
       "connectionSilent": "The connection has sent nothing for a long time.",
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
@@ -2985,7 +3105,8 @@
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
-      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
+      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why."
     },
     "recommendations": {
       "pipeline": {

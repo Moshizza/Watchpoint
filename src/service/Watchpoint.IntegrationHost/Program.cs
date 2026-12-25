@@ -15,6 +15,8 @@ Console.CancelKeyPress += (_, e) =>
 };
 
 var command = RemoteCommand.Parse(args);
+var restarted = command is { RestartedByService: true }
+    && ServiceRestart.IsCertain(flag: true, OperatingSystem.IsWindows(), Environment.UserInteractive, Environment.GetEnvironmentVariable("INVOCATION_ID"));
 if (command is not null)
 {
     if (command.Error is not null)
@@ -29,14 +31,21 @@ if (command is not null)
             return await new HostPairing(ca => ServerTrust.Handler(ca, TimeProvider.System), Console.In, Console.Out, TimeProvider.System)
                 .RunAsync(new PairArguments(command.Code!, command.Address!, command.CaFingerprint, command.DataDirectory), stop.Token).ConfigureAwait(false);
         case "run" when OperatingSystem.IsWindows() && !Environment.UserInteractive:
-            using (var service = new WindowsHostService(command.DataDirectory, loggers))
+            using (var service = new WindowsHostService(command.DataDirectory, restarted, loggers))
             {
                 System.ServiceProcess.ServiceBase.Run(service);
                 return service.ExitCode;
             }
 
         case "run":
-            return await RemoteHostRunner.RunAsync(command.DataDirectory, loggers, TimeProvider.System, stop.Token).ConfigureAwait(false);
+            var exit = await RemoteHostRunner.RunAsync(command.DataDirectory, restarted, loggers, TimeProvider.System, stop.Token).ConfigureAwait(false);
+            if (exit == HostExitCodes.Restart)
+            {
+                // Whatever a stuck connector left behind goes with the process.
+                Environment.Exit(exit);
+            }
+
+            return exit;
         case "install" or "uninstall" when OperatingSystem.IsMacOS():
             await Console.Error.WriteLineAsync("Service installation is supported on Linux (systemd) and Windows.").ConfigureAwait(false);
             return HostExitCodes.BadArguments;

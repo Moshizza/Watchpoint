@@ -5,6 +5,7 @@ using Npgsql;
 using Shouldly;
 using Watchpoint.IntegrationTests.Api;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Http;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Reports;
@@ -24,6 +25,9 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 
     /// <summary>May run reports, but sees neither alarms nor events.</summary>
     internal string Runner { get; private set; } = string.Empty;
+
+    /// <summary>Sees the alarms of one device and may have own schedules.</summary>
+    internal string Scheduler { get; private set; } = string.Empty;
 
     /// <summary>Sees alarms, but may not run reports.</summary>
     internal string Operator { get; private set; } = string.Empty;
@@ -64,19 +68,20 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 
         object scope = new { devices = new[] { Seen } };
         object run = new { permission = "reports.run", scope = new { everything = true } };
-        Partial = await UserAsync(admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }], ct);
-        Runner = await UserAsync(admin, "report-runner", [run], ct);
-        Operator = await UserAsync(admin, "report-operator", [new { permission = "alarms.view", scope }], ct);
+        Partial = await UserAsync(this, admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }], ct);
+        Runner = await UserAsync(this, admin, "report-runner", [run], ct);
+        Scheduler = await UserAsync(this, admin, "report-scheduler", [run, new { permission = "reports.schedule", scope = new { everything = true } }, new { permission = "alarms.view", scope }], ct);
+        Operator = await UserAsync(this, admin, "report-operator", [new { permission = "alarms.view", scope }], ct);
     }
 
-    private async Task<string> UserAsync(HttpClient admin, string login, object[] grants, CancellationToken ct)
+    internal static async Task<string> UserAsync(ApiNodeFixture node, HttpClient admin, string login, object[] grants, CancellationToken ct, string? email = null)
     {
-        using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password }, ct);
+        using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password, email }, ct);
         var body = await created.Content.ReadAsStringAsync(ct);
         var id = JsonNode.Parse(body)!["id"]?.GetValue<Guid>() ?? throw new InvalidOperationException(body);
-        using var put = await admin.PutAsJsonAsync($"api/v1/users/{id}/grants", new { grants }, ct);
+        using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants }, ct);
         put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(ct));
-        using var anonymous = Client();
+        using var anonymous = node.Client();
         using var signed = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
             new { login, password = Password, clientKind = "web", clientInstanceId = "report-" + Guid.NewGuid().ToString("N") }, ct);
         var tokens = JsonNode.Parse(await signed.Content.ReadAsStringAsync(ct))!;
@@ -92,6 +97,7 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
 {
     private static readonly string[] _formats = ["html", "xlsx", "csv"];
     private static readonly string[] _pdf = ["pdf"];
+    private static readonly string[] _html = ["html"];
 
     private const string Range = """{"relative":"previousDays:7"}""";
 
@@ -230,6 +236,133 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe("reports.pdf.unavailable");
     }
 
+    [Fact]
+    public async Task RPT_I_011_A_schedule_through_a_real_host_makes_a_report_for_each_recipient()
+    {
+        var shift = Guid.CreateVersion7();
+        await PublishAsync("scheduling.calendar", "calendar", """
+            {"key":"report-shift","name":{"default":"Shift"},"timeZone":"UTC","weekly":{"monday":[{"start":"08:00","end":"18:00"}]},"exceptions":[],"holidaySets":[]}
+            """, shift);
+        using var admin = node.Client(node.AdminToken);
+        using var scheduler = node.Client(node.Scheduler);
+        var me = JsonNode.Parse(await scheduler.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<Guid>();
+        var adminId = JsonNode.Parse(await admin.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<Guid>();
+        object Body(params Guid[] recipients) => new
+        {
+            name = "Every week", template = "std.alarmStatistics", formats = _html, recipients, trigger = new { type = "calendar", calendar = "report-shift", edge = "end" },
+            parameters = new { range = JsonNode.Parse(Range) },
+        };
+
+        // For oneself; for others only who manages all schedules.
+        using (var forbidden = await scheduler.PostAsJsonAsync("api/v1/report-schedules", Body(me, adminId), Ct))
+        {
+            forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        using (var own = await scheduler.PostAsJsonAsync("api/v1/report-schedules", Body(me), Ct))
+        {
+            own.StatusCode.ShouldBe(HttpStatusCode.Created, await own.Content.ReadAsStringAsync(Ct));
+        }
+
+        using var created = await admin.PostAsJsonAsync("api/v1/report-schedules", Body(me, adminId), Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        var schedule = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!;
+        var url = $"api/v1/report-schedules/{schedule["id"]!.GetValue<Guid>()}";
+        var next = schedule["nextRunAt"]!.GetValue<DateTimeOffset>();
+        (next.DayOfWeek, next.UtcDateTime.TimeOfDay).ShouldBe((DayOfWeek.Monday, TimeSpan.FromHours(18)));
+        (await scheduler.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // SCH knows it: a new trigger is stored at once.
+        await using (var connection = new NpgsqlConnection(node.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var known = new NpgsqlCommand("SELECT count(*) FROM wp_scheduling.trigger_state WHERE owner = 'reports' AND key = @key", connection);
+            known.Parameters.AddWithValue("key", schedule["id"]!.GetValue<Guid>().ToString("N"));
+            await ApiNodeFixture.PollAsync(async () => (long)(await known.ExecuteScalarAsync(Ct))! == 1, TimeSpan.FromSeconds(20), "the trigger is registered", Ct);
+        }
+
+        using var started = await admin.PostAsync(url + "/run-now", null, Ct);
+        started.StatusCode.ShouldBe(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(Ct));
+        JsonArray? runs = null;
+        await ApiNodeFixture.PollAsync(async () => (runs = JsonNode.Parse(await admin.GetStringAsync(url + "/runs", Ct))!["items"]!.AsArray()).All(r => r!["finishedAt"] is not null) && runs.Count == 2,
+            TimeSpan.FromSeconds(60), "both reports are made", Ct);
+        runs!.Select(r => r!["status"]!.GetValue<string>()).ShouldAllBe(s => s == "succeeded", runs!.ToJsonString());
+
+        // Each has only what they may see, and sees it in their own runs.
+        runs!.Single(r => r!["reader"]!.GetValue<Guid>() == me)!["outputs"]!.AsArray().ShouldBeEmpty();
+        var mine = JsonNode.Parse(await scheduler.GetStringAsync("api/v1/reports/runs", Ct))!["items"]!.AsArray().ShouldHaveSingleItem()!;
+        var html = await scheduler.GetStringAsync($"api/v1/files/{mine["outputs"]![0]!["fileId"]!.GetValue<Guid>()}/content", Ct);
+        html.ShouldContain("Seen door");
+        html.ShouldNotContain("Hidden door");
+
+        // Its calendar stays.
+        (await PublishAsync("scheduling.calendar", "calendar", null, shift, refused: true)).ShouldContain("scheduling.calendar.in_use");
+        using var deleted = await admin.DeleteAsync(url, Ct);
+        deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task RPT_I_004_A_scheduled_report_goes_out_by_e_mail()
+    {
+        await using var mailpit = await MailpitContainer.StartAsync(null, Ct);
+        using var admin = node.Client(node.AdminToken);
+        async Task<JsonNode> PostAsync(HttpClient client, string path, object body)
+        {
+            using var response = await client.PostAsJsonAsync("api/v1/" + path, body, Ct);
+            var answer = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.ShouldBeTrue(path + ": " + answer);
+            return answer.Length > 0 ? JsonNode.Parse(answer)! : new JsonObject();
+        }
+
+        async Task<JsonObject> MailAsync(string address, string subject)
+        {
+            JsonNode? found = null;
+            await ApiNodeFixture.PollAsync(async () => (found = (await mailpit.MessagesAsync(Ct)).FirstOrDefault(m => m!["To"]![0]!["Address"]!.GetValue<string>() == address
+                && m["Subject"]!.GetValue<string>().Contains(subject, StringComparison.Ordinal))) is not null, TimeSpan.FromSeconds(90), $"'{subject}' reaches {address}", Ct);
+            return await mailpit.MessageAsync(found!["ID"]!.GetValue<string>(), Ct);
+        }
+
+        await PostAsync(admin, "notification-channels", new
+        {
+            document = new { instanceId = "email-default", kind = "email", email = new { host = mailpit.Host, port = mailpit.SmtpPort, from = "reports@watchpoint.test", security = "none", allowInsecure = true } },
+        });
+        var contact = (await PostAsync(admin, "notification-contacts", new { name = "Insurer", email = "insurer@site.test", language = "fr" }))["id"]!;
+        var contactId = contact is JsonObject wrapped ? wrapped["value"]!.GetValue<Guid>() : contact.GetValue<Guid>();
+
+        // A user with a confirmed address, who sees one device.
+        object scope = new { devices = new[] { node.Seen } };
+        var token = await ReportsNodeFixture.UserAsync(node, admin, "report-mail", [new { permission = "reports.run", scope = new { everything = true } }, new { permission = "alarms.view", scope }], Ct, "mail@site.test");
+        using var user = node.Client(token);
+        await PostAsync(user, "me/contact-verification", new { channel = "email" });
+        var code = System.Text.RegularExpressions.Regex.Match((await MailAsync("mail@site.test", ""))["Text"]!.GetValue<string>(), @"\b[0-9]{6}\b").Value;
+        await PostAsync(user, "me/contact-verification/confirm", new { channel = "email", code });
+        var userId = JsonNode.Parse(await user.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<Guid>();
+
+        var schedule = await PostAsync(admin, "report-schedules", new
+        {
+            name = "Daily alarms", template = "std.alarmStatistics", formats = _formats, recipients = new[] { userId }, contacts = new[] { contactId }, attach = true,
+            trigger = new { type = "cron", expression = "0 6 * * *" }, parameters = new { range = JsonNode.Parse(Range) },
+        });
+        await PostAsync(admin, $"report-schedules/{schedule["id"]!.GetValue<Guid>()}/run-now", new { });
+
+        var own = await MailAsync("mail@site.test", "Daily alarms");
+        own["Attachments"]!.AsArray().Count.ShouldBe(3);
+        var outside = await MailAsync("insurer@site.test", "Daily alarms");
+        outside["Subject"]!.GetValue<string>().ShouldStartWith("Rapport disponible");
+        var files = outside["Attachments"]!.AsArray();
+        files.Select(f => Path.GetExtension(f!["FileName"]!.GetValue<string>())).ShouldBe([".html", ".xlsx", ".zip"], ignoreOrder: true);
+        files.ShouldAllBe(f => f!["Size"]!.GetValue<long>() > 100);
+
+        // The contact has the report of the owner and is in the audit trail.
+        await using var connection = new NpgsqlConnection(node.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var sent = new NpgsqlCommand("SELECT count(*) FROM wp_reports.runs WHERE delivered_at IS NOT NULL AND schedule = @id", connection);
+        sent.Parameters.AddWithValue("id", schedule["id"]!.GetValue<Guid>());
+        await ApiNodeFixture.PollAsync(async () => (long)(await sent.ExecuteScalarAsync(Ct))! == 2, TimeSpan.FromSeconds(20), "both runs are noted as delivered", Ct);
+        var now = DateTimeOffset.UtcNow;
+        (await admin.GetStringAsync($"api/v1/audit?action=reports.sentExternal&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct)).ShouldContain(contactId.ToString());
+    }
+
     private static int Count(string html, string text) => html.Split($"<bdi>{text}</bdi>").Length - 1;
 
     private async Task<List<string>> KeysAsync(string token)
@@ -252,22 +385,25 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         return (response.StatusCode, response.IsSuccessStatusCode ? JsonNode.Parse(body)!["html"]!.GetValue<string>() : body);
     }
 
-    private async Task PublishAsync(string type, string name, string content)
+    /// <summary>Creates an object; without content, deletes it.</summary>
+    /// <returns>What the publish answered.</returns>
+    private async Task<string> PublishAsync(string type, string name, string? content, Guid? id = null, bool refused = false)
     {
         using var admin = node.Client(node.AdminToken);
         using var created = await admin.PostAsJsonAsync("api/v1/drafts", new { name }, Ct);
         var draft = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
-        var tag = await SendAsync(HttpMethod.Put, $"api/v1/drafts/{draft}/entries", created.Headers.ETag!.Tag,
-            new { @ref = new { type, id = Guid.CreateVersion7() }, operation = "create", content = JsonNode.Parse(content) });
-        await SendAsync(HttpMethod.Post, $"api/v1/drafts/{draft}/publish", tag, new { comment = "a report" });
+        var (tag, _) = await SendAsync(HttpMethod.Put, $"api/v1/drafts/{draft}/entries", created.Headers.ETag!.Tag,
+            new { @ref = new { type, id = id ?? Guid.CreateVersion7() }, operation = content is null ? "delete" : "create", content = content is null ? null : JsonNode.Parse(content) }, true);
+        return (await SendAsync(HttpMethod.Post, $"api/v1/drafts/{draft}/publish", tag, new { comment = "a report" }, !refused)).Body;
 
-        async Task<string> SendAsync(HttpMethod method, string url, string etag, object body)
+        async Task<(string Tag, string Body)> SendAsync(HttpMethod method, string url, string etag, object body, bool success)
         {
             using var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
             request.Headers.TryAddWithoutValidation("If-Match", etag);
             using var response = await admin.SendAsync(request, Ct);
-            response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync(Ct));
-            return response.Headers.ETag?.Tag ?? string.Empty;
+            var answer = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.ShouldBe(success, answer);
+            return (response.Headers.ETag?.Tag ?? string.Empty, answer);
         }
     }
 }

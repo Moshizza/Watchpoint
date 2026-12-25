@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 using static Watchpoint.Health.Tests.Readings;
 
@@ -290,15 +291,43 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_097_Alarm_messages_that_reached_nobody()
+    {
+        var source = new FakeNotifications();
+        (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new NotificationSample(3, At(0).AddHours(-2));
+        var item = (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldBe("health.messages.notificationsUnreached");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["count"] = 3, ["latest"] = At(0).AddHours(-2) }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
     {
         var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));
-        (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"].Status.ShouldBe(HealthStatus.Ok);
+        (await RunAsync(new ConfigurationCollector(ThisNode, source, null)))["configuration.calendars"].Status.ShouldBe(HealthStatus.Ok);
         source.Sample = new CalendarFaultsSample(["night", "office"], 2, 1);
-        var item = (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"];
+        var item = (await RunAsync(new ConfigurationCollector(ThisNode, source, null)))["configuration.calendars"];
         item.Status.ShouldBe(HealthStatus.Error);
         item.Message!.Key.ShouldBe("health.messages.calendarMissing");
         item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["calendars"] = "night, office", ["rules"] = 2, ["grants"] = 1 }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task HLT_U_096_A_node_that_cannot_read_what_another_one_changed()
+    {
+        var revisions = new FakeRevisions();
+        (await RunAsync(new ConfigurationCollector(ThisNode, null, revisions))).ShouldBeEmpty("a node on its own");
+
+        revisions.HasOtherNodes = true;
+        var key = $"configuration.current.{ThisNode.Id:N}";
+        (await RunAsync(new ConfigurationCollector(ThisNode, null, revisions)))[key].Status.ShouldBe(HealthStatus.Ok);
+        revisions.Behind = ["Alarms", "Scheduling"];
+        var item = (await RunAsync(new ConfigurationCollector(ThisNode, null, revisions)))[key];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.configurationBehind");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["parts"] = 2 });
     }
 
     [Fact]
@@ -396,6 +425,28 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private static HealthNode ThisNode { get; } = new(Guid.Parse("0f000000-0000-0000-0000-000000000001"), "node-a", []);
+
+    private sealed class FakeRevisions : IConfigurationRevisions
+    {
+        public bool HasOtherNodes { get; set; }
+
+        public IReadOnlyList<string> Behind { get; set; } = [];
+
+        public void Start()
+        {
+        }
+
+        public Task<IPublishRevisions> CatchUpAsync(IReadOnlyCollection<string> parts, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeNotifications : INotificationHealthSource
+    {
+        public NotificationSample Sample { get; set; } = new(0, null);
+
+        public ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct) => ValueTask.FromResult(Sample);
     }
 
     private sealed class FakeCalendarFaults(CalendarFaultsSample sample) : ICalendarHealthSource

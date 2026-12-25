@@ -22,6 +22,18 @@ internal sealed record HostOptions
     /// <summary>Gets whether this is a remote host (T4.02): it says so in Hello and never gives up reconnecting.</summary>
     public bool Remote { get; init; }
 
+    /// <summary>
+    /// Gets whether this process is certainly started again when it ends (T4.01g): a remote host installed as a service
+    /// (<see cref="Remote.ServiceRestart"/>). Only then may it end itself for an instance that does not end.
+    /// </summary>
+    public bool RestartedByService { get; init; }
+
+    /// <summary>How long an instance the node asks to end has to end (less than the node's request timeout).</summary>
+    public TimeSpan EndBudget { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a host restarting for a stuck instance may take before it is ended anyway.</summary>
+    public TimeSpan RestartDeadline { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How long a host whose link dropped tries to resume its session before it exits (2 min, IHO §5.4).</summary>
     public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
 

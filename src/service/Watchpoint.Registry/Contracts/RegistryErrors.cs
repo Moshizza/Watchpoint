@@ -11,6 +11,9 @@ public static class RegistryErrors
     /// <summary><c>registry.site.not_initialised</c>: no site has ever been configured for this installation (R1).</summary>
     public static Error SiteNotInitialised() => Error.Unavailable("registry.site.not_initialised");
 
+    /// <summary><c>registry.write.busy</c> (REG §6 step 0): another node writes a large change; nothing was written, the same request can be sent again.</summary>
+    public static Error WriteBusy() => Error.Create(ErrorKind.Conflict, "registry.write.busy");
+
     /// <summary><c>registry.location.not_found</c>.</summary>
     public static Error LocationNotFound(string id) => Error.NotFound("registry.location.not_found", ("id", id));
 

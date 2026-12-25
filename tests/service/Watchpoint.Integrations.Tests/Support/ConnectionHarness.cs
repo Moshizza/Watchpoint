@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Integrations.Loading;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
@@ -12,6 +11,7 @@ using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -82,6 +82,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     /// <summary>Gets what the manager reads and writes the connections with (default: <see cref="Repository"/>).</summary>
     public IConnectionRepository? Database { get; init; }
+
+    public IConnectionAdmission? Admission { get; init; }
 
     public RecordingAuditSink Audit { get; } = new();
 
@@ -203,7 +205,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     private ConnectionManager Build()
     {
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
-        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
+        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
             _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit, Policy, Repository, Repository);
         manager.StatusChanged += (_, e) =>
@@ -239,6 +241,16 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
 
     /// <summary>Plays the host of an isolated instance reporting that it cannot run it (crash loop).</summary>
     public void RaiseHostFaulted(string code) => HostFaulted?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostFaultedEventArgs(code));
+
+    public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs>? PredecessorChecked;
+
+    public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.HostRestartExpectedEventArgs>? HostRestartExpected;
+
+    /// <summary>Plays the node letting the remote host restart itself (<see cref="TimeSpan.Zero"/>: it will not after all).</summary>
+    public void RaiseHostRestartExpected(TimeSpan within) => HostRestartExpected?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostRestartExpectedEventArgs(within));
+
+    /// <summary>Plays the remote host saying what became of an earlier instance of the connection.</summary>
+    public void RaisePredecessorChecked(bool mayRun) => PredecessorChecked?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs(mayRun));
 
     /// <summary>Gets what the runtime told the instance's host about the protocol trace, in order.</summary>
     public ConcurrentQueue<DateTimeOffset?> Traces { get; } = new();

@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NATS.Client.Core;
+using NATS.Client.JetStream;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Events.Internal.Live;
 using Watchpoint.IntegrationTests.Pipeline;
@@ -16,7 +19,10 @@ using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.State.Internal;
 using Watchpoint.State.Tests.Fakes;
 using Watchpoint.State.Tests.Support;
+using Watchpoint.Storage.Contracts;
+using Watchpoint.Storage.Postgres;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Cluster;
@@ -25,7 +31,7 @@ namespace Watchpoint.IntegrationTests.Cluster;
 [Trait("layer", "I")]
 [Trait("spec", "PIP")]
 [Collection(SerialTiming.Name)]
-public sealed class ClusterStateTests
+public sealed class ClusterStateTests(PostgresContainerFixture postgres)
 {
     private const long Mb = 1024 * 1024;
 
@@ -138,6 +144,102 @@ public sealed class ClusterStateTests
         await Eventually.UntilAsync(() => viewB.Has(Quality.Stale), TimeSpan.FromSeconds(30), "B decides now", ct: Ct);
     }
 
+    /// <summary>
+    /// A runs every partition, B follows them. The log is lost under both: A creates it again, B shows what comes after, each once, A's
+    /// snapshots move to the new stream, and B takes over from them.
+    /// </summary>
+    [Fact]
+    public async Task PIP_I_029_Two_nodes_go_on_in_a_log_that_was_replaced_under_them_also_through_a_change_of_owner()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        await using var db = await postgres.CreateDatabaseAsync(nameof(ClusterStateTests), Ct);
+        await using var source = NpgsqlDataSource.Create(db.ConnectionString);
+        await using (var schema = source.CreateCommand(PostgresProvider.EmbeddedSql("state-tables.sql")))
+        {
+            await schema.ExecuteNonQueryAsync(Ct);
+        }
+
+        var store = new PostgresStateStore(source);
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var pipeline = new PipelineOptions
+        {
+            SubjectPrefix = "t" + id,
+            StreamPrefix = "T" + id + "_",
+            Replicas = 3,
+            MaxBytes = 64 * Mb,
+            GlobalMaxBytes = 16 * Mb,
+            MinStreamBytes = 8 * Mb,
+            AllowInsecureRemote = true,
+            RecreateMissingAfter = TimeSpan.Zero,
+        };
+        var settings = ClusterTestNode.Settings("t" + id + "_");
+        var connection = ConnectionId.New();
+        var directory = new MemoryDirectory();
+        var devices = Enumerable.Range(0, Partitioning.PartitionCount).Select(PipelineNode.DeviceIn).ToList();
+        devices.ForEach(d => directory.AddDoor(connection, d));
+        void Shared(IServiceCollection services) => services.AddSingleton<IEventLogIdentityStore>(store);
+
+        await using var viewA = new View(devices, persistence: store);
+        await using var a = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, provisionStreams: true, viewA.Configure(directory) + Shared);
+        var identityA = a.Services.GetRequiredService<IEventLogIdentity>();
+        await identityA.StartWatchingAsync(Ct);
+        await viewA.StartAsync(a);
+        await Eventually.UntilAsync(() => a.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(30), "A owns every partition", ct: Ct);
+        await using var viewB = new View(devices, persistence: store);
+        await using var b = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, configure: viewB.Configure(directory) + Shared);
+        var identityB = b.Services.GetRequiredService<IEventLogIdentity>();
+        await identityB.StartWatchingAsync(Ct);
+        await viewB.StartAsync(b);
+        await Eventually.UntilAsync(() => viewB.Recovery.Recovered, TimeSpan.FromSeconds(30), "B follows every partition", ct: Ct);
+
+        async Task ReportAsync(ClusterTestNode node, string position) =>
+            (await node.Services.GetRequiredService<IObservationIngest>().IngestAsync(
+                [.. devices.SelectMany(d => new[] { IngestNode.Property(d, connection, position), IngestNode.Event(d, connection) })], Ct))
+            .Accepted.ShouldBe(devices.Count * 2);
+
+        // The old log gets well ahead of what the new one will hold.
+        for (var i = 0; i < 10; i++)
+        {
+            await ReportAsync(a, i % 2 == 0 ? "open" : "closed");
+        }
+
+        await Eventually.UntilAsync(() => viewB.Shows("closed", 10), TimeSpan.FromSeconds(10), "B has what A wrote", ct: Ct);
+        (await viewA.SnapshotAsync()).ShouldBeTrue();
+        var before = await a.Services.GetRequiredService<IEventLogReader>().GetLastSequenceAsync(Ct);
+
+        await using (var client = new NatsConnection(new NatsOpts { Url = nats.ClientUrl(0) }))
+        {
+            await new NatsJSContext(client).DeleteStreamAsync(pipeline.StreamPrefix + "WP_LOG", Ct);
+        }
+
+        await Eventually.UntilAsync(() => identityA.Generation(LogStream.Log) == 1 && identityB.Generation(LogStream.Log) == 1,
+            TimeSpan.FromSeconds(60), "both nodes see the new stream", ct: Ct);
+        await ReportAsync(a, "forced");
+        await Eventually.UntilAsync(() => viewB.Shows("forced", 11), TimeSpan.FromSeconds(30), "B shows what A writes to the new stream", ct: Ct);
+        await Eventually.UntilAsync(() => viewA.Shows("forced", 11), TimeSpan.FromSeconds(10), "so does A, which owns them", ct: Ct);
+
+        var last = await a.Services.GetRequiredService<IEventLogReader>().GetLastSequenceAsync(Ct);
+        last.ShouldBeLessThan(before);
+        await Eventually.UntilAsync(
+            async () => await viewA.SnapshotAsync()
+                && (await store.ReadCheckpointsAsync("state", Ct)).Values.All(s => s <= last)
+                && (await store.ReadStreamsAsync("state", Ct)).Values.All(s => s == identityA.Stream(LogStream.Log)),
+            TimeSpan.FromSeconds(30), "the stored positions are those of the new stream", ct: Ct);
+
+        // The snapshot B takes over from is behind the log: what A wrote after it is read from there (#496).
+        await ReportAsync(a, "closed");
+        await Eventually.UntilAsync(() => viewB.Shows("closed", 12), TimeSpan.FromSeconds(10), "B has it too", ct: Ct);
+        viewA.ShouldShow("closed", 12);
+
+        nats.Isolate(1);
+        await Eventually.UntilAsync(() => b.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(60), "B takes over", ct: Ct);
+        await ReportAsync(b, "open").WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        await Eventually.UntilAsync(() => viewB.Shows("open", 13), TimeSpan.FromSeconds(10), "B has its own", ct: Ct);
+        viewB.ShouldShow("open", 13);
+        await identityA.StopWatchingAsync();
+        await identityB.StopWatchingAsync();
+    }
+
     /// <summary>The state and the live events of a node, as its clients get them.</summary>
     private sealed class View : IEventSourceResolver, IAsyncDisposable
     {
@@ -149,8 +251,12 @@ public sealed class ClusterStateTests
         private StateRecovery? _recovery;
         private StateSharing? _sharing;
 
-        public View(List<DeviceId> devices, TimeSpan? staleAfter = null)
+        private readonly IStateStore _persistence;
+        private Snapshotter? _snapshotter;
+
+        public View(List<DeviceId> devices, TimeSpan? staleAfter = null, IStateStore? persistence = null)
         {
+            _persistence = persistence ?? new FakeStateStore();
             _devices = devices;
             _types.Add(TestTypes.Door(staleAfter));
             devices.ForEach(d => _registry.CreateDevice(TestEntities.Door(d)));
@@ -187,6 +293,8 @@ public sealed class ClusterStateTests
             await node.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
         }
 
+        public Task<bool> SnapshotAsync() => _snapshotter!.SnapshotAsync(onWorkers: true, Ct);
+
         public bool Shows(string position, int events) => _devices.All(d => PositionOf(d) == WpValue.Enum(position) && _events.GetValueOrDefault(d) == events);
 
         public bool Has(Quality quality) => _devices.All(d => _store!.Get(d.Value).Value.Properties[TestTypes.Position].Quality == quality);
@@ -214,11 +322,13 @@ public sealed class ClusterStateTests
             _store = new StateStore(_types, new FakeStateSummaryEvaluator(), _registry, services.GetRequiredService<ILogRecordTypeRegistry>(), new AggregateCounters(), ring,
                 new ChangeFanout(ring, NullLogger<ChangeFanout>.Instance));
             var work = new DispatcherPartitionWork(services);
-            var persistence = new FakeStateStore();
-            var snapshotter = new Snapshotter(_store, work, persistence, [], new StateOptions(), TimeProvider.System, NullLogger<Snapshotter>.Instance);
+            var snapshotter = _snapshotter = new Snapshotter(_store, work, _persistence, [], new StateOptions(), TimeProvider.System, NullLogger<Snapshotter>.Instance,
+                services.GetRequiredService<IWorkOwnership>());
             _sharing = new StateSharing(_store, work, services.GetRequiredService<IWorkOwnership>(), services.GetRequiredService<IPartitionBroadcast>(), TimeProvider.System, NullLogger<StateSharing>.Instance);
-            _recovery = new StateRecovery(_store, snapshotter, persistence, _registry, TimeProvider.System, NullLogger<StateRecovery>.Instance);
-            return new StateSubscriber(_store, new ServerAvailabilityCascade(_registry, work, _store, TimeProvider.System), _recovery, _sharing);
+            _recovery = new StateRecovery(_store, snapshotter, _persistence, _registry, TimeProvider.System, NullLogger<StateRecovery>.Instance,
+                services.GetRequiredService<IEventLogReader>());
+            return new StateSubscriber(_store, new ServerAvailabilityCascade(_registry, work, _store, TimeProvider.System), _recovery, _sharing,
+                services.GetRequiredService<IEventLogIdentity>());
         }
     }
 }

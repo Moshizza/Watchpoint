@@ -19,12 +19,24 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     private RequestGate? _gate;
     private SecretRedaction _redaction = new([]);
     private HostInbound? _inbound;
-    private int _disposed;
+    private readonly Lock _lock = new();
+    private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task? _disposal;
+    private int _calls;
     private long _traceUntilUs;
 
     public string Id { get; } = id;
 
     public HostDeviceMap Map { get; } = new();
+
+    /// <summary>Gets a task that completes once the instance is disposed and every connector call of it has returned.</summary>
+    public Task Ended => _ended.Task;
+
+    /// <summary>Gets or sets whether a bounded end of this instance failed (T4.01g): it may go on running in this process.</summary>
+    public bool Stuck { get; set; }
+
+    /// <summary>Gets or sets whether the host is stopping this instance with its others (shutdown, restart, new session).</summary>
+    public bool Leaving { get; set; }
 
     /// <summary>Gets the connection this instance runs (set first thing in <see cref="InitializeAsync"/>).</summary>
     public string? ConnectionId { get; private set; }
@@ -36,10 +48,47 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     private bool IsTraceOn() =>
         Volatile.Read(ref _traceUntilUs) is > 0 and var until && until > WpValueProto.ToMicroseconds(session.Time.GetUtcNow() + session.NodeClockOffset);
 
-    public async Task<InitializeReply> InitializeAsync(Initialize init, CancellationToken ct)
+    public Task<InitializeReply> InitializeAsync(Initialize init, CancellationToken ct)
+    {
+        ConnectionId = init.Info.Id;
+        return CountedAsync(() => InitializeCoreAsync(init, ct));
+    }
+
+    public Task<Reply> ExecuteAsync(Request request, CancellationToken ct) => CountedAsync(() => ExecuteCoreAsync(request, ct));
+
+    /// <summary>Counts a connector call: the instance has not ended while one has not returned.</summary>
+    private async Task<T> CountedAsync<T>(Func<Task<T>> call)
+    {
+        lock (_lock)
+        {
+            _calls++;
+        }
+
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _calls--;
+                SignalEnded();
+            }
+        }
+    }
+
+    private void SignalEnded()
+    {
+        if (_calls == 0 && _disposal is { IsCompleted: true })
+        {
+            _ended.TrySetResult();
+        }
+    }
+
+    private async Task<InitializeReply> InitializeCoreAsync(Initialize init, CancellationToken ct)
     {
         var info = init.Info.ToModel();
-        ConnectionId = init.Info.Id;
 
         SetProtocolTrace(init.ProtocolTraceUntilUs);
 
@@ -76,7 +125,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         return new InitializeReply { Result = result.ToProto(), Features = { ConnectorFeatures.All.Where(features.Contains) } };
     }
 
-    public async Task<Reply> ExecuteAsync(Request request, CancellationToken ct)
+    private async Task<Reply> ExecuteCoreAsync(Request request, CancellationToken ct)
     {
         if (_connector is not { } connector)
         {
@@ -144,7 +193,11 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         {
             if (_connector is { } connector)
             {
-                await connector.StopAsync(ct).ConfigureAwait(false);
+                await CountedAsync(async () =>
+                {
+                    await connector.StopAsync(ct).ConfigureAwait(false);
+                    return true;
+                }).ConfigureAwait(false);
             }
         }
         catch (Exception)
@@ -157,15 +210,34 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
 
     /// <summary>Runs an inbound HTTP call the node forwarded (404 before the connector registered the route).</summary>
     public Task<InboundReply> HandleInboundAsync(InboundCall call, CancellationToken ct) =>
-        _inbound is { } inbound ? inbound.HandleAsync(call, ct) : Task.FromResult(new InboundReply { Id = call.Id, StatusCode = 404 });
+        _inbound is { } inbound ? CountedAsync(() => inbound.HandleAsync(call, ct)) : Task.FromResult(new InboundReply { Id = call.Id, StatusCode = 404 });
 
-    public async ValueTask DisposeAsync()
+    /// <summary>Disposes the instance, once: every caller waits for the same disposal.</summary>
+    public ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        lock (_lock)
         {
-            return;
-        }
+            if (_disposal is null)
+            {
+                // On the pool: a connector that blocks before its first await must not hold the caller.
+                _disposal = Task.Run(DisposeCoreAsync);
+                _ = _disposal.ContinueWith(
+                    _ =>
+                    {
+                        lock (_lock)
+                        {
+                            SignalEnded();
+                        }
+                    },
+                    CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
 
+            return new ValueTask(_disposal);
+        }
+    }
+
+    private async Task DisposeCoreAsync()
+    {
         await _stopping.CancelAsync().ConfigureAwait(false);
         _scheduler?.Dispose();
         try

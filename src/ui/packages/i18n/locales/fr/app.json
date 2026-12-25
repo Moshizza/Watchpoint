@@ -172,7 +172,12 @@
         "exported": "Journal d’audit exporté"
       },
       "reports": {
-        "run": "Rapport créé"
+        "run": "Rapport créé",
+        "scheduleCreated": "Planification de rapport créée",
+        "scheduleChanged": "Planification de rapport modifiée",
+        "scheduleDeleted": "Planification de rapport supprimée",
+        "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits",
+        "sentExternal": "Rapport envoyé à un contact externe"
       },
       "licence": {
         "activated": "Licence importée",
@@ -498,6 +503,14 @@
         "operators": {
           "label": "Voir le travail des opérateurs",
           "description": "Voir combien d'alarmes chaque personne a traitées et en combien de temps. Chaque rapport qui le montre est audité."
+        },
+        "schedule": {
+          "label": "Planifier des rapports",
+          "description": "Faire créer des rapports pour soi-même à des moments définis.",
+          "manage": {
+            "label": "Gérer toutes les planifications de rapports",
+            "description": "Voir et modifier les planifications de tous, et faire créer des rapports pour d’autres personnes. Chacun reçoit un rapport créé avec ses propres droits."
+          }
         }
       },
       "automations": {
@@ -761,6 +774,11 @@
       },
       "recovered": {
         "title": "Santé du système rétablie"
+      }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "Un message d’alarme n’a atteint personne"
       }
     }
   },
@@ -1194,7 +1212,27 @@
         "closed": "Close",
         "escalated": "Escaladée",
         "actionExecuted": "Action",
-        "notified": "Notification envoyée"
+        "notified": "Notification envoyée",
+        "priorityChanged": "Priorité modifiée",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message envoyé",
+        "delivered": "Message reçu",
+        "failed": "Message non remis",
+        "nobodyReached": "Le message n'a atteint personne",
+        "reasons": {
+          "noRecipient": "Aucun destinataire n'est désigné",
+          "noAddress": "Aucun destinataire n'a d'adresse utilisable",
+          "noChannel": "Aucun canal d'envoi n'est configuré",
+          "notDelivered": "Toutes les tentatives d'envoi ont échoué"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Notification mobile"
+        }
       },
       "escalatedTo": "Escaladée au niveau {level}",
       "answer": "{step} : {value}"
@@ -1711,6 +1749,7 @@
       "rights": {
         "title": "Droits",
         "add": "Ajouter une permission",
+        "conflict": "Quelqu'un a modifié les droits de cet utilisateur entre-temps. Votre modification n'a pas été enregistrée : vérifiez les droits affichés maintenant et recommencez.",
         "discard": "Annuler les modifications",
         "none": "Aucune permission n'est accordée.",
         "otherFamily": "Autres",
@@ -2864,6 +2903,83 @@
         "segment": "{state} : {from} – {to}",
         "changes": "{count, plural, =0 {Aucun changement} one {# changement} other {# changements}}",
         "at": "Heure"
+      },
+      "upgrades": {
+        "dialogTitle": "Mettre à niveau {count, plural, one {# connexion} other {# connexions}}",
+        "title": "Mises à niveau",
+        "choose": "Mise à niveau",
+        "chooseOne": "Choisir {name} pour une mise à niveau",
+        "upgrading": "Mise à niveau en cours",
+        "available": "Version {version} disponible",
+        "upgradeChosen": "Mettre à niveau la sélection ({count})",
+        "upgradeTo": "Passer à la version {version}",
+        "version": "Nouvelle version",
+        "first": "Essayer d’abord sur",
+        "noneConnected": "Aucune des connexions choisies n’est connectée : aucune ne peut être essayée en premier.",
+        "start": "Mettre à niveau",
+        "request": "Demander l’approbation",
+        "needsApproval": "Une deuxième personne doit approuver avant tout changement.",
+        "batchRuns": "Une mise à niveau groupée de ce paquet est en cours ou en attente. Mettre quand même cette connexion à niveau.",
+        "setting": "Paramètre",
+        "before": "Actuel",
+        "after": "Après la mise à niveau",
+        "noSettingsChange": "Les paramètres restent inchangés.",
+        "section": "Version du paquet",
+        "versions": "Versions",
+        "phase": "Mise à niveau",
+        "eventsMissing": "Des événements peuvent manquer depuis",
+        "instance": "Instance du connecteur",
+        "abandoned": "La nouvelle version ne s’est pas arrêtée d’elle-même.",
+        "cancel": "Abandonner la mise à niveau",
+        "none": "Aucune mise à niveau groupée ou demandée pour l’instant.",
+        "summary": "Version {version}, {count, plural, one {# connexion} other {# connexions}}",
+        "stoppedAt": "Arrêtée à {name}.",
+        "stopped": "Arrêtée à",
+        "requestedBy": "Demandée par",
+        "requestedAt": "Demandée le",
+        "expiresAt": "Peut être approuvée jusqu’au",
+        "nextAt": "Prochaine connexion à",
+        "changedSinceRequest": "Cela diffère de ce qui était demandé : les paramètres ont changé depuis.",
+        "newSecret": "Une nouvelle valeur est fournie pour {field}.",
+        "cancelBatch": "Ne démarrer aucune autre connexion",
+        "rejectTitle": "Refuser la mise à niveau ?",
+        "rejectText": "Rien n’est modifié ; les secrets fournis avec la demande sont supprimés.",
+        "waiting": "Mises à niveau en attente d’approbation",
+        "phases": {
+          "requested": "Demandée",
+          "switching": "Arrêt de l’ancienne version",
+          "canary": "Essai de la nouvelle version",
+          "rollingBack": "Retour en arrière",
+          "upgraded": "Terminée",
+          "rolledBack": "Revenue à l’ancienne version",
+          "refused": "Refusée, rien n’a changé"
+        },
+        "statuses": {
+          "awaitingApproval": "En attente d’approbation",
+          "running": "En cours",
+          "completed": "Terminée",
+          "stopped": "Arrêtée d’elle-même",
+          "cancelled": "Annulée",
+          "rejected": "Refusée",
+          "expired": "Expirée"
+        },
+        "items": {
+          "pending": "En attente",
+          "running": "En cours",
+          "upgraded": "Mise à niveau",
+          "failed": "Non mise à niveau"
+        },
+        "reasons": {
+          "notConnected": "La nouvelle version ne s’est pas connectée à temps",
+          "faulted": "La nouvelle version a échoué",
+          "connectionLost": "Une connexion a été perdue",
+          "cancelled": "Abandonnée par une personne",
+          "startedTooOften": "La nouvelle version a fait redémarrer le serveur à répétition",
+          "oldVersionHung": "L’ancienne version ne s’est pas arrêtée",
+          "rightLost": "La personne qui a demandé n’a plus le droit",
+          "rejected": "Refusée : {reason}"
+        },
+        "secretAlone": "{field} doit être saisi : mettez cette connexion à niveau seule."
       }
     }
   },
@@ -2901,7 +3017,8 @@
       "security": "Sécurité",
       "licence": "Licence",
       "backups": "Sauvegardes",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Enregistrements d’audit de {node}",
@@ -2916,6 +3033,7 @@
       "databaseLatency": "Latence de la base",
       "databaseReplication": "Réplication de la base",
       "disk": "Disque {volume} de {node}",
+      "configurationNode": "Configuration de {node}",
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
@@ -2946,7 +3064,8 @@
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
-      "historyArchiveNode": "Archivage de l’ancien historique sur {node}"
+      "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
+      "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2955,6 +3074,7 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
       "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",
@@ -2985,7 +3105,8 @@
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
-      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
+      "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi."
     },
     "recommendations": {
       "pipeline": {
