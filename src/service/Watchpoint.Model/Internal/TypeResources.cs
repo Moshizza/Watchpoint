@@ -25,6 +25,9 @@ internal sealed class TypeResources : ITypeResources
         _etags = etags;
     }
 
+    public IReadOnlyList<string> ListSymbols() =>
+        [.. _symbols.Keys.Where(k => k.Contains('/', StringComparison.Ordinal)).Select(k => k[..k.LastIndexOf('/')]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
     public ReadOnlyMemory<byte> GetTranslationBundle(string culture, out string etag)
     {
         if (_translationBundles.TryGetValue(culture, out var bytes) && _etags.TryGetValue(culture, out var tag))

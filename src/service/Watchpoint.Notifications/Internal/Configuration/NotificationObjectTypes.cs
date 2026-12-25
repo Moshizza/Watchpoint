@@ -261,8 +261,8 @@ internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectTy
     }
 
     public async ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct) =>
-        await store.LoadAsync(ct).ConfigureAwait(false);
+        await store.ReloadAsync(ct).ConfigureAwait(false);
 
     public async ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) =>
-        await store.LoadAsync(ct).ConfigureAwait(false);
+        await store.ReloadAsync(ct).ConfigureAwait(false);
 }

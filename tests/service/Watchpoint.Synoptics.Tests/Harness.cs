@@ -52,6 +52,7 @@ internal sealed class Harness : IDisposable
         services.AddWatchpointModel();
         services.AddSingleton<IRegistryReader>(Registry);
         services.AddSingleton<ITypeCatalog>(new FakeTypes());
+        services.AddSingleton<ITypeResources>(new FakeResources());
         services.AddWatchpointExpressions();
         services.AddWatchpointSynoptics(settings);
         configure?.Invoke(services);

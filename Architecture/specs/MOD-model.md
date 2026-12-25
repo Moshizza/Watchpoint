@@ -182,6 +182,7 @@ public interface ITypeResources
     // Merged bundle for a culture: standard + all registered packages, nested i18next JSON.
     ReadOnlyMemory<byte> GetTranslationBundle(string culture, out string etag);
     Result<ReadOnlyMemory<byte>> GetSymbol(string symbolId, OverallState state);   // falls back to default.svg
+    IReadOnlyList<string> ListSymbols();   // ids of the standard and package symbols, sorted (T6.01, synoptics)
 }
 ```
 

@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Un autre nœud enregistre une modification importante du registre. Rien n'a été enregistré : réessayez dans un instant."
+    },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
       "duplicate_native_id": "Un autre équipement utilise déjà l'identifiant {nativeId}.",
@@ -1073,6 +1076,10 @@
       "symbols_overlap": "Deux symboles d'équipement se recouvrent.",
       "translation_missing": "Un texte n'a pas de traduction ({language}).",
       "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
+    },
+    "background": {
+      "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
+      "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
     }
   }
 }

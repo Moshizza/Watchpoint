@@ -94,6 +94,7 @@ public static class SchedulingServiceCollectionExtensions
         services.AddSingleton<SchedulingConfigDocuments>();
         services.AddSingleton<IConfigModuleDocuments>(sp => sp.GetRequiredService<SchedulingConfigDocuments>());
         services.AddSingleton<IConfigApplier, SchedulingConfigApplier>();
+        services.AddConfigurationPart(ConfigurationParts.Scheduling, (sp, ct) => sp.LoadSchedulingAsync(ct));
 
         // Last fire times survive a restart, and one node of a cluster fires (StartTimeTriggers).
         services.Replace(ServiceDescriptor.Singleton<ITriggerStateStore, DbTriggerStateStore>());
