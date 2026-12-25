@@ -176,7 +176,8 @@
         "scheduleCreated": "Planification de rapport créée",
         "scheduleChanged": "Planification de rapport modifiée",
         "scheduleDeleted": "Planification de rapport supprimée",
-        "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits"
+        "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits",
+        "sentExternal": "Rapport envoyé à un contact externe"
       },
       "licence": {
         "activated": "Licence importée",

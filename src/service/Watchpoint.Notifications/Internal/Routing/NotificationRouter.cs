@@ -47,9 +47,14 @@ internal sealed partial class NotificationRouter(
         }
 
         var now = time.GetUtcNow();
-        var requestId = Guid.CreateVersion7();
+        var requestId = request.Id ?? Guid.CreateVersion7();
 
         // 1. Deduplicate.
+        if (request.Id is not null && await outbox.HasRequestAsync(requestId, ct).ConfigureAwait(false))
+        {
+            return new NotificationTicket(requestId, 0, Duplicate: true);
+        }
+
         if (request.DeduplicationKey is { } key && await outbox.SeenAsync(key, now - options.Value.DedupWindow, ct).ConfigureAwait(false))
         {
             return new NotificationTicket(requestId, 0, Duplicate: true);
@@ -75,8 +80,9 @@ internal sealed partial class NotificationRouter(
                 NotificationsLog.SuppressedByMaintenance(logger, requestId, request.Kind.Value, mode);
             }
 
-            await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false);
-            return new NotificationTicket(requestId, 0, Suppressed: 1);
+            return await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false)
+                ? new NotificationTicket(requestId, 0, Suppressed: 1)
+                : new NotificationTicket(requestId, 0, Duplicate: true);
         }
 
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
@@ -203,7 +209,11 @@ internal sealed partial class NotificationRouter(
             record.Unreached = resolved.Count == 0 ? UnreachedReport.NoRecipient : rows.Count == 0 ? UnreachedReport.NoAddress : UnreachedReport.NoChannel;
         }
 
-        await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false);
+        if (!await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false))
+        {
+            return new NotificationTicket(requestId, 0, Duplicate: true);
+        }
+
         foreach (var instance in rows.Where(r => r.Status == (short)MessageStatus.Queued).Select(r => r.ChannelInstance!).Distinct(StringComparer.Ordinal))
         {
             signal.Notify(instance);

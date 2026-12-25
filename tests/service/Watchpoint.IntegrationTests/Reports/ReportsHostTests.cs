@@ -68,20 +68,20 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 
         object scope = new { devices = new[] { Seen } };
         object run = new { permission = "reports.run", scope = new { everything = true } };
-        Partial = await UserAsync(admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }], ct);
-        Runner = await UserAsync(admin, "report-runner", [run], ct);
-        Scheduler = await UserAsync(admin, "report-scheduler", [run, new { permission = "reports.schedule", scope = new { everything = true } }, new { permission = "alarms.view", scope }], ct);
-        Operator = await UserAsync(admin, "report-operator", [new { permission = "alarms.view", scope }], ct);
+        Partial = await UserAsync(this, admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }], ct);
+        Runner = await UserAsync(this, admin, "report-runner", [run], ct);
+        Scheduler = await UserAsync(this, admin, "report-scheduler", [run, new { permission = "reports.schedule", scope = new { everything = true } }, new { permission = "alarms.view", scope }], ct);
+        Operator = await UserAsync(this, admin, "report-operator", [new { permission = "alarms.view", scope }], ct);
     }
 
-    private async Task<string> UserAsync(HttpClient admin, string login, object[] grants, CancellationToken ct)
+    internal static async Task<string> UserAsync(ApiNodeFixture node, HttpClient admin, string login, object[] grants, CancellationToken ct, string? email = null)
     {
-        using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password }, ct);
+        using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password, email }, ct);
         var body = await created.Content.ReadAsStringAsync(ct);
         var id = JsonNode.Parse(body)!["id"]?.GetValue<Guid>() ?? throw new InvalidOperationException(body);
         using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants }, ct);
         put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(ct));
-        using var anonymous = Client();
+        using var anonymous = node.Client();
         using var signed = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
             new { login, password = Password, clientKind = "web", clientInstanceId = "report-" + Guid.NewGuid().ToString("N") }, ct);
         var tokens = JsonNode.Parse(await signed.Content.ReadAsStringAsync(ct))!;
@@ -299,6 +299,68 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         (await PublishAsync("scheduling.calendar", "calendar", null, shift, refused: true)).ShouldContain("scheduling.calendar.in_use");
         using var deleted = await admin.DeleteAsync(url, Ct);
         deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task RPT_I_004_A_scheduled_report_goes_out_by_e_mail()
+    {
+        await using var mailpit = await MailpitContainer.StartAsync(null, Ct);
+        using var admin = node.Client(node.AdminToken);
+        async Task<JsonNode> PostAsync(HttpClient client, string path, object body)
+        {
+            using var response = await client.PostAsJsonAsync("api/v1/" + path, body, Ct);
+            var answer = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.ShouldBeTrue(path + ": " + answer);
+            return answer.Length > 0 ? JsonNode.Parse(answer)! : new JsonObject();
+        }
+
+        async Task<JsonObject> MailAsync(string address, string subject)
+        {
+            JsonNode? found = null;
+            await ApiNodeFixture.PollAsync(async () => (found = (await mailpit.MessagesAsync(Ct)).FirstOrDefault(m => m!["To"]![0]!["Address"]!.GetValue<string>() == address
+                && m["Subject"]!.GetValue<string>().Contains(subject, StringComparison.Ordinal))) is not null, TimeSpan.FromSeconds(90), $"'{subject}' reaches {address}", Ct);
+            return await mailpit.MessageAsync(found!["ID"]!.GetValue<string>(), Ct);
+        }
+
+        await PostAsync(admin, "notification-channels", new
+        {
+            document = new { instanceId = "email-default", kind = "email", email = new { host = mailpit.Host, port = mailpit.SmtpPort, from = "reports@watchpoint.test", security = "none", allowInsecure = true } },
+        });
+        var contact = (await PostAsync(admin, "notification-contacts", new { name = "Insurer", email = "insurer@site.test", language = "fr" }))["id"]!;
+        var contactId = contact is JsonObject wrapped ? wrapped["value"]!.GetValue<Guid>() : contact.GetValue<Guid>();
+
+        // A user with a confirmed address, who sees one device.
+        object scope = new { devices = new[] { node.Seen } };
+        var token = await ReportsNodeFixture.UserAsync(node, admin, "report-mail", [new { permission = "reports.run", scope = new { everything = true } }, new { permission = "alarms.view", scope }], Ct, "mail@site.test");
+        using var user = node.Client(token);
+        await PostAsync(user, "me/contact-verification", new { channel = "email" });
+        var code = System.Text.RegularExpressions.Regex.Match((await MailAsync("mail@site.test", ""))["Text"]!.GetValue<string>(), @"\b[0-9]{6}\b").Value;
+        await PostAsync(user, "me/contact-verification/confirm", new { channel = "email", code });
+        var userId = JsonNode.Parse(await user.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<Guid>();
+
+        var schedule = await PostAsync(admin, "report-schedules", new
+        {
+            name = "Daily alarms", template = "std.alarmStatistics", formats = _formats, recipients = new[] { userId }, contacts = new[] { contactId }, attach = true,
+            trigger = new { type = "cron", expression = "0 6 * * *" }, parameters = new { range = JsonNode.Parse(Range) },
+        });
+        await PostAsync(admin, $"report-schedules/{schedule["id"]!.GetValue<Guid>()}/run-now", new { });
+
+        var own = await MailAsync("mail@site.test", "Daily alarms");
+        own["Attachments"]!.AsArray().Count.ShouldBe(3);
+        var outside = await MailAsync("insurer@site.test", "Daily alarms");
+        outside["Subject"]!.GetValue<string>().ShouldStartWith("Rapport disponible");
+        var files = outside["Attachments"]!.AsArray();
+        files.Select(f => Path.GetExtension(f!["FileName"]!.GetValue<string>())).ShouldBe([".html", ".xlsx", ".zip"], ignoreOrder: true);
+        files.ShouldAllBe(f => f!["Size"]!.GetValue<long>() > 100);
+
+        // The contact has the report of the owner and is in the audit trail.
+        await using var connection = new NpgsqlConnection(node.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var sent = new NpgsqlCommand("SELECT count(*) FROM wp_reports.runs WHERE delivered_at IS NOT NULL AND schedule = @id", connection);
+        sent.Parameters.AddWithValue("id", schedule["id"]!.GetValue<Guid>());
+        await ApiNodeFixture.PollAsync(async () => (long)(await sent.ExecuteScalarAsync(Ct))! == 2, TimeSpan.FromSeconds(20), "both runs are noted as delivered", Ct);
+        var now = DateTimeOffset.UtcNow;
+        (await admin.GetStringAsync($"api/v1/audit?action=reports.sentExternal&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct)).ShouldContain(contactId.ToString());
     }
 
     private static int Count(string html, string text) => html.Split($"<bdi>{text}</bdi>").Length - 1;

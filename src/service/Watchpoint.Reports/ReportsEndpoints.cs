@@ -139,7 +139,7 @@ public static class ReportsEndpoints
         return missing.Count > 0
             ? CommonErrors.ValidationFailed(missing)
             : new ScheduleDocument(body!.Name!.Trim(), body.Template!, body.Parameters ?? [], body.Trigger!, [.. body.Formats!.Distinct().Order()], body.Culture is null ? null : ReportTexts.LanguageOf(body.Culture),
-                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? [user.UserId.Value]).Distinct()]);
+                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? (body.Contacts is { Count: > 0 } ? [] : [user.UserId.Value])).Distinct()], body.Contacts is { Count: > 0 } contacts ? [.. contacts.Distinct()] : null, body.Attach == true);
     }
 
     private static async Task<IResult> StartAsync(RunBody? body, HttpContext http, [FromServices] RunService runs, [FromServices] IUserDirectory users, [FromServices] IRegistryReader registry)
@@ -250,9 +250,11 @@ internal sealed record ScheduleStartedDto(IReadOnlyList<Guid> Runs);
 /// <param name="Culture">The language; that of each recipient when not given.</param>
 /// <param name="TimeZone">The IANA time zone; the caller's, else the site's, when not given.</param>
 /// <param name="Recipients">The users; the caller when not given. Others need <c>reports.schedule.manage</c>.</param>
+/// <param name="Contacts">The external contacts, who get the report of the owner by e-mail; need <c>reports.schedule.manage</c>, and no template with sensitive data or about persons.</param>
+/// <param name="Attach">Whether the users get the files by e-mail too, where they stay when a right is taken away; only a link when not given.</param>
 /// <param name="Enabled">Whether it is on; so when not given.</param>
 internal sealed record ScheduleBody(string? Name, string? Template, Dictionary<string, JsonElement>? Parameters, ScheduleTrigger? Trigger, List<ReportFormat>? Formats, string? Culture, string? TimeZone,
-    List<Guid>? Recipients, bool? Enabled);
+    List<Guid>? Recipients, List<Guid>? Contacts, bool? Attach, bool? Enabled);
 
 internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 
@@ -267,14 +269,16 @@ internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 /// <param name="Culture">The language; that of each recipient when not given.</param>
 /// <param name="TimeZone">The IANA time zone.</param>
 /// <param name="Recipients">The users.</param>
+/// <param name="Contacts">The external contacts.</param>
+/// <param name="Attach">Whether the users get the files by e-mail too.</param>
 /// <param name="Enabled">Whether it is on.</param>
 /// <param name="NextRunAt">When it is due next.</param>
 /// <param name="LastRunAt">When it was due last.</param>
 /// <param name="ProblemCode">Why there was no report the last time, or why it stopped.</param>
 /// <param name="Version">The version.</param>
 internal sealed record ScheduleDto(Guid Id, string Name, Guid Owner, string Template, IReadOnlyDictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, IReadOnlyList<ReportFormat> Formats,
-    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version)
+    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, IReadOnlyList<Guid> Contacts, bool Attach, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version)
 {
     public static ScheduleDto Of(Schedule s, ScheduleService service) => new(s.Id, s.Document.Name, s.Owner.Value, s.Document.Template, s.Document.Parameters, s.Document.Trigger, s.Document.Formats, s.Document.Culture,
-        s.Document.TimeZone, s.Document.Recipients, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
+        s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
 }

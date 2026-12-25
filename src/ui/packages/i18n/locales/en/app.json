@@ -176,7 +176,8 @@
         "scheduleCreated": "Report schedule created",
         "scheduleChanged": "Report schedule changed",
         "scheduleDeleted": "Report schedule deleted",
-        "scheduleStopped": "Report schedule stopped: its owner lacks the rights"
+        "scheduleStopped": "Report schedule stopped: its owner lacks the rights",
+        "sentExternal": "Report sent to an external contact"
       },
       "licence": {
         "activated": "Licence imported",

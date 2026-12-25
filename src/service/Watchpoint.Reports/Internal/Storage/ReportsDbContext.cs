@@ -57,9 +57,11 @@ internal class ReportsDbContext(DbContextOptions options, StorageContextInfo inf
             b.Property(e => e.ScheduledAt).HasColumnName("scheduled_at");
             b.Property(e => e.Formats).HasColumnName("formats").HasColumnType(json).IsRequired();
             b.Property(e => e.Attempt).HasColumnName("attempt");
+            b.Property(e => e.DeliveredAt).HasColumnName("delivered_at");
             b.HasIndex(e => new { e.Reader, e.Id });
             b.HasIndex(e => e.QueuedAt);
             b.HasIndex(e => new { e.Schedule, e.ScheduledAt, e.Reader }).IsUnique();
+            b.HasIndex(e => e.FinishedAt).HasFilter("schedule IS NOT NULL AND delivered_at IS NULL");
         });
 
         modelBuilder.Entity<ScheduleRecord>(b =>
@@ -73,6 +75,7 @@ internal class ReportsDbContext(DbContextOptions options, StorageContextInfo inf
             b.Property(e => e.ArmedAt).HasColumnName("armed_at");
             b.Property(e => e.LastRunAt).HasColumnName("last_run_at");
             b.Property(e => e.Problem).HasColumnName("problem");
+            b.Property(e => e.Notice).HasColumnName("notice");
             b.Property(e => e.RowVersion).HasColumnName("row_version");
             b.HasIndex(e => e.Owner);
         });
@@ -148,6 +151,9 @@ internal sealed class RunRecord
 
     /// <summary>How often it was begun.</summary>
     public int Attempt { get; set; }
+
+    /// <summary>When the messages about it were handed over; only for schedules.</summary>
+    public DateTimeOffset? DeliveredAt { get; set; }
 }
 
 internal sealed class ScheduleRecord
@@ -167,6 +173,9 @@ internal sealed class ScheduleRecord
 
     /// <summary>The code of why the last time made no report.</summary>
     public string? Problem { get; set; }
+
+    /// <summary>What people still have to be told: <c>failed</c> or <c>stopped</c>.</summary>
+    public string? Notice { get; set; }
 
     public long RowVersion { get; set; }
 }

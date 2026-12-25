@@ -113,6 +113,19 @@ internal sealed class RunStore(IDbContextFactory<ReportsDbContext> factory)
         return await db.Runs.AsNoTracking().Where(r => r.Schedule != null && r.Status == (short)ReportRunStatus.Queued).OrderBy(r => r.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>The runs of schedules that ended and about which nobody was told yet, the oldest first.</summary>
+    public async Task<IReadOnlyList<RunRecord>> UndeliveredAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Runs.AsNoTracking().Where(r => r.Schedule != null && r.DeliveredAt == null && r.FinishedAt != null).OrderBy(r => r.FinishedAt).Take(100).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task DeliveredAsync(Guid id, DateTimeOffset at, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Runs.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.DeliveredAt, at), ct).ConfigureAwait(false);
+    }
+
     /// <summary>The runs of schedules a node was making when it stopped wait again; those begun too often end.</summary>
     public async Task RequeueAsync(int maxAttempts, DateTimeOffset now, CancellationToken ct)
     {

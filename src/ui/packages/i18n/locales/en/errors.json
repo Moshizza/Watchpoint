@@ -1002,6 +1002,11 @@
       "calendar_unknown": "There is no calendar {calendar}.",
       "owner_rights": "The owner of this schedule does not have the rights for it any more. It is switched off; who saves it with a change becomes its owner.",
       "paused": "The licence pauses the schedules. A report made by hand still works."
+    },
+    "delivery": {
+      "personal_data_external": "A report with sensitive data or about persons is not sent to external contacts.",
+      "too_large": "The files are too large for an e-mail to external contacts. Choose a shorter period or fewer formats.",
+      "not_sent": "The report could not be sent to every external contact. Check that each has an e-mail address and that e-mail is set up."
     }
   },
   "aut": {
