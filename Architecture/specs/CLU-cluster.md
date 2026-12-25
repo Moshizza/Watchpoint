@@ -512,7 +512,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-I-012 | Automation run waiting continues on the new owner |
 | CLU-I-013 | Clients (desktop/web) reconnect and resume streams: a client of A goes to B with its sign-in → a snapshot, and with it every event of the log; a client of B sees every event too, without a new connection |
 | CLU-I-014 | File stored on A readable on B after A dies |
-| CLU-I-015 | 5 consecutive failovers back and forth with load: each < 30 s, events and commands as in CLU-I-007; the same leases, members and stream consumers as before |
+| CLU-I-015 | 5 consecutive failovers back and forth with load: each < 30 s, events and commands as in CLU-I-007; the same leases, members and stream consumers as before. Runs every night ([TST §8.1](TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | CLU-I-016…020 | PostgreSQL HA with the chosen tool: primary kill → writes resume < 30 s; replication lag health; witness/monitor loss; backup/restore; Windows and Linux packaging smoke |
 | CLU-I-021 | Two nodes open the same buckets at once: every request is answered; another configuration is updated (T9.02e) |
 

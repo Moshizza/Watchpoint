@@ -46,7 +46,8 @@ public sealed class NodeFailoverTests(PostgresContainerFixture postgres)
         took.ShouldBeLessThan(_failover);
     }
 
-    [Fact]
+    /// <summary>Takes 4 minutes, too long for one shard: the workflow cluster-nightly runs it.</summary>
+    [Fact(Explicit = true)]
     public async Task CLU_I_015_Five_failovers_back_and_forth_leave_nothing_behind()
     {
         await using var site = await ClusterSite.StartAsync(postgres, "i015", new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 40, Activity: SiteActivity.Calm));
