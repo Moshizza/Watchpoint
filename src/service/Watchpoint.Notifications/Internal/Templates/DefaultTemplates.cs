@@ -79,6 +79,16 @@ internal sealed class DefaultTemplates
     public NeutralPhrases Neutral(string culture) =>
         (_phrases.GetValueOrDefault(culture) ?? _phrases.GetValueOrDefault(Language(culture)) ?? _phrases["en"]).Neutral;
 
+    /// <summary>The body of a short SMS (spec NOT §9.1): no title, device, place or name.</summary>
+    /// <param name="kind">The kind.</param>
+    /// <param name="culture">The culture.</param>
+    /// <returns>The template.</returns>
+    public string Short(NotificationKind kind, string culture)
+    {
+        var s = (_phrases.GetValueOrDefault(culture) ?? _phrases.GetValueOrDefault(Language(culture)) ?? _phrases["en"]).Short;
+        return (s.Kinds.GetValueOrDefault(kind.Value) ?? s.Other) + " " + s.Open + "{{#link.web}}: {{link.web}}{{/link.web}}";
+    }
+
     /// <summary>The Teams or Slack preset body of a webhook (spec NOT §8.2), in the culture.</summary>
     /// <param name="preset"><c>teams</c> or <c>slack</c>.</param>
     /// <param name="kind">The kind.</param>
@@ -144,11 +154,14 @@ internal sealed class DefaultTemplates
 }
 
 /// <summary>The phrases of one culture (<c>DefaultTemplates/&lt;culture&gt;.json</c>).</summary>
-internal sealed record Phrases(string Dir, string OpenLink, string Procedure, string Footer, IReadOnlyDictionary<string, string> Priority, NeutralPhrases Neutral,
+internal sealed record Phrases(string Dir, string OpenLink, string Procedure, string Footer, IReadOnlyDictionary<string, string> Priority, NeutralPhrases Neutral, ShortPhrases Short,
     IReadOnlyDictionary<string, KindPhrases> Kinds);
 
 /// <summary>Neutral texts in the place of names.</summary>
 internal sealed record NeutralPhrases(string UnknownUser, string UnknownGroup, string OtherLocations, string PartOfTheSite);
+
+/// <summary>The texts of SMS that say as little as possible.</summary>
+internal sealed record ShortPhrases(string Open, string Other, IReadOnlyDictionary<string, string> Kinds);
 
 /// <summary>The phrases of one kind.</summary>
 internal sealed record KindPhrases(string Subject, IReadOnlyList<string> Lines, string Sms);

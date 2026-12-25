@@ -20,7 +20,7 @@ internal sealed class DeliveryWorker(
     QuotaGate gate,
     FloodSummaries summaries,
     AlarmTimeline timeline,
-    UnreachedReport unreached,
+    FinalFailures failures,
     NotificationsMetrics metrics,
     Microsoft.Extensions.Options.IOptions<NotificationsOptions> options,
     TimeProvider time,
@@ -119,24 +119,9 @@ internal sealed class DeliveryWorker(
             await fallback.FallBackAsync(message, fallbackChannels, ct).ConfigureAwait(false);
         }
 
-        // A summary has no alarm of its own: what is said, is said of the messages it stands for.
-        IReadOnlyList<MessageRecord> about = [message];
-        if (isSummary && decision.Status != MessageStatus.Queued)
+        if (decision.Status != MessageStatus.Queued)
         {
-            about = await outbox.SummarisedAsync(message.Id, ct).ConfigureAwait(false);
-            await timeline.PostManyAsync(about, decision.Status, result.Error, ct).ConfigureAwait(false);
-        }
-
-        if (decision.Status is MessageStatus.Failed or MessageStatus.DeadLetter && new NotificationKind(message.Kind).IsAlarm)
-        {
-            foreach (var one in about)
-            {
-                if (one.AlarmId is { } alarm && !await outbox.CallNextAsync(one.RequestId, now, ct).ConfigureAwait(false)
-                    && await outbox.MarkUnreachedAsync(one.RequestId, UnreachedReport.NotDelivered, ct).ConfigureAwait(false))
-                {
-                    await unreached.PostAsync(AlarmId.From(alarm), one.DeviceId is { } d ? DeviceId.From(d) : null, UnreachedReport.NotDelivered, ct).ConfigureAwait(false);
-                }
-            }
+            await failures.FollowAsync(message, decision.Status, result.Error, now, ct).ConfigureAwait(false);
         }
     }
 

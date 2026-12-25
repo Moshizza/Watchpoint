@@ -11,6 +11,8 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Channels.Webhook;
+using Watchpoint.Notifications.Internal.Channels.Sms;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
@@ -56,13 +58,13 @@ public static class NotificationsEndpoints
                 .ConfigureAwait(false), ApiResults.Ok))
             .RequirePermission(Edit).WithName("Notifications_Test").WithSummary("Sends a test message through a channel instance");
 
-        api.MapPost("/notifications/callbacks/{provider}", async (string provider, string? instance, HttpContext http, [FromServices] NotificationAdmin admin) =>
+        api.MapPost("/notifications/callbacks/{provider}", async (string provider, string? instance, Guid? message, HttpContext http, [FromServices] DeliveryReports reports) =>
         {
             using var reader = new StreamReader(http.Request.Body);
             var body = await reader.ReadToEndAsync(http.RequestAborted).ConfigureAwait(false);
-            var signature = http.Request.Headers["X-Watchpoint-Signature"].FirstOrDefault();
-            return HttpResults.From(await admin.CallbackAsync(provider, instance, body, signature, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
-        }).AllowAnonymous().WithName("Notifications_Callback").WithSummary("Delivery status callback of a provider (signature validated)");
+            var signature = http.Request.Headers[provider == SmsProviders.Twilio ? TwilioSmsProvider.SignatureHeader : WebhookSignature.Header].FirstOrDefault();
+            return HttpResults.From(await reports.TakeAsync(provider, instance, message ?? Guid.Empty, body, signature, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
+        }).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(64 * 1024)).WithName("Notifications_Callback").WithSummary("Delivery status callback of a provider (signature validated)");
 
         MapChannels(api);
         MapTemplates(api);

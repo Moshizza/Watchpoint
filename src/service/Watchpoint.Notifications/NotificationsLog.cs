@@ -55,4 +55,7 @@ internal static partial class NotificationsLog
 
     [LoggerMessage(EventId = 3123, Level = LogLevel.Warning, Message = "The next call of a roster for alarm {AlarmId} failed; it is tried again")]
     public static partial void RosterCallFailed(ILogger logger, Exception exception, Guid alarmId);
+
+    [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "SMS template {Key} uses personal data; the shipped text is sent instead")]
+    public static partial void TemplateNotForSms(ILogger logger, string key);
 }

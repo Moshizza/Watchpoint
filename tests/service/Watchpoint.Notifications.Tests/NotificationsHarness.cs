@@ -75,9 +75,11 @@ internal sealed class NotificationsHarness : IDisposable
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
         Gate = new QuotaGate(Factory, Config, Options, Clock, NullLogger<QuotaGate>.Instance, Events);
         Summaries = new FloodSummaries(Factory, Config, Messages, Gate, Timeline, Clock, NullLogger<FloodSummaries>.Instance);
-        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Gate, Summaries, Timeline, Unreached, Metrics, Options, Clock,
+        var failures = new FinalFailures(Outbox, Timeline, Unreached);
+        Reports = new DeliveryReports(Outbox, Config, Timeline, Fallback, failures, Options, Clock, NullLogger<DeliveryReports>.Instance, Vault);
+        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Gate, Summaries, Timeline, failures, Metrics, Options, Clock,
             NullLogger<DeliveryWorker>.Instance);
-        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Timeline, Audit, Clock, NullLogger<NotificationAdmin>.Instance, Vault);
+        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
         Contacts = new ContactService(Config, Outbox, Audit, Clock, Rosters);
     }
@@ -165,6 +167,8 @@ internal sealed class NotificationsHarness : IDisposable
     public FloodSummaries Summaries { get; }
 
     public DeliveryWorker Worker { get; }
+
+    public DeliveryReports Reports { get; }
 
     public NotificationAdmin Admin { get; }
 

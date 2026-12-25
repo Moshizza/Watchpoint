@@ -96,7 +96,7 @@ public static class NotificationsModule
                 sp.GetRequiredService<IRightsEvaluator>(), sp.GetRequiredService<DefaultTemplates>(), sp.GetRequiredService<TimeProvider>());
         });
         services.TryAddSingleton(sp => new MessageFactory(sp.GetRequiredService<TemplateCatalog>(), sp.GetRequiredService<Contracts.Templates.ITemplateRenderer>(),
-            sp.GetRequiredService<IOptions<NotificationsOptions>>(), SiteName(sp.GetService<IRegistryReader>()), sp.GetRequiredService<RecipientNames>()));
+            sp.GetRequiredService<IOptions<NotificationsOptions>>(), SiteName(sp.GetService<IRegistryReader>()), sp.GetRequiredService<RecipientNames>(), sp.GetService<ILogger<MessageFactory>>()));
         services.TryAddSingleton(sp => new NotificationRouter(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationConfigStore>(),
             sp.GetRequiredService<RecipientResolver>(), sp.GetRequiredService<SubscriptionMatcher>(), sp.GetRequiredService<AlarmVisibility>(),
             sp.GetRequiredService<QuietHours>(), sp.GetRequiredService<MessageFactory>(), sp.GetRequiredService<VerifiedAddresses>(),
@@ -112,6 +112,7 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new UnreachedReport(sp.GetRequiredService<AlarmTimeline>(), sp.GetService<ISystemEventPublisher>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<UnreachedReport>>()));
         services.TryAddSingleton<FallbackRouter>();
+        services.TryAddSingleton<FinalFailures>();
         services.AddSystemEvents(QuotaGate.Definition);
         services.TryAddSingleton(sp => new QuotaGate(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>(),
             sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<QuotaGate>>(), sp.GetService<ISystemEventPublisher>()));
@@ -126,7 +127,11 @@ public static class NotificationsModule
             sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>(), sp.GetService<IAttachmentSource>())));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, WebhookChannelFactory>(sp => new WebhookChannelFactory(
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, SmsChannelFactory>(sp => new SmsChannelFactory(sp.GetService<ISecretVault>())));
         services.TryAddSingleton<NotificationAdmin>();
+        services.TryAddSingleton(sp => new DeliveryReports(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<AlarmTimeline>(),
+            sp.GetRequiredService<FallbackRouter>(), sp.GetRequiredService<FinalFailures>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<DeliveryReports>>(), sp.GetService<ISecretVault>()));
         services.TryAddSingleton<ContactService>();
         services.TryAddSingleton<Contracts.Contacts.IExternalContacts>(sp => sp.GetRequiredService<ContactService>());
         services.TryAddSingleton<SubscriptionService>();

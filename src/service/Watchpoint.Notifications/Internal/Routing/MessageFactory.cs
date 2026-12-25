@@ -1,9 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Templates;
+using Watchpoint.Notifications.Internal.Channels.Sms;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Notifications.Internal.Templates;
 
@@ -14,7 +16,8 @@ namespace Watchpoint.Notifications.Internal.Routing;
 /// presets and body templates included), completes the model with <c>site</c>, <c>link</c> (deep links to the configured public web URL),
 /// <c>recipient</c>, the names the recipient may read (<see cref="RecipientNames"/>) and the localized priority label, and renders it in the recipient's culture and time zone.
 /// </summary>
-internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer renderer, IOptions<NotificationsOptions> options, Func<string> siteName, RecipientNames names)
+internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer renderer, IOptions<NotificationsOptions> options, Func<string> siteName, RecipientNames names,
+    ILogger<MessageFactory>? logger = null)
 {
     public TemplateCatalog Catalog => catalog;
 
@@ -55,11 +58,29 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
             }
         }
 
+        if (channel == ChannelKind.Sms)
+        {
+            if (instance?.Document.Sms?.Short == true && request.Kind != NotificationKind.ContactVerification)
+            {
+                template = template with { Body = catalog.Defaults.Short(request.Kind, template.Culture), Format = TemplateFormat.Text };
+            }
+            else if (renderer.Validate(template).Any(p => p.Reason == TemplateValidator.PersonalReason))
+            {
+                // A template of before the rule, or one that was imported.
+                if (logger is not null)
+                {
+                    NotificationsLog.TemplateNotForSms(logger, template.Key);
+                }
+
+                template = catalog.Shipped(request.Kind, channel, culture) ?? template with { Body = catalog.Defaults.Short(request.Kind, template.Culture) };
+            }
+        }
+
         var model = Complete(request, recipient, template.Culture);
         var rendered = renderer.Render(template, model, new RenderTarget(culture, recipient.TimeZone));
         var max = options.Value.MaxBodyBytes;
         var text = template.Format == TemplateFormat.Html ? Limit(HtmlText.ToText(rendered.Body), max) : null;
-        return new RenderedMessage(rendered.Subject, Limit(rendered.Body, max), text, template.Culture);
+        return new RenderedMessage(rendered.Subject, channel == ChannelKind.Sms ? SmsText.Fit(rendered.Body) : Limit(rendered.Body, max), text, template.Culture);
     }
 
     /// <summary>The model with <c>site</c>, <c>link</c>, <c>recipient</c> and the localized priority label.</summary>

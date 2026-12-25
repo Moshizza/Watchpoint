@@ -10,6 +10,19 @@
     "low": "Basse",
     "info": "Information"
   },
+  "short": {
+    "open": "Ouvrez Watchpoint",
+    "other": "Message de Watchpoint.",
+    "kinds": {
+      "alarm.raised": "Alarme ({{alarm.priorityLabel}}).",
+      "alarm.escalated": "Alarme ({{alarm.priorityLabel}}) escaladée.",
+      "alarm.acknowledged": "Alarme ({{alarm.priorityLabel}}) acquittée.",
+      "alarm.resolved": "Alarme ({{alarm.priorityLabel}}) : la cause a disparu.",
+      "alarm.closed": "Alarme ({{alarm.priorityLabel}}) clôturée.",
+      "alarm.reminder": "Alarme ({{alarm.priorityLabel}}) toujours ouverte.",
+      "alarm.summary": "{{summary.count}} alarmes : {{summary.priorities}}."
+    }
+  },
   "neutral": {
     "unknownUser": "Utilisateur inconnu",
     "unknownGroup": "Groupe inconnu",

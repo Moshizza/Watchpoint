@@ -12,13 +12,15 @@
           "type": "string"
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         },
         "scope": {
           "type": "string"
         },
         "startedBy": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         },
         "startedAt": {
           "type": "string",
@@ -53,7 +55,8 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         }
       }
     }

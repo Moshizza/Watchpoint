@@ -17,6 +17,9 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     private static readonly short[] _open = [(short)MessageStatus.Held, (short)MessageStatus.Summarised, (short)MessageStatus.Queued, (short)MessageStatus.Sending];
     private static readonly short[] _reached = [.. _open, (short)MessageStatus.Sent, (short)MessageStatus.Delivered];
 
+    /// <summary>How long a report that an SMS was not delivered still makes the next call of a roster without a step.</summary>
+    public static readonly TimeSpan ReportsFor = TimeSpan.FromHours(4);
+
     /// <summary>Stores a request and its messages atomically.</summary>
     /// <returns><see langword="false"/> when a request with this id is stored already.</returns>
     public async Task<bool> EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct, IReadOnlyList<RosterCallRecord>? calls = null)
@@ -95,9 +98,16 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         {
             await CallNextAsync(request, now, ct).ConfigureAwait(false);
             await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await db.RosterCalls.Where(c => c.AfterId == request && c.DueAt == null).ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await db.RosterCalls.Where(c => c.AfterId == request).ExecuteUpdateAsync(s => s.SetProperty(c => c.Settled, true), ct).ConfigureAwait(false);
         }
+
+        // An SMS that was sent may still be reported as not delivered: the call for that case stays a while.
+        var reported = now - ReportsFor;
+        var (sms, sent) = ((short)ChannelKind.Sms, (short)MessageStatus.Sent);
+        await using var last = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await last.RosterCalls.Where(c => c.Settled && c.DueAt == null
+                && !last.Messages.Any(m => m.RequestId == c.AfterId && m.Channel == sms && m.Status == sent && m.UpdatedAt > reported))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Removes a call that was made or is not needed any more.</summary>
@@ -336,27 +346,39 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         return await db.Messages.Where(m => m.Id == id && m.Status == dead).ExecuteDeleteAsync(ct).ConfigureAwait(false) == 1;
     }
 
-    /// <summary>Notes the provider's id of a message.</summary>
-    public async Task SetProviderIdAsync(Guid id, string providerMessageId, CancellationToken ct)
+    /// <summary>Notes that a message was delivered (provider callback), with those a summary stands for.</summary>
+    /// <returns>Whether it was noted now.</returns>
+    public async Task<bool> MarkDeliveredAsync(Guid id, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await db.Messages.Where(m => m.Id == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.ProviderMessageId, providerMessageId), ct).ConfigureAwait(false);
+        var delivered = (short)MessageStatus.Delivered;
+        return await db.Messages.Where(m => (m.Id == id || m.SummaryId == id) && m.Status != delivered)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, delivered).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) > 0;
     }
 
-    /// <summary>Marks the message of a provider id delivered (provider callback).</summary>
-    public async Task<MessageRecord?> MarkDeliveredAsync(string providerMessageId, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Notes that a message the provider had taken was not delivered after all (provider callback), with those a summary stands for.</summary>
+    /// <returns>Whether it was noted now.</returns>
+    public async Task<bool> MarkNotDeliveredAsync(Guid id, string error, DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var message = await db.Messages.AsNoTracking().FirstOrDefaultAsync(m => m.ProviderMessageId == providerMessageId, ct).ConfigureAwait(false);
-        if (message is null || message.Status == (short)MessageStatus.Delivered)
+        var (sent, sending, summarised) = ((short)MessageStatus.Sent, (short)MessageStatus.Sending, (short)MessageStatus.Summarised);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        // Sending: the report was faster than the answer to our request.
+        if (await db.Messages.Where(m => m.Id == id && (m.Status == sent || m.Status == sending))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, (short)MessageStatus.Failed).SetProperty(m => m.Error, error).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) != 1)
         {
-            return null;
+            return false;
         }
 
-        await db.Messages.Where(m => m.Id == message.Id || m.SummaryId == message.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(m => m.Status, (short)MessageStatus.Delivered).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
-        message.Status = (short)MessageStatus.Delivered;
-        return message;
+        await db.Messages.Where(m => m.SummaryId == id && (m.Status == sent || m.Status == summarised))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, (short)MessageStatus.Failed).SetProperty(m => m.Error, error).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+
+        // If this node dies before it makes the next call, the sweep does.
+        await db.RosterCalls.Where(c => db.Messages.Any(m => (m.Id == id || m.SummaryId == id) && m.RequestId == c.AfterId))
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Settled, false), ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>Queries messages, newest first (cursor: the number of messages already returned).</summary>

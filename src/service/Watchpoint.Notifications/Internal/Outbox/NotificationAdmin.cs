@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -6,29 +5,21 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels;
-using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Storage;
-using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Notifications.Internal.Outbox;
 
 /// <summary>
-/// Operations of <c>System → Notifications</c> (spec NOT §7, §12): retry or discard dead letters, test a channel, and delivery callbacks
-/// (signature checked) that mark messages delivered and post the alarm timeline record.
+/// Operations of <c>System → Notifications</c> (spec NOT §7, §12): retry or discard dead letters, test a channel.
 /// </summary>
 internal sealed class NotificationAdmin(
     OutboxStore outbox,
     ChannelRegistry channels,
     NotificationConfigStore config,
     OutboxSignal signal,
-    AlarmTimeline timeline,
     IAuditSink audit,
-    TimeProvider time,
-    ILogger<NotificationAdmin> logger,
-    ISecretVault? vault = null)
+    TimeProvider time)
 {
-    public static readonly TimeSpan CallbackTolerance = TimeSpan.FromMinutes(5);
-
     public async Task<Result> RetryAsync(Guid id, UserId actor, CancellationToken ct)
     {
         if (await outbox.GetAsync(id, ct).ConfigureAwait(false) is not { } message)
@@ -95,84 +86,6 @@ internal sealed class NotificationAdmin(
         var result = await channel.TestAsync(address ?? string.Empty, ct).ConfigureAwait(false);
         await AuditAsync("notifications.channel.tested", snapshot.Channels[instance!].Id, actor, ct).ConfigureAwait(false);
         return result;
-    }
-
-    /// <summary>
-    /// A delivery callback (spec NOT §7): provider <c>webhook</c> — the receiver of a webhook confirms delivery by posting
-    /// <c>{ "messageId": "…", "status": "delivered" }</c> signed like our webhooks (<c>X-Watchpoint-Signature</c>, the endpoint's secret).
-    /// SMS providers (Twilio, Vonage) add their own parsers in T5.05.
-    /// </summary>
-    public async Task<Result> CallbackAsync(string provider, string? instance, string body, string? signature, CancellationToken ct)
-    {
-        if (provider != "webhook" || instance is null || vault is null)
-        {
-            return Refused(provider);
-        }
-
-        var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
-        if (!snapshot.Channels.TryGetValue(instance, out var channel) || channel.Document.Webhook?.SigningSecret is not { } secretId)
-        {
-            return Refused(provider);
-        }
-
-        var read = await vault.ReadAsync(secretId, new SecretOwner(NotificationsDbContext.ModuleName, channel.Id), "notifications.webhook.callback", ct).ConfigureAwait(false);
-        if (!read.TryGetValue(out var secret, out _))
-        {
-            return Refused(provider);
-        }
-
-        bool valid;
-        using (secret)
-        {
-            var now = time.GetUtcNow();
-            valid = secret.Use(s => WebhookSignature.Verify(s, body, signature, now, CallbackTolerance));
-        }
-
-        if (!valid)
-        {
-            return Refused(provider);
-        }
-
-        Guid messageId;
-        string? status;
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            messageId = document.RootElement.TryGetProperty("messageId", out var m) && Guid.TryParse(m.GetString(), out var g) ? g : Guid.Empty;
-            status = document.RootElement.TryGetProperty("status", out var s) ? s.GetString() : null;
-        }
-        catch (JsonException)
-        {
-            return Error.Validation(NotificationErrors.RequestInvalid, [FieldError.Create("/", ErrorCode.FromTrusted(NotificationErrors.RequestInvalid))]);
-        }
-
-        if (status != "delivered" || await outbox.GetAsync(messageId, ct).ConfigureAwait(false) is not { } message || message.ChannelInstance != instance)
-        {
-            return Error.NotFound(NotificationErrors.MessageNotFound, ("id", messageId));
-        }
-
-        var provided = message.ProviderMessageId ?? message.Id.ToString();
-        if (message.ProviderMessageId is null)
-        {
-            await outbox.SetProviderIdAsync(message.Id, provided, ct).ConfigureAwait(false);
-        }
-
-        if (await outbox.MarkDeliveredAsync(provided, time.GetUtcNow(), ct).ConfigureAwait(false) is { } delivered)
-        {
-            await timeline.PostAsync(delivered, MessageStatus.Delivered, ct).ConfigureAwait(false);
-            if (delivered.Kind == NotificationKind.AlarmSummary.Value)
-            {
-                await timeline.PostManyAsync(await outbox.SummarisedAsync(delivered.Id, ct).ConfigureAwait(false), MessageStatus.Delivered, null, ct).ConfigureAwait(false);
-            }
-        }
-
-        return Result.Success();
-    }
-
-    private Error Refused(string provider)
-    {
-        NotificationsLog.CallbackRefused(logger, provider);
-        return Error.Create(ErrorKind.Unauthenticated, NotificationErrors.CallbackInvalidSignature);
     }
 
     private ValueTask AuditAsync(string action, Guid id, UserId actor, CancellationToken ct) =>

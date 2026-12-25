@@ -47,7 +47,7 @@ internal enum SmtpAuthentication
 
 /// <summary>A channel instance (CFG <c>notifications.channel</c>).</summary>
 internal sealed record ChannelDocument(string InstanceId, ChannelKind Kind, bool Enabled = true, bool IsDefault = false, EmailSettings? Email = null, WebhookSettings? Webhook = null,
-    QuotaSettings? Quota = null);
+    QuotaSettings? Quota = null, SmsSettings? Sms = null);
 
 /// <summary>The quotas of a channel instance (spec NOT §11); what is not set has the default of the kind.</summary>
 /// <param name="PerHour">Messages in an hour.</param>
@@ -90,5 +90,52 @@ internal sealed record WebhookSettings(
     string? BodyTemplate = null,
     string Preset = "generic",
     SecretId? SigningSecret = null,
+    int TimeoutSeconds = 10,
+    TlsSettings? Tls = null);
+
+/// <summary>Settings of an SMS channel over HTTP (spec NOT §9.1).</summary>
+/// <param name="Provider"><c>generic</c>, <c>twilio</c> or <c>vonage</c>.</param>
+/// <param name="From">The sender: a number, a name, or a Twilio messaging service.</param>
+/// <param name="Account">Twilio: the account SID. Vonage: the API key.</param>
+/// <param name="Username">The name for basic authentication; Twilio: the SID of an API key, when the secret is not the auth token.</param>
+/// <param name="Secret">The password, token or API secret (SEC).</param>
+/// <param name="SigningSecret">What delivery reports are signed with (SEC); Twilio: the auth token, when <paramref name="Secret"/> is not.</param>
+/// <param name="CallbackUrl">The public address of this site for delivery reports; none = no reports.</param>
+/// <param name="Short">Only the priority and "open Watchpoint": no title, device or place leaves the site.</param>
+/// <param name="Url">The address of the service; Twilio and Vonage have one.</param>
+/// <param name="AllowHttp">Allows an address without TLS.</param>
+/// <param name="Method"><c>POST</c>, <c>PUT</c> or <c>GET</c> (generic).</param>
+/// <param name="Format"><c>json</c> or <c>form</c> (generic).</param>
+/// <param name="BodyTemplate">The body with <c>{{to}}</c>, <c>{{text}}</c>… (generic).</param>
+/// <param name="Authentication"><c>none</c>, <c>basic</c> or <c>header</c> (generic).</param>
+/// <param name="AuthHeader">The header of the secret.</param>
+/// <param name="AuthScheme">A word before the secret, e.g. <c>Bearer</c>.</param>
+/// <param name="Headers">Other headers.</param>
+/// <param name="SuccessPath">Where the answer says that the message was taken, e.g. <c>messages.0.status</c>; none = the HTTP status decides.</param>
+/// <param name="SuccessValues">The good values there; none = any but empty and <c>false</c>.</param>
+/// <param name="IdPath">Where the answer has the provider's id.</param>
+/// <param name="TimeoutSeconds">How long to wait for the answer.</param>
+/// <param name="Tls">TLS options.</param>
+internal sealed record SmsSettings(
+    string Provider,
+    string? From = null,
+    string? Account = null,
+    string? Username = null,
+    SecretId? Secret = null,
+    SecretId? SigningSecret = null,
+    string? CallbackUrl = null,
+    bool Short = false,
+    string? Url = null,
+    bool AllowHttp = false,
+    string Method = "POST",
+    string Format = "json",
+    string? BodyTemplate = null,
+    string Authentication = "none",
+    string AuthHeader = "Authorization",
+    string? AuthScheme = null,
+    IReadOnlyDictionary<string, string>? Headers = null,
+    string? SuccessPath = null,
+    IReadOnlyList<string>? SuccessValues = null,
+    string? IdPath = null,
     int TimeoutSeconds = 10,
     TlsSettings? Tls = null);
