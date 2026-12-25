@@ -19,7 +19,8 @@ internal sealed record PartitionServices(
     ISideEffectQueue SideEffects,
     TimeProvider Time,
     PipelineMetrics Metrics,
-    ILogger Logger)
+    ILogger Logger,
+    IEventLogIdentity? Identity = null)
 {
     /// <summary>The soft budget of subscriber calls, shared by every worker (spec PIP §7.3, log 1646).</summary>
     public SubscriberBudget Budget { get; } = new(Options.SubscriberBudget, Time);
@@ -51,6 +52,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private ITimer? _timer;
     private Task? _loop;
     private int _tickDue;
+    private int _generation;
 
     public PartitionWorker(int partition, PartitionServices services)
     {
@@ -68,6 +70,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _context = new PartitionContext(partition, services.SideEffects);
         _batch = new List<IngestItem>(_options.MaxBatch);
         _isRecord = new bool[_options.MaxBatch];
+        _generation = services.Identity?.Generation(LogStream.Log) ?? 0;
     }
 
     public int Partition { get; }
@@ -821,8 +824,24 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private async ValueTask TickAsync(CancellationToken ct)
     {
         _context.Now = _services.Time.GetUtcNow();
+        FollowGeneration();
         Invoke(null, Guid.Empty, s => s.OnTick(_context));
         await FlushFollowUpsAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The log was replaced (spec PIP §5.6): no position of this partition stays past where the new stream is new.</summary>
+    private void FollowGeneration()
+    {
+        if (_services.Identity is not { } identity || identity.Generation(LogStream.Log) is var generation && generation == _generation)
+        {
+            return;
+        }
+
+        _generation = generation;
+        var position = identity.ResumeFrom(LogStream.Log) - 1;
+        Sequence = Math.Min(Sequence, position);
+        _context.CurrentSequence = Sequence;
+        Invoke(null, Guid.Empty, s => s.OnLogReplaced(Partition, position));
     }
 
     /// <summary>Calls one subscriber, or all of them in order; a subscriber that throws is logged and skipped (spec PIP §7.3).</summary>

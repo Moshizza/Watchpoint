@@ -10,7 +10,7 @@ namespace Watchpoint.State.Internal;
 /// lives in <see cref="StateStore"/> and <see cref="StateRecovery"/>, which unit tests call directly without a
 /// running pipeline.
 /// </summary>
-internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascade cascade, StateRecovery recovery) : IPartitionFollower
+internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascade cascade, StateRecovery recovery, IEventLogIdentity? identity = null) : IPartitionFollower
 {
     public int Order => 100;
 
@@ -35,7 +35,15 @@ internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascad
 
     public void OnFollowing(IReadOnlyCollection<int> partitions) => recovery.OnFollowing(partitions);
 
-    public void OnLogReplaced(int partition, long position) => store.PartitionStore(partition).Sequence = position;
+    public void OnLogReplaced(int partition, long position)
+    {
+        if (identity is null)
+        {
+            return;
+        }
+
+        recovery.OnLogReplaced(partition, position, identity);
+    }
 
     public void OnTouched(PartitionContext context, TouchInfo touch) =>
         store.ApplyTouch(context.Partition, context.Now, touch);

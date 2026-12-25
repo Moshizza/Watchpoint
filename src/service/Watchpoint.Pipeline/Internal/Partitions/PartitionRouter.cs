@@ -60,7 +60,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         _ownership = ownership ?? new SingleNodeWorkOwnership();
         // Ascending order; registration order among equals (OrderBy is stable).
         var ordered = subscribers.OrderBy(s => s.Order).ToList();
-        _services = new PartitionServices(options, logOptions, writer, reader, registry, ordered, sideEffects, timeProvider, metrics, logger);
+        _services = new PartitionServices(options, logOptions, writer, reader, registry, ordered, sideEffects, timeProvider, metrics, logger, identity);
         _lastValueSources = lastValueSources.ToList();
         _sideEffects = sideEffects;
         for (var p = 0; p < _workers.Length; p++)
