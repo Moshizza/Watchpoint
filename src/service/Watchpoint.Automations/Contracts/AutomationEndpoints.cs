@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Identity.Contracts;
@@ -190,7 +191,7 @@ public static class AutomationEndpoints
     }
 
     private static async Task<IResult> GetRunAsync(Guid id, HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
-        [FromServices] IUserNames names, CancellationToken ct)
+        [FromServices] RunStore runs, [FromServices] IUserNames names, CancellationToken ct)
     {
         var known = await control.FindAsync(AutomationRunId.From(id), ct).ConfigureAwait(false);
         var run = known?.Run;
