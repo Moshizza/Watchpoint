@@ -37,12 +37,14 @@ public static class EventsModule
         });
         services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();
         services.AddSingleton<Watchpoint.State.Contracts.ILostRecordsReport, LostRecordsSystemEvent>();
+        services.AddSingleton<Watchpoint.Pipeline.Contracts.ILogReplacedReport, LogReplacedSystemEvent>();
         services.AddSingleton<Watchpoint.Identity.Contracts.ISystemEventSink, IdentitySystemEventSink>();
         services.AddSingleton<IEventTypeLister, EventTypeLister>();
         services.AddSingleton<IServerAvailability, StateServerAvailability>();
         services.AddSingleton<IPartitionSubscriber, HealthEventDeriver>();
         services.AddSingleton<OperatorNotes>();
         services.AddSingleton<IEventJournal, EventJournal>();
+        services.AddSingleton<IEventReader, EventReader>();
         services.AddSingleton<IEventSourceResolver, RegistryEventSourceResolver>();
         services.AddSingleton<RecordProjector>();
         services.AddSingleton<EventsTopic>();

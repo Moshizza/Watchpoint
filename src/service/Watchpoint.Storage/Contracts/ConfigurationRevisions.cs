@@ -33,6 +33,9 @@ public static class ConfigurationParts
     /// <summary>Health thresholds.</summary>
     public const string Health = "Health";
 
+    /// <summary>Report templates.</summary>
+    public const string Reports = "Reports";
+
     /// <summary>The user accounts.</summary>
     public const string Identity = "Identity";
 
@@ -56,6 +59,7 @@ public static class ConfigurationParts
         new(History, "HistoryConfig", "policy_overrides", []),
         new(History, "HistoryConfig", "settings", []),
         new(Health, "Health", "settings", []),
+        new(Reports, "Reports", "templates", []),
 
         // A sign-in writes the time of it, and the row version with it.
         new(Identity, "Identity", "users", ["last_sign_in_at", "row_version", "updated_at"]),

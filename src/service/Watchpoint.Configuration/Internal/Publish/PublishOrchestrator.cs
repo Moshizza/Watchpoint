@@ -101,34 +101,45 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             }
         }
 
-        // Step 1: lock the draft.
-        if (await _drafts.GetAsync(changeSet.Draft, ct).ConfigureAwait(false) is not { } draft)
+        // A draft somebody publishes, or that is not there to be published, needs no wait for the lock.
+        if ((await FindAsync(changeSet, ct).ConfigureAwait(false)).TryGetValue(out _, out var early) is false)
         {
-            return ConfigurationErrors.NotFound(changeSet.Draft.Value);
+            return early;
         }
 
-        if (draft.Status == DraftStatus.Publishing)
+        IPublishTransaction transaction;
+        try
         {
-            return Error.Create(ErrorKind.Conflict, ConfigurationErrors.PublishInProgress, ("draftId", draft.Id.Value));
+            // Step 1: one publish at a time per site, until everything after the commit is done.
+            transaction = await _store.BeginAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // The draft is as it was.
+            ConfigurationLog.Failed(_logger, ex, changeSet.Draft.Value, ex.GetType().Name);
+            return Error.Create(ErrorKind.Internal, ConfigurationErrors.PublishFailed, ("draftId", changeSet.Draft.Value), ("reason", ex.GetType().Name));
         }
 
-        if (draft.Status != DraftStatus.Open)
+        await using var held = transaction.ConfigureAwait(false);
+        if (!(await FindAsync(changeSet, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var gone))
         {
-            return ConfigurationErrors.NotOpen(draft.Id.Value, draft.Status.ToString());
+            return gone;
         }
 
-        if (draft.Version != changeSet.DraftVersion)
+        // Publishing only while the lock is held: whoever finds it so and gets the lock knows that nobody works on it (PublishRecovery).
+        var publishing = draft with
         {
-            return ConfigurationErrors.VersionConflict(changeSet.DraftVersion, draft.Version);
-        }
-
-        var publishing = draft with { Status = DraftStatus.Publishing, UpdatedAt = _time.GetUtcNow(), Version = draft.Version + 1 };
+            Status = DraftStatus.Publishing,
+            PublishAt = changeSet.Scheduled ? draft.PublishAt : null,
+            Approval = changeSet.Approval,
+            UpdatedAt = _time.GetUtcNow(),
+            Version = draft.Version + 1,
+        };
         if (!await _drafts.TryReplaceAsync(publishing, draft.Version, null, ct).ConfigureAwait(false))
         {
             return ConfigurationErrors.VersionConflict(draft.Version, (await _drafts.GetAsync(draft.Id, ct).ConfigureAwait(false))?.Version ?? -1);
         }
 
-        IPublishTransaction? transaction = null;
         IPublishRevisions? revisions = null;
         ConfigApplyContext? prepared = null;
         var modules = ByModule(changeSet.Entries);
@@ -141,8 +152,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             ConfigVersion row;
             for (var attempt = 1; ; attempt++)
             {
-                // Step 1 (cont.): one publish at a time per site, on a node that knows what the others changed (§7.2).
-                transaction = await _store.BeginAsync(ct).ConfigureAwait(false);
+                // Step 1 (cont.): on a node that knows what the others changed (§7.2).
                 if (_revisions is not null)
                 {
                     try
@@ -158,7 +168,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                 }
 
                 // Step 2: validate again against the live configuration as it is now.
-                var problems = await _draftService.ValidateAllAsync(changeSet.Entries, actor, null, ct).ConfigureAwait(false);
+                var problems = await _draftService.ValidateAllAsync(changeSet.Entries, actor, null, ct, draft.Rollback is not null).ConfigureAwait(false);
                 var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
                 if (errors > 0)
                 {
@@ -200,8 +210,6 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                     {
                         await transaction.CommitAsync(ct).ConfigureAwait(false);
                         committed = true;
-                        await transaction.DisposeAsync().ConfigureAwait(false);
-                        transaction = null;
                         break;
                     }
                 }
@@ -210,14 +218,14 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                 var wrote = refused is null && failure is null;
                 if (wrote || await HaveMovedAsync(revisions, ct).ConfigureAwait(false))
                 {
-                    // Somebody wrote the same parts since the check: everything again, on what is stored now.
-                    await transaction.DisposeAsync().ConfigureAwait(false);
-                    transaction = null;
+                    // Somebody wrote the same parts since the check: everything again, on what is stored now. The publish lock is held all the time.
+                    await transaction.RollbackAsync().ConfigureAwait(false);
                     revisions!.Dispose();
                     revisions = null;
                     ConfigurationLog.PublishAgain(_logger, draft.Id.Value, attempt);
                     if (attempt < MaxAttempts)
                     {
+                        await transaction.BeginAgainAsync(ct).ConfigureAwait(false);
                         continue;
                     }
 
@@ -233,9 +241,8 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                 if (refused!.Kind == ErrorKind.Conflict)
                 {
                     // Something changed since the validation: the draft is not wrong for good, it is open again with what stands in its way now.
-                    await transaction.DisposeAsync().ConfigureAwait(false);
-                    transaction = null;
-                    await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, actor, refused, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                    await transaction.RollbackAsync().ConfigureAwait(false);
+                    await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, actor, refused, draft.Rollback is not null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
                     return refused;
                 }
 
@@ -248,9 +255,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             revisions?.Dispose();
             revisions = null;
             await AnnounceAsync(row, all, actor).ConfigureAwait(false);
-            var published = publishing with { Status = DraftStatus.Published, Problems = [], UpdatedAt = row.PublishedAt, Version = publishing.Version + 1 };
-            await _drafts.TryReplaceAsync(published, publishing.Version, null, CancellationToken.None).ConfigureAwait(false);
-            await DeleteSecretsAsync(draft.Id, row.Version).ConfigureAwait(false);
+            await FinishAsync(publishing, row.Version).ConfigureAwait(false);
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 var summary = string.Join(", ", row.Summary.Select(s => s.Key + "=" + s.Value));
@@ -280,13 +285,83 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         }
         finally
         {
-            if (transaction is not null)
-            {
-                await transaction.DisposeAsync().ConfigureAwait(false);
-            }
-
             revisions?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Makes up for what follows the commit of a publish whose node is gone (spec CFG §7.1): the modules of this node reload, and the record, the audit
+    /// and the end of the draft follow. The caller holds the publish lock. A node that stopped between two of the steps did the first ones already:
+    /// the record or the audit then exists twice, with the same version, rather than not at all.
+    /// </summary>
+    internal async Task ResumeAsync(Draft publishing, VersionRecord record, CancellationToken ct)
+    {
+        await AuditAsync(record.Version, publishing.Approval, publishing.Rollback, record.Entries).ConfigureAwait(false);
+        var modules = record.Entries.GroupBy(e => _types.Find(e.Ref.Type)?.Module ?? string.Empty, StringComparer.Ordinal).ToList();
+
+        // This node follows the version of the other one as any write (§7.2). Nothing else reads the same modules while they reload here.
+        using var revisions = await FollowAsync([.. modules.Select(m => m.Key)], record.Version.Version, ct).ConfigureAwait(false);
+        foreach (var module in modules)
+        {
+            if (!_appliers.TryGetValue(module.Key, out var applier))
+            {
+                continue;
+            }
+
+            try
+            {
+                await applier.ReloadAsync([.. module.Select(e => e.Ref)], ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                ConfigurationLog.ReloadFailed(_logger, ex, module.Key, record.Version.Version);
+            }
+        }
+
+        await AnnounceAsync(record.Version, record.Entries, record.Version.Author).ConfigureAwait(false);
+        await FinishAsync(publishing, record.Version.Version).ConfigureAwait(false);
+    }
+
+    private async Task<IPublishRevisions?> FollowAsync(IReadOnlyCollection<string> modules, long version, CancellationToken ct)
+    {
+        try
+        {
+            return _revisions is null ? null : await _revisions.CatchUpAsync(modules, ct).ConfigureAwait(false);
+        }
+        catch (ConfigurationNotCurrentException ex)
+        {
+            ConfigurationLog.ReloadFailed(_logger, ex, ex.Part, version);
+            return null;
+        }
+    }
+
+    /// <summary>The draft of a change set, when it is still the one to publish.</summary>
+    private async Task<Result<Draft>> FindAsync(ChangeSet changeSet, CancellationToken ct)
+    {
+        if (await _drafts.GetAsync(changeSet.Draft, ct).ConfigureAwait(false) is not { } draft)
+        {
+            return ConfigurationErrors.NotFound(changeSet.Draft.Value);
+        }
+
+        if (draft.Status == DraftStatus.Publishing)
+        {
+            return Error.Create(ErrorKind.Conflict, ConfigurationErrors.PublishInProgress, ("draftId", draft.Id.Value));
+        }
+
+        if (draft.Status != (changeSet.Scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
+        {
+            return ConfigurationErrors.NotOpen(draft.Id.Value, draft.Status.ToString());
+        }
+
+        return draft.Version == changeSet.DraftVersion ? draft : ConfigurationErrors.VersionConflict(changeSet.DraftVersion, draft.Version);
+    }
+
+    /// <summary>The last step: the draft is published, and its secrets are gone.</summary>
+    private async Task FinishAsync(Draft publishing, long version)
+    {
+        var published = publishing with { Status = DraftStatus.Published, Problems = [], Approval = null, UpdatedAt = _time.GetUtcNow(), Version = publishing.Version + 1 };
+        await _drafts.TryReplaceAsync(published, publishing.Version, null, CancellationToken.None).ConfigureAwait(false);
+        await DeleteSecretsAsync(publishing.Id, version).ConfigureAwait(false);
     }
 
     /// <summary>Every module writes its entries in the transaction. The modules that did are in <paramref name="applied"/>.</summary>
@@ -393,7 +468,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         }
     }
 
-    private async Task AuditAsync(ConfigVersion row, ApprovalInfo? approval, DraftRollback? rollback, List<AppliedEntry> all)
+    private async Task AuditAsync(ConfigVersion row, ApprovalInfo? approval, DraftRollback? rollback, IReadOnlyList<AppliedEntry> all)
     {
         try
         {
@@ -408,7 +483,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         }
     }
 
-    private async Task AnnounceAsync(ConfigVersion row, List<AppliedEntry> all, UserId actor)
+    private async Task AnnounceAsync(ConfigVersion row, IReadOnlyList<AppliedEntry> all, UserId actor)
     {
         try
         {
@@ -426,9 +501,9 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
     }
 
     /// <summary>The problems of the draft against the configuration as it is now, with at least the one the publish met.</summary>
-    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Error refused, CancellationToken ct)
+    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Error refused, bool rollback, CancellationToken ct)
     {
-        var problems = await _draftService.ValidateAllAsync(entries, actor, null, ct).ConfigureAwait(false);
+        var problems = await _draftService.ValidateAllAsync(entries, actor, null, ct, rollback).ConfigureAwait(false);
         return problems.Any(p => p.Code == refused.Code.Value)
             ? problems
             : [.. problems, new Problem(ProblemSeverity.Error, refused.Code.Value, refused.Args, null, null, [])];
@@ -449,20 +524,17 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
 
     private async Task ReopenAsync(Draft publishing, IReadOnlyList<Problem> problems, CancellationToken ct)
     {
-        var open = publishing with { Status = DraftStatus.Open, Problems = problems, UpdatedAt = _time.GetUtcNow(), Version = publishing.Version + 1 };
+        var open = publishing with { Status = DraftStatus.Open, Problems = problems, Approval = null, UpdatedAt = _time.GetUtcNow(), Version = publishing.Version + 1 };
         await _drafts.TryReplaceAsync(open, publishing.Version, null, ct).ConfigureAwait(false);
     }
 
-    private async Task<Result<long>> FailAsync(Draft publishing, IPublishTransaction? transaction, string reason, Exception? exception, CancellationToken ct)
+    private async Task<Result<long>> FailAsync(Draft publishing, IPublishTransaction transaction, string reason, Exception? exception, CancellationToken ct)
     {
-        if (transaction is not null)
-        {
-            await transaction.DisposeAsync().ConfigureAwait(false); // rolls back
-        }
+        await transaction.RollbackAsync().ConfigureAwait(false);
 
         ConfigurationLog.Failed(_logger, exception, publishing.Id.Value, reason);
         var problem = new Problem(ProblemSeverity.Error, ConfigurationErrors.PublishFailed, new Dictionary<string, object?> { ["reason"] = reason }, null, null, []);
-        var failed = publishing with { Status = DraftStatus.Failed, Problems = [problem], UpdatedAt = _time.GetUtcNow(), Version = publishing.Version + 1 };
+        var failed = publishing with { Status = DraftStatus.Failed, Problems = [problem], Approval = null, UpdatedAt = _time.GetUtcNow(), Version = publishing.Version + 1 };
         await _drafts.TryReplaceAsync(failed, publishing.Version, null, ct == default ? CancellationToken.None : ct).ConfigureAwait(false);
         return Error.Create(ErrorKind.Internal, ConfigurationErrors.PublishFailed, ("draftId", publishing.Id.Value), ("reason", reason));
     }

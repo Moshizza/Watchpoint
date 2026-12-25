@@ -207,7 +207,8 @@ Notes on the checks (T2.01):
   (+ `ApprovalWindow` with four-eyes); `Approval.RequestExpiresAt` = now + `ApprovalWindow`.
 - Approve/reject (in this order): `commands.command.not_found`, `commands.approval.not_pending`,
   `commands.approval.self_forbidden` (approver = requester identity), `commands.approval.expired` (window passed),
-  `common.forbidden` (`ICommandAuthorizer.CanApprove`). `command.approved` queues the command.
+  `common.forbidden` (`ICommandAuthorizer.CanApprove`), when approving also `commands.requester_right_lost` (§7.1). `command.approved` queues
+  the command.
 - Groups (T2.01 part of §10): targets deduplicated, more than 5,000 → `commands.group.too_large`; group risk and the
   once-for-the-group reason and step-up are decided before any child exists (failure → the request is refused,
   no record); children are then requested one by one with `GroupId` (reason and step-up not asked again). The
@@ -232,7 +233,7 @@ ordered with the device's observations. Kinds and bodies:
 | `command.succeeded` | `{ id, durationMs }` |
 | `command.failed` | `{ id, failure }` |
 | `command.timedOut` | `{ id }` |
-| `command.expired` / `command.cancelled` | `{ id, by? }` |
+| `command.expired` / `command.cancelled` | `{ id, by?, issuer? }` |
 | `command.verified` / `command.unverified` | `{ id, observed: WpValue?, afterMs }` |
 
 HIS reads these records as JSON without the commands module (HIS §5). `command.requested` and the first state record are appended in the same batch. The
@@ -259,6 +260,7 @@ stateDiagram-v2
     Queued --> Dispatched
     Queued --> Expired
     Queued --> Cancelled
+    Queued --> Rejected: a right lost while it waited (§7.1)
     AwaitingApproval --> Cancelled
     Dispatched --> Succeeded
     Dispatched --> Failed
@@ -282,6 +284,35 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
 On a running node that gains a partition, the stored commands replace the ones it held of it (STA §8.3),
 unless they end before the records the log still has and the ones held here are further.
 
+### 6.1 Audit (T2.01b)
+
+`CommandAudit` writes `commands.requested`, `rejected`, `approved` and `cancelled` (AUD §4.1); what a command did afterwards stays in HIS.
+
+| Action | Written for | Actor | Details besides `path` |
+|---|---|---|---|
+| `requested` | `command.requested`; a group once (`commandGroup.requested`) | the issuer | `risk`, `arguments`, `withheld`, `needsApproval`; group: `count`, `retryOf` |
+| `rejected` (`Denied`) | a refused request | the issuer | `code` |
+| | the approver says no | the approver | `code`, `risk`, `requestedBy`, `group` |
+| | approval too late, a right lost while it waited (§7.1) | `System` | the same, `approvedBy` |
+| `approved`, `cancelled` | each command, also of a group | who did it | `risk`, `requestedBy`, `approvedBy`, `group` |
+
+- **Actor.** The person, script or automation as it is; for an alarm action the alarm rule (`AlarmAction`), with the alarm among the objects.
+  `runsAs` is the identity whose rights it uses. The correlation id is the command, or the group for its own records.
+- **Argument values.** MOD marks no parameter of a command as personal or secret. So a value is written only when its type cannot hold a name
+  or a text: number, yes or no, choice, duration. Every other parameter that was given is named in `withheld`. The record of a refused
+  request holds no arguments.
+- **Once.** The node that runs the partition writes it when it applies the log record, and the audit record has the id of that log record: what
+  a restart or a takeover replays after the last snapshot is written again and stored once (AUD §5). A following node (§8.1) writes nothing.
+- **Groups.** One record with the devices, above 1,000 only their number. Refused children: one record for each code. Waiting children that end
+  together (approval too late, a right lost) are gathered for 10 s, one record for each code and node. A group refused as a whole is one
+  `rejected`. Approving or cancelling a child is a decision of its own.
+- **Never in the way.** The partition only puts the record in a queue (10,000); one task writes it and tries again after 1 s to 30 s. Health
+  shows what waits and what was lost (HLT §5).
+- **Not covered.** A node that is killed can lose what it had not handed to the audit: gathered refusals (10 s), the group records of a request
+  it was working on, and, if the last snapshot came just before, a few records. Without the database, a takeover keeps the commands in memory
+  (STA §8.3) and replays nothing older. The event log and the history have the commands in every case. Not written at all: a request refused
+  for its form (key too long or used for something else, no device).
+
 ## 7. Dispatch (T2.02)
 
 - One `ConnectionDispatcher` per connection on the node running that connection (M1–M8: the
@@ -296,12 +327,13 @@ unless they end before the records the log still has and the ones held here are 
   3. Check connection status: not `Connected`/`Degraded` → keep queued until expiry, unless
      `Commands:FailFastWhenDisconnected` (default **true** for user commands): then
      `command.failed` with `ConnectionDown` immediately (operators must know now), key
-     `errors.commands.connection.down` (arg `state`). The setting applies to commands of people (issuer `User` or
+     `errors.commands.connection.down` (arg `state`; while the connection's package is being upgraded, IRT §11,
+     `errors.commands.connection.upgrading`, also in state `Configured` or `Starting`). The setting applies to commands of people (issuer `User` or
      `Federation`); automations, scripts and alarm actions always wait until expiry (or the connection comes back).
      A connection about to run (`Configured` before the `Connections` start-up phase, `Starting`) is not down: its
      commands wait, so commands requeued by the recovery (§8, which runs before the connections start) are dispatched
      once it is up.
-  4. Append `command.dispatched` (awaited, durable), lock device, call
+  4. Check the rights again (§7.1). Append `command.dispatched` (awaited, durable), lock device, call
      `IConnectionCommandChannel.ExecuteAsync` with `Deadline = now + Timeout` and the
      command's priority.
   5. Map the result: `Succeeded` → `command.succeeded`; `Failed` → `command.failed` with the
@@ -317,6 +349,25 @@ unless they end before the records the log still has and the ones held here are 
 - Cancellation: `CancelAsync` on Queued/AwaitingApproval → `command.cancelled`; on Dispatched →
   refused (`commands.cancel.too_late`).
 
+### 7.1 Rights of a command that waited (T9.02p)
+
+A command can wait for hours: for its approval, for `NotBefore`, for its connection. `CommandRights` therefore looks at the rights
+once more, when the command is approved and just before it is sent:
+
+- the requester may still give this command on this device, otherwise `commands.requester_right_lost`;
+- the approver, if there was one, may still approve it, otherwise `commands.approver_right_lost`.
+
+Either ends the command with `command.rejected`; it is not sent. An approver who approves such a command gets the same error (409).
+The refusal is audited as `commands.rejected` (§6.1).
+The rights are those of now, asked for the time of the request and of the approval: a schedule that ended while the command waited
+does not stop it, a right that was taken away does. Whoever was disabled or deleted meanwhile has no rights left. A command already
+sent stays as it is.
+
+While the node has not read the rights for 60 s (RGT §11.1, `ICommandAuthorizer.MayMissChanges`), a command that a person asked for
+(also over a federation link) or approved stays in the queue, until the rights are read again (looked at every 2 s) or its own time is
+over; then it expires. What the service does by itself (automations, scripts, alarm actions) goes on with the rights read last: an
+outage of the database must not stop it.
+
 ## 8. Recovery and failover (T2.02)
 
 - After recovery, commands found in `Queued` are requeued; in `AwaitingApproval` keep waiting
@@ -328,6 +379,18 @@ unless they end before the records the log still has and the ones held here are 
   (`command.queued` record with attempt); otherwise `command.failed` with category `Conflict` and
   key `errors.commands.outcome_unknown` ("The outcome is unknown after a restart; check the device
   state").
+
+### 8.1 The commands of other nodes (T9.02b)
+
+Every node shows every command, whichever node runs its partition (PIP §7.5). `CommandSubscriber.OnFollowed` applies the records of §6 like a
+recovery: the live topics `commands` and `approvals`, `Get` and the lists cover them, and a group counts its children wherever they run.
+
+- **Showing only.** Nothing is dispatched, expired or verified, and no record is written. Metrics and transition logs come from the node that
+  runs the partition, once.
+- **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
+- **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
+  the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
+- Requests and approvals for a partition that runs elsewhere, and the queue of a connection there, follow in part 4 of T9.02b.
 
 ## 9. Verification (T2.03)
 
@@ -476,7 +539,8 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.outside_schedule`, `commands.client_kind_not_allowed`, `commands.reason.required`,
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
-`commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
+`commands.requester_right_lost`, `commands.approver_right_lost`,
+`commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connection.upgrading`, `commands.connector.failed`,
 `commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):
@@ -498,6 +562,8 @@ none finished in the last 24 h), plus connector failure messages. Failure messag
 | 2440 | Error | Command dispatch of connection {ConnectionId} failed |
 | 2441 | Warning | Group {GroupId}: a group record could not be appended |
 | 2442 | Debug | Command {CommandId} left to the new owner of partition {Partition} (cluster, CLU §7) |
+| 2443 | Warning | A record about a command could not be written to the audit; it is tried again unless it could not be made (§6.1) |
+| 2444 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 
 Metrics: `watchpoint.commands.requests` (counter by `path`, `outcome`),
 `watchpoint.commands.latency` (histogram ms requested→terminal, by `path` and terminal `state`),

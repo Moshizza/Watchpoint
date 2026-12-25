@@ -5,6 +5,7 @@ using Shouldly;
 using Watchpoint.Events.Internal.Live;
 using Watchpoint.IntegrationTests.Pipeline;
 using Watchpoint.IntegrationTests.Storage;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
@@ -55,7 +56,7 @@ public sealed class ClusterStateTests
         var devices = Enumerable.Range(0, Partitioning.PartitionCount).Select(PipelineNode.DeviceIn).ToList();
         devices.ForEach(d => directory.AddDoor(connection, d));
 
-        var viewA = new View(devices);
+        await using var viewA = new View(devices);
         await using var a = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, provisionStreams: true, viewA.Configure(directory));
         await viewA.StartAsync(a);
         await Eventually.UntilAsync(() => a.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(30), "A owns every partition", ct: Ct);
@@ -67,7 +68,7 @@ public sealed class ClusterStateTests
 
         // B starts later: it has the states from the log, and only what happens from now on as live events.
         await ReportAsync(a, "open");
-        var viewB = new View(devices);
+        await using var viewB = new View(devices);
         await using var b = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, configure: viewB.Configure(directory));
         await viewB.StartAsync(b);
         await Eventually.UntilAsync(() => viewB.Recovery.Recovered, TimeSpan.FromSeconds(30), "B follows every partition", ct: Ct);
@@ -89,8 +90,56 @@ public sealed class ClusterStateTests
         viewB.ShouldShow("forced", 22);
     }
 
+    /// <summary>
+    /// A owns every partition, B none. What A sees come in unchanged is not in the log: B shows it all the same, and knows it when it takes over.
+    /// </summary>
+    [Fact]
+    public async Task STA_I_009_A_node_shows_what_is_stale_on_the_node_that_runs_the_partition()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var pipeline = new PipelineOptions
+        {
+            SubjectPrefix = "t" + id,
+            StreamPrefix = "T" + id + "_",
+            Replicas = 3,
+            MaxBytes = 64 * Mb,
+            GlobalMaxBytes = 16 * Mb,
+            MinStreamBytes = 8 * Mb,
+            AllowInsecureRemote = true,
+        };
+        var settings = ClusterTestNode.Settings("t" + id + "_");
+        var connection = ConnectionId.New();
+        var directory = new MemoryDirectory();
+        var devices = Enumerable.Range(0, Partitioning.PartitionCount).Select(PipelineNode.DeviceIn).ToList();
+        devices.ForEach(d => directory.AddDoor(connection, d));
+
+        await using var viewA = new View(devices, TimeSpan.FromSeconds(5));
+        await using var a = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, provisionStreams: true, viewA.Configure(directory));
+        await viewA.StartAsync(a);
+        await Eventually.UntilAsync(() => a.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(30), "A owns every partition", ct: Ct);
+        await using var viewB = new View(devices, TimeSpan.FromSeconds(5));
+        await using var b = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, configure: viewB.Configure(directory));
+        await viewB.StartAsync(b);
+        await Eventually.UntilAsync(() => viewB.Recovery.Recovered, TimeSpan.FromSeconds(30), "B follows every partition", ct: Ct);
+
+        async Task ReportAsync() =>
+            await a.Services.GetRequiredService<IObservationIngest>().IngestAsync([.. devices.Select(d => IngestNode.Property(d, connection, "open"))], Ct);
+
+        await ReportAsync();
+        await Eventually.UntilAsync(() => viewA.Has(Quality.Stale) && viewB.Has(Quality.Stale), TimeSpan.FromSeconds(30), "nothing came in for 5 s", ct: Ct);
+
+        // The same value again: nothing for the log.
+        await ReportAsync();
+        await Eventually.UntilAsync(() => viewB.Has(Quality.Good), TimeSpan.FromSeconds(5), "A sees the values again", ct: Ct);
+
+        nats.Isolate(1);
+        await Eventually.UntilAsync(() => b.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(60), "B takes over", ct: Ct);
+        await Eventually.UntilAsync(() => viewB.Has(Quality.Stale), TimeSpan.FromSeconds(30), "B decides now", ct: Ct);
+    }
+
     /// <summary>The state and the live events of a node, as its clients get them.</summary>
-    private sealed class View : IEventSourceResolver
+    private sealed class View : IEventSourceResolver, IAsyncDisposable
     {
         private readonly ConcurrentDictionary<DeviceId, int> _events = new();
         private readonly List<DeviceId> _devices;
@@ -98,15 +147,25 @@ public sealed class ClusterStateTests
         private readonly FakeTypeCatalog _types = new();
         private StateStore? _store;
         private StateRecovery? _recovery;
+        private StateSharing? _sharing;
 
-        public View(List<DeviceId> devices)
+        public View(List<DeviceId> devices, TimeSpan? staleAfter = null)
         {
             _devices = devices;
-            _types.Add(TestTypes.Door());
+            _types.Add(TestTypes.Door(staleAfter));
             devices.ForEach(d => _registry.CreateDevice(TestEntities.Door(d)));
         }
 
         public StateRecovery Recovery => _recovery!;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_sharing is { } sharing)
+            {
+                await sharing.StopAsync(CancellationToken.None);
+                sharing.Dispose();
+            }
+        }
 
         public Action<IServiceCollection> Configure(MemoryDirectory directory) => services =>
         {
@@ -123,11 +182,14 @@ public sealed class ClusterStateTests
         public async Task StartAsync(ClusterTestNode node)
         {
             _ = node.Services.GetServices<IPartitionSubscriber>().Count();
+            await _sharing!.StartAsync(Ct);
             await Recovery.RestoreAsync(Ct);
             await node.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
         }
 
         public bool Shows(string position, int events) => _devices.All(d => PositionOf(d) == WpValue.Enum(position) && _events.GetValueOrDefault(d) == events);
+
+        public bool Has(Quality quality) => _devices.All(d => _store!.Get(d.Value).Value.Properties[TestTypes.Position].Quality == quality);
 
         public void ShouldShow(string position, int events)
         {
@@ -154,8 +216,9 @@ public sealed class ClusterStateTests
             var work = new DispatcherPartitionWork(services);
             var persistence = new FakeStateStore();
             var snapshotter = new Snapshotter(_store, work, persistence, [], new StateOptions(), TimeProvider.System, NullLogger<Snapshotter>.Instance);
+            _sharing = new StateSharing(_store, work, services.GetRequiredService<IWorkOwnership>(), services.GetRequiredService<IPartitionBroadcast>(), TimeProvider.System, NullLogger<StateSharing>.Instance);
             _recovery = new StateRecovery(_store, snapshotter, persistence, _registry, TimeProvider.System, NullLogger<StateRecovery>.Instance);
-            return new StateSubscriber(_store, new ServerAvailabilityCascade(_registry, work, _store, TimeProvider.System), _recovery);
+            return new StateSubscriber(_store, new ServerAvailabilityCascade(_registry, work, _store, TimeProvider.System), _recovery, _sharing);
         }
     }
 }

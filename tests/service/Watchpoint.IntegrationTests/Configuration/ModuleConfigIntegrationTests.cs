@@ -19,6 +19,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Copy;
@@ -588,7 +590,8 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     public async Task CFG_I_022_Every_node_has_in_force_what_another_one_changed()
     {
         await using var a = await StartAsync("i022", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),
-            new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule());
+            new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule(),
+            new CommandsModule(), new AuditModule(), new MaintenanceModule(), new ReportsModule());
         var admin = await UserAsync(a, "chief", administrator: true);
         var guard = await UserAsync(a, "guard", administrator: false);
         await using var b = await a.StartAnotherAsync(Ct);
@@ -636,6 +639,14 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         await On<Watchpoint.Notifications.Internal.Storage.NotificationConfigStore>(a).SaveUserSettingsAsync(guard, new Watchpoint.Notifications.Internal.UserNotificationSettings("office"), Ct);
         await Eventually.UntilAsync(async () => (await On<Watchpoint.Notifications.Internal.Storage.NotificationConfigStore>(b).GetAsync(Ct)).SettingsOf(guard).QuietCalendar == "office",
             TimeSpan.FromSeconds(30), "the notification settings", ct: Ct);
+
+        // A report template.
+        (await On<TemplateStore>(b).GetAsync(Ct)).ShouldNotContainKey("it.two");
+        await ExecuteAsync(a, $$"""
+            INSERT INTO wp_reports.templates (id, key, document, row_version)
+            VALUES ('{{Guid.CreateVersion7()}}', 'it.two', '{{JsonSerializer.Serialize(TemplateStore.Standard[0] with { Key = "it.two" }, ReportJson.Template).Replace("'", "''", StringComparison.Ordinal)}}', 1)
+            """);
+        await Eventually.UntilAsync(async () => (await On<TemplateStore>(b).GetAsync(Ct)).ContainsKey("it.two"), TimeSpan.FromSeconds(30), "the report template", ct: Ct);
 
         // A deletes the calendar's user and then the calendar; B, which just published something else, does not hold on to either.
         await PublishAsync(b, admin, ("scheduling.calendar", office, EntryOperation.Update, Office("20:00")));

@@ -99,6 +99,19 @@ public static class ConnectionEndpoints
         edit.MapPost("test", TestAsync).WithName("Connections_TestConnection").WithSummary("Test unsaved settings");
         edit.MapPost("{id:guid}/upgrade/check", CheckUpgradeAsync)
             .WithName("Connections_CheckUpgrade").WithSummary("Check an upgrade to another package version without changing anything");
+        // An upgrade changes settings without a publication: it needs the right to publish as well as to edit.
+        var upgrade = group.MapGroup(string.Empty).RequirePermission(EditPermission).RequirePermission(PublishPermission).ConfigurationEndpoint();
+        upgrade.MapPost("{id:guid}/upgrade", StartUpgradeAsync)
+            .WithName("Connections_StartUpgrade").WithSummary("Upgrade to another package version; rolls back when it does not prove itself");
+        upgrade.MapPost("{id:guid}/upgrade/cancel", async (Guid id, HttpContext http, IConnectionUpgrades upgrades, CancellationToken ct) =>
+        {
+            var cancelled = await upgrades.CancelUpgradeAsync(ConnectionId.From(id), new ChangeContext(http.CurrentUser().UserId, "api"), ct).ConfigureAwait(false);
+            return cancelled.IsSuccess ? Results.NoContent() : EndpointResults.Problem(cancelled.Error);
+        }).WithName("Connections_CancelUpgrade").WithSummary("Give up the upgrade under way: the connection goes back");
+        view.MapGet("{id:guid}/upgrade", async (Guid id, IConnectionUpgrades upgrades, CancellationToken ct) =>
+            await upgrades.GetUpgradeAsync(ConnectionId.From(id), ct).ConfigureAwait(false) is { } latest
+                ? EndpointResults.Json(StatusCodes.Status200OK, writer => Write(writer, latest))
+                : Results.NoContent()).WithName("Connections_GetUpgrade").WithSummary("The newest upgrade of the connection");
         edit.MapPost("{id:guid}/discover", (Guid id, HttpContext http, IConnectionManager manager, IJobRegistry jobs) =>
         {
             var connection = ConnectionId.From(id);
@@ -289,6 +302,42 @@ public static class ConnectionEndpoints
             : EndpointResults.Problem(error);
     }
 
+    private static async Task<IResult> StartUpgradeAsync(Guid id, HttpContext http, IConnectionUpgrades upgrades, CancellationToken ct)
+    {
+        using var body = await ReadAsync(http.Request, ct).ConfigureAwait(false);
+        if (body is null)
+        {
+            return InvalidBody();
+        }
+
+        var root = body.RootElement;
+        if (!SemVersion.TryParse(String(root, "toVersion"), out var version))
+        {
+            return EndpointResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/toVersion", "semver")]));
+        }
+
+        var started = await upgrades.StartUpgradeAsync(ConnectionId.From(id), version, Secrets(root), new ChangeContext(http.CurrentUser().UserId, "api"), ct)
+            .ConfigureAwait(false);
+        return started.TryGetValue(out var upgrade, out var error)
+            ? EndpointResults.Json(StatusCodes.Status202Accepted, writer => Write(writer, upgrade), $"/api/v1/connections/{id:D}/upgrade")
+            : EndpointResults.Problem(error);
+    }
+
+    private static void Write(Utf8JsonWriter writer, ConnectionUpgrade upgrade)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("connectionId", upgrade.Connection.Value.ToString("D"));
+        writer.WriteString("fromVersion", upgrade.FromVersion.ToString());
+        writer.WriteString("toVersion", upgrade.ToVersion.ToString());
+        writer.WriteString("phase", JsonNamingPolicy.CamelCase.ConvertName(upgrade.Phase.ToString()));
+        WriteMessage(writer, "reason", upgrade.Reason);
+        writer.WriteString("startedAt", upgrade.StartedAt.UtcDateTime);
+        writer.WriteString("finishedAt", upgrade.FinishedAt?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteBoolean("instanceAbandoned", upgrade.InstanceAbandoned);
+        writer.WriteString("eventsMissingSince", upgrade.EventsMissingSince?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteEndObject();
+    }
+
     private static async Task<IResult> TestAsync(HttpRequest request, IConnectionManager manager, CancellationToken ct)
     {
         using var body = await ReadAsync(request, ct).ConfigureAwait(false);
@@ -392,6 +441,8 @@ public static class ConnectionEndpoints
 
     /// <summary>Permission of the connection reads (IRT §10).</summary>
     public const string ViewPermission = "config.integrations.view";
+
+    private const string PublishPermission = "config.publish";
 
     /// <summary>Permission of the connection changes.</summary>
     public const string EditPermission = "config.integrations.edit";
@@ -560,6 +611,7 @@ public static class ConnectionEndpoints
         writer.WriteString("packageId", connection.PackageId.Value);
         writer.WriteString("packageVersion", connection.PackageVersion.ToString());
         writer.WriteString("updateAvailable", status.UpdateAvailable?.ToString());
+        writer.WriteBoolean("upgrading", status.Upgrading);
         writer.WriteString("serverType", connection.ServerType);
         writer.WritePropertyName("settings");
         connection.Settings.WriteTo(writer);

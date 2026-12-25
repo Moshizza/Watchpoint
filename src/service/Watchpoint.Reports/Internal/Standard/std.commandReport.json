@@ -1,0 +1,175 @@
+{
+  "key": "std.commandReport",
+  "name": {
+    "default": "Commands",
+    "translations": {
+      "fr": "Commandes",
+      "ar": "الأوامر"
+    }
+  },
+  "description": {
+    "default": "Which commands were sent, by whom, and whether they worked.",
+    "translations": {
+      "fr": "Quelles commandes ont été envoyées, par qui, et si elles ont fonctionné.",
+      "ar": "الأوامر المرسلة ومن أرسلها وهل نجحت."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousDays:7"
+      },
+      "required": true
+    },
+    {
+      "name": "locations",
+      "kind": "scope",
+      "label": {
+        "default": "Locations",
+        "translations": {
+          "fr": "Emplacements",
+          "ar": "المواقع"
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "kpi",
+      "id": "figures",
+      "items": [
+        {
+          "label": {
+            "default": "Commands",
+            "translations": {
+              "fr": "Commandes",
+              "ar": "الأوامر"
+            }
+          },
+          "data": {
+            "source": "commands.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "count",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Failed",
+            "translations": {
+              "fr": "En échec",
+              "ar": "فاشلة"
+            }
+          },
+          "data": {
+            "source": "commands.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "failed",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Not verified",
+            "translations": {
+              "fr": "Non vérifiées",
+              "ar": "غير مؤكدة"
+            }
+          },
+          "data": {
+            "source": "commands.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "unverified",
+          "compare": true
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "id": "perCommand",
+      "title": {
+        "default": "Commands by result",
+        "translations": {
+          "fr": "Commandes par résultat",
+          "ar": "الأوامر حسب النتيجة"
+        }
+      },
+      "kind": "stackedBar",
+      "x": "command",
+      "series": [
+        "count"
+      ],
+      "splitBy": "state",
+      "data": {
+        "source": "commands.stats",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}",
+          "groupBy": "command",
+          "thenBy": "state"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "list",
+      "title": {
+        "default": "Commands",
+        "translations": {
+          "fr": "Commandes",
+          "ar": "الأوامر"
+        }
+      },
+      "columns": [
+        {
+          "name": "time"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "command"
+        },
+        {
+          "name": "user"
+        },
+        {
+          "name": "reason"
+        },
+        {
+          "name": "state"
+        }
+      ],
+      "data": {
+        "source": "commands.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "landscape"
+  }
+}

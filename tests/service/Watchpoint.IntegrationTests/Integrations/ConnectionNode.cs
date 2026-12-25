@@ -89,7 +89,8 @@ internal sealed class ConnectionNode : IAsyncDisposable
             RelayPackage.Package().WriteFolder(Path.Combine(data, "builtin", "relay"), key);
             foreach (var package in options.Packages)
             {
-                package.WriteFolder(Path.Combine(data, "builtin", package.Id), key);
+                // Two versions of one package sit side by side.
+                package.WriteFolder(Path.Combine(data, "builtin", package.Version == "1.0.0" ? package.Id : package.Id + "-" + package.Version), key);
             }
         }
 
@@ -98,14 +99,18 @@ internal sealed class ConnectionNode : IAsyncDisposable
         return node;
     }
 
+    /// <summary>Starts another node of the same site with the same options (<see cref="StartSecondAsync"/>).</summary>
+    public Task<ConnectionNode> StartAnotherAsync(CancellationToken ct) => StartSecondAsync(_options, ct);
+
     /// <summary>
-    /// Starts another node of the same site: the same database and NATS server, the same options, its own folder with a copy of the keys. Dispose it
-    /// before this one.
+    /// Starts a second node of the same site, on the database and the NATS server of this one, which must outlive it, and with a folder of its own: a copy
+    /// with the keys, without the logs.
     /// </summary>
-    public async Task<ConnectionNode> StartAnotherAsync(CancellationToken ct)
+    public async Task<ConnectionNode> StartSecondAsync(NodeOptions options, CancellationToken ct)
     {
-        var data = Directory.CreateTempSubdirectory("wp-irt-c-").FullName;
-        foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories))
+        var data = Directory.CreateTempSubdirectory("wp-irt-c2-").FullName;
+        var logs = Path.Combine(Data, "logs") + Path.DirectorySeparatorChar;
+        foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories).Where(f => !f.StartsWith(logs, StringComparison.Ordinal)))
         {
             var copy = Path.Combine(data, Path.GetRelativePath(Data, file));
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
@@ -114,7 +119,7 @@ internal sealed class ConnectionNode : IAsyncDisposable
             await from.CopyToAsync(to, ct);
         }
 
-        var node = new ConnectionNode(Database, Nats, data, _options, _siteId, owner: false);
+        var node = new ConnectionNode(Database, Nats, data, options, _siteId, owner: false);
         await node.StartAsync(ct);
         return node;
     }

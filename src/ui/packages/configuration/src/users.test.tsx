@@ -186,7 +186,7 @@ describe('rights editor', () => {
     });
   });
 
-  it('UIF-U-134 rights changed by someone else meanwhile are not overwritten', async () => {
+  it('UIF-U-137 rights changed by someone else meanwhile are not overwritten', async () => {
     const h = await renderUsers({
       initialEntries: ['/config/users/u2?tab=rights'],
       grants: { u2: [grant('b', 'operate.devices.view')] },

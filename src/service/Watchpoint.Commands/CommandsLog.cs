@@ -32,6 +32,12 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2442, Level = LogLevel.Debug, Message = "Command {CommandId} left to the new owner of partition {Partition}")]
     public static partial void HandedOver(ILogger logger, Guid commandId, int partition);
 
+    [LoggerMessage(EventId = 2443, Level = LogLevel.Warning, Message = "A record about a command could not be written to the audit; it is tried again unless it could not be made")]
+    public static partial void AuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2444, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
+
     [LoggerMessage(EventId = 2420, Level = LogLevel.Debug, Message = "Ignored late transition {Kind} for command {CommandId} in state {State}")]
     public static partial void IgnoredTransition(ILogger logger, string kind, Guid commandId, string state);
 }

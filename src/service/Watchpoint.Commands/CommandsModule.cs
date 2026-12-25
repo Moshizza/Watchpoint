@@ -31,6 +31,7 @@ public static class CommandsModule
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddSingleton(CommandsOptions.FromConfiguration(configuration));
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ICommandHistoryReader, CommandHistoryReader>();
         services.TryAddSingleton<ICommandAuthorizer, FallbackCommandAuthorizer>();
         services.TryAddSingleton<IStepUpValidator, IdentityStepUpValidator>();
         services.TryAddSingleton<ICommandConnections, RuntimeCommandConnections>();
@@ -40,11 +41,14 @@ public static class CommandsModule
         services.AddSingleton<CommandDirectory>();
         services.AddSingleton<CommandRecordCodec>();
         services.TryAddSingleton<ICommandStateView>(sp => sp.GetService<IStateReader>() is { } state ? new StateReaderView(state) : new NoStateView());
+        services.AddSingleton<CommandAudit>();
+        services.AddSingleton<ICommandAuditStatistics>(sp => sp.GetRequiredService<CommandAudit>());
         services.AddSingleton<CommandProcessor>();
         services.TryAddSingleton<ICommandSysRecords, LogSysRecords>();
         services.AddSingleton<GroupCommandCoordinator>();
         services.AddSingleton<GroupClientKeys>();
         services.AddSingleton<PendingCommandSnapshot>();
+        services.AddSingleton<CommandRights>();
         services.AddSingleton<DispatchServices>();
         services.AddSingleton<CommandDispatch>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<PendingCommandSnapshot>());

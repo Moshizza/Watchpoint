@@ -322,7 +322,7 @@ internal interface IConnectionTransactionalRepository
     Task<bool> DeleteAsync(ConnectionId id, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct);
 }
 
-internal sealed class EfConnectionRepository(IDbContextFactory<IntegrationsDbContext> factory) : IConnectionRepository, IConnectionTransactionalRepository
+internal sealed partial class EfConnectionRepository(IDbContextFactory<IntegrationsDbContext> factory) : IConnectionRepository, IConnectionTransactionalRepository
 {
     public async Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct)
     {
@@ -480,7 +480,7 @@ internal sealed class EfConnectionStoreRepository(IDbContextFactory<Integrations
 }
 
 /// <summary>In-memory persistence (unit tests, and nodes without a database).</summary>
-internal sealed class InMemoryConnectionRepository : IConnectionRepository, IConnectionStoreRepository
+internal sealed partial class InMemoryConnectionRepository : IConnectionRepository, IConnectionStoreRepository
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<ConnectionId, Connection> _connections = [];

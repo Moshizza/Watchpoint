@@ -17,6 +17,8 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
 
     public IHistoryPrivacyStore Privacy => Inner.Privacy;
 
+    public IHistoryArchiveStore Archive => Inner.Archive;
+
     public Task EnsureSchemaAsync(DateTimeOffset now, CancellationToken ct) => Inner.EnsureSchemaAsync(now, ct);
 
     public Task<int> WriteEventsAsync(IReadOnlyList<HistoryEventRow> rows, CancellationToken ct) => Inner.WriteEventsAsync(rows, ct);
@@ -51,14 +53,20 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
     public Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.QuerySeriesAsync(request, timeout, ct);
 
+    public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
+        Inner.AlarmStatsAsync(request, timeout, ct);
+
+    public Task<IReadOnlyList<HistoryEventStatsRow>> EventStatsAsync(HistoryEventStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
+        Inner.EventStatsAsync(request, timeout, ct);
+
     public Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.CountAsync(request, timeout, ct);
 
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) =>
         (await configuration.GetRetentionAsync(ct).ConfigureAwait(false)).Days;
 
-    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct) =>
-        Inner.ApplyRetentionAsync(retentionByTable, now, ct);
+    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct) =>
+        Inner.ApplyRetentionAsync(retentionByTable, now, archive, ct);
 
     public Task ApplyCompressionAsync(CancellationToken ct) => Inner.ApplyCompressionAsync(ct);
 

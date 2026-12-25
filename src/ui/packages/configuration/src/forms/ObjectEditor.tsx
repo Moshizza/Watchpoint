@@ -72,7 +72,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * The editor page of one object (UIF §6): title, toolbar (save, revert, delete, history), one section per schema group
- * (`x-wp-ui.groups`) rendered by `SchemaForm`, custom parts for the typed fields; client validation (Ajv) merged with
+ * (`x-wp-ui.groups`) rendered by `SchemaForm`, custom parts for the typed fields; client validation merged with
  * the server's problems by JSON pointer; unsaved-changes guard; soft lock for lockable types (UIF §5.8).
  */
 export function ObjectEditor(props: {
@@ -195,7 +195,9 @@ export function ObjectEditor(props: {
   }, [focusNonce, data]);
 
   // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
-  const readOnly = lock.state.kind === 'other' || props.readOnly === true;
+  // Also until the document is there: what is typed before would be saved as the whole object.
+  const loading = props.isNew !== true && data === undefined;
+  const readOnly = loading || lock.state.kind === 'other' || props.readOnly === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
 
   const store = async (operation: 'create' | 'update' | 'delete') => {

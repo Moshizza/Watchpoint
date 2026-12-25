@@ -548,10 +548,11 @@ public sealed class PublishTests : IDisposable
         (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "again", at.AddHours(1), Ct)).ShouldBeSuccess();
         h.Time.Advance(TimeSpan.FromMinutes(5));
         (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Scheduled);
-        var approved = asked with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
+        var again = asked with { Comment = "again" };
+        var approved = again with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
         h.Audit.Steps.ShouldBe([
-            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked),
-            (ConfigAuditStep.ApprovalRequested, Alice, "again", asked), (ConfigAuditStep.Approved, Bob, null, approved),
+            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked with { Comment = "please" }), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked with { Comment = "please" }),
+            (ConfigAuditStep.ApprovalRequested, Alice, "again", again), (ConfigAuditStep.Approved, Bob, null, approved),
         ]);
         h.Audit.Records.ShouldBeEmpty();
         h.Time.Advance(TimeSpan.FromHours(1));
@@ -621,6 +622,7 @@ public sealed class PublishTests : IDisposable
         (await _h.PublishAsync(draft)).ShouldBeSuccess();
 
         (_h.Revisions.CaughtUp, _h.Store.Commits, _h.Appliers["Registry"].Completed).ShouldBe((2, 1, 1));
+        (_h.Store.Restarts, _h.Store.Rollbacks).ShouldBe((1, 0), "a new transaction, but the publish lock was never given back");
         _h.Revisions.Forced.ShouldBe(["Registry"]);
         _h.Audit.Records.ShouldHaveSingleItem();
     }
@@ -633,7 +635,7 @@ public sealed class PublishTests : IDisposable
 
         (await _h.PublishAsync(draft)).ShouldFailWith(ConfigurationErrors.PublishConflict);
 
-        (_h.Revisions.CaughtUp, _h.Store.Commits).ShouldBe((3, 0));
+        (_h.Revisions.CaughtUp, _h.Store.Commits, _h.Store.Restarts).ShouldBe((3, 0, 2));
         (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
     }
 

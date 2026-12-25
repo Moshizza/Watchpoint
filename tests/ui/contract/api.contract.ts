@@ -116,6 +116,7 @@ async function pathValues(api: ApiClient): Promise<Map<string, string>> {
     ['/api/v1/connections/{id}/events:id', connection.id],
     ['/api/v1/connections/{id}/diagnostics:id', connection.id],
     ['/api/v1/connections/{id}/protocol-trace:id', connection.id],
+    ['/api/v1/connections/{id}/upgrade:id', connection.id],
     ['/api/v1/jobs/{id}:id', job.jobId],
     ['/api/v1/users/{id}:id', me.user.id],
     ['/api/v1/users/{id}/lockout:id', me.user.id],

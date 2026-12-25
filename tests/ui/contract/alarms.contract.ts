@@ -1,4 +1,4 @@
-import { chromium, expect, test, type Browser } from '@playwright/test';
+import { expect, test, type Browser } from '@playwright/test';
 import {
   adminLogin,
   adminPassword,
@@ -7,6 +7,7 @@ import {
   startNode,
   type RunningNode,
 } from '../../e2e/harness/index.ts';
+import { launchChromium, openDesktopUi } from './support.ts';
 
 // Integration matrix §3, X-UIO-ALM-C-001: the operation UI's alarm console in a browser, on the real API and live hub
 // of a node (no FakeLiveHub): the desktop UI bundle the node serves, with a stand-in for the shell's bridge (DSK §3),
@@ -17,9 +18,7 @@ let browser: Browser;
 
 test.beforeAll(async () => {
   node = await startNode({ seed: 'm2-site.json' });
-  // A Chromium of the runner (CI: the preinstalled Chrome), or the one `UI_CONTRACT_CHROMIUM` names.
-  const executablePath = process.env['UI_CONTRACT_CHROMIUM'];
-  browser = await chromium.launch(executablePath ? { executablePath } : process.env['CI'] ? { channel: 'chrome' } : {});
+  browser = await launchChromium();
 });
 
 test.afterAll(async () => {
@@ -31,50 +30,12 @@ test.afterAll(async () => {
   }
 });
 
-/**
- * The shell's preload bridge (apps/desktop/src/shared/bridge.ts) as a browser page has it in a test: no vault, one
- * main window, never the sound leader, no workstation certificate. Everything else the page does goes to the node.
- */
-function shellBridge() {
-  const none = () => Promise.resolve();
-  (globalThis as Record<string, unknown>)['watchpointDesktop'] = {
-    getInfo: () =>
-      Promise.resolve({
-        shellVersion: 'ui-contract',
-        platform: 'linux',
-        profileId: 'ui-contract',
-        clientInstanceId: '6f0e6c3a-0d7c-4d3e-9c55-2b1f4a9e7d10',
-        tokensPersistent: false,
-      }),
-    tokens: { load: () => Promise.resolve(undefined), save: none },
-    failover: none,
-    openExternal: none,
-    windows: { open: none, restore: none, bringToFront: none, kind: () => 'main' },
-    notify: none,
-    sound: { isLeader: () => Promise.resolve(false), onLeaderChange: () => () => undefined },
-    onNavigate: () => () => undefined,
-    workstation: {
-      status: () => Promise.resolve({ state: 'notEnrolled' }),
-      enroll: () => Promise.resolve({ state: 'unavailable', error: 'unavailable' }),
-      signIn: () => Promise.resolve({ status: 503 }),
-    },
-  };
-}
-
 test('X-UIO-ALM-C-001 the alarm console shows a simulator alarm and acknowledges it on the real API', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
   const door = await admin.device('door-0001');
 
-  const page = await browser.newPage();
-  await page.addInitScript(shellBridge);
-  await page.goto(`${node.url}/app/desktop/`);
-  const heading = page.getByRole('heading', { name: 'Sign in' });
-  await expect(heading).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel('Login').fill(adminLogin);
-  await page.getByLabel('Password', { exact: true }).fill(adminPassword);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(heading).toBeHidden({ timeout: 15_000 });
+  const page = await openDesktopUi(browser, node.url);
   const console_ = page.getByTestId('alarm-console');
   await expect(console_).toBeVisible({ timeout: 30_000 });
   const rows = console_.getByTestId('alarm-row').filter({ hasText: 'Door 0001' });

@@ -107,6 +107,12 @@ public interface IDraftRepository
     /// <returns>The draft, or <see langword="null"/>.</returns>
     Task<Draft?> GetAsync(DraftId id, CancellationToken ct);
 
+    /// <summary>Whether a draft is the hidden one of a quick edit: its author does not find it in their drafts.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="false"/> also when there is no such draft.</returns>
+    Task<bool> IsHiddenAsync(DraftId id, CancellationToken ct);
+
     /// <summary>Replaces a draft if it still has <paramref name="expectedVersion"/> (compare and swap; the new draft carries the next version).</summary>
     /// <param name="draft">The new state.</param>
     /// <param name="expectedVersion">The version the change was made from.</param>

@@ -37,6 +37,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(settings ?? new ConfigurationSettings());
+        services.TryAddSingleton<DraftFiles>();
         services.TryAddSingleton<IDraftRepository, InMemoryDraftRepository>();
         services.TryAddSingleton<IApprovalPolicy>(sp => new SettingsApprovalPolicy(sp.GetRequiredService<ConfigurationSettings>()));
         services.AddSingleton<ObjectTypeRegistry>();
@@ -87,6 +88,8 @@ public static class ConfigurationModule
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
+        // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
+        services.AddSingleton<Integrations.Contracts.IUpgradeApproval, UpgradeApproval>();
         services.AddSingleton<IntegrationsConfigSource>();
         if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
         {
@@ -111,6 +114,9 @@ public static class ConfigurationModule
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
             sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>(), sp.GetService<IAuthenticationService>() is { } sessions ? new Adapters.IdentityPublishStepUp(sessions) : null));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
+        services.TryAddSingleton<PublishRecovery>();
+        services.TryAddSingleton<PublishRecoveryService>();
+        services.AddHostedService(sp => sp.GetRequiredService<PublishRecoveryService>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
     }
@@ -176,6 +182,19 @@ public static class ConfigurationModule
     {
         ArgumentNullException.ThrowIfNull(provider);
         return provider.GetRequiredService<DraftPublisher>().ResumeSchedulesAsync(ct);
+    }
+
+    /// <summary>Lets the node settle interrupted publishes, now and every minute (start-up, phase Runtime: the modules are loaded).</summary>
+    /// <param name="provider">The services.</param>
+    public static void StartPublishRecovery(IServiceProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        provider.GetRequiredService<PublishRecoveryService>().Start();
+    }
+
+    private sealed class UpgradeApproval(ConfigurationSettings settings) : Integrations.Contracts.IUpgradeApproval
+    {
+        public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
     }
 
     private sealed class SettingsApprovalPolicy(ConfigurationSettings settings) : IApprovalPolicy
