@@ -15,6 +15,7 @@ using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.ContractTests.Cluster;
@@ -28,6 +29,7 @@ internal sealed class ClusterSite : IAsyncDisposable
     private readonly PostgresDatabase _db;
     private readonly string _package;
     private readonly List<Node> _nodes = [];
+    private readonly int[] _remotePorts = [TestPorts.Free(), TestPorts.Free(), TestPorts.Free()];
     private string? _siteId;
 
     private ClusterSite(PostgresDatabase db, NatsTestCluster nats, Simulators.Wpsim simulator, string package)
@@ -44,9 +46,12 @@ internal sealed class ClusterSite : IAsyncDisposable
 
     public Simulators.Wpsim Simulator { get; }
 
+    /// <summary>Gets a value indicating whether the first node makes the connection to the simulated system; else the test does.</summary>
+    public bool Connects { get; init; } = true;
+
     public string Database => _db.ConnectionString;
 
-    public static async Task<ClusterSite> StartAsync(PostgresContainerFixture postgres, string name, SimulatorSettings simulator)
+    public static async Task<ClusterSite> StartAsync(PostgresContainerFixture postgres, string name, SimulatorSettings simulator, bool connects = true)
     {
         var db = await postgres.CreateDatabaseAsync("Contract." + name, Ct);
         var nats = await NatsTestCluster.StartAsync(3, Ct);
@@ -58,7 +63,7 @@ internal sealed class ClusterSite : IAsyncDisposable
             SimulatorPackage.Stage(Simulators.ContentSource, AppContext.BaseDirectory, Path.Combine(package, "builtin", "simulator"), key);
         }
 
-        return new ClusterSite(db, nats, sim, package);
+        return new ClusterSite(db, nats, sim, package) { Connects = connects };
     }
 
     /// <summary>Starts a node on a NATS server. The first one makes the site; the others have its master key, as an installation of a second node does.</summary>
@@ -76,8 +81,17 @@ internal sealed class ClusterSite : IAsyncDisposable
 
         var seed = Path.Combine(folder, "seed.json");
         var site = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(ContractNode.RepositoryRoot(), "deploy", "dev", "seed", "sample-site.json"), Ct))!;
-        site["connections"]![0]!["settings"] = new JsonObject { ["mode"] = "remote", ["url"] = Simulator.SocketUrl };
+        if (Connects)
+        {
+            site["connections"]![0]!["settings"] = Settings();
+        }
+        else
+        {
+            site["connections"] = new JsonArray();
+        }
+
         await File.WriteAllTextAsync(seed, site.ToJsonString(), Ct);
+        var https = TestPorts.Free();
         var sections = new Dictionary<string, JsonNode>
         {
             ["Database"] = HostProcess.DatabaseSection(Database),
@@ -86,6 +100,16 @@ internal sealed class ClusterSite : IAsyncDisposable
             ["Nats"] = new JsonObject { ["Mode"] = "External", ["Url"] = Nats.ClientUrl(nats) },
             ["Log"] = new JsonObject { ["MaxBytes"] = "1GB", ["AllowInsecureRemote"] = "true" },
             ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
+            ["Http"] = new JsonObject { ["Urls"] = new JsonArray($"http://127.0.0.1:{TestPorts.Free()}", $"https://127.0.0.1:{https}") },
+            ["Hosts"] = new JsonObject
+            {
+                // Remote hosts know every node (IHO §9); a node listens once a host is paired.
+                ["Remote"] = new JsonObject
+                {
+                    ["Urls"] = new JsonArray($"https://127.0.0.1:{_remotePorts[nats]}"),
+                    ["PublicAddresses"] = new JsonArray([.. _remotePorts.Select(p => JsonValue.Create($"https://127.0.0.1:{p}"))]),
+                },
+            },
             ["Cluster"] = new JsonObject { ["Enabled"] = "true" },
         };
         if (_siteId is not null)
@@ -93,13 +117,16 @@ internal sealed class ClusterSite : IAsyncDisposable
             sections["Site"] = new JsonObject { ["Id"] = _siteId };
         }
 
-        var node = new Node(name, HostProcess.Start(name, sections, dataDirectory: folder), folder);
+        var node = new Node(name, HostProcess.Start(name, sections, dataDirectory: folder), folder, new Uri($"https://127.0.0.1:{https}"));
         _nodes.Add(node);
         await node.ReadyAsync();
         _siteId ??= JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "watchpoint.json"), Ct))!["Site"]!["Id"]!.GetValue<string>();
         await node.SignInAsync();
         return node;
     }
+
+    /// <summary>The settings of a connection to the simulated system.</summary>
+    public JsonObject Settings() => new() { ["mode"] = "remote", ["url"] = Simulator.SocketUrl };
 
     /// <summary>Every record of the event log.</summary>
     public async Task<List<LogEnvelope>> ReadLogAsync()
@@ -108,7 +135,7 @@ internal sealed class ClusterSite : IAsyncDisposable
         var js = new NatsJSContext(client);
         var stream = await js.GetStreamAsync("WP_LOG", cancellationToken: Ct);
         var left = (long)stream.Info.State.Messages;
-        var consumer = await js.CreateOrderedConsumerAsync("WP_LOG", new NatsJSOrderedConsumerOpts { DeliverPolicy = ConsumerConfigDeliverPolicy.All }, Ct);
+        var consumer = await js.CreateOrderedConsumerAsync("WP_LOG", new NatsJSOrderedConsumerOpts { DeliverPolicy = ConsumerConfigDeliverPolicy.All, InactiveThreshold = TimeSpan.FromSeconds(5) }, Ct);
         var result = new List<LogEnvelope>();
         while (left > 0)
         {
@@ -192,13 +219,15 @@ internal sealed class ClusterSite : IAsyncDisposable
     }
 
     /// <summary>A node and the administrator's client on it.</summary>
-    internal sealed class Node(string name, HostProcess host, string data) : IAsyncDisposable
+    internal sealed class Node(string name, HostProcess host, string data, Uri https) : IAsyncDisposable
     {
         public string Name { get; } = name;
 
         public HostProcess Host { get; } = host;
 
         public string Data { get; } = data;
+
+        public Uri Https { get; } = https;
 
         public HttpClient Http { get; } = new() { BaseAddress = new Uri($"http://127.0.0.1:{host.MainPort}/") };
 
@@ -247,7 +276,7 @@ internal sealed class ClusterSite : IAsyncDisposable
         }
 
         public async Task<string?> ConnectionStateAsync() =>
-            (await GetAsync("api/v1/connections"))["items"]![0]?["status"]?["state"]?.GetValue<string>();
+            (await GetAsync("api/v1/connections"))["items"]!.AsArray().FirstOrDefault()?["status"]?["state"]?.GetValue<string>();
 
         public async ValueTask DisposeAsync()
         {

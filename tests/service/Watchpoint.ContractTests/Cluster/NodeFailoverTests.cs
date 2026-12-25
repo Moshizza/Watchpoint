@@ -3,6 +3,7 @@ using NATS.Client.Core;
 using NATS.Client.JetStream;
 using Shouldly;
 using Watchpoint.Integration.Simulator.Engine;
+using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -12,6 +13,7 @@ namespace Watchpoint.ContractTests.Cluster;
 /// <summary>Complete nodes that die (spec CLU §7, §13).</summary>
 [Trait("layer", "I")]
 [Trait("spec", "CLU")]
+[Collection(SerialHostProcesses.Name)]
 public sealed class NodeFailoverTests(PostgresContainerFixture postgres)
 {
     /// <summary>The target of a failover (CLU §7).</summary>

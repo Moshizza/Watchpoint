@@ -52,7 +52,9 @@
   <ItemGroup>
     <Compile Include="../Watchpoint.IntegrationTests/Host/HostProcess.cs" Link="Shared/HostProcess.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Host/NatsServerBinary.cs" Link="Shared/NatsServerBinary.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Host/SerialHostProcesses.cs" Link="Shared/SerialHostProcesses.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Api/LiveClient.cs" Link="Shared/LiveClient.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Integrations/RemoteHostProcess.cs" Link="Shared/RemoteHostProcess.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/NatsTestCluster.cs" Link="Shared/NatsTestCluster.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/CuttableLink.cs" Link="Shared/CuttableLink.cs" />
   </ItemGroup>
