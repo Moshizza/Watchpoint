@@ -346,6 +346,8 @@ public sealed class ControlTests : IDisposable
         await node.TidyAsync();
         _s.History.Runs[lost].FinishedAt.ShouldBeNull("its end can still be on its way");
 
+        // Only a node that has written everything it knows can tell that an end is lost.
+        await _s.UntilAsync(() => node.Store.Find(alive)?.Sent is not null && _s.History.Position.Position == node.Store.Position, "all is written");
         await node.StopAsync();
         _s.Harness.Time.Advance(RunHistoryWriter.LostAfter + TimeSpan.FromMinutes(1));
         await node.TidyAsync();
