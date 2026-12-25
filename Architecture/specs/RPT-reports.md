@@ -119,7 +119,7 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
   record there is no report.
 - `alarms.list` names who acknowledged and closed an alarm, `commands.list` who gave a command, and notes and arming their author, as the history does. A template that **groups,
   splits or charts by** such a column, or asks `commands.stats` for numbers per user (also by a parameter), is a
-  report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
+  report about named people: to edit or publish it (`reports.template.invalid`, `needs_operators`) and to run it needs
   `reports.operators`, and each run is audited.
 - `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
   counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no

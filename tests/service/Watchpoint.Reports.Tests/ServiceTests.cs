@@ -60,6 +60,30 @@ public sealed class ServiceTests : IDisposable
         (await _type.ValidateAsync(entry, new Draft([entry, .. others]), R.Ct)).Select(p => $"{p.Code} {p.Path} {p.Args["reason"]}");
 
     [Fact]
+    public async Task RPT_U_060_A_template_is_previewed_before_it_is_saved_with_the_rights_of_its_author()
+    {
+        async Task<Watchpoint.Kernel.Results.Result<string>> Preview(ReportTemplate? template, params string[] rights) =>
+            await _service.PreviewAsync(template, _none, "en", "UTC", new Reader(rights) { UserId = TestIds.User(1) }, R.Ct);
+        var html = (await Preview(R.Template(new TitleBlock("a", R.Text("<img src=x onerror=alert(1)>")), new TextBlock("b", R.Text("<script>alert(2)</script>")), new TableBlock("t", R.Data())), "alarms.view")).ShouldBeSuccess();
+        html.ShouldContain("Door 1<");
+        html.ShouldContain("&lt;img src=x onerror=alert(1)&gt;");
+        html.ShouldNotContain("<img");
+        html.ShouldNotContain("<script");
+
+        (await Preview(Doors)).ShouldFailWith("reports.datasource.forbidden");
+        var invalid = (await Preview(R.Template(new TextBlock("t", R.Text("{{param.nobody}}"))), "alarms.view")).ShouldFailWith("reports.template.invalid");
+        (invalid.Args["path"], invalid.Args["reason"], invalid.Args["name"]).ShouldBe(("/blocks/0/markdown", "parameter_unknown", "nobody"));
+        (await Preview(null, "alarms.view")).ShouldFailWith("reports.template.invalid");
+
+        _db.Add(TestIds.User(50).Value, Doors);
+        await _store.LoadAsync(R.Ct);
+        (await _service.DocumentsAsync(R.Ct)).Select(t => t.Template.Key).Take(2).ShouldBe(["site.test", "std.accessSummary"]);
+        (await _service.DocumentAsync(TestIds.User(50).Value.ToString(), R.Ct)).ShouldBeSuccess().Template.Key.ShouldBe("site.test");
+        (await _service.DocumentAsync("std.shiftReport", R.Ct)).ShouldBeSuccess().Standard.ShouldBeTrue();
+        (await _service.DocumentAsync("std.none", R.Ct)).ShouldFailWith("reports.template.not_found");
+    }
+
+    [Fact]
     public async Task RPT_U_028_A_preview_shows_at_most_200_rows()
     {
         _db.Add(TestIds.User(50).Value, Doors);
@@ -161,7 +185,7 @@ public sealed class ServiceTests : IDisposable
         async Task<IEnumerable<string?>> Paths(ReportTemplate template, Watchpoint.Kernel.Ids.UserId? actor)
         {
             var entry = Entry(Guid.CreateVersion7(), template);
-            return (await type.ValidateAsync(entry, new Draft([entry], actor), R.Ct)).Where(p => (string?)p.Args["reason"] == "needs_reports.operators").Select(p => p.Path);
+            return (await type.ValidateAsync(entry, new Draft([entry], actor), R.Ct)).Where(p => (string?)p.Args["reason"] == "needs_operators").Select(p => p.Path);
         }
 
         string[] all = ["/blocks/1/x", "/blocks/2/splitBy", "/blocks/3/blocks/0/by"];
