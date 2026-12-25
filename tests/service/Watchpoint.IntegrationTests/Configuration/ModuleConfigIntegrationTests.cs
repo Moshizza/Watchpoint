@@ -14,10 +14,13 @@ using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Rights;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Copy;
@@ -581,6 +584,107 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
 
         records.Single().CorrelationId.ShouldBe(id.Value);
         records.Single().Details!.Value.GetProperty("undoneVersion").GetInt64().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CFG_I_022_Every_node_has_in_force_what_another_one_changed()
+    {
+        await using var a = await StartAsync("i022", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),
+            new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule(),
+            new CommandsModule(), new AuditModule(), new FilesModule(), new MaintenanceModule(), new ReportsModule());
+        var admin = await UserAsync(a, "chief", administrator: true);
+        var guard = await UserAsync(a, "guard", administrator: false);
+        await using var b = await a.StartAnotherAsync(Ct);
+        T On<T>(ConnectionNode node)
+            where T : notnull => node.Services.GetRequiredService<T>();
+        async Task KnownOnBAsync(Func<bool> known, string what) => await Eventually.UntilAsync(known, TimeSpan.FromSeconds(30), what, ct: Ct);
+        On<IConfigurationRevisions>(b).HasOtherNodes.ShouldBeTrue();
+        var monday = new DateTimeOffset(2026, 7, 13, 10, 0, 0, TimeSpan.Zero);
+        var office = Guid.CreateVersion7();
+        string Office(string end) => $$"""{"key":"office","name":{"default":"Office"},"timeZone":"UTC","weekly":{"monday":[{"start":"08:00","end":"{{end}}"}] } }""";
+        var rule = new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "it.two.forced",
+            Name = LocalizedName.Of("Forced door"),
+            Scope = new RuleScope { TypeKeys = ["ac.door"] },
+            Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
+            Priority = 300,
+            Lifecycle = new LifecyclePolicy(),
+            ActiveCalendar = "office",
+        };
+
+        async Task<HistoryMode> ModeOnBAsync()
+        {
+            // As the writer does before each batch of properties: it reads the policies again only when it was told to, or after a time.
+            var policies = On<PolicyResolver>(b);
+            await policies.RefreshAsync(Ct);
+            return policies.Resolve(DeviceId.New(), new TypeRef(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), "temperature.value").Mode;
+        }
+
+        (await ModeOnBAsync()).ShouldNotBe(HistoryMode.None);
+
+        // Published on A, in force on B: one publish that touches several modules, and a rule that names a calendar B has not heard of.
+        await PublishAsync(a, admin, ("scheduling.calendar", office, EntryOperation.Create, Office("18:00")),
+            (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText()),
+            ("history.policyOverride", Guid.CreateVersion7(), EntryOperation.Create, """{"scope":"type","typeId":"ac.door","path":"temperature.value","mode":"none"}"""));
+        await KnownOnBAsync(() => Calendars(b).IsActive("office", monday), "the calendar");
+        await KnownOnBAsync(() => On<RuleSet>(b).Index.Rules.Any(r => r.Rule.Id == rule.Id), "the rule");
+        await Eventually.UntilAsync(async () => await ModeOnBAsync() == HistoryMode.None, TimeSpan.FromSeconds(30), "the history policy", ct: Ct);
+
+        // Changed directly on A: a user account, what a user set for their own notifications, the priority bands.
+        var disabled = await On<IUserDirectory>(a).UpdateAsync(guard, new UserUpdate(Enabled: false), On<IUserDirectory>(a).Get(guard).Value.Version, new Watchpoint.Identity.Contracts.ChangeContext(admin, "test"), Ct);
+        disabled.IsSuccess.ShouldBeTrue();
+        await KnownOnBAsync(() => !On<IUserDirectory>(b).Get(guard).Value.Enabled, "the disabled user");
+        await On<Watchpoint.Notifications.Internal.Storage.NotificationConfigStore>(a).SaveUserSettingsAsync(guard, new Watchpoint.Notifications.Internal.UserNotificationSettings("office"), Ct);
+        await Eventually.UntilAsync(async () => (await On<Watchpoint.Notifications.Internal.Storage.NotificationConfigStore>(b).GetAsync(Ct)).SettingsOf(guard).QuietCalendar == "office",
+            TimeSpan.FromSeconds(30), "the notification settings", ct: Ct);
+
+        // A report template.
+        (await On<TemplateStore>(b).GetAsync(Ct)).ShouldNotContainKey("it.two");
+        await ExecuteAsync(a, $$"""
+            INSERT INTO wp_reports.templates (id, key, document, row_version)
+            VALUES ('{{Guid.CreateVersion7()}}', 'it.two', '{{JsonSerializer.Serialize(TemplateStore.Standard[0] with { Key = "it.two" }, ReportJson.Template).Replace("'", "''", StringComparison.Ordinal)}}', 1)
+            """);
+        await Eventually.UntilAsync(async () => (await On<TemplateStore>(b).GetAsync(Ct)).ContainsKey("it.two"), TimeSpan.FromSeconds(30), "the report template", ct: Ct);
+
+        // A deletes the calendar's user and then the calendar; B, which just published something else, does not hold on to either.
+        await PublishAsync(b, admin, ("scheduling.calendar", office, EntryOperation.Update, Office("20:00")));
+        await KnownOnBAsync(() => Calendars(a).IsActive("office", monday.AddHours(9)), "the calendar changed on B");
+        await PublishAsync(a, admin, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null));
+        await PublishAsync(a, admin, ("scheduling.calendar", office, EntryOperation.Delete, null));
+        await KnownOnBAsync(() => !Calendars(b).Get("office").IsSuccess && On<RuleSet>(b).Index.Rules.All(r => r.Rule.Id != rule.Id), "both are gone");
+        On<IConfigurationRevisions>(b).Behind.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CFG_I_023_Two_nodes_that_publish_the_same_object_at_once_lose_nothing()
+    {
+        await using var a = await StartAsync("i023", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(), new SchedulingModule());
+        await using var b = await a.StartAnotherAsync(Ct);
+        var office = Guid.CreateVersion7();
+        string Office(string key, int end) => $$"""{"key":"{{key}}","name":{"default":"Office"},"timeZone":"UTC","weekly":{"monday":[{"start":"08:00","end":"{{end}}:00"}] } }""";
+        await PublishAsync(a, ("scheduling.calendar", office, EntryOperation.Create, Office("office", 12)));
+
+        // B publishes at once what is based on it: its publish reads first what A has just written.
+        await PublishAsync(b, ("scheduling.calendar", Guid.CreateVersion7(), EntryOperation.Create, Office("night", 22)));
+        Calendars(b).Get("office").IsSuccess.ShouldBeTrue("the publish brought its node up to date");
+
+        for (var round = 13; round < 18; round++)
+        {
+            var end = round;
+            var drafts = await Task.WhenAll(new[] { a, b }.Select(async (node, n) =>
+            {
+                await Eventually.UntilAsync(() => Calendars(node).Get("office").Value.Version == end - 12, TimeSpan.FromSeconds(30), "round " + end, ct: Ct);
+                return (Node: node, Draft: await DraftAsync(node, ("scheduling.calendar", office, EntryOperation.Update, Office("office", end + n))));
+            }));
+
+            var results = await Task.WhenAll(drafts.Select(d => TryPublishAsync(d.Node, d.Draft)));
+
+            results.Count(r => r.IsSuccess).ShouldBe(1, a.Problems() + b.Problems());
+            results.Single(r => !r.IsSuccess).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+            (await a.ScalarAsync<long>("SELECT row_version FROM wp_scheduling.calendars WHERE id = @id", Ct, ("id", office))).ShouldBe(end - 11);
+        }
     }
 
     private const string UserPassword = "ValidPassword123!";

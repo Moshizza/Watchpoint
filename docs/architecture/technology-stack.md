@@ -39,7 +39,7 @@ All licences below must be re-checked by legal before the first commercial relea
 | Video gateway | **go2rtc** (primary candidate), MediaMTX (alternative) | MIT | RTSP/RTMP/HTTP sources in, WebRTC/MSE/HLS out, passthrough without transcoding, small single binary |
 | Logging | Serilog (structured, with redaction) | Apache-2 | Standard .NET structured logging |
 | Metrics and traces | OpenTelemetry, Prometheus endpoint | Apache-2 | Industry standard; plugs into any monitoring |
-| Reports (PDF) | HTML templates rendered by headless Chromium (PuppeteerSharp) | MIT | Free, pixel-perfect, same templates for screen and PDF |
+| Reports (PDF) | HTML templates printed by an optional headless Chromium (PuppeteerSharp) | MIT | Free, pixel-perfect, same templates for screen and PDF |
 | Spreadsheet export | ClosedXML | MIT | Free XLSX generation |
 | E-mail | MailKit | MIT | Standard SMTP/IMAP library |
 | Translation | i18next + ICU message format (client), .NET resources + ICU (server), Weblate for translators | MIT / GPL (Weblate is a separate tool, not shipped) | Plurals, genders, RTL, numbers and dates per locale |

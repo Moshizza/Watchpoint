@@ -11,6 +11,8 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Log;
+using Watchpoint.Pipeline.Internal.Nats;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Pipeline.Internal.SideEffects;
@@ -92,9 +94,14 @@ internal sealed class IngestHarness : IAsyncDisposable
         configure?.Invoke(Options);
         Metrics = new PipelineMetrics(_meters);
         SideEffects = new SideEffectQueue(Options, Time, Metrics, LoggerFactory.CreateLogger<SideEffectQueue>());
+        IdentityStore = otherNode?.IdentityStore ?? new InMemoryEventLogIdentityStore();
+        Watcher = new EventLogWatcher(Log.Broker, IdentityStore,
+            new StreamProvisioner(Log.Broker, Log.Options, Time, LoggerFactory.CreateLogger<StreamProvisioner>()),
+            Log.Options, Time, LoggerFactory.CreateLogger<EventLogWatcher>());
+        var consumers = new LogConsumerFactory(Log.Broker, Log.Options, Time, LoggerFactory, Watcher);
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
-            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? Log.Consumers : null);
+            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Identity = new SwitchableIdentity(Watcher));
         _ids = otherNode is null ? 0 : 500_000;
         Transport = otherNode?.Transport ?? new InMemoryObservationTransport(Time);
         if (ownership is { IsClustered: true })
@@ -113,6 +120,14 @@ internal sealed class IngestHarness : IAsyncDisposable
     }
 
     public PipelineHarness Log { get; }
+
+    /// <summary>Which stream the log is, as this node knows it; a test looks with <c>CheckAllAsync</c>.</summary>
+    public EventLogWatcher Watcher { get; }
+
+    /// <summary>What the partition workers are told about the log: the watcher's answers, unless a test sets others.</summary>
+    public SwitchableIdentity Identity { get; private set; } = null!;
+
+    private InMemoryEventLogIdentityStore IdentityStore { get; }
 
     public FakeTimeProvider Time => Log.Time;
 
@@ -534,4 +549,30 @@ internal sealed class TestMeterFactory : IMeterFactory
             meter.Dispose();
         }
     }
+}
+
+/// <summary>The watcher, with a generation and resume point a test can set.</summary>
+internal sealed class SwitchableIdentity(IEventLogIdentity inner) : IEventLogIdentity
+{
+    private volatile Tuple<int, long>? _replaced;
+
+    public IReadOnlyList<LogReplacement> Unacknowledged => inner.Unacknowledged;
+
+    public void Replaced(int generation, long resumeFrom) => _replaced = Tuple.Create(generation, resumeFrom);
+
+    public int Generation(LogStream stream) => _replaced?.Item1 ?? inner.Generation(stream);
+
+    public long ResumeFrom(LogStream stream) => _replaced?.Item2 ?? inner.ResumeFrom(stream);
+
+    public long? Stream(LogStream stream) => inner.Stream(stream);
+
+    public DateTimeOffset? ReplacedAt(LogStream stream) => inner.ReplacedAt(stream);
+
+    public Task StartWatchingAsync(CancellationToken ct) => inner.StartWatchingAsync(ct);
+
+    public Task StopWatchingAsync() => inner.StopWatchingAsync();
+
+    public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => inner.CheckAsync(stream, seen, ct);
+
+    public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => inner.AcknowledgeAsync(stream, generation, by, ct);
 }

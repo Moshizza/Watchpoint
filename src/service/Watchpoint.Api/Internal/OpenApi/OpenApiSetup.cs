@@ -32,6 +32,11 @@ internal static class OpenApiSetup
                 operation.Extensions["x-wp-config"] = new JsonNodeExtension(JsonValue.Create(true));
             }
 
+            if (metadata.Any(m => m is IdempotentMarker or RepeatableMarker))
+            {
+                operation.Extensions["x-wp-idempotent"] = new JsonNodeExtension(JsonValue.Create(true));
+            }
+
             operation.Responses ??= [];
             foreach (var status in ProblemStatuses(metadata))
             {

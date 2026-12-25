@@ -65,12 +65,31 @@ public sealed class PublishRuleTests : IDisposable
         // A selector leaves out what its issuer may not see.
         _h.Rights.Denied.Clear();
         _h.Rights.Denied.Add((_h.Robot, "operate.devices.view", _h.DoorA1));
-        (await _h.ValidateAsync(_h.Document())).ShouldHaveSingleItem().Args["permission"].ShouldBe("operate.devices.view");
+        (await _h.ValidateAsync(_h.Document())).Lines().ShouldBe(["aut.identity.missing_rights /nodes/0", "aut.identity.missing_rights /trigger"]);
 
         // A right that holds at night only.
         _h.Rights.Denied.Clear();
         _h.Rights.AtNightOnly.Add(_h.DoorA1);
         (await _h.ValidateAsync(_h.Document())).Lines().ShouldBe(["warning aut.identity.rights_by_calendar /nodes/0"]);
+    }
+
+    [Fact]
+    public async Task AUT_U_098_The_identity_needs_the_right_to_see_what_starts_the_automation()
+    {
+        _h.Rights.Denied.Add((_h.Robot, "operate.devices.view", _h.DoorA1));
+        JsonObject Other(string trigger) => _h.Document(d =>
+        {
+            d["trigger"] = Json(trigger);
+            Node(d, 0)["target"] = Json($$"""{"deviceId":"{{_h.DoorB.Value}}"}""");
+        });
+        var hidden = (await _h.ValidateAsync(Other($$$"""{"kind":"event","events":["doorPosition.forced"],"scope":{"locationsSubtree":["{{{_h.BuildingA.Value}}}"]}}"""))).ShouldHaveSingleItem();
+        (hidden.Severity, hidden.Code, hidden.Path).ShouldBe((ProblemSeverity.Error, AutomationErrors.IdentityMissingRights, "/trigger"));
+        (hidden.Args["permission"], hidden.Args["count"]).ShouldBe(("operate.devices.view", 1));
+
+        // Without a scope any alarm can start it: which devices is known in a run only.
+        (await _h.ValidateAsync(Other("""{"kind":"alarm","transitions":["raised"]}"""))).ShouldBeEmpty();
+        _h.Rights.Denied.Add((_h.Robot, "alarms.view", null));
+        (await _h.ValidateAsync(Other("""{"kind":"alarm","transitions":["raised"]}"""))).ShouldHaveSingleItem().Args["permission"].ShouldBe("alarms.view");
     }
 
     [Fact]
@@ -138,13 +157,16 @@ public sealed class PublishRuleTests : IDisposable
     }
 
     [Fact]
-    public async Task AUT_U_089_Only_who_may_send_critical_commands_marks_an_automation_as_safety()
+    public async Task AUT_U_089_A_safety_automation_acts_for_an_identity_that_may_send_critical_commands()
     {
         var safety = _h.Document(d => d["safety"] = true);
         (await _h.ValidateAsync(safety)).ShouldBeEmpty();
         (await _h.StepUpAsync(safety)).ShouldBeTrue();
 
+        // The identity needs the right, not the person: it still has it when the person has left.
         _h.Rights.Denied.Add((_h.Alice, "commands.priority.critical", null));
+        (await _h.ValidateAsync(safety)).ShouldBeEmpty();
+        _h.Rights.Denied.Add((_h.Robot, "commands.priority.critical", null));
         (await _h.ValidateAsync(safety)).Lines().ShouldBe(["aut.safety.not_allowed /safety"]);
         (await _h.ValidateAsync(_h.Document())).ShouldBeEmpty();
     }

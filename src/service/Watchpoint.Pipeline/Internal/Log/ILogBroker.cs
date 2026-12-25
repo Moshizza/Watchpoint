@@ -30,12 +30,23 @@ internal interface ILogBroker
     ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct);
 
     /// <summary>
+    /// Returns the first message at or after a sequence as the leader has it, with that message's sequence, or <see langword="null"/> when
+    /// there is none. Sequences have holes: deleted targets are purged, and retention removes messages.
+    /// </summary>
+    /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
+    ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct);
+
+    /// <summary>
     /// Reads the messages matching <paramref name="filters"/> with sequences <paramref name="fromSequence"/> to
     /// <paramref name="toSequence"/> (inclusive), in sequence order, then completes.
     /// </summary>
     /// <exception cref="BrokerUnavailableException">The read broke off; the caller resumes after the last message it got.</exception>
     IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, CancellationToken ct);
+
+    /// <summary>The first message stored at or after a time; <see langword="null"/> when there is none.</summary>
+    /// <exception cref="BrokerUnavailableException">The broker cannot be reached.</exception>
+    ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct);
 
     /// <summary>
     /// Creates or updates a durable consumer and rewinds it to its last acknowledged message, so that messages delivered

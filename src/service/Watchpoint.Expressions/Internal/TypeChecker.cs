@@ -150,19 +150,7 @@ internal sealed class TypeChecker
                     return ExprType.Object;
                 }
 
-                var suggestions = Suggestions.FindSuggestions(member.Member, _environment.Refs.Keys);
-                _diagnostics.Add(new Diagnostic(
-                    DiagnosticSeverity.Error,
-                    ExpressionErrors.UnknownMember,
-                    new Dictionary<string, object?>
-                    {
-                        ["name"] = member.Member,
-                        ["on"] = "refs",
-                        ["suggestions"] = string.Join(", ", suggestions),
-                    },
-                    member.Start,
-                    member.Length));
-                return ExprType.Unknown;
+                return UnknownRef(member.Member, member.Start, member.Length);
             }
         }
         else if (member.Target is MemberAccessNode parentMember)
@@ -252,6 +240,23 @@ internal sealed class TypeChecker
         return false;
     }
 
+    /// <summary>A reference the environment does not declare: an error, however long the path after it.</summary>
+    private ExprType UnknownRef(string name, int start, int length)
+    {
+        _diagnostics.Add(new Diagnostic(
+            DiagnosticSeverity.Error,
+            ExpressionErrors.UnknownMember,
+            new Dictionary<string, object?>
+            {
+                ["name"] = name,
+                ["on"] = "refs",
+                ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(name, _environment.Refs.Keys)),
+            },
+            start,
+            length));
+        return ExprType.Unknown;
+    }
+
     private ExprType CheckPathAccess(List<string> path, int start, int length)
     {
         if (path.Count < 2)
@@ -274,7 +279,7 @@ internal sealed class TypeChecker
                 return CheckDeviceTypesPath(refTypes, remaining, start, length, $"refs.{refName}");
             }
 
-            return ExprType.Unknown;
+            return UnknownRef(refName, start, length);
         }
 
         if (path[0] == "event")

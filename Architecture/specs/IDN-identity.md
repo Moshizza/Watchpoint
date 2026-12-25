@@ -128,7 +128,8 @@ cache is loaded by the start-up task `Identity: load users and sessions` (phase 
 order -20, with the sessions of §6.3, #369) or by the background refresh when that comes first (retried every second
 until it succeeds, log 2750). Before the first load a read of users or sessions throws, and the node answers 503 (HST §6.1):
 no token is accepted while the revocations are unknown. The cache is refreshed every 30 s and
-about a second after a read missed, so that users written by another node arrive; each change a
+about a second after a read missed; in a cluster also within about 2 s after another node wrote a user (STO §7.4, T9.02m), so
+that an account disabled there counts here. Each change a
 refresh finds (created, updated — `Version` differs —, deleted) raises `Changed`, which the
 rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
 once and raise `Changed` once, from the write. Writes can reach the cache in another order than they were saved (an

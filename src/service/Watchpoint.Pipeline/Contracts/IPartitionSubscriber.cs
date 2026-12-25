@@ -83,6 +83,16 @@ public interface IPartitionSubscriber
     void OnTick(PartitionContext context)
     {
     }
+
+    /// <summary>
+    /// The log was replaced (spec PIP §5.6): positions of the earlier stream that are kept for a partition, run here or followed, are void.
+    /// The state is kept; no position stays past <paramref name="position"/>, and records after it follow. Nothing is emitted.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="position">The position in the new stream that the state counts as reflecting at most.</param>
+    void OnLogReplaced(int partition, long position)
+    {
+    }
 }
 
 /// <summary>An observation that changed nothing (spec PIP §7.2).</summary>

@@ -102,6 +102,35 @@ public sealed class VersioningAndIdempotencyTests
     }
 
     [Fact]
+    public async Task API_U_098_A_repeatable_request_has_the_same_operation_id_for_the_same_user_path_and_key()
+    {
+        await using var host = await ApiHost.StartAsync(app =>
+            app.MapPost("/api/v1/doors/{id}/close", (HttpContext c) => Results.Text(c.OperationId()?.ToString("N") ?? "none"))
+                .RequireAuthentication().Repeatable().WithName("Doors_Close"));
+        using var client = host.ClientFor();
+        using var other = host.ClientFor();
+
+        var id = await AskAsync(client, "1", "key-1");
+        (await AskAsync(client, "1", "key-1")).ShouldBe(id);
+        string[] ids = [id, await AskAsync(client, "1", "key-2"), await AskAsync(client, "2", "key-1"), await AskAsync(other, "1", "key-1")];
+        ids.Distinct().Count().ShouldBe(4);
+        ids.ShouldAllBe(i => i.Length == 32);
+        (await AskAsync(client, "1", null)).ShouldBe("none");
+
+        static async Task<string> AskAsync(HttpClient client, string door, string? key)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/doors/{door}/close");
+            if (key is not null)
+            {
+                request.Headers.Add("Idempotency-Key", key);
+            }
+
+            using var response = await client.SendAsync(request, Ct);
+            return await response.Content.ReadAsStringAsync(Ct);
+        }
+    }
+
+    [Fact]
     public async Task API_U_013_Idempotency_replay_returns_the_stored_response_with_header()
     {
         var counter = new Counter();

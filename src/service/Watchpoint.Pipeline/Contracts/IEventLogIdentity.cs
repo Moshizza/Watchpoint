@@ -21,12 +21,28 @@ public interface IEventLogIdentity
     int Generation(LogStream stream);
 
     /// <summary>
+    /// Returns what tells the present stream from another one of the same name, as positions are stamped with it (spec STA §8.4): it
+    /// changes with a new creation time and with every replacement. The same value as <see cref="LogStreamEnd.Stream"/>.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <returns>The value, or <see langword="null"/> before the stream was looked at.</returns>
+    long? Stream(LogStream stream);
+
+    /// <summary>
     /// Returns when the stream was last found replaced, acknowledged or not: a reader that reads it again meets records from before that
     /// time, which are not new.
     /// </summary>
     /// <param name="stream">The stream.</param>
     /// <returns>The time, or <see langword="null"/> when it never was.</returns>
     DateTimeOffset? ReplacedAt(LogStream stream);
+
+    /// <summary>
+    /// Returns where a follower of the stream goes on after the last replacement: the first record that is newer, by the time the log
+    /// server gave it, than what was known before (less a margin). What is older was shown already, or is gone.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <returns>The sequence; 1 when the stream never was replaced.</returns>
+    long ResumeFrom(LogStream stream);
 
     /// <summary>
     /// Looks at the stream now, for a caller that has a reason to doubt it: <paramref name="seen"/> is a record it has read, which the

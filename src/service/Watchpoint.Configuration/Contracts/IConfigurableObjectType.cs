@@ -36,6 +36,12 @@ public interface IDraftView
     /// <summary>Gets the version the draft undoes (CFG §7.3), or <see langword="null"/> when it does not undo one.</summary>
     long? UndoesVersion => null;
 
+    /// <summary>
+    /// Gets those who make the draft: its owner and whoever saved one of its entries, not those only invited; empty when nobody is known. A rule that depends on what an
+    /// editor may see holds when one of them may, so that the publisher of a draft is not refused what its editor put there.
+    /// </summary>
+    IReadOnlyCollection<UserId> Editors => [];
+
     /// <summary>Gets the live document of an object, whatever the draft does to it.</summary>
     /// <param name="reference">The object.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -80,7 +86,11 @@ public sealed record DraftObjectState(DraftObjectSource Source, ConfigDocument? 
 /// <param name="NewVersion">The new version.</param>
 /// <param name="Before">The document before.</param>
 /// <param name="After">The document after.</param>
-public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After);
+public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After)
+{
+    /// <summary>Gets how many devices or locations lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
+    public int? ValuesDeleted { get; init; }
+}
 
 /// <summary>
 /// A kind of configuration object a module makes configurable (spec CFG §4). Modules register their types at start-up
@@ -103,6 +113,12 @@ public interface IConfigurableObjectType
 
     /// <summary>Gets a value indicating whether documents of this type are large enough to need soft locks (T3.03).</summary>
     bool SupportsSoftLock { get; }
+
+    /// <summary>
+    /// Gets the members of the document a quick edit may change while somebody else holds the lock (spec CFG §9): what must be possible at any time,
+    /// e.g. putting a device in maintenance.
+    /// </summary>
+    IReadOnlyList<string> LockFreeMembers => [];
 
     /// <summary>Gets a value indicating whether CSV/XLSX import and export is supported (T3.03).</summary>
     bool Tabular { get; }

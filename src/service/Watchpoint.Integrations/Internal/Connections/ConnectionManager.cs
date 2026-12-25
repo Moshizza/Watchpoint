@@ -34,7 +34,7 @@ internal sealed class AllowAllConnectionAdmission : IConnectionAdmission
 /// optimistic concurrency), one <see cref="ConnectionRuntime"/> per connection, staggered activation at the
 /// <c>Connections</c> start-up phase, the watchdog, and the hooks from the package catalogue, the registry and the ingest.
 /// </summary>
-internal sealed partial class ConnectionManager : IConnectionManager, IConnectionUpgrades, IConnectionTransactionalWriter, IConnectionsLifecycle, IConnectionCommandChannel, IPackageConnections, IIngestFloodingListener, IAsyncDisposable
+internal sealed partial class ConnectionManager : IConnectionManager, IConnectionUpgrades, IUpgradeBatches, IConnectionTransactionalWriter, IConnectionsLifecycle, IConnectionCommandChannel, IPackageConnections, IIngestFloodingListener, IAsyncDisposable
 {
     public const int MaxNameLength = 128;
     public static readonly TimeSpan MaxProtocolTrace = TimeSpan.FromHours(1);
@@ -76,11 +76,12 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     public ConnectionManager(IConnectionRepository repository, IConnectionStoreRepository storeRepository, IPackageCatalog packages, IConnectionHost host,
         ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
-        Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradeApproval? approval = null,
-        IConnectionUpgradeRepository? upgrades = null)
+        Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradePolicy? policy = null,
+        IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null)
     {
         _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
-        _approval = approval;
+        _batches = batches ?? repository as IUpgradeBatchRepository;
+        _policy = policy;
         _storeRepository = storeRepository;
         _ownership = ownership ?? new SingleNodeWorkOwnership();
         _audit = audit;
@@ -188,6 +189,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
         Observe(DeletePendingSecretsAsync(_shutdown.Token), default, "delete upgrade secrets");
         DriveOpenUpgrades();
+        _batchTimer = _time.CreateTimer(_ => Observe(StepBatchesAsync(_shutdown.Token), default, "upgrade batches"), null, _options.RefreshInterval, _options.RefreshInterval);
         _lastPurge = _time.GetUtcNow();
         _watchdog = _time.CreateTimer(_ => Watchdog(), null, _options.WatchdogInterval, _options.WatchdogInterval);
         if (_ownership.IsClustered)
@@ -199,6 +201,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     public async Task StopAllAsync(CancellationToken ct)
     {
         _watchdog?.Dispose();
+        _batchTimer?.Dispose();
         lock (_staggerTimers)
         {
             _staggerTimers.ForEach(t => t.Dispose());
@@ -781,6 +784,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         await StopFollowingAsync().ConfigureAwait(false);
         await StopUpgradesAsync().ConfigureAwait(false);
         await _shutdown.CancelAsync().ConfigureAwait(false);
+        _batchTimer?.Dispose();
         _watchdog?.Dispose();
         lock (_staggerTimers)
         {
