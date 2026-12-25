@@ -696,6 +696,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "سجلات من سجل الأحداث مفقودة"
+      },
+      "replaced": {
+        "title": "استُبدل سجل الأحداث"
       }
     },
     "history": {
@@ -2860,6 +2863,7 @@
       "eventLogCluster": "عنقود سجل الأحداث",
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogPositions": "مواضع سجل الأحداث",
+      "eventLogReplaced": "استُبدل سجل الأحداث {stream}",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
       "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
@@ -2897,6 +2901,8 @@
       "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
       "eventLogRecordsLost": "فُقد سجل الأحداث أو استُعيد؛ قد تكون بعض السجلات مفقودة",
+      "eventLogReplaced": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، وأحدث سجل الآن بتاريخ {now}.",
+      "eventLogReplacedEmpty": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، والسجل فارغ الآن.",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
       "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
