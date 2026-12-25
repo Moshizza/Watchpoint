@@ -213,7 +213,8 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 - Two database logins: `migrate` runs as the owner; the portal's own login cannot change the structure and can only add to and read the
   audit. The portal refuses to start with a login that could change it. An audit line is saved in the transaction of its change.
 - Requests per minute and address are limited (300, sign-in 10; an IPv6 /64 counts as one address); `X-Forwarded-For` is believed only
-  from `Portal:KnownProxies`. A request is at most 256 KiB; a request with an unknown field or for another host name is refused.
+  from `Portal:KnownProxies`. A request is at most 256 KiB; a request with an unknown field, for
+  another host name or without https is refused.
 - Logs hold no names, addresses, passwords or codes, and requests are not logged.
 - OWASP ASVS L2 target; CSRF protection for the UI (cookie
   auth + antiforgery); strict CSP; all staff actions audited (who, what, request, licence
@@ -283,8 +284,8 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | `ConnectionStrings:Portal` | The portal's own login |
 | `ConnectionStrings:PortalOwner` | The owner, for `Watchpoint.Portal migrate` only |
 | `Portal:PublicUrl` | Required, `https`: the address people open |
-| `Portal:KeysFolder` | Required outside development: the keys that protect cookies and second factors; back it up with the database |
-| `Portal:KnownProxies` | None |
+| `Portal:KeysFolder` | Required outside development: the keys that protect cookies and second factors; only the portal may read the folder; back it up apart from the database |
+| `Portal:KnownProxies` | None. The addresses of the proxies in front; needed when a proxy ends TLS |
 | `Portal:RequestsPerMinute`, `Portal:SignInsPerMinute` | 300, 10 |
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
