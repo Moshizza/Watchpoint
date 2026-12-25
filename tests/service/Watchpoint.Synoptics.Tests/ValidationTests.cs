@@ -136,8 +136,12 @@ public sealed class ValidationTests : IDisposable
             problem.Path.ShouldBe("/elements/0/appearance/0/when/expression");
         }
 
-        var tooLong = "device.doorPosition.position == '" + new string('a', 600) + "'";
-        (await _h.ProblemsAsync(Plan(Rule(tooLong)))).ShouldNotBeEmpty();
+        // The schema bounds the length, so that nothing longer reaches the compiler: 500 characters pass, 501 do not.
+        static string OfLength(int length) => "device.doorPosition.position != 'open'".PadRight(length);
+        Errors(await _h.ProblemsAsync(Plan(Rule(OfLength(500))))).ShouldBeEmpty();
+        var refused = await _h.ProblemsAsync(Plan(Rule(OfLength(501))));
+        refused.ShouldContain(p => p.Path == "/elements/0/appearance/0/when/expression");
+        refused.ShouldAllBe(p => p.Code == SynopticErrors.DocumentInvalid);
         var property = _h.DoorElement(1, more: ("visibleWhen", new JsonObject { ["property"] = "doorPosition.colour", ["equals"] = "red" }));
         (await _h.ProblemsAsync(Plan(property))).ShouldHaveSingleItem().Code.ShouldBe(SynopticErrors.PropertyUnknown);
     }

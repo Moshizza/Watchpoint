@@ -25,7 +25,6 @@ internal sealed class DocumentValidator(
     IFileStore files)
 {
     private const int MaxWarnings = 100;
-    private const int MaxExpression = 500;
     private const double SymbolSize = 32;
 
     private static readonly string[] _languages = ["en", "fr", "ar"];
@@ -388,7 +387,7 @@ internal sealed class DocumentValidator(
 
         // Only the element's own device: no other device can be named, so an expression tells nothing about one.
         var key = type?.Ref.ToString() + "\n" + source;
-        if (source.Length > MaxExpression || !compiled.TryGetValue(key, out var result))
+        if (!compiled.TryGetValue(key, out var result))
         {
             result = compiled[key] = expressions.Compile(source, ExpressionEnvironment.ForSynoptic(type is null ? [] : [type]), ExpectedType.Bool);
         }
