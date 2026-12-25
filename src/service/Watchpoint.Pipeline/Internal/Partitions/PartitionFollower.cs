@@ -142,6 +142,33 @@ internal sealed class PartitionFollower : IAsyncDisposable
         return ran;
     }
 
+    /// <summary>Hands out the records of a followed partition that waited for the registry (spec PIP §7.6).</summary>
+    /// <returns><see langword="false"/> when the partition is not followed.</returns>
+    public async Task<bool> DeliverAsideAsync(int partition)
+    {
+        var ran = false;
+        await Enqueue(() =>
+        {
+            if (_following[partition] && _services.Aside is { } aside)
+            {
+                ran = true;
+                if (aside.Take(partition) is { Count: > 0 } records)
+                {
+                    var context = Prepare(partition, false);
+                    foreach (var follower in _followers)
+                    {
+                        Guard(follower, records[0].Envelope.Id, () => follower.OnFollowed(context, records));
+                    }
+
+                    context.TakeFollowUps();
+                }
+            }
+
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+        return ran;
+    }
+
     public async Task StopAsync()
     {
         if (!_stop.IsCancellationRequested)
@@ -351,6 +378,11 @@ internal sealed class PartitionFollower : IAsyncDisposable
             return;
         }
 
+        if (_services.Aside is { } aside)
+        {
+            await aside.CompareAsync(_stop.Token).ConfigureAwait(false);
+        }
+
         var starting = partitions.Where(p => _delivered[p] is null).ToHashSet();
         var from = partitions.Min(p => _followers.Min(f => f.GetFollowedPosition(p)) is { } checkpoint
             ? Math.Min(checkpoint, _delivered[p] ?? end)
@@ -403,11 +435,18 @@ internal sealed class PartitionFollower : IAsyncDisposable
     {
         var delivered = _delivered[partition] ?? 0;
         var context = Prepare(partition, recovering);
-        context.CurrentSequence = records[^1].Sequence;
+        var last = records[^1].Sequence;
+        context.CurrentSequence = last;
+        if (!recovering && records[0].Sequence > delivered && _services.Aside is { } aside)
+        {
+            // Of a device another node just created (spec PIP §7.6).
+            records = aside.Known(partition, records);
+        }
+
         foreach (var follower in _followers)
         {
             var after = follower.GetFollowedPosition(partition) ?? delivered;
-            var fresh = records[0].Sequence > after ? records : [.. records.Where(r => r.Sequence > after)];
+            var fresh = records.Count == 0 || records[0].Sequence > after ? records : [.. records.Where(r => r.Sequence > after)];
             if (fresh.Count > 0)
             {
                 Guard(follower, fresh[0].Envelope.Id, () => follower.OnFollowed(context, fresh));
@@ -415,7 +454,7 @@ internal sealed class PartitionFollower : IAsyncDisposable
         }
 
         context.TakeFollowUps();
-        _delivered[partition] = Math.Max(delivered, records[^1].Sequence);
+        _delivered[partition] = Math.Max(delivered, last);
     }
 
     private PartitionContext Prepare(int partition, bool recovering)

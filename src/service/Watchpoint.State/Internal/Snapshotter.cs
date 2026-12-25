@@ -40,6 +40,7 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
     // Changes that were collected and are not written, whatever the reason: the next collection of the partition takes them again.
     private readonly Dictionary<int, PartitionSnapshot> _unwritten = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly IRecordsAside? _aside;
     private CancellationTokenSource? _loopCts;
     private Task? _loop;
 
@@ -51,9 +52,11 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
         StateOptions options,
         TimeProvider time,
         ILogger<Snapshotter> logger,
-        IWorkOwnership? ownership = null)
+        IWorkOwnership? ownership = null,
+        IRecordsAside? aside = null)
     {
         _store = store;
+        _aside = aside;
         _work = work;
         _persistence = persistence;
         _participants = [.. participants];
@@ -266,8 +269,15 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
         PartitionSnapshot? snapshot = null;
         var epochs = new int[_participants.Count + 1];
         SnapshotContribution[] contributions = new SnapshotContribution[_participants.Count];
+        var waits = false;
         void Collect()
         {
+            // Records of a device that is not known yet were not applied: the stored position stays before them (spec PIP §7.6).
+            if (waits = _aside?.Any(partition) == true)
+            {
+                return;
+            }
+
             lock (_sync)
             {
                 for (var slot = 0; slot < epochs.Length; slot++)
@@ -295,6 +305,11 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
         catch (Exception ex) when (ex is PipelineException or OperationCanceledException && !ct.IsCancellationRequested && !Held())
         {
             // Lost while the job waited: the next owner writes the partition, and nothing was collected.
+            return true;
+        }
+
+        if (waits)
+        {
             return true;
         }
 

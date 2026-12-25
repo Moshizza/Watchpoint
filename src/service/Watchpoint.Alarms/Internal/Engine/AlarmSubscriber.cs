@@ -213,7 +213,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         _replayed.TryRemove(context.Partition, out _);
         foreach (var record in records)
         {
-            _shown[context.Partition] = record.Sequence;
+            _shown.AddOrUpdate(context.Partition, record.Sequence, (_, shown) => Math.Max(shown, record.Sequence));
             if (!record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) || record.Envelope.Kind == History.Contracts.HistoryRecordKinds.AlarmNotificationStatus)
             {
                 continue;

@@ -19,7 +19,8 @@ internal sealed record PartitionServices(
     ISideEffectQueue SideEffects,
     TimeProvider Time,
     PipelineMetrics Metrics,
-    ILogger Logger)
+    ILogger Logger,
+    RecordsAside? Aside = null)
 {
     /// <summary>The soft budget of subscriber calls, shared by every worker (spec PIP §7.3, log 1646).</summary>
     public SubscriberBudget Budget { get; } = new(Options.SubscriberBudget, Time);
@@ -725,10 +726,26 @@ internal sealed class PartitionWorker : IAsyncDisposable
         Sequence = records[^1].Sequence;
         _context.CurrentSequence = Sequence;
         _context.Now = _services.Time.GetUtcNow();
-        Invoke(null, records[0].Envelope.Id, s => s.OnRecords(_context, records));
+
+        // What the subscribers emitted is of targets they know; what was observed may be of a device another node just created (spec PIP §7.6).
+        var ready = depth == 0 && _services.Aside is { } aside ? aside.Known(Partition, records) : records;
+        if (ready.Count > 0)
+        {
+            Invoke(null, ready[0].Envelope.Id, s => s.OnRecords(_context, ready));
+        }
+
         if (_context.TakeFollowUps() is { } followUps)
         {
             await AppendFollowUpsAsync(followUps, depth + 1, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Hands out the records of this partition that waited for the registry (spec PIP §7.6). Runs on the worker's loop, as posted work.</summary>
+    public void DispatchAside()
+    {
+        if (_services.Aside?.Take(Partition) is { Count: > 0 } records)
+        {
+            Invoke(null, records[0].Envelope.Id, s => s.OnRecords(_context, records));
         }
     }
 
