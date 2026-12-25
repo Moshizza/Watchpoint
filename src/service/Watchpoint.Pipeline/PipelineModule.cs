@@ -91,6 +91,7 @@ public static class PipelineModule
             sp.GetRequiredService<ILogger<DeletedTargetPurge>>()));
         services.AddHostedService(sp => sp.GetRequiredService<DeletedTargetPurge>());
         services.TryAddSingleton<IObservationTransport, NatsObservationTransport>();
+        services.TryAddSingleton<IPartitionBroadcast, NatsPartitionBroadcast>();
         services.AddSingleton<ObservationIntake>();
         services.AddSingleton<ObservationLanes>();
         services.AddSingleton(sp => new IngestService(
