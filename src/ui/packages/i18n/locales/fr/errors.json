@@ -971,6 +971,13 @@
     },
     "run": {
       "not_found": "Cette création de rapport n'existe pas."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {Une planification crée au plus un rapport par heure.} never {Ce moment n’arrive jamais.} other {Cette expression horaire n’est pas valide.}}",
+      "not_found": "Cette planification n’existe pas.",
+      "too_many": "Vous avez déjà {max} planifications. Supprimez-en une d’abord.",
+      "calendar_unknown": "Le calendrier {calendar} n’existe pas.",
+      "owner_rights": "Le propriétaire de cette planification n’a plus les droits nécessaires. Elle est désactivée ; la personne qui la modifie en devient propriétaire."
     }
   },
   "aut": {

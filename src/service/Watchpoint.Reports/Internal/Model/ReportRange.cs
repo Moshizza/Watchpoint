@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using NodaTime;
+using Watchpoint.Reports.Contracts;
+using Calendar = Watchpoint.Scheduling.Calendar;
 
 namespace Watchpoint.Reports.Internal.Model;
 
@@ -8,9 +10,12 @@ namespace Watchpoint.Reports.Internal.Model;
 /// A time range as a parameter: <c>{ "from": …, "to": … }</c> or <c>{ "relative": "previousDays:7" }</c> (spec RPT §8.1). A relative range is
 /// whole local days, so it is as long as the clock changes make it.
 /// </summary>
-internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, string? Relative, int Count)
+internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, string? Relative, int Count, string? CalendarKey = null)
 {
     public const int MaxDays = 366;
+
+    /// <summary>How far back the last period of a calendar is looked for: what SCH answers at once.</summary>
+    private static readonly TimeSpan _calendarDays = TimeSpan.FromDays(61);
 
     private static readonly HashSet<string> _plain = new(["today", "yesterday", "previousWeek", "previousMonth", "previousQuarter", "previousYear", "monthToDate"], StringComparer.Ordinal);
 
@@ -31,6 +36,11 @@ internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, str
             }
 
             var parts = text.Split(':');
+            if (parts.Length == 2 && parts[0] == "previousCalendarPeriod")
+            {
+                return Calendar.IsValidKey(parts[1]) ? new(null, null, parts[0], 0, parts[1]) : null;
+            }
+
             return parts.Length == 2 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var count)
                 && ((parts[0] == "previousDays" && count is >= 1 and <= MaxDays) || (parts[0] == "previousHours" && count is >= 1 and <= MaxDays * 24))
                 ? new(null, null, parts[0], count)
@@ -49,8 +59,17 @@ internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, str
     /// <summary>The range in time.</summary>
     /// <param name="now">The time of the run.</param>
     /// <param name="zone">The time zone of the report.</param>
-    public (DateTimeOffset From, DateTimeOffset To) Resolve(DateTimeOffset now, DateTimeZone zone)
+    /// <param name="hours">The calendars of the site.</param>
+    /// <returns>The range; <see langword="null"/> when the calendar does not exist or no period of it has ended for two months.</returns>
+    public (DateTimeOffset From, DateTimeOffset To)? Resolve(DateTimeOffset now, DateTimeZone zone, IOpeningHours? hours)
     {
+        if (CalendarKey is { } calendar)
+        {
+            // A little more than up to now, so that a period that goes on does not seem to end now.
+            var start = now - _calendarDays;
+            return hours?.PeriodsOf(calendar, start, now.AddMinutes(1))?.LastOrDefault(p => p.To <= now && p.From > start) is { } period ? (period.From, period.To) : null;
+        }
+
         if (From is { } from && To is { } to)
         {
             return (from, to);

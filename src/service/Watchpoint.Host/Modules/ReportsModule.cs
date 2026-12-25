@@ -21,6 +21,7 @@ public sealed class ReportsModule : IWatchpointModule
         services.TryAddSingleton<IOpeningHours>(sp => new SchedulingOpeningHours(sp.GetService<ICalendarService>()));
         services.AddWatchpointReports(NodeId.From(context.Node.Node.Id));
         services.AddStartupTask<ReportsStartupTask>();
+        services.AddStartupTask<ReportSchedulesStartupTask>();
     }
 
     /// <inheritdoc />
@@ -31,6 +32,20 @@ public sealed class ReportsModule : IWatchpointModule
     {
         public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) =>
             calendars?.Get(calendar).IsSuccess == true ? [.. calendars.GetPeriods(calendar, after, before).Select(p => new OpenPeriod(p.Start, p.End))] : null;
+    }
+
+    /// <summary>Phase <c>Runtime</c>: starts to make the reports of the schedules.</summary>
+    private sealed class ReportSchedulesStartupTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Runtime;
+
+        public string Name => "Reports: schedules";
+
+        public Task ExecuteAsync(CancellationToken ct)
+        {
+            Watchpoint.Reports.ReportsModule.StartSchedules(services);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>Phase <c>Configuration</c>: registers the object type, loads the templates after the migrations.</summary>

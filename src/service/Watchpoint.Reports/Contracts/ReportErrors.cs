@@ -61,6 +61,28 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error RunNotFound(Guid id) => Error.NotFound("reports.run.not_found", ("id", id));
 
+    /// <summary>There is no such schedule, or it is somebody else's.</summary>
+    /// <param name="id">The schedule.</param>
+    /// <returns>The error.</returns>
+    public static Error ScheduleNotFound(Guid id) => Error.NotFound("reports.schedule.not_found", ("id", id));
+
+    /// <summary>The time of a schedule is wrong.</summary>
+    /// <param name="reason"><c>cron</c>, <c>never</c> or <c>too_often</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error ScheduleInvalid(string reason) => Error.Create(ErrorKind.Validation, "reports.schedule.invalid", ("reason", reason));
+
+    /// <summary>The person has too many schedules.</summary>
+    /// <param name="max">The most.</param>
+    /// <returns>The error.</returns>
+    public static Error TooManySchedules(int max) => Error.Conflict("reports.schedule.too_many", ("max", max));
+
+    /// <summary>The code of a schedule that names a calendar that does not exist.</summary>
+    public const string CalendarUnknownCode = "reports.schedule.calendar_unknown";
+
+    /// <summary>The owner of a schedule does not have the rights for it; it is off.</summary>
+    /// <returns>The error.</returns>
+    public static Error OwnerRights() => Error.Create(ErrorKind.Forbidden, "reports.schedule.owner_rights");
+
     /// <summary>The report took too long.</summary>
     /// <param name="seconds">The limit.</param>
     /// <returns>The error.</returns>

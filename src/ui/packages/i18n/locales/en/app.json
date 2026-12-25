@@ -172,7 +172,11 @@
         "exported": "Audit trail exported"
       },
       "reports": {
-        "run": "Report created"
+        "run": "Report created",
+        "scheduleCreated": "Report schedule created",
+        "scheduleChanged": "Report schedule changed",
+        "scheduleDeleted": "Report schedule deleted",
+        "scheduleStopped": "Report schedule stopped: its owner lacks the rights"
       },
       "licence": {
         "activated": "Licence imported",
@@ -498,6 +502,14 @@
         "operators": {
           "label": "See the work of the operators",
           "description": "See how many alarms each person handled and how fast. Every report with it is audited."
+        },
+        "schedule": {
+          "label": "Schedule reports",
+          "description": "Have reports made for oneself at set times.",
+          "manage": {
+            "label": "Manage all report schedules",
+            "description": "See and change the schedules of everybody, and have reports made for other people. Each person gets a report made with their own rights."
+          }
         }
       },
       "automations": {

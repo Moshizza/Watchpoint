@@ -72,7 +72,7 @@ public sealed class TemplateTests
         };
         var zone = NodaTime.DateTimeZoneProviders.Tzdb["Europe/Paris"];
         Watchpoint.Kernel.Results.Result<IReadOnlyDictionary<string, JsonElement>> Resolve(string json) =>
-            ParameterResolver.Resolve(template, R.Json(json).EnumerateObject().ToDictionary(m => m.Name, m => m.Value), R.Now, zone);
+            ParameterResolver.Resolve(template, R.Json(json).EnumerateObject().ToDictionary(m => m.Name, m => m.Value), R.Now, zone, new OpeningHours());
 
         var id = Guid.CreateVersion7();
         var values = Resolve($$"""{"who":["{{id}}"],"level":100}""").ShouldBeSuccess();
@@ -101,8 +101,42 @@ public sealed class TemplateTests
     public void RPT_U_002_Relative_ranges_are_whole_local_days(string relative, string now, string from, string to)
     {
         var culture = System.Globalization.CultureInfo.InvariantCulture;
-        ReportRange.Parse(R.Json($$"""{"relative":"{{relative}}"}""")).ShouldNotBeNull().Resolve(DateTimeOffset.Parse(now, culture), NodaTime.DateTimeZoneProviders.Tzdb["Europe/Paris"])
+        ReportRange.Parse(R.Json($$"""{"relative":"{{relative}}"}""")).ShouldNotBeNull().Resolve(DateTimeOffset.Parse(now, culture), NodaTime.DateTimeZoneProviders.Tzdb["Europe/Paris"], null)
             .ShouldBe((DateTimeOffset.Parse(from, culture), DateTimeOffset.Parse(to, culture)));
+    }
+
+    [Theory]
+    [InlineData("today", "2026-10-25T12:00:00Z", "2026-10-24T22:00:00Z", "2026-10-25T12:00:00Z")]
+    [InlineData("yesterday", "2026-10-26T12:00:00Z", "2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z")] // 25 hours.
+    [InlineData("yesterday", "2026-03-30T12:00:00Z", "2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z")] // 23 hours.
+    [InlineData("previousHours:24", "2026-10-25T12:00:00Z", "2026-10-24T12:00:00Z", "2026-10-25T12:00:00Z")]
+    [InlineData("previousCalendarPeriod:opening", "2026-12-24T18:00:00Z", "2026-12-24T08:00:00Z", "2026-12-24T18:00:00Z")] // At its end.
+    [InlineData("previousCalendarPeriod:opening", "2026-12-24T17:59:59Z", "2026-12-23T08:00:00Z", "2026-12-23T18:00:00Z")]
+    [InlineData("previousCalendarPeriod:opening", "2026-12-25T03:00:00Z", "2026-12-24T08:00:00Z", "2026-12-24T18:00:00Z")]
+    public void RPT_U_031_RPT_U_032_Ranges_of_schedules(string relative, string now, string from, string to)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        ReportRange.Parse(R.Json($$"""{"relative":"{{relative}}"}""")).ShouldNotBeNull()
+            .Resolve(DateTimeOffset.Parse(now, culture), NodaTime.DateTimeZoneProviders.Tzdb["Europe/Paris"], new OpeningHours()).ShouldBe((DateTimeOffset.Parse(from, culture), DateTimeOffset.Parse(to, culture)));
+    }
+
+    [Fact]
+    public void RPT_U_032_A_calendar_without_a_period_is_said_and_a_template_does_not_name_one()
+    {
+        var zone = NodaTime.DateTimeZoneProviders.Tzdb["Europe/Paris"];
+        var template = R.Template(Table());
+        Dictionary<string, JsonElement> Range(string calendar) => new() { ["range"] = R.Json($$"""{"relative":"previousCalendarPeriod:{{calendar}}"}""") };
+        ParameterResolver.Resolve(template, Range("opening"), R.Now, zone, new OpeningHours()).ShouldBeSuccess();
+        foreach (var (calendar, hours, reason) in new[] { ("gone", new OpeningHours(), "no_period"), ("opening", null, "no_period"), ("No key", new OpeningHours(), "range") })
+        {
+            ParameterResolver.Resolve(template, Range(calendar), R.Now, zone, hours).ShouldFailWith("reports.parameter.invalid").Args["reason"].ShouldBe(reason);
+        }
+
+        // Open without an end: no period has ended.
+        ReportRange.Parse(Range("opening")["range"])!.Resolve(R.Now, zone, new AlwaysOpen()).ShouldBeNull();
+        var withDefault = template with { Parameters = [template.Parameters[0] with { Default = Range("opening")["range"] }, template.Parameters[1]] };
+        _validator.Validate(withDefault).ShouldHaveSingleItem().Reason.ShouldBe("calendar");
+        _validator.Validate(R.Template(new TableBlock("t", R.Data(arguments: """{"range":{"relative":"previousCalendarPeriod:opening"}}""")))).ShouldHaveSingleItem().Reason.ShouldBe("calendar");
     }
 
     [Fact]
@@ -120,4 +154,9 @@ public sealed class TemplateTests
     [Fact]
     public void RPT_U_030_The_standard_templates_have_their_own_keys() =>
         TemplateStore.Standard.Select(t => t.Key).ShouldAllBe(k => k.StartsWith("std."));
+}
+
+internal sealed class AlwaysOpen : Watchpoint.Reports.Contracts.IOpeningHours
+{
+    public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) => [new(after, before)];
 }

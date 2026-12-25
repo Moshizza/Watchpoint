@@ -172,7 +172,11 @@
         "exported": "Journal d’audit exporté"
       },
       "reports": {
-        "run": "Rapport créé"
+        "run": "Rapport créé",
+        "scheduleCreated": "Planification de rapport créée",
+        "scheduleChanged": "Planification de rapport modifiée",
+        "scheduleDeleted": "Planification de rapport supprimée",
+        "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits"
       },
       "licence": {
         "activated": "Licence importée",
@@ -498,6 +502,14 @@
         "operators": {
           "label": "Voir le travail des opérateurs",
           "description": "Voir combien d'alarmes chaque personne a traitées et en combien de temps. Chaque rapport qui le montre est audité."
+        },
+        "schedule": {
+          "label": "Planifier des rapports",
+          "description": "Faire créer des rapports pour soi-même à des moments définis.",
+          "manage": {
+            "label": "Gérer toutes les planifications de rapports",
+            "description": "Voir et modifier les planifications de tous, et faire créer des rapports pour d’autres personnes. Chacun reçoit un rapport créé avec ses propres droits."
+          }
         }
       },
       "automations": {

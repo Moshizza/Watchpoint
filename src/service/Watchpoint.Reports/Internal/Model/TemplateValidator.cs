@@ -137,7 +137,7 @@ internal sealed partial class TemplateValidator(DataSourceCatalogue catalogue)
                 {
                     Add(path + "/options", "missing");
                 }
-                else if (p.Default is { ValueKind: not JsonValueKind.Null } value && ParameterValues.Check(p.Kind, p.Options, value) is { } reason)
+                else if (p.Default is { ValueKind: not JsonValueKind.Null } value && CheckValue(p.Kind, p.Options, value) is { } reason)
                 {
                     Add(path + "/default", reason);
                 }
@@ -327,6 +327,10 @@ internal sealed partial class TemplateValidator(DataSourceCatalogue catalogue)
             }
         }
 
+        // A calendar in a template would not keep it from being deleted (SCH §7): it is chosen for the report.
+        private static string? CheckValue(ParameterKind kind, IReadOnlyList<string>? options, JsonElement value) =>
+            ParameterValues.Check(kind, options, value) ?? (kind == ParameterKind.TimeRange && ReportRange.Parse(value)?.CalendarKey is not null ? "calendar" : null);
+
         private DataSourceDescriptor? Data(string path, DataBinding? data)
         {
             if (catalogue.Find(data?.Source)?.Descriptor is not { } source)
@@ -366,7 +370,7 @@ internal sealed partial class TemplateValidator(DataSourceCatalogue catalogue)
                         Add(at, "option_unknown");
                     }
                 }
-                else if (ParameterValues.Check(argument.Kind, argument.Options, value) is { } reason)
+                else if (CheckValue(argument.Kind, argument.Options, value) is { } reason)
                 {
                     Add(at, reason);
                 }
