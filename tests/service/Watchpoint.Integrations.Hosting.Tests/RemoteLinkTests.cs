@@ -6,16 +6,17 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Grpc.Core;
 using Grpc.Net.Client;
-using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.IntegrationHost;
-using Watchpoint.Integrations.Hosting.Contracts;
-using Watchpoint.Integrations.Hosting.Internal.Remote;
 using Watchpoint.IntegrationHost.Remote;
-using Watchpoint.Integrations.Hosting.Tests.Harness;
 using Watchpoint.Integrations.HostProtocol;
+using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Integrations.Hosting.Internal.Protocol;
+using Watchpoint.Integrations.Hosting.Internal.Remote;
+using Watchpoint.Integrations.Hosting.Tests.Harness;
 using Watchpoint.Integrations.Loading.Packages;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Testing.Net;
@@ -420,6 +421,26 @@ public sealed class RemoteLinkTests : IDisposable
     }
 
     /// <summary>A remote host speaking the protocol by hand: answers Initialize and Dispose, records what it was asked.</summary>
+    [Fact]
+    public async Task IHO_U_063_An_abandoned_remote_instance_is_asked_to_be_disposed_and_said_to_maybe_run()
+    {
+        using var logs = new TestLogCollector();
+        using var loggers = new TestLoggerFactory(logs);
+        await using var link = await LinkAsync(loggers: loggers);
+        var host = Guid.CreateVersion7();
+        using var certificate = _trust.Pair(host);
+        var connector = (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty));
+        await using var remote = await FakeHost.ConnectAsync(Channel(link, certificate), Hello(host));
+        await connector.InitializeAsync(HostHarness.Context(), Ct);
+
+        (await connector.AbandonAsync()).ShouldBeFalse("the node cannot know that the instance ended");
+
+        await WaitUntilAsync(() => !remote.Disposed.IsEmpty);
+        await connector.DisposeAsync();
+        remote.Disposed.ShouldBe([connector.InstanceId], "asked once");
+        logs.Entries.Count(e => e.EventId == 1974).ShouldBe(1);
+    }
+
     private sealed class FakeHost : IAsyncDisposable
     {
         private readonly GrpcChannel _channel;
@@ -574,10 +595,10 @@ public sealed class RemoteLinkTests : IDisposable
         return GrpcChannel.ForAddress(link.Address, new GrpcChannelOptions { HttpHandler = handler });
     }
 
-    private async Task<Link> LinkAsync(TimeSpan? failoverDelay = null)
+    private async Task<Link> LinkAsync(TimeSpan? failoverDelay = null, ILoggerFactory? loggers = null)
     {
         var options = new HostingOptions { RemoteUrls = ["https://127.0.0.1:0"], FailoverDelay = failoverDelay ?? TimeSpan.FromHours(1) };
-        var hosts = new RemoteHostManager(options, _trust, TimeProvider.System, NullLoggerFactory.Instance);
+        var hosts = new RemoteHostManager(options, _trust, TimeProvider.System, loggers ?? NullLoggerFactory.Instance);
         var server = new RemoteLinkServer(hosts, options, TimeProvider.System, NullLoggerFactory.Instance);
         await server.StartAsync(Ct);
         return new Link(server, hosts, _pki);
