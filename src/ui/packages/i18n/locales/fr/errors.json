@@ -863,7 +863,10 @@
       "footprint_mismatch": "Le matériel de ce nœud ne correspond suffisamment à aucun nœud de la licence.",
       "installation_mismatch": "L'identifiant de cette installation ne correspond pas à la licence.",
       "expired": "La licence a expiré.",
-      "no_release_key": "Cette version ne contient aucune clé de publication : aucune licence ne peut être importée."
+      "too_large": "Le fichier de licence est trop volumineux.",
+      "no_release_key": "Cette version ne contient aucune clé de publication : aucune licence ne peut être importée.",
+      "superseded": "La version {version} de cette licence a déjà été acceptée ; une version antérieure ne peut pas la remplacer.",
+      "import_conflict": "Une autre licence a été importée au même moment. Réessayez."
     },
     "quota": {
       "exceeded": "Un quota de licence est dépassé."
@@ -873,6 +876,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "Aucun remplacement de {stream} n'attend d'être acquitté."
+    },
     "item": {
       "not_found": "L’élément de santé {id} est introuvable."
     },

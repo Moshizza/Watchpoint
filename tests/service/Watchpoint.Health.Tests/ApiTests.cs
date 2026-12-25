@@ -15,7 +15,10 @@ using Watchpoint.Health.Internal.Api;
 using Watchpoint.Health.Internal.Capacity;
 using Watchpoint.Health.Internal.History;
 using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Testing.Live;
 using Xunit;
@@ -44,6 +47,7 @@ public sealed class ApiTests : IDisposable
     [InlineData("GET", "/api/v1/health/recommendations", HealthPermissions.View)]
     [InlineData("GET", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
     [InlineData("PUT", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
+    [InlineData("POST", "/api/v1/health/log-replacements/{stream}/acknowledge", HealthPermissions.ConfigureThresholds)]
     [InlineData("POST", "/api/v1/health/bundles", HealthPermissions.ExportDiagnostics)]
     [InlineData("POST", "/api/v1/health/bundles/{id:guid}/confirm", HealthPermissions.ExportDiagnostics)]
     [InlineData("GET", "/api/v1/health/bundles/{id:guid}", HealthPermissions.ExportDiagnostics)]
@@ -53,7 +57,7 @@ public sealed class ApiTests : IDisposable
         var app = WebApplication.CreateBuilder().Build();
         app.MapHealthEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
-        endpoints.Count.ShouldBe(9, "every health endpoint is listed in this theory");
+        endpoints.Count.ShouldBe(10, "every health endpoint is listed in this theory");
 
         var endpoint = endpoints.Single(e => e.RoutePattern.RawText == route && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method));
         endpoint.Metadata.GetMetadata<PermissionRequirement>().ShouldNotBeNull().Permission.Value.ShouldBe(permission);
@@ -224,6 +228,82 @@ public sealed class ApiTests : IDisposable
             Records.Add(record);
             return ValueTask.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task HLT_U_093_acknowledging_a_replaced_event_log_is_audited()
+    {
+        var source = new ReplacedSource();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<IEventLogHealthSource>(source);
+        builder.Services.AddSingleton<IAuditSink>(_audit);
+        builder.Services.AddSingleton<IUserDirectory>(new NoUsers());
+        builder.Services.AddSingleton(new HealthHistoryStore(_db));
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        app.Use((context, next) =>
+        {
+            context.Features.Set<ICurrentUser>(new Viewer());
+            return next(context);
+        });
+        app.MapHealthEndpoints();
+        await app.StartAsync(Ct);
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        async Task<HttpStatusCode> AcknowledgeAsync(int generation)
+        {
+            using var body = new StringContent($$"""{"generation":{{generation}}}""", System.Text.Encoding.UTF8, "application/json");
+            using var answer = await http.PostAsync("api/v1/health/log-replacements/WP_LOG/acknowledge", body, Ct);
+            return answer.StatusCode;
+        }
+
+        (await AcknowledgeAsync(2)).ShouldBe(HttpStatusCode.NotFound);
+        _audit.Records.ShouldBeEmpty();
+
+        (await AcknowledgeAsync(1)).ShouldBe(HttpStatusCode.NoContent);
+
+        var record = _audit.Records.ShouldHaveSingleItem();
+        record.Action.Value.ShouldBe("health.eventLogLossAcknowledged");
+        record.Actor.ShouldBe(AuditActor.User(_admin, _admin.ToString()));
+        record.Objects.ShouldHaveSingleItem().Label.ShouldBe("WP_LOG");
+        record.Details!.Value.GetProperty("generation").GetInt32().ShouldBe(1);
+        source.By.ShouldBe(_admin.ToString());
+    }
+
+    private sealed class ReplacedSource : IEventLogHealthSource
+    {
+        public string? By { get; private set; }
+
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(null);
+
+        public Task<bool> AcknowledgeReplacedAsync(string stream, int generation, string by, CancellationToken ct)
+        {
+            By = generation == 1 ? by : By;
+            return Task.FromResult(generation == 1);
+        }
+    }
+
+    private sealed class NoUsers : IUserDirectory
+    {
+#pragma warning disable CS0067 // never raised
+        public event EventHandler<UserChangedEventArgs>? Changed;
+#pragma warning restore CS0067
+
+        public Result<User> Get(UserId id) => Error.NotFound("identity.user.not_found", ("id", id));
+
+        public Result<User> FindByLogin(string login) => Error.NotFound("identity.user.not_found", ("login", login));
+
+        public Page<User> Query(UserQuery query, PageRequest page) => new([], null);
+
+        public Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> DeleteAsync(UserId id, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> SetPasswordAsync(UserId id, string newPassword, bool mustChange, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> ChangeOwnPasswordAsync(UserId id, string currentPassword, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Viewer : ICurrentUser

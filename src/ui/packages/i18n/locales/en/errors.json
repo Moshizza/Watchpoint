@@ -863,7 +863,10 @@
       "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
       "installation_mismatch": "This installation's id does not match the licence.",
       "expired": "The licence has expired.",
-      "no_release_key": "This build has no release key, so no licence can be imported."
+      "too_large": "The licence file is too large.",
+      "no_release_key": "This build has no release key, so no licence can be imported.",
+      "superseded": "Version {version} of this licence was already accepted; an earlier one cannot replace it.",
+      "import_conflict": "Another licence was imported at the same moment. Try again."
     },
     "quota": {
       "exceeded": "A licence quota is exceeded."
@@ -873,6 +876,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "No replacement of {stream} is waiting to be acknowledged."
+    },
     "item": {
       "not_found": "Health item {id} was not found."
     },
