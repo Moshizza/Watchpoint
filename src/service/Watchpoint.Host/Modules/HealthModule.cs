@@ -127,11 +127,16 @@ public sealed class HealthModule : IWatchpointModule
             var status = gate.Status;
             var state = status.State switch
             {
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Tampered) => LicenceHealthState.Tampered,
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Unverifiable) => LicenceHealthState.Unverifiable,
                 LicenceState.Grace => LicenceHealthState.Grace,
+                LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => LicenceHealthState.TrialEnding,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
                 _ => LicenceHealthState.Valid,
             };
-            var graceUntil = status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
+            var graceUntil = state == LicenceHealthState.TrialEnding
+                ? status.Licence?.ValidUntil ?? default
+                : status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
             var quotas = Enum.GetValues<QuotaName>()
                 .Select(q => gate.CheckQuota(q, 0))
                 .Where(c => c.Limit is > 0)

@@ -282,6 +282,15 @@ public enum LicenceHealthState
 
     /// <summary>Restricted: features or capacity limited.</summary>
     Restricted,
+
+    /// <summary>The licence or its records were found tampered with and the grace period runs.</summary>
+    Tampered,
+
+    /// <summary>The automatic trial ends within seven days.</summary>
+    TrialEnding,
+
+    /// <summary>This version cannot verify the stored licence and the grace period runs.</summary>
+    Unverifiable,
 }
 
 /// <summary>Usage of one licensed quota.</summary>

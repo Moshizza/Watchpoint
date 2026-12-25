@@ -16,6 +16,10 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<MobileSightingRecord> MobileSightings => Set<MobileSightingRecord>();
 
+    public DbSet<LicenceFindingRecord> Findings => Set<LicenceFindingRecord>();
+
+    public DbSet<TrialRecord> Trial => Set<TrialRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_licensing");
@@ -66,6 +70,28 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             }
 
             b.HasIndex(e => e.At);
+        });
+
+        modelBuilder.Entity<LicenceFindingRecord>(b =>
+        {
+            b.ToTable("licence_findings");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
+            b.Property(e => e.Node).HasColumnName("node").IsRequired();
+            b.Property(e => e.Since).HasColumnName("since");
+            b.Property(e => e.ClearedAt).HasColumnName("cleared_at");
+            b.HasIndex(e => new { e.Kind, e.Node }).HasFilter("cleared_at IS NULL").IsUnique();
+        });
+
+        modelBuilder.Entity<TrialRecord>(b =>
+        {
+            b.ToTable("trial");
+            b.HasKey(e => e.InstallationId);
+            b.Property(e => e.InstallationId).HasColumnName("installation_id");
+            b.Property(e => e.StartedAt).HasColumnName("started_at");
+            b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
+            b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
         });
 
         modelBuilder.Entity<MobileSightingRecord>(b =>
@@ -137,4 +163,31 @@ internal sealed class MobileSightingRecord
     public Guid UserId { get; set; }
 
     public DateTimeOffset LastSeenAt { get; set; }
+}
+
+/// <summary>A finding about the licence and since when it is open (spec LIC §10).</summary>
+internal sealed class LicenceFindingRecord
+{
+    public Guid Id { get; set; }
+
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>The node the finding is about, empty for the site.</summary>
+    public string Node { get; set; } = string.Empty;
+
+    public DateTimeOffset Since { get; set; }
+
+    public DateTimeOffset? ClearedAt { get; set; }
+}
+
+/// <summary>The start of the trial (spec LIC §9).</summary>
+internal sealed class TrialRecord
+{
+    public string InstallationId { get; set; } = string.Empty;
+
+    public DateTimeOffset StartedAt { get; set; }
+
+    public string Signature { get; set; } = string.Empty;
+
+    public string SigningKey { get; set; } = string.Empty;
 }
