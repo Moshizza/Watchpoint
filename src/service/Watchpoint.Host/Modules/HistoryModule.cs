@@ -35,6 +35,9 @@ public sealed class HistoryModule : IWatchpointModule
         services.AddStartupTask<HistorySchemaStartupTask>();
     }
 
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapHistorySeriesEndpoints();
+
     /// <summary>The history jobs as the health module reads them (spec HLT §5).</summary>
     internal sealed class HistoryJobsSource(IHistoryMaintenance maintenance) : IHistoryJobsHealthSource
     {
