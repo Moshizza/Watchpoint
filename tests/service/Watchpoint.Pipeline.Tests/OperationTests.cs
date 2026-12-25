@@ -195,7 +195,7 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_114_A_single_node_runs_it_on_its_worker_and_sends_and_reads_nothing()
+    public async Task PIP_U_118_A_single_node_runs_it_on_its_worker_and_sends_and_reads_nothing()
     {
         await using var single = new IngestHarness();
         var handler = new Handler(single);
@@ -211,7 +211,7 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_115_A_single_node_does_the_same_operation_once()
+    public async Task PIP_U_119_A_single_node_does_the_same_operation_once()
     {
         await using var single = new IngestHarness();
         var handler = new Handler(single);
