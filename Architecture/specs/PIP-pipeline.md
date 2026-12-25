@@ -902,6 +902,8 @@ partition (drain) does the same. A single node has none of this: `IngestService`
   nothing: **the ids in the log decide**. The request then carries `after`, a sequence of the log known before the first attempt; the
   owner's worker reads its partition after it. An id found there was accepted; a value before the last id found was unchanged. So
   this does not depend on the duplicate window of JetStream (2 min).
+- **The partition comes here while a request waits for its former owner** (T9.03): the sender gives the request up at once instead of waiting 5 s, and
+  delivers to its own worker. The result of the attempt is not known, so the ids in the log decide as above.
 - **The connection moved.** A request carries the lease token under which the observation was read. A property or health value with an
   older token than the present one is rejected (`pipeline.observation.superseded`): the new node read the present values itself. An
   event is recorded all the same, never lost. The connector saves its cursor after its events are recorded, so an event recorded

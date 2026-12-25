@@ -220,6 +220,10 @@ public interface ILeaseManager
   change); unless that one is acknowledged the lease keeps the deadline of its last acknowledged write, and the new expiry
   counts from before the first attempt. **Release**: one more delete with the
   revision read back if it is newer, then the lease is left to expire; the work stopped before the first delete.
+- **Release and renewal take turns** (T9.03, CLU-U-099): a release waits for a renewal of the same lease that is under way and uses its revision. Otherwise the delete
+  is refused, a replica that is behind shows the old revision, and the lease stays until it expires.
+- **A read never hides a release** (T9.03, CLU-U-069): what the watch showed as released is free, whatever an older read says. Such a read is neither
+  believed nor kept, and the acquire is an update with the revision of the release.
 - Every side effect that must not be duplicated carries the token. PIP, IRT and CMD see ownership only through the
   Kernel contract `IWorkOwnership` (K §6.1; CLU's `OwnershipService` implements it). CMD dispatch
   (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT runs the command only when the connection is
@@ -387,8 +391,8 @@ public interface IPlacementSource                                               
 - **Rebalance** (`Internal/Placement/Rebalancer`): the node that holds the singleton `cluster.rebalance` compares the loads every 5 min and as soon as a node joined, left
   or changed. First it moves work that would run better elsewhere (the remote host is linked there, a pin, the platforms), then work of a node whose load exceeds the
   mean by more than 25 %: the heaviest piece that leaves that node at least as loaded as the one that gets it, so that no move calls for the opposite one. At most 2 moves a
-  minute in the whole cluster (a move costs a failover), a piece that moved stays for 10 min (`Rest`), and nothing moves while work is free, a move is under way, or more than
-  5,000 observations wait on a node. Two equal nodes, one of which had all 64 partitions, end at 40 and 24.
+  minute in the whole cluster (each stops its work for a moment), a piece that moved stays for 10 min (`Rest`), and nothing moves while work is free, a move is under way, or more than
+  5,000 observations wait on a node, and not before every active node is past its own settle delay (§6): until then it would not take what is given to it. Two equal nodes, one of which had all 64 partitions, end at 40 and 24.
 - **Moves** (`Internal/Placement/PlacementMoves`): one entry `moves` in the bucket `wp_placement` with the moves of the last 10 min `{ key, from, to, token, at }`, written with the
   revision that was read. Of two nodes that decide at once one loses, and the limits, read from the same entry, hold also when the singleton changes hands. A move is about the
   lease with that token and no later one, and is forgotten after 60 s.
