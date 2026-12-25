@@ -70,7 +70,8 @@ public sealed record NotificationRequest(
     NotificationContext Context,                   // AlarmId?, DeviceId?, LocationId?, CorrelationId, Issuer (module/user/automation), Page? (what the link opens in the web client)
     IReadOnlyList<FileId>? Attachments = null,     // e-mail only
     string? DeduplicationKey = null,               // same key within 10 min → ignored
-    Guid? Id = null);                              // from the cause: a second request with it is ignored, however late
+    Guid? Id = null,                               // from the cause (ALM §14.1): a second request with it is ignored, however late
+    MaintenanceAtCause? Maintenance = null);       // the mode when the cause happened; null = the one of now
 
 public abstract record RecipientRef
 {
@@ -91,8 +92,8 @@ public interface INotificationService
 
 Router algorithm:
 
-1. Deduplicate (`DeduplicationKey`, 10 min window).
-2. **Maintenance policy** (MNT): `Suppress` → only kinds `maintenance.*`, `system.*` and
+1. Deduplicate (`Id`, for ever; `DeduplicationKey`, 10 min window).
+2. **Maintenance policy** (MNT; the mode recorded with the alarm when the request has one): `Suppress` → only kinds `maintenance.*`, `system.*` and
    `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
 3. Expand recipients: groups → members; rosters → on-duty entries at `now` (§10); users →
@@ -118,7 +119,7 @@ ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template":
 { "address": { "channel": "email", "value": "…" } }] }`. Escalation steps notify their groups
 (kind `alarm.escalated`, model `escalation.level`).
 An action is a request of the kind of the transition that ran it (`alarm.raised`, `acknowledged`, `resolved`, `closed`, `escalated`; model
-`alarm.changedAt`) with a deduplication key of its own: transition, instant, level and parameters. The same action on two transitions is two
+`alarm.changedAt`, and `alarm.since` in a message sent late) with the id that ALM gives it (ALM §14.1). The same action on two transitions is two
 messages (T5.05). MNT and other system events reach NOT through a
 decorator of EVT's `ISystemEventPublisher`: `maintenance.started/reminder/ended` go to the period's
 `NotifyGroup` (reminders also to the initiator); other kinds follow the rules of setting
@@ -373,7 +374,7 @@ transaction); `/rosters` and subscriptions of other users come with T5.05.
 |---|---|
 | `Notifications:Flood:Threshold` / `Window` | 5 / 2 min |
 | `Notifications:Retry:Delays` | 10 s, 30 s, 2 min, 10 min, 30 min |
-| `Notifications:Retention` | 90 days (messages), then purged |
+| `Notifications:Retention` | 90 days (messages), then purged. The rows of requests stay at least 31 days, longer than the log keeps the records they came from, but without what the message said |
 | `Notifications:Dedup:Window` | 10 min |
 | `Notifications:PublicWebUrl` | none (deep link `link.web` = `<url>/alarms/<id>`; no web link when unset) |
 | `Notifications:MobileLinkScheme` | `watchpoint://` (`link.mobile` = `<scheme>alarms/<id>`) |

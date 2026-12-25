@@ -155,6 +155,17 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         private readonly CancellationTokenSource _stop = new();
         private HashSet<Guid> _ids = [];
         private JsonElement _filter = filter.Clone();
+
+        /// <summary>The set as last resolved; <see cref="_ids"/> is empty while it may not be used.</summary>
+        private HashSet<Guid> _held = [];
+
+        /// <summary>Counts the changes of rights: a set resolved before the last one is not put in force.</summary>
+        private int _rightsGeneration;
+
+        /// <summary>The rights changed and the set is not resolved with the new ones yet.</summary>
+        private bool _unresolved;
+        private bool _retrying;
+        private Task _retry = Task.CompletedTask;
         private IStateChangeListener? _listener;
         private Task? _pump;
 
@@ -166,6 +177,8 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 return error;
             }
 
+        again:
+            var generation = Volatile.Read(ref _rightsGeneration);
             var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
             HashSet<Guid> resolved;
             if (ids is not null)
@@ -202,8 +215,15 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
 
             lock (_lock)
             {
+                if (generation != _rightsGeneration)
+                {
+                    goto again; // The rights changed while they were read.
+                }
+
                 _ids = resolved;
+                _held = resolved;
                 _filter = newFilter.Clone();
+                _unresolved = false;
             }
 
             return Result.Success();
@@ -271,6 +291,39 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
 
         public async ValueTask ResyncAsync(string reason, CancellationToken ct)
         {
+            if (reason != "rightsChanged")
+            {
+                await SettleAsync(reason, ct).ConfigureAwait(false);
+                return;
+            }
+
+            // Before anything is read: the client drops what it holds, and nothing of the old set is delivered any more.
+            lock (_send)
+            {
+                lock (_lock)
+                {
+                    _rightsGeneration++;
+                    _ids = [];
+                    _unresolved = true;
+                }
+
+                sink.Resync(reason);
+            }
+
+            try
+            {
+                await SettleAsync(null, ct).ConfigureAwait(false);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                RetryLater();
+                throw;
+            }
+        }
+
+        /// <summary>Resolves the filter and sends a snapshot, after a resync for <paramref name="reason"/> when there is one.</summary>
+        private async Task SettleAsync(string? reason, CancellationToken ct)
+        {
             JsonElement current;
             lock (_lock)
             {
@@ -280,14 +333,92 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             var result = await ResolveAsync(current, ct).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
-                // The filter no longer resolves (e.g. too many devices after a change): keep the old set, still resync.
+                // The filter no longer resolves (e.g. too many devices): the old set stays, after a change of rights only
+                // what of it is still visible.
                 reason = "filterInvalidated";
+                await KeepVisibleAsync(ct).ConfigureAwait(false);
             }
 
             lock (_send)
             {
-                sink.Resync(reason);
+                if (reason is not null)
+                {
+                    sink.Resync(reason);
+                }
+
                 SendSnapshot();
+            }
+        }
+
+        private async Task KeepVisibleAsync(CancellationToken ct)
+        {
+            while (true)
+            {
+                var generation = Volatile.Read(ref _rightsGeneration);
+                lock (_lock)
+                {
+                    if (!_unresolved)
+                    {
+                        return;
+                    }
+                }
+
+                var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+                lock (_lock)
+                {
+                    if (generation == _rightsGeneration)
+                    {
+                        _ids = [.. _held.Where(i => scope.IsEverything || scope.Devices?.Contains(DeviceId.From(i)) == true)];
+                        _held = _ids;
+                        _unresolved = false;
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void RetryLater()
+        {
+            lock (_lock)
+            {
+                if (!_retrying && !_stop.IsCancellationRequested)
+                {
+                    _retrying = true;
+                    _retry = Task.Run(() => RetryAsync(_stop.Token), CancellationToken.None);
+                }
+            }
+        }
+
+        private async Task RetryAsync(CancellationToken ct)
+        {
+            try
+            {
+                for (var wait = 1; ; wait = Math.Min(wait * 2, 60))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(wait), ct).ConfigureAwait(false);
+                    lock (_lock)
+                    {
+                        if (!_unresolved)
+                        {
+                            _retrying = false;
+                            return;
+                        }
+                    }
+
+                    try
+                    {
+                        await SettleAsync(null, ct).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Still unreadable: nothing is delivered meanwhile, and it is asked again.
+                    catch (Exception) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+                    {
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped.
             }
         }
 
@@ -295,6 +426,13 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         {
             await _stop.CancelAsync().ConfigureAwait(false);
             _listener?.Dispose();
+            Task retry;
+            lock (_lock)
+            {
+                retry = _retry;
+            }
+
+            await retry.ConfigureAwait(false);
             if (_pump is not null)
             {
                 try

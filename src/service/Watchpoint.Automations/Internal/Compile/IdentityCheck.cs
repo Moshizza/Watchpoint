@@ -84,6 +84,29 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         : !user.Enabled || user.ValidFrom > now || user.ValidUntil <= now ? "disabled"
         : null;
 
+    /// <summary>Why a start does not run for its identity (spec AUT §5.1): it is no longer usable, or may no longer see what starts the automation.</summary>
+    /// <param name="automation">The automation.</param>
+    /// <param name="device">The device of the trigger, if it has one.</param>
+    /// <returns>The code, or <see langword="null"/>.</returns>
+    public string? RefusalToStart(Automation automation, DeviceId? device)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        var now = time.GetUtcNow();
+        return Unusable(automation.Identity, now) is not null ? AutomationErrors.IdentityUnusable
+            : device is { } id && ViewPermissions(automation.Trigger).Any(p => !rights.Authorize(automation.Identity, p, new AuthorizationTarget.Device(id), now).Allowed)
+                ? AutomationErrors.IdentityMissingRights
+                : null;
+    }
+
+    /// <summary>Whether the commands of an automation go before all others: it protects life, and its identity still has the right (spec AUT §5.1).</summary>
+    /// <param name="automation">The automation.</param>
+    /// <returns>Whether they do.</returns>
+    public bool GoesFirst(Automation automation)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        return automation.Safety && rights.HasPermission(automation.Identity, Critical, time.GetUtcNow());
+    }
+
     /// <summary>The highest risk a step can have: a placeholder in an argument counts as its most dangerous value.</summary>
     /// <param name="definition">The command.</param>
     /// <param name="arguments">The arguments as written.</param>

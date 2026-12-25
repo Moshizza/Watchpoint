@@ -84,12 +84,7 @@ public static class AlarmEndpoints
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
             }
 
-            if (h.ExpectedVersion() is { } expected && s.Get(AlarmRuleId.From(id)).TryGetValue(out var current, out _) && current.Version != expected)
-            {
-                return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), current.Version.ToString(CultureInfo.InvariantCulture)));
-            }
-
-            return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
+            return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
         }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Replace").WithSummary("Replace a rule (the whole document)");
         rules.MapDelete("/{id:guid}", async (Guid id, AlarmRuleService s, HttpContext h) =>
             HttpResults.From(await s.DeleteAsync(AlarmRuleId.From(id), h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
@@ -136,12 +131,7 @@ public static class AlarmEndpoints
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
             }
 
-            if (h.ExpectedVersion() is { } expected && s.Get(ProcedureId.From(id)).TryGetValue(out var current, out _) && current.Version != expected)
-            {
-                return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), current.Version.ToString(CultureInfo.InvariantCulture)));
-            }
-
-            return HttpResults.From(await s.SaveAsync(body with { Id = ProcedureId.From(id) }, create: false, h.RequestAborted).ConfigureAwait(false), p => HttpResults.Versioned(p, p.Version));
+            return HttpResults.From(await s.SaveAsync(body with { Id = ProcedureId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), p => HttpResults.Versioned(p, p.Version));
         }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Replace").WithSummary("Replace a procedure (a new version)");
         procedures.MapDelete("/{id:guid}", async (Guid id, Internal.Procedures.ProcedureService s, AlarmRuleService rules, HttpContext h) =>
             HttpResults.From(await s.DeleteAsync(ProcedureId.From(id), rules.UsingProcedure, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
@@ -152,19 +142,12 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").WithName("AlarmTemplates_List").WithSummary("Rule templates with their installed, dismissed and changed-since-installation flags");
 
         var settings = endpoints.MapGroup("/api/v1/alarm-settings").WithTags("Alarm rules");
-        settings.MapGet("/", (PriorityBands bands) => Results.Json(new SettingsDto([.. bands.Bands]), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Get").WithSummary("Priority bands");
-        settings.MapPut("/", async (SettingsDto? body, PriorityBands bands, IAlarmRuleStore store, HttpContext h) =>
-        {
-            if (body?.Bands is not { } list || !bands.TryReplace(list))
-            {
-                return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/bands", CommonErrorCodes.ValueInvalidFormat, ("expected", "bands covering 1 to 1000"))]));
-            }
-
-            await store.SetSettingAsync(PriorityBands.SettingKey, bands.ToJson(), h.RequestAborted).ConfigureAwait(false);
-            bands.SetVersion(bands.Version + 1);
-            await store.SetSettingAsync(PriorityBands.VersionKey, bands.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), h.RequestAborted).ConfigureAwait(false);
-            return Results.Json(new SettingsDto([.. bands.Bands]), ApiJson.Options);
-        }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Put").WithSummary("Replace the priority bands");
+        settings.MapGet("/", (PriorityBands bands) => HttpResults.Versioned(new SettingsDto([.. bands.Bands]), bands.Version))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Get").WithSummary("Priority bands");
+        settings.MapPut("/", async (SettingsDto? body, AlarmSettings alarms, HttpContext h) =>
+            HttpResults.From(await alarms.SaveBandsAsync(body?.Bands, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false),
+                saved => HttpResults.Versioned(new SettingsDto([.. saved.Bands]), saved.Version)))
+            .RequirePermission(AlarmPermissions.ConfigEdit).Versioned().WithName("AlarmSettings_Put").WithSummary("Replace the priority bands");
         return endpoints;
     }
 

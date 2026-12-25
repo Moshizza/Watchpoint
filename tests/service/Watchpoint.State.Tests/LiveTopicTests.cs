@@ -244,6 +244,84 @@ public sealed class LiveTopicTests
     }
 
     [Fact]
+    public async Task API_U_101_Devices_of_the_old_rights_are_not_delivered_while_the_new_ones_cannot_be_read()
+    {
+        using var f = Create();
+        var a = f.AddDoor("A");
+        var scope = new Scope([a.Id]);
+        var subscription = await f.SubscribeAsync($$$"""{"ids":["{{{a.Id.Value}}}"]}""", scope: scope);
+        await subscription.StartAsync(Ct);
+
+        scope.Unreadable = true;
+        await Should.ThrowAsync<TimeoutException>(async () => await subscription.ResyncAsync("rightsChanged", Ct));
+        f.Apply(a, "open");
+        f.Apply(a, "forced");
+
+        f.Sink.Resyncs.ShouldBe(["rightsChanged"]);
+        f.Sink.Snapshots.Count.ShouldBe(1);
+        f.Sink.Deltas.ShouldBeEmpty();
+
+        // Read again by itself once the rights can be.
+        scope.Unreadable = false;
+        await Eventually.UntilAsync(() => f.Sink.Snapshots.Count == 2, because: "the snapshot under the new rights", ct: Ct);
+        f.Sink.Snapshots[1].Items.Cast<DeviceStateItem>().Select(i => i.Id).ShouldBe([a.Id.Value]);
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_102_A_query_that_no_longer_resolves_after_a_change_of_rights_keeps_only_what_is_still_visible()
+    {
+        using var f = Create();
+        var server = ServerId.New();
+        var a = f.AddDoor("A", server);
+        var b = f.AddDoor("B", server);
+        var scope = new Scope([a.Id, b.Id]);
+        var subscription = await f.SubscribeAsync($$$"""{"query":{"server":["{{{server.Value}}}"]}}""", scope: scope);
+        await subscription.StartAsync(Ct);
+
+        // b goes; so many others come that the query is refused.
+        HashSet<DeviceId> visible = [a.Id];
+        for (var i = 0; i < 5_001; i++)
+        {
+            var more = TestEntities.Door(serverId: server);
+            f.Registry.CreateDevice(more);
+            visible.Add(more.Id);
+        }
+
+        scope.Devices = visible;
+        await subscription.ResyncAsync("rightsChanged", Ct);
+        f.Apply(b, "open");
+        f.Apply(a, "open");
+
+        f.Sink.Resyncs.ShouldBe(["rightsChanged", "filterInvalidated"]);
+        f.Sink.Snapshots[1].Items.Cast<DeviceStateItem>().Select(i => i.Id).ShouldBe([a.Id.Value]);
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count >= 1, because: "the delta of the door still seen", ct: Ct);
+        f.Sink.Deltas.ShouldAllBe(d => ((DeviceStateDeltaItem)d.Item).Id == a.Id.Value);
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_103_Counts_are_dropped_on_a_change_of_rights_before_the_rights_are_read()
+    {
+        using var f = Create();
+        var floor = TestEntities.Location(path: "/a/");
+        f.Registry.SeedLocation(floor);
+        var door = f.AddDoor("A", location: floor.Id);
+        var scope = new Scope([door.Id]);
+        var topic = new AggregatesTopic(new VisibleAggregates(f.Store, f.Fanout), f.Store, f.Fanout);
+        var subscription = (await topic.CreateAsync(new User(scope), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floor.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
+        await subscription.StartAsync(Ct);
+
+        scope.Unreadable = true;
+        await subscription.ResyncAsync("rightsChanged", Ct);
+
+        f.Sink.Resyncs.ShouldBe(["rightsChanged"]);
+        f.Sink.Snapshots.Count.ShouldBe(1);
+        f.Sink.Deltas.ShouldBeEmpty();
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
     public async Task API_U_051_Aggregates_topic_sends_a_snapshot_and_deltas_only_for_changed_scopes()
     {
         using var f = Create();
@@ -552,6 +630,9 @@ public sealed class LiveTopicTests
     {
         public IReadOnlySet<DeviceId>? Devices { get; set; } = devices.ToHashSet();
 
+        /// <summary>The rights cannot be read.</summary>
+        public bool Unreadable { get; set; }
+
         public bool IsEverything => false;
     }
 
@@ -572,7 +653,7 @@ public sealed class LiveTopicTests
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
         public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
-            ValueTask.FromResult(scope ?? EverythingScope.Instance);
+            scope is Scope { Unreadable: true } ? throw new TimeoutException("rights") : ValueTask.FromResult(scope ?? EverythingScope.Instance);
     }
 
     internal sealed class RecordingSink : ILiveSink

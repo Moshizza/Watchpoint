@@ -247,7 +247,7 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         // Its three streams exist on its NATS server.
         await using var client = new NatsClient(host.NatsUrl);
         var js = client.CreateJetStreamContext();
-        foreach (var (stream, subject) in new[] { ("WP_LOG", "wp.log.>"), ("WP_CFG", "wp.cfg.>"), ("WP_SYS", "wp.sys.>") })
+        foreach (var (stream, subject) in new[] { ("WP_LOG", "wp.log.>"), ("WP_CFG", "wp.cfg.>"), ("WP_SYS", "wp.sys.>"), ("WP_AUT", "wp.aut.>") })
         {
             var config = (await js.GetStreamAsync(stream, cancellationToken: Ct)).Info.Config;
             config.Subjects.ShouldBe([subject]);

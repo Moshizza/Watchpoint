@@ -6,9 +6,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Watchpoint.History.Contracts;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Contracts;
+using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
@@ -38,7 +41,10 @@ public sealed partial class AdapterAndAdminTests : IDisposable
 
     public void Dispose() => _h.Dispose();
 
-    private AlarmNotificationHook Hook() => new(_h.Router, new AlarmModel(null), NullLogger<AlarmNotificationHook>.Instance);
+    private AlarmNotificationHook Hook() => new(_h.Router, new AlarmModel(null), _h.Outbox, _h.Unreached, _h.Clock, maintenance: _h.Maintenance);
+
+    private AlarmNotification Asked(Alarm alarm, JsonElement? parameters = null, AlarmActionOn on = AlarmActionOn.Raised, int minute = 0) =>
+        new(Guid.NewGuid(), alarm, "action", [], on, _h.Clock.GetUtcNow().AddMinutes(minute)) { Parameters = parameters };
 
     [Fact]
     public async Task NOT_U_030_Alm_notify_action_becomes_a_request_with_the_alarm_model()
@@ -50,7 +56,8 @@ public sealed partial class AdapterAndAdminTests : IDisposable
             + "\"},{\"address\":{\"channel\":\"webhook\",\"value\":\"ops-hook\"}},{\"group\":\"not-a-guid\"}]}");
         var hook = Hook();
 
-        var request = hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: parameters)).ShouldNotBeNull();
+        var asked = Asked(alarm, parameters);
+        var request = hook.ToRequest(asked);
         request.Kind.ShouldBe(NotificationKind.AlarmRaised);
         request.Recipients.ShouldBe([new RecipientRef.User(user), new RecipientRef.Address(ChannelKind.Webhook, "ops-hook")]);
         request.Channels.ShouldBe([ChannelKind.Email]);
@@ -63,11 +70,9 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         request.Model.GetProperty("alarm").GetProperty("title").GetString().ShouldBe("Door forced");
         request.Model.GetProperty("alarm").GetProperty("priorityBand").GetString().ShouldBe("critical");
         request.Model.GetProperty("alarm").GetProperty("id").GetString().ShouldBe(alarm.Id.Value.ToString());
-        request.DeduplicationKey.ShouldBe(hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: parameters))!.DeduplicationKey);
-        hook.ToRequest(new AlarmNotification(alarm, "escalated", [])).ShouldBeNull(); // a step without groups only raises the level
+        request.Id.ShouldBe(asked.Id);
 
-        hook.Notify(null!); // never throws
-        await hook.ProcessAsync(new AlarmNotification(alarm, "action", [], Parameters: parameters), Ct);
+        (await hook.NotifyAsync(asked, Ct)).ShouldBeTrue();
         var messages = await _h.MessagesAsync();
         messages.Single().Address.ShouldBe("ada@example.com"); // the webhook recipient has no e-mail channel
         messages.Single().Subject.ShouldBe("[Critical] Door forced");
@@ -80,16 +85,22 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         var user = await _h.VerifiedUserAsync("Ada");
         var alarm = FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New()) with { EscalationLevel = 1 };
         var parameters = JsonOf("{\"channels\":[\"email\"],\"recipients\":[{\"user\":\"" + user.Value + "\"}]}");
-        var at = _h.Clock.GetUtcNow();
-        AlarmNotification On(AlarmActionOn on, int minute) => new(alarm, "action", [], Parameters: parameters, On: on, At: at.AddMinutes(minute));
         AlarmNotification[] all =
         [
-            On(AlarmActionOn.Raised, 0), On(AlarmActionOn.Acknowledged, 1), On(AlarmActionOn.Escalated, 2), On(AlarmActionOn.Resolved, 3), On(AlarmActionOn.Closed, 4),
-            On(AlarmActionOn.Resolved, 5), // Active again in between.
+            Asked(alarm, parameters), Asked(alarm, parameters, AlarmActionOn.Acknowledged, 1), Asked(alarm, parameters, AlarmActionOn.Escalated, 2),
+            Asked(alarm, parameters, AlarmActionOn.Resolved, 3), Asked(alarm, parameters, AlarmActionOn.Closed, 4),
+            Asked(alarm, parameters, AlarmActionOn.Resolved, 5), // Active again in between.
         ];
-        foreach (var notification in all.Append(all[0]).Append(all[3]))
+        foreach (var notification in all)
         {
-            await Hook().ProcessAsync(notification, Ct);
+            (await Hook().NotifyAsync(notification, Ct)).ShouldBeTrue();
+        }
+
+        // The same records again, long after the deduplication window: the id keeps them out.
+        _h.Clock.Advance(TimeSpan.FromHours(5));
+        foreach (var notification in all)
+        {
+            (await Hook().NotifyAsync(notification, Ct)).ShouldBeFalse();
         }
 
         var messages = await _h.MessagesAsync();
@@ -106,17 +117,154 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         var bob = await _h.VerifiedUserAsync("Bob");
         var group = _h.Groups.Add(ada, bob);
         var alarm = FakeAlarmQuery.Alarm("Intrusion", 150, _h.Clock.GetUtcNow()) with { EscalationLevel = 2 };
+        var step = new AlarmNotification(Guid.NewGuid(), alarm, "escalated", [group], AlarmActionOn.Escalated, _h.Clock.GetUtcNow());
 
-        var request = Hook().ToRequest(new AlarmNotification(alarm, "escalated", [group], EscalationLevel: 2)).ShouldNotBeNull();
+        var request = Hook().ToRequest(step);
         request.Kind.ShouldBe(NotificationKind.AlarmEscalated);
         request.Recipients.ShouldBe([new RecipientRef.Group(group)]);
         request.Priority.ShouldBe(NotificationPriority.High);
         request.Model.GetProperty("escalation").GetProperty("level").GetInt32().ShouldBe(2);
 
-        await Hook().ProcessAsync(new AlarmNotification(alarm, "escalated", [group], EscalationLevel: 2), Ct);
+        await Hook().NotifyAsync(step, Ct);
         var messages = await _h.MessagesAsync();
         messages.Select(m => m.RecipientId).ShouldBe([ada.Value, bob.Value], ignoreOrder: true);
         messages.ShouldAllBe(m => m.Subject == "Escalated (level 2): Intrusion");
+    }
+
+    [Fact]
+    public async Task NOT_U_084_The_maintenance_at_the_time_of_the_alarm_decides_not_the_one_when_the_message_is_made()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var parameters = JsonOf("{\"channels\":[\"email\"],\"recipients\":[{\"user\":\"" + user.Value + "\"}]}");
+        var alarm = FakeAlarmQuery.Alarm("Before", 20, _h.Clock.GetUtcNow());
+        var hook = Hook();
+        hook.PolicyNow(null).ShouldBeNull();
+        var before = Asked(alarm, parameters) with { Policy = hook.PolicyNow(null) };
+
+        var period = _h.Maintenance.Start(MaintenanceNotificationMode.Suppress);
+        hook.PolicyNow(null).ShouldBe("suppress");
+        var during = Asked(FakeAlarmQuery.Alarm("During", 20, _h.Clock.GetUtcNow()), parameters) with { Policy = hook.PolicyNow(null) };
+
+        (await hook.NotifyAsync(before, Ct)).ShouldBeTrue();
+        (await _h.MessagesAsync()).ShouldHaveSingleItem().Subject.ShouldBe("[Critical] Before");
+        _h.Maintenance.End(period);
+        (await hook.NotifyAsync(during, Ct)).ShouldBeTrue();
+        (await _h.MessagesAsync()).ShouldHaveSingleItem("the site chose silence when that alarm was raised");
+        (await hook.NotifyAsync(during, Ct)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task NOT_U_085_A_late_message_says_since_when()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var parameters = JsonOf("{\"channels\":[\"email\"],\"recipients\":[{\"user\":\"" + user.Value + "\"}]}");
+        var asked = Asked(FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow()), parameters);
+        _h.Clock.Advance(TimeSpan.FromHours(6));
+
+        await Hook().NotifyAsync(asked, Ct);
+        await Hook().NotifyAsync(asked with { Id = Guid.NewGuid(), Late = true }, Ct);
+
+        var messages = await _h.MessagesAsync();
+        messages.Count(m => m.Body.Contains("Sent late: this happened at")).ShouldBe(1);
+        foreach (var culture in new[] { "en", "fr", "ar" })
+        {
+            foreach (var kind in new[] { "alarm.raised", "alarm.acknowledged", "alarm.resolved", "alarm.closed", "alarm.escalated" })
+            {
+                File.ReadAllText(Path.Combine(RepositoryRoot(), "src/service/Watchpoint.Notifications/Internal/Templates/DefaultTemplates", culture + ".json"))
+                    .Split($"\"{kind}\"")[1].Split("\"sms\"")[0].ShouldContain("{{#alarm.since}}", Case.Sensitive, $"{culture} {kind}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task NOT_U_086_A_message_that_cannot_be_made_is_refused_a_database_that_is_away_is_not_and_what_is_given_up_is_said()
+    {
+        await _h.AddChannelsAsync();
+        var asked = Asked(FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New()));
+        var broken = new AlarmNotificationHook(new Broken(), new AlarmModel(null), _h.Outbox, _h.Unreached, _h.Clock);
+        await Should.ThrowAsync<AlarmNotificationRefusedException>(() => broken.NotifyAsync(asked, Ct));
+
+        var gone = new AlarmNotificationHook(new Broken(), new AlarmModel(null), new OutboxStore(new NoDatabase()), _h.Unreached, _h.Clock);
+        await Should.ThrowAsync<TimeoutException>(() => gone.NotifyAsync(asked, Ct));
+
+        (await broken.SkipAsync(asked, AlarmNotificationSkip.Impossible, Ct)).ShouldBeTrue();
+        (await broken.SkipAsync(asked, AlarmNotificationSkip.Impossible, Ct)).ShouldBeFalse();
+        (await _h.Outbox.UnreachedAsync(_h.Clock.GetUtcNow().AddHours(-1), Ct)).Count.ShouldBe(1);
+
+        // Too late to be of use is not "nobody was reached".
+        (await broken.SkipAsync(asked with { Id = Guid.NewGuid() }, AlarmNotificationSkip.Outdated, Ct)).ShouldBeTrue();
+        (await _h.Outbox.UnreachedAsync(_h.Clock.GetUtcNow().AddHours(-1), Ct)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task NOT_U_088_Giving_up_waits_for_a_database_that_stores_nothing_and_for_nothing_else()
+    {
+        await _h.AddChannelsAsync();
+        var asked = Asked(FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New()));
+        var hook = Hook();
+
+        // This request alone is refused: said on the timeline, and the caller goes on.
+        _h.Interceptor.Refuses = r => r.Id == asked.Id;
+        await Should.ThrowAsync<AlarmNotificationRefusedException>(() => hook.SkipAsync(asked, AlarmNotificationSkip.Impossible, Ct));
+        _h.Log.Records.Count(r => r.Envelope.Kind == HistoryRecordKinds.AlarmNotificationStatus).ShouldBe(1);
+
+        // The database answers but stores nothing (full, read-only): every message waits.
+        _h.Interceptor.Refuses = _ => true;
+        await Should.ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() => hook.SkipAsync(asked, AlarmNotificationSkip.Impossible, Ct));
+        await Should.ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() => hook.NotifyAsync(asked, Ct));
+
+        _h.Interceptor.Refuses = _ => false;
+        (await hook.NotifyAsync(asked, Ct)).ShouldBeTrue();
+        (await _h.RequestsAsync()).ShouldHaveSingleItem("the probe leaves nothing behind");
+    }
+
+    [Fact]
+    public async Task NOT_U_087_A_short_retention_keeps_the_ids_of_requests_as_long_as_the_log_keeps_records()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var asked = Asked(FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow()),
+            JsonOf("{\"channels\":[\"email\"],\"recipients\":[{\"user\":\"" + user.Value + "\"}]}"));
+        await Hook().NotifyAsync(asked, Ct);
+        var message = (await _h.MessagesAsync()).ShouldHaveSingleItem();
+        await _h.Outbox.CompleteAsync(message.Id, null, MessageStatus.Sent, 1, null, null, null, _h.Clock.GetUtcNow(), Ct);
+        _h.Options.Value.Retention = TimeSpan.FromDays(7);
+        using var purger = new RetentionPurger(_h.Outbox, _h.Options, _h.Clock, NullLogger<RetentionPurger>.Instance);
+
+        _h.Clock.Advance(TimeSpan.FromDays(29));
+        await purger.PurgeAsync(Ct);
+        (await _h.MessagesAsync()).ShouldBeEmpty();
+        (await _h.RequestsAsync()).ShouldHaveSingleItem().Model.ShouldBe("{}", "only the id stays, not what the message said");
+        (await Hook().NotifyAsync(asked, Ct)).ShouldBeFalse("a restored log reads the record again");
+
+        _h.Clock.Advance(TimeSpan.FromDays(3));
+        await purger.PurgeAsync(Ct);
+        (await _h.Outbox.HasRequestAsync(asked.Id, Ct)).ShouldBeFalse();
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory!.FullName, "global.json")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory.FullName;
+    }
+
+    private sealed class Broken : INotificationService
+    {
+        public Task<Result<NotificationTicket>> SendAsync(NotificationRequest request, CancellationToken ct) => throw new FormatException("the template");
+
+        public Task<Page<NotificationMessageDto>> QueryAsync(NotificationQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class NoDatabase : Microsoft.EntityFrameworkCore.IDbContextFactory<NotificationsDbContext>
+    {
+        public NotificationsDbContext CreateDbContext() => throw new TimeoutException("no connection");
     }
 
     [Fact]
@@ -306,7 +454,7 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         details.ShouldContain("\"redacted\"");
 
         // Privacy erasure: the contact goes, its addresses and bodies leave the history.
-        (await _h.Contacts.EraseAsync(id, actor, Ct)).ShouldBe(1);
+        (await _h.Contacts.EraseAsync(id, actor, Ct)).Value.ShouldBe(1);
         var erased = (await _h.MessagesAsync()).Single();
         (erased.Address, erased.RecipientLabel, erased.Body, erased.Subject).ShouldBe(("erased", "erased", string.Empty, null));
         (await _h.Contacts.GetAsync(id, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.ContactNotFound);

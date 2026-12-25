@@ -1,7 +1,18 @@
 import type { LocalizedName } from '@watchpoint/model';
 
 export type ParameterKind =
-  'timeRange' | 'scope' | 'users' | 'userGroups' | 'priority' | 'text' | 'number' | 'boolean' | 'enum';
+  | 'timeRange'
+  | 'scope'
+  | 'users'
+  | 'userGroups'
+  | 'priority'
+  | 'text'
+  | 'number'
+  | 'boolean'
+  | 'enum'
+  | 'devices'
+  /** Only an argument of a data source; the template editor offers the properties. */
+  | 'property';
 
 /** What the user chooses when a report runs (RPT §4). */
 export interface ReportParameter {
