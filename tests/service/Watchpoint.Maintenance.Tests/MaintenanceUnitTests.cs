@@ -408,12 +408,14 @@ public sealed class MaintenanceUnitTests
         var admin = h.Users.Add("Admin", administrator: true);
 
         var autoEnding = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin, autoEnd: true, expectedEnd: h.Clock.GetUtcNow().AddMinutes(10));
-        await h.Service.HandleOverdueAsync(autoEnding, Ct);
+        h.Clock.AdvanceTo(autoEnding.ExpectedEnd);
+        await h.Service.HandleTimeAsync(autoEnding, Ct);
         h.Status.Active.ShouldNotContain(p => p.Id == autoEnding.Id);
         h.Events.Published.ShouldContain(e => e.Kind == "maintenance.ended" && e.Payload["id"].AsString() == autoEnding.Id.ToString() && e.Payload["endReason"].AsString() == nameof(MaintenanceEndReason.AutoEnded));
 
         var staysOpen = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "B")]), admin, autoEnd: false, expectedEnd: h.Clock.GetUtcNow().AddMinutes(10));
-        await h.Service.HandleOverdueAsync(staysOpen, Ct);
+        h.Clock.AdvanceTo(staysOpen.ExpectedEnd);
+        await h.Service.HandleTimeAsync(staysOpen, Ct);
         h.Status.Active.ShouldContain(p => p.Id == staysOpen.Id);
         h.Events.Published.ShouldContain(e => e.Kind == "maintenance.overdue" && e.Payload["id"].AsString() == staysOpen.Id.ToString());
     }
@@ -438,26 +440,136 @@ public sealed class MaintenanceUnitTests
     }
 
     [Fact]
-    public async Task MNT_U_016_Timer_fires_without_a_cluster_lease_single_node_always()
+    public async Task MNT_U_016_Only_the_holder_of_the_lease_fires_the_timers()
     {
-        // No M9 cluster lease exists yet (spec MNT §5.4 note: "single node: always"): MaintenanceTimerService takes no
-        // lease dependency at all, so it always fires on the one node that exists today.
         using var h = new MaintenanceHarness();
         var admin = h.Users.Add("Admin", administrator: true);
         var start = h.Clock.GetUtcNow();
-        var period = await h.StartAsync(MaintenanceScope.Site, admin, autoEnd: true, expectedEnd: start.AddMinutes(10));
+        var first = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin, autoEnd: true, expectedEnd: start.AddMinutes(10));
+        var second = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "B")]), admin, autoEnd: true, expectedEnd: start.AddMinutes(30));
+        bool Ended(MaintenancePeriod p) => h.Events.Published.Any(e => e.Kind == "maintenance.ended" && e.Payload["id"].AsString() == p.Id.ToString());
 
         using var cts = new CancellationTokenSource();
         await h.Timer.StartAsync(cts.Token);
-        await h.Clock.WaitForTimersAsync(1, Ct); // the PeriodicTimer's single underlying timer, created once for its whole lifetime
+        await h.Clock.WaitForTimersAsync(1, Ct); // the timer of the ticks
+        h.Lease.Asked.ShouldBe(["maintenance.timers"]);
+        h.Clock.AdvanceTo(first.ExpectedEnd);
+        await Eventually.UntilAsync(() => Ended(first), ct: Ct);
 
-        h.Clock.AdvanceTo(start.AddMinutes(10));
-        await Eventually.UntilAsync(() => h.Events.Published.Any(e => e.Kind == "maintenance.ended" && e.Payload["id"].AsString() == period.Id.ToString()), ct: Ct);
+        // Another node has it: nothing is due here any more.
+        h.Lease.Lose();
+        await Eventually.UntilAsync(() => h.Lease.Asked.Count == 2, ct: Ct);
+        h.Clock.AdvanceTo(second.ExpectedEnd.AddMinutes(1));
+        Ended(second).ShouldBeFalse();
+        h.Status.Active.ShouldHaveSingleItem().Id.ShouldBe(second.Id);
 
-        h.Status.Active.ShouldNotContain(p => p.Id == period.Id);
-        h.Events.Published.ShouldContain(e => e.Kind == "maintenance.ended" && e.Payload["id"].AsString() == period.Id.ToString());
-
+        var timers = h.Clock.TimersCreated;
+        h.Lease.Take();
+        await h.Clock.WaitForTimersAsync(timers + 1, Ct);
+        h.Clock.AdvanceTo(second.ExpectedEnd.AddMinutes(2));
+        await Eventually.UntilAsync(() => Ended(second), ct: Ct);
+        h.Status.Active.ShouldBeEmpty();
         await cts.CancelAsync();
+    }
+
+    [Fact]
+    public async Task MNT_U_021_A_node_follows_what_another_one_starts_extends_and_ends()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        var guard = h.Users.Add("Guard");
+        var b = h.AnotherNode();
+        var changes = new List<MaintenancePeriod>();
+        b.Status.Changed += c => changes.Add(c.Period);
+        var location = h.Registry.AddLocation(null, "A");
+
+        var local = await h.StartAsync(MaintenanceScope.OfLocations([location]), admin);
+        await b.Service.ReloadAsync(Ct);
+        b.Status.IsLocationSuspended(location).ShouldBeTrue();
+        b.Live.MaintenanceStartedCalls.ShouldBe(0, "no session is closed for a location");
+
+        // Site-wide: B closes its connections, and the session it let in before it knew. That fails once, and is made up for.
+        var late = b.Sessions.Add(guard, SessionSide.Operation, ClientKind.Web, h.Clock.GetUtcNow());
+        var kept = b.Sessions.Add(admin, SessionSide.Operation, ClientKind.Web, h.Clock.GetUtcNow());
+        var site = await h.StartAsync(MaintenanceScope.Site, admin);
+        b.Sessions.FailOnce = true;
+        await Should.ThrowAsync<IOException>(() => b.Service.ReloadAsync(Ct));
+        b.Status.IsSiteWide.ShouldBeTrue("in force at once");
+        await b.Service.ReloadAsync(Ct);
+        b.Sessions.IsRevoked(late).ShouldBeTrue();
+        b.Sessions.IsRevoked(kept).ShouldBeFalse();
+        b.Status.Active.ShouldHaveSingleItem().Id.ShouldBe(site.Id, "the period of the location was replaced");
+
+        var closed = b.Live.MaintenanceStartedCalls;
+        var newEnd = h.Clock.GetUtcNow().AddHours(3);
+        var extended = (await h.Service.ExtendAsync(site.Id, newEnd, null, admin, site.Version, Ct)).Value;
+        await b.Service.ReloadAsync(Ct);
+        await b.Service.ReloadAsync(Ct);
+        b.Status.Active.ShouldHaveSingleItem().ExpectedEnd.ShouldBe(newEnd);
+        b.Live.MaintenanceStartedCalls.ShouldBe(closed, "an extension closes nothing");
+
+        // B changes what A started. What A read before that does not undo it.
+        (await b.Service.ExtendAsync(site.Id, newEnd.AddHours(1), null, admin, site.Version, Ct)).Error.Code.Value.ShouldBe("common.version.conflict");
+        (await b.Service.EndAsync(site.Id, admin, Ct)).IsSuccess.ShouldBeTrue();
+        await h.Service.ReloadAsync(Ct);
+        h.Status.Active.ShouldBeEmpty();
+        h.Status.Apply(extended).ShouldBeFalse();
+        h.Status.Active.ShouldBeEmpty();
+        (await h.Service.EndAsync(site.Id, admin, Ct)).Error.Code.Value.ShouldBe("maintenance.already_ended");
+        changes.Select(c => (c.Id, c.IsActive)).ShouldBe([(local.Id, true), (site.Id, true), (local.Id, false), (site.Id, true), (site.Id, false)]);
+    }
+
+    [Fact]
+    public async Task MNT_U_022_Each_reminder_each_overdue_event_and_the_end_happen_once_for_all_nodes()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        var start = h.Clock.GetUtcNow();
+        var open = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin, autoEnd: false, expectedEnd: start.AddMinutes(60));
+        var ending = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "B")]), admin, autoEnd: true, expectedEnd: start.AddMinutes(60));
+        var b = h.AnotherNode();
+        await b.Service.ReloadAsync(Ct);
+
+        // Both nodes think that the timers are theirs, and B starts again each time and remembers nothing.
+        async Task<string[]> AtAsync(int minutes)
+        {
+            h.Clock.AdvanceTo(start.AddMinutes(minutes));
+            var before = h.Events.Published.Count;
+            for (var i = 0; i < 2; i++)
+            {
+                foreach (var service in new[] { h.Service, h.AnotherNode().Service })
+                {
+                    await service.HandleTimeAsync(open, Ct);
+                    await service.HandleTimeAsync(ending, Ct);
+                }
+            }
+
+            return [.. h.Events.Published.Skip(before).Select(e => (e.Payload["id"].AsString() == open.Id.ToString() ? "open " : "ending ")
+                + (e.Payload.TryGetValue("minutesLeft", out var left) ? left.AsInt().ToString(System.Globalization.CultureInfo.InvariantCulture) : e.Kind))];
+        }
+
+        (await AtAsync(44)).ShouldBeEmpty();
+        (await AtAsync(45)).ShouldBe(["open 15", "ending 15"]);
+        (await AtAsync(50)).ShouldBeEmpty();
+        (await AtAsync(56)).ShouldBe(["open 5", "ending 5"]);
+        (await AtAsync(60)).ShouldBe(["open maintenance.overdue", "ending maintenance.ended"]);
+        (await AtAsync(89)).ShouldBeEmpty();
+        (await AtAsync(91)).ShouldBe(["open maintenance.overdue"]);
+
+        // Extended on the other node a moment before the end: this one does not know yet, and does not end it.
+        var last = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "C")]), admin, autoEnd: true, expectedEnd: start.AddMinutes(100));
+        await b.Service.ReloadAsync(Ct);
+        var extended = (await b.Service.ExtendAsync(last.Id, start.AddMinutes(130), null, admin, last.Version, Ct)).Value;
+        h.Clock.AdvanceTo(start.AddMinutes(100));
+        await h.Service.HandleTimeAsync(last, Ct);
+        h.Status.Active.ShouldContain(p => p.Id == last.Id);
+        (await h.Service.HistoryAsync(start.AddMinutes(-1), h.Clock.GetUtcNow(), new Watchpoint.Kernel.Paging.PageRequest(10), Ct)).Items.Single(p => p.Id == last.Id).IsActive.ShouldBeTrue();
+
+        // The new end has its own reminders.
+        h.Clock.AdvanceTo(start.AddMinutes(115));
+        var sent = h.Events.Published.Count;
+        await b.Service.HandleTimeAsync(extended, Ct);
+        h.Events.Published.Skip(sent).ShouldHaveSingleItem().Payload["minutesLeft"].AsInt().ShouldBe(15);
     }
 
     [Fact]
