@@ -34,6 +34,12 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
             : null;
     }
 
+    public async Task<bool> IsHiddenAsync(DraftId id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Drafts.AsNoTracking().AnyAsync(d => d.Id == id.Value && d.Hidden, ct).ConfigureAwait(false);
+    }
+
     public async Task<bool> TryReplaceAsync(Draft draft, long expectedVersion, IReadOnlyList<DraftSecretRef>? secrets, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -141,7 +147,8 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
             [.. row.Collaborators.Select(UserId.From)],
             Enum.Parse<DraftStatus>(row.Status),
             [.. entries.Select(e => new DraftEntry(e.Id, new ConfigObjectRef(e.Type, e.ObjectId), Enum.Parse<EntryOperation>(e.Operation), e.BaseVersion,
-                ConfigJson.Document(e.Content), e.UpdatedAt))],
+                ConfigJson.Document(e.Content), e.UpdatedAt)
+            { UpdatedBy = e.UpdatedBy is { } by ? UserId.From(by) : null })],
             [.. problems.Select(p => new Problem(Enum.Parse<ProblemSeverity>(p.Severity), p.Code, ConfigJson.Args(p.Args),
                 p.ObjectType is { } type && p.ObjectId is { } objectId ? new ConfigObjectRef(type, objectId) : null, p.Path, ConfigJson.ReadProblemFixes(p.Fixes)))],
             row.CreatedAt,
@@ -182,6 +189,7 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
         BaseVersion = e.BaseVersion,
         Content = ConfigJson.Document(e.Content),
         UpdatedAt = e.UpdatedAt,
+        UpdatedBy = e.UpdatedBy?.Value,
     });
 
     private static IEnumerable<DraftProblemRow> ProblemRows(DraftId draft, IReadOnlyList<Problem> problems) => problems.Select((p, i) => new DraftProblemRow

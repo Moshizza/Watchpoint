@@ -36,12 +36,15 @@ internal sealed class ConnectionNode : IAsyncDisposable
     private static readonly IWatchpointModule[] _modules =
         [new SecretsModule(), new StorageModule(), new ModelModule(), new RegistryModule(), new PipelineModule(), new IntegrationRuntimeModule()];
 
-    private readonly Guid _siteId = Guid.CreateVersion7();
+    private readonly Guid _siteId;
     private readonly NodeOptions _options;
+    private readonly bool _owner;
     private WebApplication? _app;
 
-    private ConnectionNode(PostgresDatabase database, NatsContainerFixture nats, string data, NodeOptions options)
+    private ConnectionNode(PostgresDatabase database, NatsContainerFixture nats, string data, NodeOptions options, Guid siteId, bool owner)
     {
+        _siteId = siteId;
+        _owner = owner;
         Database = database;
         Nats = nats;
         Data = data;
@@ -91,7 +94,32 @@ internal sealed class ConnectionNode : IAsyncDisposable
             }
         }
 
-        var node = new ConnectionNode(database, nats, data, options);
+        var node = new ConnectionNode(database, nats, data, options, Guid.CreateVersion7(), owner: true);
+        await node.StartAsync(ct);
+        return node;
+    }
+
+    /// <summary>Starts another node of the same site with the same options (<see cref="StartSecondAsync"/>).</summary>
+    public Task<ConnectionNode> StartAnotherAsync(CancellationToken ct) => StartSecondAsync(_options, ct);
+
+    /// <summary>
+    /// Starts a second node of the same site, on the database and the NATS server of this one, which must outlive it, and with a folder of its own: a copy
+    /// with the keys, without the logs.
+    /// </summary>
+    public async Task<ConnectionNode> StartSecondAsync(NodeOptions options, CancellationToken ct)
+    {
+        var data = Directory.CreateTempSubdirectory("wp-irt-c2-").FullName;
+        var logs = Path.Combine(Data, "logs") + Path.DirectorySeparatorChar;
+        foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories).Where(f => !f.StartsWith(logs, StringComparison.Ordinal)))
+        {
+            var copy = Path.Combine(data, Path.GetRelativePath(Data, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            await using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            await using var to = File.Create(copy);
+            await from.CopyToAsync(to, ct);
+        }
+
+        var node = new ConnectionNode(Database, Nats, data, options, _siteId, owner: false);
         await node.StartAsync(ct);
         return node;
     }
@@ -148,8 +176,12 @@ internal sealed class ConnectionNode : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopAsync(CancellationToken.None);
-        await Nats.DisposeAsync();
-        await Database.DisposeAsync();
+        if (_owner)
+        {
+            await Nats.DisposeAsync();
+            await Database.DisposeAsync();
+        }
+
         Logs.Dispose();
         try
         {

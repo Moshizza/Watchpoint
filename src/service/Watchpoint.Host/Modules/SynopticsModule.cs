@@ -30,6 +30,9 @@ public sealed class SynopticsModule : IWatchpointModule
         Watchpoint.Synoptics.SynopticsModule.AddWatchpointSynoptics(services, settings);
         services.AddStartupTask<SynopticTypesStartupTask>();
     }
+
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => Watchpoint.Synoptics.Contracts.SynopticsEndpoints.MapSynopticsEndpoints(endpoints);
 }
 
 /// <summary>Registers the synoptic object types after those of the registry (phase <c>Configuration</c>).</summary>
@@ -49,6 +52,7 @@ public sealed class SynopticTypesStartupTask(IServiceProvider services) : IStart
     public Task ExecuteAsync(CancellationToken ct)
     {
         Watchpoint.Synoptics.SynopticsModule.RegisterSynopticTypes(services);
+        Watchpoint.Synoptics.SynopticsModule.RegisterFileCategories(services);
         return Task.CompletedTask;
     }
 }

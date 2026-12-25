@@ -1,7 +1,6 @@
 using Shouldly;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
-using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -549,10 +548,11 @@ public sealed class PublishTests : IDisposable
         (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "again", at.AddHours(1), Ct)).ShouldBeSuccess();
         h.Time.Advance(TimeSpan.FromMinutes(5));
         (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Scheduled);
-        var approved = asked with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
+        var again = asked with { Comment = "again" };
+        var approved = again with { ApprovedBy = Bob, ApprovedAt = at.AddMinutes(5) };
         h.Audit.Steps.ShouldBe([
-            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked),
-            (ConfigAuditStep.ApprovalRequested, Alice, "again", asked), (ConfigAuditStep.Approved, Bob, null, approved),
+            (ConfigAuditStep.ApprovalRequested, Alice, "please", asked with { Comment = "please" }), (ConfigAuditStep.Rejected, Bob, "wrong floor", asked with { Comment = "please" }),
+            (ConfigAuditStep.ApprovalRequested, Alice, "again", again), (ConfigAuditStep.Approved, Bob, null, approved),
         ]);
         h.Audit.Records.ShouldBeEmpty();
         h.Time.Advance(TimeSpan.FromHours(1));
@@ -588,27 +588,85 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
-    public async Task CFG_U_050_Another_node_reloads_from_config_published()
+    public async Task CFG_U_119_A_publish_starts_again_when_the_same_module_was_written_elsewhere_meanwhile()
     {
-        var reloader = new ConfigReloader(_h.Config.Types, _h.Appliers.Values, Guid.Parse("0f000000-0000-0000-0000-000000000002"));
-        var body = new ConfigPublishedBody(7, Kernel.Ids.DraftId.New(),
-        [
-            new PublishedChange(LocationType, Id(1), EntryOperation.Update, 2),
-            new PublishedChange(Calendar, Id(2), EntryOperation.Create, 1),
-            new PublishedChange(LocationType, Id(3), EntryOperation.Delete, 0),
-            new PublishedChange("unknown.type", Id(4), EntryOperation.Create, 1),
-        ], Node);
+        // Another node changes the location while this publish writes: the second check sees it.
+        _h.LiveLocation(1, "Lobby");
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Update, LocationJson("Main lobby"), 1));
+        _h.Revisions.Elsewhere = times =>
+        {
+            if (times == 1)
+            {
+                _h.LiveLocation(1, "Reception", version: 2);
+            }
 
-        await reloader.OnPublishedAsync(body, Ct);
+            return times == 1;
+        };
 
-        _h.Appliers["Registry"].Reloaded.ShouldHaveSingleItem().ShouldBe([Location(1), Location(3)]);
-        _h.Appliers["Scheduling"].Reloaded.ShouldHaveSingleItem().ShouldBe([Ref(Calendar, 2)]);
-        _h.Appliers["Identity"].Reloaded.ShouldBeEmpty();
+        (await _h.PublishAsync(draft)).ShouldFailWith(ConfigurationErrors.PublishConflict);
 
-        // The publishing node already applied its own changes.
-        var own = new ConfigReloader(_h.Config.Types, _h.Appliers.Values, Node);
-        await own.OnPublishedAsync(body, Ct);
-        _h.Appliers["Registry"].Reloaded.Count.ShouldBe(1);
+        _h.Revisions.CaughtUp.ShouldBe(2);
+        _h.Store.Commits.ShouldBe(0);
+        _h.Appliers["Registry"].Aborted.ShouldBe(1);
+        _h.Live(Location(1)).GetProperty("name").GetProperty("default").GetString().ShouldBe("Reception", "the change of the other node is not lost");
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
+        _h.Revisions.Held.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CFG_U_120_A_change_elsewhere_that_does_not_concern_the_draft_only_costs_a_second_check()
+    {
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        _h.Revisions.Elsewhere = times => times == 1;
+
+        (await _h.PublishAsync(draft)).ShouldBeSuccess();
+
+        (_h.Revisions.CaughtUp, _h.Store.Commits, _h.Appliers["Registry"].Completed).ShouldBe((2, 1, 1));
+        (_h.Store.Restarts, _h.Store.Rollbacks).ShouldBe((1, 0), "a new transaction, but the publish lock was never given back");
+        _h.Revisions.Forced.ShouldBe(["Registry"]);
+        _h.Audit.Records.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task CFG_U_121_A_publish_gives_up_after_three_checks()
+    {
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        _h.Revisions.Elsewhere = _ => true;
+
+        (await _h.PublishAsync(draft)).ShouldFailWith(ConfigurationErrors.PublishConflict);
+
+        (_h.Revisions.CaughtUp, _h.Store.Commits, _h.Store.Restarts).ShouldBe((3, 0, 2));
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
+    }
+
+    [Fact]
+    public async Task CFG_U_122_Nothing_is_published_on_a_node_that_cannot_read_what_another_one_changed()
+    {
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        _h.Revisions.Unread = "Registry";
+
+        (await _h.PublishAsync(draft)).ShouldFailWith("storage.unavailable");
+        _h.Calls.ShouldBeEmpty();
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
+
+        _h.Revisions.Unread = null;
+        (await _h.PublishAsync(await _h.ReloadAsync(draft))).ShouldBeSuccess();
+    }
+
+    [Fact]
+    public async Task CFG_U_123_A_refusal_by_a_module_is_checked_again_only_when_another_node_wrote()
+    {
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        _h.Appliers["Registry"].RefuseWith = "registry.refused";
+        (await _h.PublishAsync(draft)).ShouldFailWith(ConfigurationErrors.PublishFailed);
+        _h.Revisions.CaughtUp.ShouldBe(1);
+
+        // Refused for what this node did not know yet.
+        draft = await _h.DraftAsync((LocationType, 2, EntryOperation.Create, LocationJson("Wing"), null));
+        _h.Appliers["Registry"].RefuseWith = "registry.refused";
+        _h.Revisions.Elsewhere = times => times == 2;
+        (await _h.PublishAsync(draft)).ShouldBeSuccess();
+        _h.Revisions.CaughtUp.ShouldBe(3);
     }
 
     /// <summary>A draft with these entries, published at once.</summary>

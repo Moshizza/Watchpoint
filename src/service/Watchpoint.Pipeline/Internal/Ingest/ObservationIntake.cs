@@ -18,30 +18,20 @@ internal sealed class ObservationIntake : IAsyncDisposable
     /// <summary>How long the last answer to a lane is kept for a sender that did not get it.</summary>
     private static readonly TimeSpan _remembered = TimeSpan.FromMinutes(10);
 
-    private static readonly TimeSpan _listenRetry = TimeSpan.FromSeconds(1);
-
     private readonly PartitionRouter _router;
     private readonly IWorkOwnership _ownership;
-    private readonly IObservationTransport _transport;
     private readonly TimeProvider _time;
     private readonly ILogger<ObservationIntake> _logger;
     private readonly ConcurrentDictionary<(int Partition, Guid Lane), Attempt> _attempts = new();
-    private readonly IAsyncDisposable?[] _listeners = new IAsyncDisposable?[Partitioning.PartitionCount];
-    private readonly Channel<bool> _changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
-    private readonly CancellationTokenSource _stop = new();
-    private readonly Task _loop;
-    private int _disposed;
+    private readonly PartitionListeners _listeners;
 
     public ObservationIntake(PartitionRouter router, IWorkOwnership ownership, IObservationTransport transport, TimeProvider time, ILogger<ObservationIntake> logger)
     {
         _router = router;
         _ownership = ownership;
-        _transport = transport;
         _time = time;
         _logger = logger;
-        _router.RunningChanged += OnRunningChanged;
-        _changed.Writer.TryWrite(true);
-        _loop = Task.Run(ListenAsync);
+        _listeners = new PartitionListeners(router, transport, HandleAsync, Tidy, time, logger);
     }
 
     /// <summary>
@@ -96,26 +86,7 @@ internal sealed class ObservationIntake : IAsyncDisposable
         return delivery.Close(worker.Sequence);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
-
-        _router.RunningChanged -= OnRunningChanged;
-        await _stop.CancelAsync().ConfigureAwait(false);
-        await _loop.ConfigureAwait(false);
-        foreach (var listener in _listeners)
-        {
-            if (listener is not null)
-            {
-                await listener.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-
-        _stop.Dispose();
-    }
+    public ValueTask DisposeAsync() => _listeners.DisposeAsync();
 
     /// <summary>Handles a request of another node; the same attempt again gets the answer of the first.</summary>
     internal async Task<byte[]> HandleAsync(int partition, ReadOnlyMemory<byte> message)
@@ -175,64 +146,16 @@ internal sealed class ObservationIntake : IAsyncDisposable
         }
     }
 
-    private void OnRunningChanged(int partition) => _changed.Writer.TryWrite(true);
-
-    /// <summary>Listens for exactly the partitions that run here.</summary>
-    private async Task ListenAsync()
+    /// <summary>Forgets the answers nobody waits for any more.</summary>
+    private void Tidy()
     {
-        try
+        var now = _time.GetTimestamp();
+        foreach (var (key, attempt) in _attempts)
         {
-            while (await _changed.Reader.WaitToReadAsync(_stop.Token).ConfigureAwait(false))
+            if (attempt.Answer.Task.IsCompleted && _time.GetElapsedTime(attempt.Started, now) > _remembered)
             {
-                _changed.Reader.TryRead(out _);
-                var failed = false;
-                for (var p = 0; p < _listeners.Length; p++)
-                {
-                    var partition = p;
-                    if (_router.RunningWorker(p) is null)
-                    {
-                        if (_listeners[p] is { } listener)
-                        {
-                            _listeners[p] = null;
-                            await listener.DisposeAsync().ConfigureAwait(false);
-                        }
-                    }
-                    else if (_listeners[p] is null)
-                    {
-                        try
-                        {
-                            _listeners[p] = await _transport.ListenAsync(p, message => HandleAsync(partition, message), _stop.Token).ConfigureAwait(false);
-                        }
-#pragma warning disable CA1031 // Without a listener the other nodes wait: try until it works.
-                        catch (Exception ex) when (!_stop.IsCancellationRequested)
-#pragma warning restore CA1031
-                        {
-                            PipelineLog.ListenFailed(_logger, p, ex.Message);
-                            failed = true;
-                            break;
-                        }
-                    }
-                }
-
-                var now = _time.GetTimestamp();
-                foreach (var (key, attempt) in _attempts)
-                {
-                    if (attempt.Answer.Task.IsCompleted && _time.GetElapsedTime(attempt.Started, now) > _remembered)
-                    {
-                        _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
-                    }
-                }
-
-                if (failed)
-                {
-                    await Task.Delay(_listenRetry, _time, _stop.Token).ConfigureAwait(false);
-                    _changed.Writer.TryWrite(true);
-                }
+                _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping.
         }
     }
 

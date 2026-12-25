@@ -12,6 +12,7 @@ using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.Configuration.Tests;
@@ -35,9 +36,10 @@ internal sealed class PublishHarness : IDisposable
         }
 
         Orchestrator = new PublishOrchestrator(Config.Stored, Config.Drafts, Config.Types, Appliers.Values, Store, Time,
-            _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
+            _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit, revisions: Revisions)
         { Node = Node };
         Publisher = NewPublisher(Scheduler);
+        Recovery = new PublishRecovery(Config.Stored, Config.Drafts, Store, Orchestrator, Publisher, Time, _loggers.CreateLogger<PublishRecovery>());
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
@@ -62,6 +64,8 @@ internal sealed class PublishHarness : IDisposable
 
     public FakeSink Sink { get; } = new();
 
+    public FakeRevisions Revisions { get; } = new();
+
     public FakeAudit Audit { get; } = new();
 
     public FakeScheduler Scheduler { get; } = new();
@@ -69,6 +73,8 @@ internal sealed class PublishHarness : IDisposable
     public PublishOrchestrator Orchestrator { get; }
 
     public DraftPublisher Publisher { get; }
+
+    public PublishRecovery Recovery { get; }
 
     public VersionService Versions { get; }
 
@@ -240,6 +246,55 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
     }
 }
 
+/// <summary>Another node that writes the configuration when a test says so.</summary>
+internal sealed class FakeRevisions : IConfigurationRevisions
+{
+    public bool HasOtherNodes => true;
+
+    public IReadOnlyList<string> Behind => [];
+
+    /// <summary>How often a publish brought its node up to date.</summary>
+    public int CaughtUp { get; private set; }
+
+    /// <summary>Publishes that have not let go of their parts.</summary>
+    public int Held { get; private set; }
+
+    /// <summary>Whether another node wrote the same parts since the given attempt began (counted over all publishes).</summary>
+    public Func<int, bool> Elsewhere { get; set; } = _ => false;
+
+    /// <summary>A part that cannot be read.</summary>
+    public string? Unread { get; set; }
+
+    public List<string> Forced { get; } = [];
+
+    public void Start()
+    {
+    }
+
+    public Task<IPublishRevisions> CatchUpAsync(IReadOnlyCollection<string> parts, CancellationToken ct)
+    {
+        CaughtUp++;
+        if (Unread is { } part)
+        {
+            throw new ConfigurationNotCurrentException(part, null);
+        }
+
+        Held++;
+        return Task.FromResult<IPublishRevisions>(new Publish(this, CaughtUp));
+    }
+
+    private sealed class Publish(FakeRevisions owner, int attempt) : IPublishRevisions
+    {
+        public Task<bool> AreCurrentAsync(DbConnection connection, DbTransaction transaction, CancellationToken ct) => Task.FromResult(!owner.Elsewhere(attempt));
+
+        public Task<bool> HaveMovedAsync(CancellationToken ct) => Task.FromResult(owner.Elsewhere(attempt));
+
+        public void InForce(string part) => owner.Forced.Add(part);
+
+        public void Dispose() => owner.Held--;
+    }
+}
+
 /// <summary>Versions in memory; a transaction holds the publish lock (a semaphore) until committed or disposed.</summary>
 internal sealed class FakePublishStore : IPublishStore, IDisposable
 {
@@ -252,6 +307,9 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
     public void Dispose() => _lock.Dispose();
 
     public int Rollbacks { get; private set; }
+
+    /// <summary>New transactions under a lock that was never given back.</summary>
+    public int Restarts { get; private set; }
 
     /// <summary>The most publish transactions open at the same time (must stay 1).</summary>
     public int MaxConcurrent { get; private set; }
@@ -273,6 +331,23 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         MaxConcurrent = Math.Max(MaxConcurrent, Interlocked.Increment(ref _inside));
         return new FakeTransaction(this);
     }
+
+    public async Task<IPublishTransaction?> TryBeginAsync(CancellationToken ct)
+    {
+        if (!await _lock.WaitAsync(0, ct))
+        {
+            return null;
+        }
+
+        Interlocked.Increment(ref _inside);
+        return new FakeTransaction(this);
+    }
+
+    /// <summary>Drafts whose version cannot be read.</summary>
+    public HashSet<DraftId> Unreadable { get; } = [];
+
+    public Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct) => Unreadable.Contains(draft)
+        ? throw new InvalidOperationException("planned read failure") : Task.FromResult(Versions.FirstOrDefault(v => v.Version.Draft == draft));
 
     public Task<VersionRecord?> GetAsync(long version, CancellationToken ct) => Task.FromResult(Versions.FirstOrDefault(v => v.Version.Version == version));
 
@@ -319,6 +394,15 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
             store.Commits++;
             _done = true;
+            return Task.CompletedTask;
+        }
+
+        public Task RollbackAsync() => Task.CompletedTask;
+
+        public Task BeginAgainAsync(CancellationToken ct)
+        {
+            store.Restarts++;
+            _pending = null;
             return Task.CompletedTask;
         }
 

@@ -64,6 +64,7 @@ public static class NotificationsModule
         services.TryAddSingleton<Contracts.Templates.ITemplateRenderer>(sp => sp.GetRequiredService<TemplateRenderer>());
         services.TryAddSingleton<NotificationConfigStore>();
         services.TryAddSingleton<OutboxStore>();
+        services.TryAddSingleton<INotificationStatistics>(sp => sp.GetRequiredService<OutboxStore>());
         services.TryAddSingleton<OutboxSignal>();
         services.TryAddSingleton<VerifiedAddresses>();
         services.TryAddSingleton(sp => new RecipientResolver(sp.GetRequiredService<IUserDirectory>(), sp.GetService<IUserGroupService>(),
@@ -88,12 +89,16 @@ public static class NotificationsModule
             sp.GetRequiredService<RecipientResolver>(), sp.GetRequiredService<SubscriptionMatcher>(), sp.GetRequiredService<AlarmVisibility>(),
             sp.GetRequiredService<QuietHours>(), sp.GetRequiredService<MessageFactory>(), sp.GetRequiredService<VerifiedAddresses>(),
             sp.GetRequiredService<OutboxSignal>(), sp.GetRequiredService<IRightsEvaluator>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NotificationRouter>>(), sp.GetService<IMaintenanceStatus>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NotificationRouter>>(),
+            sp.GetRequiredService<UnreachedReport>(), sp.GetService<IMaintenanceStatus>()));
         services.TryAddSingleton<INotificationService>(sp => sp.GetRequiredService<NotificationRouter>());
         services.TryAddSingleton(sp => new RetryPolicy([.. sp.GetRequiredService<IOptions<NotificationsOptions>>().Value.RetryDelays],
             sp.GetRequiredService<IOptions<NotificationsOptions>>().Value.CriticalFallbackAfter));
         services.TryAddSingleton(sp => new AlarmTimeline(sp.GetService<IEventLogWriter>(), sp.GetService<ILogRecordTypeRegistry>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<AlarmTimeline>>()));
+        services.AddSystemEvents(UnreachedReport.Definition);
+        services.TryAddSingleton(sp => new UnreachedReport(sp.GetRequiredService<AlarmTimeline>(), sp.GetService<ISystemEventPublisher>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<UnreachedReport>>()));
         services.TryAddSingleton<FallbackRouter>();
         services.TryAddSingleton<DeliveryWorker>();
         services.TryAddSingleton<ChannelRegistry>();
@@ -106,6 +111,7 @@ public static class NotificationsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
         services.TryAddSingleton<NotificationAdmin>();
         services.TryAddSingleton<ContactService>();
+        services.TryAddSingleton<Contracts.Contacts.IExternalContacts>(sp => sp.GetRequiredService<ContactService>());
         services.TryAddSingleton<SubscriptionService>();
         services.TryAddSingleton(sp => new QuietCalendars(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<IUserDirectory>(), sp.GetService<ICalendarUsage>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, QuietCalendars>(sp => sp.GetRequiredService<QuietCalendars>()));
@@ -141,6 +147,10 @@ public static class NotificationsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, NotificationConfigApplier>(sp => new NotificationConfigApplier(
             [sp.GetRequiredService<ChannelObjectType>(), sp.GetRequiredService<TemplateObjectType>(), sp.GetRequiredService<ContactObjectType>()],
             sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>())));
+
+        // One cache for both parts: the settings of the users are apart so that a publish does not make a user wait.
+        services.AddConfigurationPart(ConfigurationParts.Notifications, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
+        services.AddConfigurationPart(ConfigurationParts.NotificationSettings, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
         return services;
     }
 

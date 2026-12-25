@@ -122,11 +122,12 @@ export function PackageProblems(props: { problems: readonly PackageProblem[] }) 
 }
 
 /** The pages of the integrations section: connections and packages. */
-export function IntegrationTabs(props: { current: 'connections' | 'packages' }) {
+export function IntegrationTabs(props: { current: 'connections' | 'packages' | 'upgrades' }) {
   const t = useT('app');
   const pages = [
     { id: 'connections', to: '/config/integrations' },
     { id: 'packages', to: '/config/integrations/packages' },
+    { id: 'upgrades', to: '/config/integrations/upgrades' },
   ] as const;
   return (
     <nav aria-label={t('config.integrations.pages')} className="flex gap-4 border-b border-wp-border text-sm">

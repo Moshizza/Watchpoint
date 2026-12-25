@@ -87,7 +87,7 @@ Grant patterns: a grant's permission may end with `.*` (all permissions under th
 | operation.workspace | `operate.workspaces.save` (None), `operate.workspaces.publish` (None), `operate.duringMaintenance` (None; Sensitive — operation side stays available during maintenance mode, MNT) |
 | configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.view`, `config.calendars.edit`, `config.history.view`, `config.history.edit` (Sensitive: a shorter retention deletes history), `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`, `config.synoptics.view`, `config.synoptics.edit`; `config.automations.view`, `config.automations.edit`; later families: `config.scripts.*` (M8), `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7; Sensitive), `config.system.cluster` (join tokens, roles, drain, moves — M9), `config.system.health` (thresholds — M9), `config.federation.*` (M9) — scope Locations for registry/alarms/automations/synoptics, None otherwise |
 | automations (M8) | `automations.view`, `automations.run`, `automations.control` (Locations), `automations.answer`, `automations.testReal` (None); scripts: `scripts.testReal` (None), `alarms.raise.script` (Devices) |
-| reports (M5) | `reports.run`, `reports.schedule`, `reports.schedule.manage`, `config.reports.view/edit`, `admin.bi.manage` (all None) |
+| reports (M5) | `reports.run`, `reports.operators` (Sensitive: the work of named people), `reports.schedule`, `reports.schedule.manage`, `config.reports.view`, `config.reports.edit`, `admin.bi.manage` (all None) |
 | administration | `admin.audit.view`, `admin.sessions.view`, `admin.sessions.manage`, `admin.workstations.view`, `admin.workstations.manage` (T3.16b, DSK §11.1), `admin.health.view`, `admin.diagnostics.export`, `admin.privacy` (None) |
 
 A family written with `.*` (M5+) is not a code: the module that brings it registers its exact codes
@@ -444,7 +444,8 @@ written: published, directly, by a rights copy or by a directory mapping at a si
   objects still has the version the change was made on; a rights copy and its undo are publishes, so they cannot put back what
   another node took away. The template of a directory mapping (`TryReplaceAsync`) compares, in the transaction, the stored grants of
   the user and of the template with those it started from, and is calculated again when they differ.
-  `PUT /users/{id}/grants` is a full replacement without a version: the last one counts.
+  `PUT /users/{id}/grants` replaces only the grants the caller saw (`If-Match`, §12), compared in the same way in the transaction:
+  otherwise `412 common.version.conflict`.
 - A node on its own reads once, at the start.
 
 ## 12. API
@@ -452,8 +453,8 @@ written: published, directly, by a rights copy or by a directory mapping at a si
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/permissions` | authenticated | Catalogue with labels (for editors) |
-| `GET /api/v1/users/{id}/grants` | `config.rights.view` (or self) | Grants |
-| `PUT /api/v1/users/{id}/grants` | `config.rights.edit` (quick edit via CFG) | Full replacement |
+| `GET /api/v1/users/{id}/grants` | `config.rights.view` (or self) | Grants with their `version` (a hash of the set, 0 for none; also the `ETag`) |
+| `PUT /api/v1/users/{id}/grants` | `config.rights.edit` (quick edit via CFG) | Full replacement; versioned: needs `If-Match` (T9.02m) |
 | `GET /api/v1/users/{id}/effective?permission=&device=` | `config.rights.view` (or self) | Decision + explanation (matching grants, constraints) |
 | `GET /api/v1/me/permissions` | authenticated | Permission codes held (with "anywhere" semantics) for UI gating; also in `/auth/me` |
 | `GET/POST/PATCH/DELETE /api/v1/user-groups…`, `POST …/bulk` | `config.users.view/edit` or group manager | |

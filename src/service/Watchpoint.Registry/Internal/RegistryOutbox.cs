@@ -30,7 +30,7 @@ internal sealed class RegistryOutbox : IRegistryOutbox
     }
 
     /// <summary>Adds the outbox row of a batch to the writer's context: saved and committed with the batch.</summary>
-    public static void Add(RegistryDbContext db, long revision, DateTimeOffset createdAt, ChangeContext context, IReadOnlyList<EntityChange> changes)
+    public static void Add(RegistryDbContext db, long revision, DateTimeOffset createdAt, ChangeContext context, IReadOnlyList<EntityChange> changes, RegistryTouched touched)
     {
         db.Outbox.Add(new OutboxRecord
         {
@@ -41,7 +41,35 @@ internal sealed class RegistryOutbox : IRegistryOutbox
             ChangeSet = context.ChangeSet?.Value,
             Comment = context.Comment,
             Changes = JsonSerializer.Serialize(changes.Select(c => new StoredChange(c.Entity, c.Id, c.Kind)).ToList(), _json),
+            Touched = touched.ToColumn(_json),
         });
+    }
+
+    /// <summary>What the batches after <paramref name="after"/> up to <paramref name="upTo"/> wrote (REG §7.1).</summary>
+    /// <param name="db">The registry context.</param>
+    /// <param name="after">The revision this node has.</param>
+    /// <param name="upTo">The revision of the database.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="null"/> when the journal cannot say it: a record is gone or says "everything", or it is too much.</returns>
+    internal static async Task<RegistryTouched?> ReadTouchedAsync(RegistryDbContext db, long after, long upTo, CancellationToken ct)
+    {
+        if (upTo <= after || upTo - after > RegistryTouched.Max)
+        {
+            return null;
+        }
+
+        var rows = await db.Outbox.AsNoTracking()
+            .Where(o => o.Revision > after && o.Revision <= upTo)
+            .Select(o => o.Touched)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (rows.Count != upTo - after || rows.Contains(null))
+        {
+            return null;
+        }
+
+        var all = RegistryTouched.Union(rows.ConvertAll(r => JsonSerializer.Deserialize<RegistryTouched>(r!, _json)!));
+        return all.Count > RegistryTouched.Max ? null : all;
     }
 
     /// <summary>Wakes a pending <see cref="WaitForRecordsAsync"/>; called by the writer after its transaction committed.</summary>

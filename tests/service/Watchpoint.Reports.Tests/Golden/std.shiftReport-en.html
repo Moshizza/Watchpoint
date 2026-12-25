@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src data:; font-src data:; base-uri &#39;none&#39;; form-action &#39;none&#39;"><title>Shift report</title><style>*{box-sizing:border-box}
+html{background:#fff}
+body{margin:0 auto;padding:24px;max-width:1080px;background:#fff;color:#191919;font:13px/1.5 "Noto Sans","Noto Sans Arabic",system-ui,sans-serif}
+header{border-block-end:2px solid #191919;margin-block-end:20px;padding-block-end:12px}
+header h1{margin:0 0 8px;font-size:22px;line-height:1.25}
+dl{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0}
+dl div{display:flex;gap:6px}
+dt{color:#666}
+dd{margin:0}
+h2{font-size:18px;margin:28px 0 8px}
+h3{font-size:15px;margin:24px 0 8px}
+h4{font-size:13px;margin:20px 0 8px}
+section{margin-block:20px;break-inside:avoid-page}
+section.table,section.group{break-inside:auto}
+figure{margin:0}
+figcaption,caption{font-weight:600;text-align:start;padding-block-end:8px}
+svg{display:block;width:100%;height:auto;font-family:inherit}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{border:1px solid #e3e3e3;border-radius:6px;padding:12px}
+.kpi .label{color:#666}
+.kpi .value{font-size:24px;font-weight:600;line-height:1.3}
+.kpi .before{color:#666;font-size:12px}
+table{border-collapse:collapse;width:100%}
+thead{display:table-header-group}
+tr{break-inside:avoid}
+th,td{padding:5px 8px;text-align:start;vertical-align:top;border-block-end:1px solid #e3e3e3;overflow-wrap:anywhere}
+th{border-block-end-color:#666;font-weight:600}
+.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t{font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{border-block-start:1px solid #666;font-weight:600}
+.note{color:#666;font-style:italic;margin:6px 0 0}
+details{margin-block-start:8px}
+summary{color:#666;cursor:pointer}
+.break{break-after:page}
+footer{margin-block-start:28px;padding-block-start:8px;border-block-start:1px solid #e3e3e3;color:#666}
+@media print{body{padding:0;max-width:none}details{display:none}}
+</style></head><body>
+<header><h1>Shift report</h1><dl><div><dt>Site</dt><dd><bdi>Harbour</bdi></dd></div><div><dt>Period</dt><dd><bdi>24 Dec 2026, 09:00:00 – 24 Dec 2026, 21:00:00</bdi></dd></div><div><dt>Created</dt><dd><bdi>24 Dec 2026, 21:00:00</bdi></dd></div><div><dt>Time zone</dt><dd><bdi>Europe/Paris</bdi></dd></div></dl></header>
+<main>
+<section class="kpis"><div class="kpi"><div class="label">Alarms</div><div class="value">21</div><div class="before">Period before: <bdi>21 (⁦0%⁩)</bdi></div></div><div class="kpi"><div class="label">Acknowledged</div><div class="value">17</div></div><div class="kpi"><div class="label">Closed</div><div class="value">16</div></div></section>
+<section class="table"><table><caption>Notes of the operators</caption><thead><tr><th scope="col" class="t">Time</th><th scope="col">Author</th><th scope="col">Source</th><th scope="col">Location</th><th scope="col">Note</th></tr></thead><tbody>
+<tr><td class="t"><bdi>24 Dec 2026, 18:00:00</bdi></td><td><bdi>Ana Lopez</bdi></td><td><bdi>Door 1</bdi></td><td><bdi>North / Floor 1</bdi></td><td><bdi>Guard sent to door 1.
+All &lt;fine&gt;.</bdi></td></tr>
+</tbody></table></section>
+<section class="table"><table><caption>Alarms</caption><thead><tr><th scope="col" class="t">Raised</th><th scope="col">Rule</th><th scope="col">Source</th><th scope="col">Location</th><th scope="col">Priority</th><th scope="col">State</th><th scope="col">Acknowledged by</th><th scope="col">Report</th></tr></thead><tbody>
+<tr><td class="t"><bdi>24 Dec 2026, 20:20:00</bdi></td><td><bdi>Door forced</bdi></td><td><bdi>Door 1</bdi></td><td><bdi>North / Floor 1</bdi></td><td><bdi>Critical</bdi></td><td><bdi>Active</bdi></td><td></td><td></td></tr>
+<tr><td class="t"><bdi>24 Dec 2026, 19:40:00</bdi></td><td><bdi>Door forced</bdi></td><td><bdi>Door 2</bdi></td><td><bdi>North / Floor 1</bdi></td><td><bdi>High</bdi></td><td><bdi>Closed</bdi></td><td><bdi>Ana Lopez</bdi></td><td></td></tr>
+<tr><td class="t"><bdi>24 Dec 2026, 19:00:00</bdi></td><td><bdi>Door forced</bdi></td><td><bdi>Door 3</bdi></td><td><bdi>North / Floor 1</bdi></td><td><bdi>High</bdi></td><td><bdi>Closed</bdi></td><td><bdi>Ana Lopez</bdi></td><td><bdi>Checked, door &lt;closed&gt;.</bdi></td></tr>
+<tr><td class="t"><bdi>24 Dec 2026, 18:20:00</bdi></td><td><bdi>Door forced</bdi></td><td><bdi>Door 4</bdi></td><td><bdi>North / Floor 1</bdi></td><td><bdi>Low</bdi></td><td><bdi>Closed</bdi></td><td><bdi>Ana Lopez</bdi></td><td></td></tr>
+</tbody></table></section>
+<section class="table"><table><caption>Events from warning up</caption><thead><tr><th scope="col" class="t">Time</th><th scope="col">Severity</th><th scope="col">Event</th><th scope="col">Source</th><th scope="col">Location</th></tr></thead><tbody>
+<tr><td class="t"><bdi>24 Dec 2026, 19:00:00</bdi></td><td><bdi>Alarm</bdi></td><td><bdi>forced</bdi></td><td><bdi>Door 2</bdi></td><td><bdi>South / Floor 1</bdi></td></tr>
+</tbody></table></section>
+</main>
+</body></html>

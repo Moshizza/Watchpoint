@@ -67,6 +67,9 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
         return new LicenceStatus(LicenceState.Unknown, [], null, Usage.Empty(now), now);
     }
 
+    /// <inheritdoc />
+    public bool ReportSchedulesPaused => !validator.LastRunFailed && validator.Cached?.State is LicenceState.Restricted or LicenceState.Unlicensed;
+
     private bool Closed => Status.State is LicenceState.Unlicensed or LicenceState.Restricted;
 
     private decimal QuotaUsed(QuotaName quota)

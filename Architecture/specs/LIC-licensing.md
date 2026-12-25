@@ -221,7 +221,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
   check-in, then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
-  features, 50 units, 2 integrations, 30 days; watermark banner. Its start is kept in the database and in a file of each
+  features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the database and in a file of each
   node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
   second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
@@ -264,22 +264,40 @@ closed by itself): update the product or import a current licence. A database th
 row or file that cannot be read for a moment, two records that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
 
-**Restricted mode** (`ILicenceGate.Status.State == Restricted`): supervision continues (connections,
-events, states, alarms, notifications, commands, live video); **blocked**: CFG publish (except
-the licence object and maintenance/system essentials: `config.licence`, users' password resets),
-history queries older than 7 days (HIS gate → `licensing.restricted.history`), report schedules
-(paused), new connections; permanent banner. Exiting restricted mode is immediate on a valid
-licence import.
+**Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
+alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
+secure, legal, reachable and recoverable (users, rights, passwords and factors, certificates, personal data, backup,
+maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
+known** before its first evaluation and while the last one failed (database away): then nothing is refused.
 
-Gates are implemented as hooks registered in other modules' extension points: CFG publish
-validator (`IPublishValidator`), IDN `ISessionAdmission` (seats: over seat count → new session of
-that kind refused `licensing.seats.exhausted` with the list of sessions to sign out — **never**
-closes existing sessions; administrators may sign in over quota with one extra "emergency" seat
-per kind), IRT `IConnectionAdmission` (feature keys), HIS `IQueryWindowPolicy`.
+**Gates** (hooks in other modules; nothing else asks the licence):
+
+- **Publish** (`ILicenceProjection`, CFG §5): asked again inside the publish transaction, so it compares with what is
+  live then; drafts, quick edits, imports, schedules (a refused schedule opens the draft again). Restricted refuses an
+  entry (`config.licence.restricted`) unless it deletes, only switches off, changes only `enabled` or `maintenance` of an
+  existing device or alarm rule (either way), concerns `identity.*`, `rights.*`,
+  `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
+  notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
+  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
+- **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted.connection`) or without
+  the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
+  upgrades never ask.
+- **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
+  refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
+  each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
+- **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
+- **History older than 7 days** (`IHistoryWindow`): in Restricted a read that starts before is refused
+  (`licensing.restricted.history`, arg `from`: the oldest time shown; an hour of slack for client clocks): event queries,
+  one event, the export, alarm and command history and their statistics, and so report previews; the live backfill of the
+  `events` topic is cut there. One alarm asked by id is shown while it is open, however old. Audit, personal data
+  requests, health and backups are not cut, and nothing is deleted.
 
 ## 11. UI panel and API (T7.02)
 
 UIF page *Configuration → System → Licence* (`config.licence`):
+
+The page shows the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `grace`, `restricted`,
+`unlicensed`.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (units by
@@ -323,7 +341,7 @@ Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
-`licensing.feature.missing` (args feature), `licensing.restricted.history`,
+`licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
 `licensing.portal.unreachable`, `licensing.request.rejected`.
 

@@ -74,8 +74,14 @@ public static class ConfigurationErrors
     /// <summary>A warning on a draft whose approval was refused (args <c>reason</c>, <c>by</c>); the draft is open again.</summary>
     public const string ApprovalRejected = "config.approval.rejected";
 
+    /// <summary><c>config.publish.interrupted</c>: warning on a draft whose publish ended with its node, before anything was applied.</summary>
+    public const string PublishInterrupted = "config.publish.interrupted";
+
     /// <summary><c>config.licence.quota_exceeded</c>: the draft would take the site over its licence (LIC hook).</summary>
     public const string LicenceQuotaExceeded = "config.licence.quota_exceeded";
+
+    /// <summary><c>config.licence.restricted</c>: the licence does not allow this change until a valid one is imported (LIC §10).</summary>
+    public const string LicenceRestricted = "config.licence.restricted";
 
     /// <summary><c>config.secret.invalid</c>: a <c>$secret</c> value is not a string.</summary>
     public const string SecretInvalid = "config.secret.invalid";
@@ -94,7 +100,7 @@ public static class ConfigurationErrors
     [
         DraftNotFound, DraftNotOpen, DraftTooLarge, EntryInvalid, EntryOutdated, ReferenceMissing, ReferenceInUse, PublishInvalid, PublishConflict,
         PublishInProgress, ApprovalRequired, ApprovalSelfForbidden, LockHeldBy, LockNotSupported, ImportInvalidBundle, ImportUnmappedReference,
-        VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, ApprovalRejected,
+        VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, PublishInterrupted, ApprovalRejected,
         LockNotFound, ImportInvalidTable, SecretRequired, "api.client_kind.not_allowed",
     ];
 

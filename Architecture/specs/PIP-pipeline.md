@@ -39,6 +39,7 @@ Watchpoint.Pipeline/
 │   ├── ILogRecordTypeRegistry.cs
 │   ├── IPartitionSubscriber.cs (subscriber, IPartitionDispatcher, ILastValueSource, IIngestFloodingListener, IPipelineLifecycle), PartitionContext.cs
 │   ├── IPartitionFollower.cs (partitions of other nodes, §7.5)
+│   ├── IPartitionOperations.cs, OperationError.cs (what people ask of a partition, §8.3)
 │   ├── IEventLogWriter.cs, IEventLogReader.cs, ILogConsumerFactory.cs, IEventLogSetup.cs, EventLogEndpoint.cs
 │   ├── LogConsumerExtensions.cs (consumer helper), ISideEffectQueue.cs, Partitioning.cs
 │   └── PipelineErrors.cs, PipelineException.cs
@@ -47,7 +48,8 @@ Watchpoint.Pipeline/
 │   ├── Log/ILogBroker.cs, LogEnvelopeJson.cs, LogMessageCodec.cs, LogNaming.cs, LogRecordTypeRegistry.cs, BrokerRetry.cs, Deadline.cs
 │   ├── Nats/NatsConnectionProvider.cs, NatsLogBroker.cs (JetStream behind ILogBroker), NatsObservationTransport.cs (§8.1), StreamProvisioner.cs
 │   ├── Ingest/IngestService.cs, ObservationValidator.cs, ConnectionQuota.cs, CoalescingBuffer.cs, IngestItem.cs, IIngestDirectory.cs (REG + MOD lookups)
-│   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs (§8.1)
+│   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs, PartitionListeners.cs (§8.1)
+│   ├── Operations/PartitionOperations.cs, OperationMessages.cs (§8.3)
 │   ├── Nats/NatsPartitionBroadcast.cs (§8.2)
 │   ├── Partitions/PartitionRouter.cs (workers, dispatcher, recovery, lifecycle), PartitionWorker.cs, PartitionFollower.cs (§7.5), LastValueCache.cs
 │   ├── SideEffects/SideEffectQueue.cs
@@ -460,7 +462,7 @@ earlier generation is deleted and reads the stream from its start. History write
 | Consumer | Reading a record a second time |
 |---|---|
 | `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
-| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer sequence (part 3 of T9.02o: the sequences of a replaced stream) |
+| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer `(generation, sequence)` (HIS §5) |
 | `his-commands` | As the alarms |
 | `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
 
@@ -470,8 +472,32 @@ second file (HIS-I-038).
 None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
-**Followers** (live views, followed partitions, system alarms, groups of commands) do not start again yet: part 2 of T9.02o. A restored
-log must not show old alarms or popups on the nodes that follow.
+**Followers.** A follower (`ILogConsumerFactory.FollowAsync`) keeps a sequence, so it would drop the new records of a replaced stream. It goes
+on instead from the first record of the new stream that is newer than the newest one known before, compared by the time the **log server**
+gave each message (never the time inside a record), less 5 s for the difference between the clocks of two servers. What it handed out
+already it recognises by record id. What is older is not handed out, so a restored log shows no old alarm, popup or command; the node that
+writes the replacement says once how many records that leaves out, and which (1680). In a recreated stream everything is newer. Each batch
+says the generation of its position; the positions of followed partitions and of the system alarms start again with it
+(`IPartitionFollower.OnLogReplaced`), and what is shown is kept. A stream of its own (`WP_AUT`) gets the same by following it.
+
+The ids are remembered by the running follower only. One that starts anew at a replacement hands out the records of the margin (5 s, plus up
+to 2 s by which the stored newest record lags) once more: a view shows a line twice, and a system alarm that counts events may count those
+few twice, which raises too early rather than not at all.
+
+**A node's own partitions.** When the generation changes, each partition worker tells its subscribers on the worker
+(`IPartitionSubscriber.OnLogReplaced(partition, position)`, position = the record before the resume point): no position of the partition,
+in memory or in a snapshot, stays past it; the state stays, nothing is emitted and no command is sent. STA moves its own positions and
+those of the snapshot participants and replaces the stored ones at the next snapshot (STA §8.4). A command that waited for its result
+ends by its time limit as always. A worker takes the generation before the positions of its partition are read, so a replacement it recovered
+from is not told again. At the start of a node the state restores its snapshots before the pipeline does this: a replacement seen in that
+moment is found by the next recovery only. A worker does not wait for the tick: before it applies records appended just now it takes the
+generation, and when one of them has a number the partition is already past, it looks at the log itself, with the last record it applied.
+Such a record is skipped only when the log also answers that it already held it (a resend, IHO §10): a record stored now is applied
+whatever its number, so none is lost while the look cannot be made (the database does not answer). The positions then move at the tick
+that sees the generation.
+
+**The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
+writer only moves it forward, so the log was put back.
 
 **`WP_AUT`** (runs of automations): the engine starts again when `WP_AUT` or `WP_LOG` was replaced. Runs from before that are ended and named, and
 requests from before that start nothing (AUT §7.1): no action of a run is performed again. A stream added to the log is watched like these.
@@ -796,6 +822,34 @@ public interface IPartitionFollower : IPartitionSubscriber
 Followed today: the state of the devices (STA §8.5), the live events (EVT §8), the alarms (ALM §9.1) and the commands (CMD §8.1). Measured with 10,000 devices, three NATS servers and up to
 2,000 records/s: 1 to 5 % of one core and 2 MB more per node; from the owner's time stamp to the state on the other node p50 55 ms, p95 84 ms.
 
+### 7.6 Records of a device this node does not know yet (T9.02n)
+
+A device is created on one node, and the partition of its records may run on another, which learns of it up to 2 s later (REG §7.1). Its subscribers
+would drop the first values, and since the last value cache has them, their repetitions would change nothing: they would never come.
+
+- **The partition does not wait.** The observation is written and answered as always. Before the subscribers get it, `RecordsAside` puts a record
+  whose device or server is unknown beside the partition, with every later record of the same target; all others go on. The same on a node that
+  only shows the partition (§7.5). Records that subscribers emit themselves are not looked at. A node on its own puts nothing aside: what it does
+  not know does not exist.
+- **One comparison** of the registry (`IRegistryCatchUp`, REG §7.1) then serves all that waits at that moment. After it the records go on, in their
+  order: of a device that is known now, and of one that does not exist, which the subscribers leave out as always. A flood of a deleted device
+  therefore costs one small query after the other, not one per record.
+- **Without the database** they wait and the comparison is tried every 2 s. At most 10,000 records wait per node, each in its order. Beyond that
+  the value gives way that a newer one of the same property replaces, else the oldest value, and an event only when no value is left (log 1683
+  once, 1684 when nothing waits any more). Health shows both (HLT §5).
+- **Nothing is lost by a stop.** While records of a partition wait, no position and no snapshot of it is stored (`IRecordsAside.Any`, STA §8.1): the
+  next recovery reads them from the log again.
+- **Before a partition is recovered**, at the start or gained, and before a followed one is read again, the registry is compared first, for at most
+  5 s: what the log holds is of devices that existed then. When that fails the partition runs all the same (log 1685); a record of a device created in
+  the last seconds may then be missed.
+- **A partition that is recovered or read again while records of it wait** gives each of them once. When the stored snapshots replaced the memory
+  (`IRecordsAside.Loaded`, STA §8.3), the replay gives them from the log, and only a subscriber without a recovery position still gets the one that
+  waited. When the memory was kept (the database does not answer), its position went past them and the log does not give them again: they stay
+  aside, the replay leaves them out, and what follows of the same target goes behind them. The same for a followed partition that is read again.
+  Not covered: when only some consumers of a partition were loaded, it counts as kept; a loaded one whose snapshot has the record already can get it
+  a second time.
+- **The log is replaced while records wait** (§5.6): they are handed out with a number before what is new in the new log, so no position goes past it.
+
 ## 8. Back-pressure, quotas, coalescing
 
 | Mechanism | Rule | Default |
@@ -862,6 +916,26 @@ Some of what the owner knows is not in the log and need not be: the next message
 topic, partition and at most 512 KB, on `<prefix>.nodes.<topic>.<pp>` (core NATS, the connection of §8.1). A message can get lost; those of one
 node arrive in order. The sender puts the fencing token of its lease into the message, and a receiver ignores a lower one than it has seen.
 Used by the state (STA §8.5). A single node opens no connection for it.
+
+### 8.3 Operations on a partition (T9.02b)
+
+What a person asks for is decided by the owner of the partition, whichever node the person is signed in on.
+`IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
+`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
+id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
+again.
+
+- **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state only. It takes requests from
+  the nodes of the cluster, over their authenticated NATS connection (§13).
+- **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task.
+- **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
+  less 2 s that the clocks of the nodes may differ.
+- **Two outcomes without an answer.** `pipeline.operation.not_taken`: no node has begun it. `pipeline.operation.not_confirmed`: it may
+  have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
+- **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
+  records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
+  last 11 min of it once before the first operation. `IsRecorded` tells the handler that it is done. A worker never runs the same operation twice, also
+  when its record was refused: what the handler changed in memory is still there.
 
 ## 9. Side-effect queue
 
@@ -932,6 +1006,8 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.record.invalid` | Validation | Envelope incomplete or contradictory, or kind not registered (§5.2); nothing appended |
 | `pipeline.record.too_large` | Validation | Record larger than 1 MB (headers + body); nothing appended |
 | `pipeline.partition.not_owned` | Unavailable | Cluster (CLU §6): the partition is owned by another node; the append or invocation is refused. Observations go to the owner (§8.1) |
+| `pipeline.operation.not_confirmed` | Unavailable | The owner did not answer in time (§8.3): it may be done; repeat it with the same id |
+| `pipeline.operation.not_taken` | Unavailable | No node could begin the operation in time (§8.3): nothing was changed |
 | `pipeline.observation.superseded` | Conflict | Cluster (§8.1): the connection runs on another node now, which reads the present values itself |
 | `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |
@@ -982,13 +1058,18 @@ contracts return values, not `Result`.
 | 1671 | Warning | Observations of connection {ConnectionId} have been waiting for {Seconds} s for a node that takes partition {Partition}: {Reason} |
 | 1672 | Information | Observations of connection {ConnectionId} are taken again by partition {Partition} after {Seconds} s |
 | 1673 | Warning | Observations of another node could not be answered; that node asks again |
-| 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
+| 1674 | Warning | This node cannot listen for requests about partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
 | 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
+| 1680 | Warning | Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
 | 1681 | Warning | A message of another node on {Subject} could not be handled |
+| 1683 | Warning | {Capacity} records of devices this node does not know wait for the registry; older values give way from now on |
+| 1684 | Information | No record waits for the registry any more; {Dropped} older values were given up since the node started |
+| 1685 | Warning | The registry could not be compared with the database before partitions were read again: records of a device created meanwhile may be missed |
+| 1682 | Error | Operation {Name} ({OperationId}) failed on partition {Partition} (§8.3) |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.

@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Another node is writing a large change to the registry. Nothing was saved: please try again in a moment."
+    },
     "device": {
       "not_found": "Device {id} was not found.",
       "duplicate_native_id": "Another device already uses the identifier {nativeId}.",
@@ -16,7 +19,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "not_found": "Custom field {id} was not found."
+      "in_use": "{target, select, location {{count, plural, one {# location has} other {# locations have}}} other {{count, plural, one {# device has} other {# devices have}}}} a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "not_found": "Custom field {id} was not found.",
+      "values_deleted": "After the publish, {target, select, location {{count, plural, one {# location loses its value} other {# locations lose their value}}} other {{count, plural, one {# device loses its value} other {# devices lose their value}}}} of the custom field {key}. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -134,7 +139,11 @@
       "same_version": "The connection already runs version {version}.",
       "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
       "not_in_progress": "No upgrade of this connection is under way.",
-      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed.",
+      "batch_not_found": "This bulk upgrade was not found.",
+      "batch_not_open": "This bulk upgrade can no longer be changed ({status}).",
+      "mixed_packages": "The selected connections must use the same package.",
+      "canary_not_connected": "The connection to try first must be connected."
     }
   },
   "commands": {
@@ -146,8 +155,6 @@
     "not_supported": "This device does not support the command {path}.",
     "key_reused": "This request key was already used for another command; send the command again with a new key.",
     "outside_schedule": "You may not run this command at this time.",
-    "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
-    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it.",
     "client_kind_not_allowed": "This command cannot be run from this client ({clientKind}).",
     "reason": {
       "required": "A reason is required for this command."
@@ -180,7 +187,9 @@
     "connector": {
       "failed": "The system refused or failed to run the command."
     },
-    "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying."
+    "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying.",
+    "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
+    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it."
   },
   "config": {
     "draft": {
@@ -201,6 +210,7 @@
       "conflict": "Other changes were published since you started; resolve the conflicts first.",
       "in_progress": "Another publish is in progress; try again in a moment.",
       "not_supported": "Objects of type {type} cannot be published yet.",
+      "interrupted": "The publish was interrupted because the service stopped. Nothing was changed: publish again.",
       "failed": "The publish failed and nothing was changed ({reason})."
     },
     "approval": {
@@ -222,7 +232,8 @@
       "not_found": "Configuration version {version} was not found."
     },
     "licence": {
-      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}."
+      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}.",
+      "restricted": "The licence does not allow this change. Until a valid licence is imported, only removing, switching off and security settings can be published."
     },
     "secret": {
       "invalid": "A secret value must be text.",
@@ -479,6 +490,10 @@
       "malformed": "The observation is malformed.",
       "superseded": "The connection now runs on another node, which reports the current values."
     },
+    "operation": {
+      "not_confirmed": "The action could not be confirmed. Repeat it: it is not done twice.",
+      "not_taken": "No node could do this at the moment, nothing was changed; try again."
+    },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."
     },
@@ -587,7 +602,6 @@
       "bulk_not_supported": "This action cannot be applied to a whole group ({action})."
     },
     "outside_schedule": "You may not do this at this time.",
-    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
     },
@@ -617,7 +631,8 @@
         "untranslated": "No mapping for {kind} {id}: it is kept as is.",
         "location_kind_changed": "A location is mapped to a location of another kind ({from} → {to})."
       }
-    }
+    },
+    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything."
   },
   "events": {
     "query": {
@@ -878,6 +893,16 @@
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
+    },
+    "restricted": {
+      "connection": "The site is restricted: import a valid licence before adding anything new.",
+      "history": "History older than {from} is not shown while the site is restricted. Nothing has been deleted; import a valid licence to see it."
+    },
+    "feature": {
+      "missing": "The licence does not include {feature}."
+    },
+    "seats": {
+      "exhausted": "All {kind} seats of the licence are taken. Sign out of one of them first."
     }
   },
   "health": {
@@ -945,6 +970,44 @@
     "url": {
       "invalid_signature": "This download link is not valid.",
       "expired": "This download link has expired."
+    }
+  },
+  "reports": {
+    "template": {
+      "invalid": "The report template is not valid ({path}: {reason}).",
+      "not_found": "There is no report {template}."
+    },
+    "datasource": {
+      "forbidden": "This report uses data you may not see ({source})."
+    },
+    "parameter": {
+      "invalid": "The value of {parameter} is not valid ({reason})."
+    },
+    "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
+    "busy": "You already have reports in progress. Wait until one is done.",
+    "queue_full": "{waiting} reports are already waiting. Try again later.",
+    "interrupted": "The service stopped while the report was being made. Start it again.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {PDF is not installed on this server. Choose HTML, XLSX or CSV.} sandbox {PDF is not available: this server does not allow the protection its browser needs. Your administrator finds more in the system health.} other {PDF is not available: its browser does not start on this server. Your administrator finds more in the system health.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {Making the PDF took too long. Choose a shorter period or fewer locations.} memory {The report is too large for a PDF. Choose a shorter period or fewer locations.} other {The PDF could not be made. Try again.}}"
+    },
+    "run": {
+      "not_found": "There is no such report run."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {A schedule makes at most one report per hour.} never {This time never comes.} other {This is not a valid time expression.}}",
+      "not_found": "There is no such schedule.",
+      "too_many": "You already have {max} schedules. Delete one first.",
+      "calendar_unknown": "There is no calendar {calendar}.",
+      "owner_rights": "The owner of this schedule does not have the rights for it any more. It is switched off; who saves it with a change becomes its owner.",
+      "paused": "The licence pauses the schedules. A report made by hand still works."
+    },
+    "delivery": {
+      "personal_data_external": "A report with sensitive data or about persons is not sent to external contacts.",
+      "too_large": "The files are too large for an e-mail to external contacts. Choose a shorter period or fewer formats.",
+      "not_sent": "The report could not be sent to every external contact. Check that each has an e-mail address and that e-mail is set up."
     }
   },
   "aut": {
@@ -1038,7 +1101,8 @@
     "document": {
       "invalid": "The plan is not valid ({reason}).",
       "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
-      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max})."
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max}).",
+      "not_found": "The plan was not found."
     },
     "binding": {
       "device_missing": "A device used by the plan does not exist.",
@@ -1061,6 +1125,10 @@
       "symbols_overlap": "Two device symbols cover each other.",
       "translation_missing": "A text has no translation ({language}).",
       "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+    },
+    "background": {
+      "unsupported": "This file cannot be used as a background ({reason}, {type}).",
+      "too_large": "{limit, select, side {The picture is too long: {width} × {height} pixels, at most {maxSide, number} pixels a side.} pixels {The picture is too large: {width} × {height} pixels, at most {maxPixels, number} pixels in all.} other {The SVG drawing is too large: at most {maxBytes, number} bytes and {maxNodes, number} elements.}}"
     }
   }
 }

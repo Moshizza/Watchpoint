@@ -489,11 +489,11 @@ internal sealed class FakeCommands : ICommandService
         return OnRequest!(request);
     }
 
-    public Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 
-    public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 
-    public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 
     public Result<Page<Command>> List(CommandListQuery query, PageRequest page) => throw new NotSupportedException();
 

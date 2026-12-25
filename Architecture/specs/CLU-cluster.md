@@ -24,8 +24,8 @@ Make one site run on **several nodes** as one system:
 
 Not in scope: multi-site links (FED).
 
-**Not to be used yet:** until T9.02m (published configuration and the settings of the modules) and T9.02n (registry) are done, a
-node does not learn of these changes made on another node before it restarts (#386).
+**Not to be used yet:** until T9.02r (maintenance periods) and the second part of T9.02m (two direct writes of
+the same object at once) are done, a node does not learn of maintenance periods of another node before it restarts (#386).
 
 ## 2. Dependencies
 
@@ -251,7 +251,8 @@ Sequence on node loss (A owns partitions P and connections C):
 go to the owner, everything shown is read from the log. Observations go from the node of the connection to the owner of the partition
 (PIP §8.1). Every node follows the whole log and so has the state and the live events of every device it knows (PIP §7.5, STA §8.5),
 every alarm with its popups (ALM §9.1) and every command with the counters of the groups it took (CMD §8.1).
-Requests on alarms and commands of a partition that runs elsewhere follow in the next parts of the task.
+What a person does to an alarm, and requests, cancels and approvals of commands, are done by the owner and answered on the node of the person (PIP §8.3,
+ALM §7.3, CMD §6.2). The queue of a connection that runs on another node than the partition follows in the next part of the task.
 
 As built (T9.02):
 

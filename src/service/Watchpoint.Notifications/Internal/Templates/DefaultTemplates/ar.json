@@ -38,6 +38,39 @@
       ],
       "sms": "تصعيد م{{escalation.level}}: {{alarm.title}} - {{source.name}}"
     },
+    "alarm.acknowledged": {
+      "subject": "تم الإقرار: {{alarm.title}}",
+      "lines": [
+        "تم الإقرار بالإنذار {{alarm.title}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت الإقرار: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "تم الإقرار: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.resolved": {
+      "subject": "انتهى السبب: {{alarm.title}}",
+      "lines": [
+        "انتهى سبب الإنذار {{alarm.title}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت انتهاء السبب: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "انتهى السبب: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.closed": {
+      "subject": "تم الإغلاق: {{alarm.title}}",
+      "lines": [
+        "تم إغلاق الإنذار {{alarm.title}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت الإغلاق: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "تم الإغلاق: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
     "alarm.reminder": {
       "subject": "تذكير: {{alarm.title}}",
       "lines": [
@@ -78,6 +111,22 @@
         "تاريخ الإنشاء: {{report.generatedAt | time}}"
       ],
       "sms": "التقرير جاهز: {{report.name}}"
+    },
+    "report.failed": {
+      "subject": "لم يُنشأ التقرير: {{report.name}}",
+      "lines": [
+        "لم يُنشأ التقرير {{report.name}}، أو تعذّر إرساله إلى الجميع.",
+        "تجد السبب في قائمة عمليات إنشائه."
+      ],
+      "sms": "لم يُنشأ التقرير: {{report.name}}"
+    },
+    "report.stopped": {
+      "subject": "توقفت جدولة التقرير: {{report.name}}",
+      "lines": [
+        "تم إيقاف الجدولة {{report.name}}: لم يعد مالكها يملك الصلاحيات اللازمة.",
+        "ستعمل من جديد عندما يعيد تشغيلها شخص مخوّل."
+      ],
+      "sms": "توقفت جدولة التقرير: {{report.name}}"
     },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",

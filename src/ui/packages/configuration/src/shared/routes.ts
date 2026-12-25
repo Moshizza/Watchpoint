@@ -52,6 +52,12 @@ export const configSections: readonly ConfigSection[] = [
   },
   { id: 'devices', group: 'devices', path: '/config/devices', visible: holds(configPermissions.registryView) },
   {
+    id: 'customFields',
+    group: 'devices',
+    path: '/config/custom-fields',
+    visible: holds(configPermissions.registryView),
+  },
+  {
     id: 'locations',
     group: 'locationsTags',
     path: '/config/locations',
@@ -73,7 +79,13 @@ export const configSections: readonly ConfigSection[] = [
   },
   { id: 'audit', group: 'audit', path: '/config/audit', visible: holds(configPermissions.auditView) },
   { id: 'health', group: 'system', path: '/config/health', visible: holds(configPermissions.healthView) },
-  { id: 'drafts', group: 'history', path: '/config/drafts', visible: editsAnything },
+  {
+    id: 'drafts',
+    group: 'history',
+    path: '/config/drafts',
+    // Approvers find what waits for them there, whether or not they edit anything.
+    visible: (has, codes) => editsAnything(has, codes) || has('config.approve'),
+  },
   { id: 'versions', group: 'history', path: '/config/versions', visible: editsAnything },
 ];
 

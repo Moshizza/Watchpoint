@@ -141,6 +141,11 @@ is refused when the calendar is being deleted (conflict). A **stored** rule whos
 run (2640); one that names it only in a condition still runs, with `inSchedule` false. Both are reported as faulty (SCH §8, HLT
 `configuration.calendars`), and the rules are compiled again as soon as the calendar exists.
 
+**Read again (T9.02m).** A node reads the rules again when another node changed any of the tables of `Alarms` (STO §7.4). What runs for a rule (delays,
+counts, sequences, open alarms) belongs to the rule and its device and stays. A changed rule may be read a moment before the calendar or the procedure
+it names: a rule that ran then goes on as it was before, is reported like the others above, and changes as soon as both are there (2648). A rule that is
+now disabled does not go on.
+
 **Scopes limited to places (T1.25i).** When a scope names devices, locations, servers or tags, its types are those of the
 devices it matches (none yet: the catalogue's, narrowed by `types` and `categories`). The rules are compiled again when a
 device change gives such a scope other types. A new or changed rule must compile for all of them. A **stored** rule never
@@ -158,7 +163,8 @@ Built per rule-set version (atomic swap):
 | Property | property path → rules whose condition/end condition references it (`ReferencedProperties`) |
 | Health | → `OnHealth` rules and any rule referencing `health.*` |
 | Overall | rules referencing `device.overall` (computed from every property and health): candidates for any property change and any health change of the device |
-| Time | rules whose expressions use `now`/calendars or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
+| Registry | rules that read what the registry knows of the device (`device.tags`, `location`, `type`, `isA`, `name`, `attributes`, `maintenance`, `enabled`): candidates for any property or health change of the device, and looked at again on the tick after a change of the registry (T2.08c) |
+| Time | rules whose expressions use `now`/calendars, `device.changedAgo` or `device.quality` (a value gets stale without a record), or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
 | Scope membership | rule → `HashSet<DeviceId>` resolved from REG (recomputed on registry or rule changes; for large scopes stored as predicate over enrichment to avoid huge sets: types/categories/locations/tags checks are O(1) per device using enrichment) |
 
 Overrides resolved per (rule, device): most specific wins — device > tag > location (deepest) —
@@ -362,8 +368,16 @@ public interface IAlarmService
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
     Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct);
 }
-public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */);
+public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */)
+{
+    public Guid? Request { get; init; }   // the id of a request that may be repeated (API §5.5)
+}
 ```
+
+Each action checks the permission on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
+`AlarmActionHandler`), which checks the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
+batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done. The same request again
+(same `Idempotency-Key` and content) has the alarms it already acknowledged as done; those another request acknowledged are `alarms.already_acknowledged`.
 
 Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
 beyond 1 h and close without report): `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`,
@@ -477,6 +491,11 @@ partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4),
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
 replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
 
+**A lost or restored event log** (PIP §5.6). The alarms in memory stay as they are, open ones open, also those the new log knows nothing
+of. Every transition record carries the alarm (state, counts, times, who acknowledged, owner, escalation level) and its title arguments
+(`titleArg.*` in the detail), so a node that reads only the new log shows the alarm from its next change. What only earlier records told,
+the answers of a procedure, the steps already escalated and the end of a shelving, it takes from the snapshot when it gains the partition.
+
 ### 9.1 The alarms of other nodes (T9.02b)
 
 Every node shows every alarm, whichever node runs its partition (PIP §7.5, CLU §7). `AlarmSubscriber.OnFollowed` sets the alarm to the state
@@ -497,7 +516,7 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
-- Actions of an operator still need the node that runs the partition of the alarm (T9.02b, part 4).
+- Actions of an operator go to the node that runs the partition of the alarm (§7.3).
 
 ## 10. Delays and composite details (T2.11)
 
@@ -507,8 +526,9 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   condition within delay cancels).
 - Composite windows memory bounded: per rule max 10,000 tracked keys; when full, the oldest tenth
   (by last event) is evicted with log 2620.
-- Time-dependent conditions (`now`, calendars) of `OnState` rules are re-evaluated on ticks (the
-  pairs are watched), within the tick budget, round-robin.
+- Time-dependent conditions (`now`, calendars, `changedAgo`, `quality`) of `OnState` rules are re-evaluated on ticks (the
+  pairs are watched), within the tick budget, round-robin; those that read the registry once after each change of it. The
+  same goes for the end condition of an open event alarm (T2.08c). A device is watched from its first property or health record on.
 - Rules are skipped on devices in maintenance (REG) unless `AlarmRule.EvaluateInMaintenance` (default
   false). Health rules ignore devices whose server is unavailable (STA): the server's own health alarm
   covers them (no flood).
@@ -590,6 +610,7 @@ for (REST list/counters/detail, live topic); internal callers see everything.
 alarm, so the audience is the one its **rule has today**: who may see the alarms of a rule now may see its old ones. A column with the
 audience of the moment would not help older rows, and would keep an alarm visible to a group after the rule was taken away from it.
 The audience of a **deleted rule** is not known any more: its alarms are only for users with an unrestricted scope.
+`IAlarmHistoryReader` applies these rules for one person, for lists and statistics; the endpoints and the reports use it.
 
 ## 14. Actions (T2.12)
 
@@ -597,7 +618,7 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
 |---|---|---|
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
-| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, parameters passed as they are (NOT implements in M5; M2: logs) |
+| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, with the transition and its instant; parameters passed as they are (NOT implements in M5; M2: logs) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
 | Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |
@@ -668,6 +689,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
 | 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
+| 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

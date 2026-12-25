@@ -21,6 +21,7 @@ public sealed class OpenApiDocumentTests
             .ShouldBe(generated, "the API changed: regenerate with `dotnet run --project tools/export-openapi` and commit the file");
         generated.ShouldContain("\"operationId\": \"Devices_ListDevices\"");
         generated.ShouldContain("\"x-wp-permission\": \"config.registry.edit\"");
+        generated.ShouldContain("\"x-wp-idempotent\": true");
     }
 
     private static string RepositoryRoot()

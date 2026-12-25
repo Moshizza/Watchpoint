@@ -139,6 +139,7 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
   const [working, setWorking] = useState<GrantRecord[] | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [dialog, setDialog] = useState<{ grant?: GrantRecord } | undefined>(undefined);
   const stored = (object.data?.content?.['grants'] as GrantRecord[] | undefined) ?? [];
   const grants = working ?? stored;
@@ -160,9 +161,12 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
   const commit = async (next: GrantRecord[]) => {
     setWorking(next);
     setError(undefined);
+    setConflict(false);
     setSaving(true);
     try {
-      await save({ grants: next }, 'update', object.data?.baseVersion ?? 0);
+      const outcome = await save({ grants: next }, 'update', object.data?.baseVersion ?? 0);
+      // Somebody else changed the grants: theirs are shown, this change is to be made again on top of them.
+      setConflict(outcome.kind === 'conflict');
       setWorking(undefined);
       await object.refetch();
     } catch (failure) {
@@ -182,6 +186,11 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
       ) : null}
       {object.error === null ? null : <PageError error={object.error} />}
       {error !== undefined && escalation === undefined ? <PageError error={error} /> : null}
+      {conflict ? (
+        <p role="alert" className="text-sm" data-testid="rights-conflict">
+          {t('config.users.rights.conflict')}
+        </p>
+      ) : null}
       {editable ? (
         <div className="flex gap-2">
           <button

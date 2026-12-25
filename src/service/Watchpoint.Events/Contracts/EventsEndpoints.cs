@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 
@@ -55,14 +57,6 @@ public static class EventsEndpoints
             Camel(e.Origin.Type.ToString()), e.Origin.Id, e.Payload, new TitleDto(e.Title.Key, e.Title.Args), e.Masked, e.PersonalDataFields);
 
     private static string Camel(string s) => char.ToLowerInvariant(s[0]) + s[1..];
-
-    private static async Task<Contracts.EventQuery> WithPermissionsAsync(Contracts.EventQuery q, ICurrentUser user, CancellationToken ct)
-    {
-        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.View), ct).ConfigureAwait(false);
-        var system = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), ct).ConfigureAwait(false);
-        var personal = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false);
-        return q with { Scope = scope, CanViewSystemEvents = system, CanViewPersonalData = personal };
-    }
 
     internal static Result<Contracts.EventQuery> Bind(HttpContext http)
     {
@@ -143,7 +137,7 @@ public static class EventsEndpoints
             q["person"].FirstOrDefault(), op, q["text"].FirstOrDefault(), Flag(q["alarms"].FirstOrDefault()), Flag(q["commands"].FirstOrDefault()));
     }
 
-    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IEventJournal journal)
+    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IEventReader reader)
     {
         var bound = Bind(http);
         var paging = http.Paging();
@@ -152,10 +146,8 @@ public static class EventsEndpoints
             return HttpResults.Problem(error);
         }
 
-        var user = http.CurrentUser();
-        query = await WithPermissionsAsync(query, user, http.RequestAborted).ConfigureAwait(false);
-        var page = await journal.QueryAsync(query, p.Page, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(e => ToDto(PersonalDataMasker.Apply(e, query.CanViewPersonalData)))], x.NextCursor));
+        var page = await reader.QueryAsync(http.CurrentUser(), query, p.Page, http.RequestAborted).ConfigureAwait(false);
+        return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(ToDto)], x.NextCursor));
     }
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IEventJournal journal)
@@ -172,6 +164,12 @@ public static class EventsEndpoints
         if (e.Source is null && !system)
         {
             return HttpResults.Problem(EventErrors.NotFound(id));
+        }
+
+        // Asked last, after every "not found": who may not see an event does not learn that an old one exists.
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(e.ReceivedTime) is { } old)
+        {
+            return HttpResults.Problem(old);
         }
 
         var personal = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), http.RequestAborted).ConfigureAwait(false);
@@ -191,7 +189,8 @@ public static class EventsEndpoints
         return HttpResults.From(result, id => Results.Json(new { id }, ApiJson.Options, statusCode: StatusCodes.Status201Created));
     }
 
-    private static async Task<IResult> StartExportAsync(ExportBody? body, HttpContext http, [FromServices] EventExportService exports)
+    private static async Task<IResult> StartExportAsync(ExportBody? body, HttpContext http, [FromServices] EventExportService exports,
+        [FromServices] IEventReader reader)
     {
         if (body?.Query is not { } qb || !Enum.TryParse<ExportFormat>(body.Format, ignoreCase: true, out var format) || !Enum.IsDefined(format))
         {
@@ -204,7 +203,12 @@ public static class EventsEndpoints
             qb.Category?.Select(c => Enum.Parse<EventCategory>(c, ignoreCase: true)).ToList(), qb.Kind,
             qb.MinSeverity is { } m && Enum.TryParse<Severity>(m, ignoreCase: true, out var sev) ? sev : null,
             Text: qb.Text, IncludeAlarmActivity: qb.Alarms, IncludeCommandActivity: qb.Commands);
-        query = await WithPermissionsAsync(query, user, http.RequestAborted).ConfigureAwait(false);
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(query.From) is { } old)
+        {
+            return HttpResults.Problem(old);
+        }
+
+        query = await reader.WithinAsync(user, query, http.RequestAborted).ConfigureAwait(false);
         var job = exports.Start(user.UserId, query, format, user.Language);
         return ApiResults.Accepted(job);
     }

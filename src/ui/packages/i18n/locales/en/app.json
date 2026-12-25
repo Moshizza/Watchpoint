@@ -175,6 +175,14 @@
         "retentionPurged": "Audit records purged",
         "exported": "Audit trail exported"
       },
+      "reports": {
+        "run": "Report created",
+        "scheduleCreated": "Report schedule created",
+        "scheduleChanged": "Report schedule changed",
+        "scheduleDeleted": "Report schedule deleted",
+        "scheduleStopped": "Report schedule stopped: its owner lacks the rights",
+        "sentExternal": "Report sent to an external contact"
+      },
       "licence": {
         "activated": "Licence imported",
         "importRefused": "Licence import refused"
@@ -456,6 +464,16 @@
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
         },
+        "reports": {
+          "view": {
+            "label": "View report templates",
+            "description": "See the report templates in the configuration."
+          },
+          "edit": {
+            "label": "Edit report templates",
+            "description": "Change the report templates."
+          }
+        },
         "automations": {
           "view": {
             "label": "View automation configuration",
@@ -479,6 +497,24 @@
         "licence": {
           "label": "Manage the licence",
           "description": "See the licence panel, request a licence and import one."
+        }
+      },
+      "reports": {
+        "run": {
+          "label": "Run reports",
+          "description": "Create reports. Each one shows only what the person may see."
+        },
+        "operators": {
+          "label": "See the work of the operators",
+          "description": "See how many alarms each person handled and how fast. Every report with it is audited."
+        },
+        "schedule": {
+          "label": "Schedule reports",
+          "description": "Have reports made for oneself at set times.",
+          "manage": {
+            "label": "Manage all report schedules",
+            "description": "See and change the schedules of everybody, and have reports made for other people. Each person gets a report made with their own rights."
+          }
         }
       },
       "automations": {
@@ -513,7 +549,8 @@
         "automations": "Automations"
       },
       "configuration": "Configuration",
-      "administration": "Administration"
+      "administration": "Administration",
+      "reports": "Reports"
     }
   },
   "commands": {
@@ -549,7 +586,8 @@
       "unverified": "Not verified",
       "expired": "Expired",
       "cancelled": "Cancelled",
-      "withReason": "{status}: {reason}"
+      "withReason": "{status}: {reason}",
+      "requested": "Requested"
     },
     "approval": {
       "hint": "Another authorised operator must approve this command before {time}.",
@@ -630,7 +668,9 @@
       "device": "Device",
       "health": "Health",
       "system": "System",
-      "operator": "Operator"
+      "operator": "Operator",
+      "alarm": "Alarm",
+      "command": "Command"
     },
     "severity": {
       "unknown": "Unknown",
@@ -743,6 +783,11 @@
       },
       "recovered": {
         "title": "System health recovered"
+      }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "A message about an alarm reached nobody"
       }
     }
   },
@@ -1024,7 +1069,8 @@
       "title": "History (last 30 days)",
       "empty": "No alarm closed in the last 30 days",
       "closed": "Closed",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
     "console": "Alarm console",
     "tab": "Alarms",
@@ -1176,7 +1222,27 @@
         "closed": "Closed",
         "escalated": "Escalated",
         "actionExecuted": "Action",
-        "notified": "Notification sent"
+        "notified": "Notification sent",
+        "priorityChanged": "Priority changed",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message sent",
+        "delivered": "Message received",
+        "failed": "Message not delivered",
+        "nobodyReached": "The message reached nobody",
+        "reasons": {
+          "noRecipient": "Nobody is named to receive it",
+          "noAddress": "Nobody named has an address for it",
+          "noChannel": "No sending channel is set up for it",
+          "notDelivered": "Every attempt to send it failed"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Mobile notification"
+        }
       },
       "escalatedTo": "Escalated to level {level}",
       "answer": "{step}: {value}"
@@ -1245,6 +1311,7 @@
     "sections": {
       "integrations": "Integrations",
       "devices": "Devices",
+      "customFields": "Custom fields",
       "locations": "Locations",
       "tags": "Tags",
       "alarmRules": "Alarm rules",
@@ -1315,7 +1382,6 @@
       }
     },
     "publish": {
-      "stepUp": "Publishing this draft requires you to sign in again.",
       "title": "Publish the draft",
       "comment": "Comment",
       "when": "When",
@@ -1329,7 +1395,8 @@
       "published": "Published as version {version}",
       "awaitingApproval": "Sent for approval.",
       "scheduled": "Publication scheduled.",
-      "failed": "Publishing failed."
+      "failed": "Publishing failed.",
+      "stepUp": "Publishing this draft requires you to sign in again."
     },
     "approval": {
       "title": "Awaiting approval",
@@ -1392,8 +1459,6 @@
       "delete": "Delete",
       "history": "History",
       "saved": "Saved and published.",
-      "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
-      "saveInNewDraft": "Save in a new draft",
       "savedInDraft": "Saved in the draft.",
       "needsDraft": "Choose a draft to change this object.",
       "conflict": "Someone changed this object meanwhile.",
@@ -1402,7 +1467,9 @@
       "awaitingApproval": "Your change awaits approval.",
       "leaveTitle": "Leave without saving?",
       "leaveText": "Your unsaved changes are lost.",
-      "leave": "Leave"
+      "leave": "Leave",
+      "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
+      "saveInNewDraft": "Save in a new draft"
     },
     "problems": {
       "title": "Problems",
@@ -1436,14 +1503,17 @@
       "maxLength": "At most {limit} characters.",
       "enum": "Choose one of the allowed values.",
       "pattern": "The value has the wrong format.",
-      "invalid": "The value is not valid."
+      "invalid": "The value is not valid.",
+      "above": "Must be more than {limit}.",
+      "below": "Must be less than {limit}."
     },
     "registry": {
       "types": {
         "device": "Device",
         "location": "Location",
         "tag": "Tag",
-        "link": "Link"
+        "link": "Link",
+        "customField": "Custom field"
       },
       "columns": {
         "name": "Name",
@@ -1486,9 +1556,13 @@
         "orphanedDelete": "Delete device",
         "orphanedKeep": "Keep",
         "orphanedDeleted": "Removed from source: deletion added to the draft.",
-        "notInDocument": "Read-only: not saved through configuration yet.",
         "latitude": "Latitude",
-        "longitude": "Longitude"
+        "longitude": "Longitude",
+        "yes": "Yes",
+        "no": "No",
+        "azimuth": "Direction (degrees from north)",
+        "fieldOfView": "Field of view (degrees)",
+        "range": "Range (metres)"
       },
       "links": {
         "title": "Links",
@@ -1611,6 +1685,25 @@
         "key": "Key",
         "familyId": "Family",
         "color": "Colour"
+      },
+      "customFields": {
+        "new": "New custom field",
+        "none": "There are no custom fields yet.",
+        "intro": "Information of your own about devices and locations, such as an inventory number or an installation date.",
+        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device or edits the location sees its values.",
+        "key": "Key",
+        "kind": "Kind",
+        "required": "Required",
+        "options": "Choices (one per line)",
+        "kinds": {
+          "string": "Text",
+          "integer": "Whole number",
+          "decimal": "Decimal number",
+          "boolean": "Yes or no",
+          "date": "Date",
+          "enum": "Choice from a list"
+        },
+        "target": "For"
       }
     },
     "workstations": {
@@ -1666,6 +1759,7 @@
       "rights": {
         "title": "Rights",
         "add": "Add a permission",
+        "conflict": "Someone changed the rights of this user meanwhile. Your change was not saved: check the rights shown now and make it again.",
         "discard": "Discard changes",
         "none": "No permission is granted.",
         "otherFamily": "Other",
@@ -2091,6 +2185,7 @@
         "integrations": "Integrations",
         "privacy": "Privacy",
         "audit": "Audit",
+        "reports": "Reports",
         "licence": "Licence"
       },
       "columns": {
@@ -2818,6 +2913,83 @@
         "segment": "{state}: {from} – {to}",
         "changes": "{count, plural, =0 {No change} one {# change} other {# changes}}",
         "at": "Time"
+      },
+      "upgrades": {
+        "dialogTitle": "Upgrade {count, plural, one {# connection} other {# connections}}",
+        "title": "Upgrades",
+        "choose": "Upgrade",
+        "chooseOne": "Choose {name} for an upgrade",
+        "upgrading": "Upgrading",
+        "available": "Update {version}",
+        "upgradeChosen": "Upgrade chosen ({count})",
+        "upgradeTo": "Upgrade to {version}",
+        "version": "New version",
+        "first": "Try first on",
+        "noneConnected": "None of the chosen connections is connected: none can be tried first.",
+        "start": "Upgrade",
+        "request": "Ask for approval",
+        "needsApproval": "A second person must approve before anything is changed.",
+        "batchRuns": "A bulk upgrade of this package is running or waiting. Upgrade this connection anyway.",
+        "setting": "Setting",
+        "before": "Now",
+        "after": "After the upgrade",
+        "noSettingsChange": "The settings stay as they are.",
+        "section": "Package version",
+        "versions": "Versions",
+        "phase": "Upgrade",
+        "eventsMissing": "Events may be missing since",
+        "instance": "Connector instance",
+        "abandoned": "The new version did not stop by itself.",
+        "cancel": "Give up the upgrade",
+        "none": "No bulk or requested upgrade yet.",
+        "summary": "Version {version}, {count, plural, one {# connection} other {# connections}}",
+        "stoppedAt": "Stopped at {name}.",
+        "stopped": "Stopped at",
+        "requestedBy": "Asked by",
+        "requestedAt": "Asked at",
+        "expiresAt": "Can be approved until",
+        "nextAt": "Next connection at",
+        "changedSinceRequest": "This differs from what was asked: the settings were changed since.",
+        "newSecret": "A new value is given for {field}.",
+        "cancelBatch": "Start no further connection",
+        "rejectTitle": "Reject the upgrade?",
+        "rejectText": "Nothing is changed; secrets given with the request are deleted.",
+        "waiting": "Upgrades awaiting approval",
+        "phases": {
+          "requested": "Asked",
+          "switching": "Stopping the old version",
+          "canary": "Trying the new version",
+          "rollingBack": "Going back",
+          "upgraded": "Done",
+          "rolledBack": "Went back to the old version",
+          "refused": "Refused, nothing changed"
+        },
+        "statuses": {
+          "awaitingApproval": "Awaiting approval",
+          "running": "Running",
+          "completed": "Completed",
+          "stopped": "Stopped by itself",
+          "cancelled": "Cancelled",
+          "rejected": "Rejected",
+          "expired": "Expired"
+        },
+        "items": {
+          "pending": "Waiting",
+          "running": "Upgrading",
+          "upgraded": "Upgraded",
+          "failed": "Not upgraded"
+        },
+        "reasons": {
+          "notConnected": "The new version did not connect in time",
+          "faulted": "The new version failed",
+          "connectionLost": "A connection was lost",
+          "cancelled": "Given up by a person",
+          "startedTooOften": "The new version made the server restart again and again",
+          "oldVersionHung": "The old version did not stop",
+          "rightLost": "The person who asked no longer has the right",
+          "rejected": "Rejected: {reason}"
+        },
+        "secretAlone": "{field} must be given: upgrade this connection on its own."
       }
     }
   },
@@ -2855,7 +3027,8 @@
       "security": "Security",
       "licence": "Licence",
       "backups": "Backups",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Audit records of {node}",
@@ -2870,10 +3043,10 @@
       "databaseLatency": "Database latency",
       "databaseReplication": "Database replication",
       "disk": "Disk {volume} of {node}",
+      "configurationNode": "Configuration of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
-      "eventLogReplaced": "Event log {stream} was replaced",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
@@ -2886,21 +3059,25 @@
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
       "historyPrivacyNode": "Removal of personal data on {node}",
-      "historyArchiveNode": "Archive of old history on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
       "licence": "Licence",
       "load": "Load of {node}",
       "memory": "Memory of {node}",
+      "pdf": "PDF documents on {node}",
       "pipelineBacklog": "Pipeline backlog on {node}",
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
       "pipelineSideEffects": "Side-effect queues on {node}",
+      "recordsAside": "Records of unknown devices on {node}",
       "runtime": "Runtime of {node}",
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
-      "automations": "Automations"
+      "automations": "Automations",
+      "eventLogReplaced": "Event log {stream} was replaced",
+      "historyArchiveNode": "Archive of old history on {node}",
+      "notificationsUnreached": "Alarm messages that reached nobody"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2909,14 +3086,13 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
       "connectionSilent": "The connection has sent nothing for a long time.",
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
       "databaseUnreachable": "The database cannot be reached.",
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
       "eventLogRecordsLost": "The event log was lost or restored; records may be missing",
-      "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
-      "eventLogReplacedEmpty": "Records of {stream} may be missing: the newest one known was of {had}, the stream is empty now.",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
       "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
@@ -2925,21 +3101,28 @@
       "historyNoCompression": "No compression without TimescaleDB.",
       "historyNoJob": "No history job of this kind was found in the database.",
       "historyPassFailing": "This pass of the node has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
-      "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
-      "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
-      "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
+      "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
+      "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
+      "recordsAsideLost": "{count, plural, one {# record waits} other {# records wait}} for devices this node does not know yet, and older values were given up. Check the database.",
+      "recordsAsideWaiting": "{count, plural, one {# record waits} other {# records wait}} since {since}: this node cannot compare its devices with the other nodes. Check the database.",
       "scriptHostDown": "The script host is down.",
       "automationsCannotRun": "{count, plural, one {# automation that is switched on cannot} other {# automations that are switched on cannot}} run: the script user is disabled or missing, or the automation no longer fits its devices. The log of the service names them.",
       "automationsNotFirst": "{count, plural, one {# safety automation sends} other {# safety automations send}} commands with normal priority only: the script user has lost the right “commands.priority.critical”.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
+      "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
+      "eventLogReplacedEmpty": "Records of {stream} may be missing: the newest one known was of {had}, the stream is empty now.",
+      "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
-      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
+      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why."
     },
     "recommendations": {
       "pipeline": {
@@ -3000,6 +3183,7 @@
       "pipeline": {
         "ingestRate": "Ingest rate",
         "latencyP95": "Pipeline latency (p95)",
+        "aside": "Records of unknown devices",
         "backlog": "Backlog",
         "coalesced": "Coalesced",
         "quotaDropped": "Dropped (quota)",
@@ -3114,6 +3298,308 @@
       "records": "records",
       "days": "days",
       "hours": "h"
+    }
+  },
+  "reports": {
+    "site": "Site",
+    "generatedAt": "Created",
+    "timeZone": "Time zone",
+    "before": "Period before:",
+    "total": "Total",
+    "noData": "No data in this period.",
+    "none": "Not set",
+    "other": "Other",
+    "numbers": "Show the numbers",
+    "truncated": "Only the first {rows} rows are shown.",
+    "hiddenCategories": "{count} more are not shown.",
+    "yes": "Yes",
+    "no": "No",
+    "units": {
+      "d": "d",
+      "h": "h",
+      "min": "min",
+      "s": "s"
+    },
+    "columns": {
+      "period": "Period",
+      "rule": "Rule",
+      "band": "Priority",
+      "location": "Location",
+      "source": "Source",
+      "raised": "Alarms",
+      "acknowledged": "Acknowledged",
+      "closed": "Closed",
+      "falseAlarms": "False alarms",
+      "acknowledgeMean": "Mean time to acknowledge",
+      "acknowledgeP90": "90% acknowledged within",
+      "acknowledgeMax": "Longest time to acknowledge",
+      "closeMean": "Mean time to close",
+      "closeP90": "90% closed within",
+      "raisedAt": "Raised",
+      "priority": "Priority number",
+      "state": "State",
+      "acknowledgedAt": "Acknowledged at",
+      "acknowledgedBy": "Acknowledged by",
+      "timeToAcknowledge": "Time to acknowledge",
+      "closedAt": "Closed at",
+      "closedBy": "Closed by",
+      "report": "Report",
+      "falseAlarm": "False alarm",
+      "kind": "Event",
+      "category": "Category",
+      "severity": "Severity",
+      "count": "Number",
+      "time": "Time",
+      "granted": "Granted",
+      "denied": "Refused",
+      "duress": "Duress",
+      "deniedShare": "Refused share",
+      "reason": "Reason",
+      "holder": "Holder",
+      "outages": "Outages",
+      "offline": "Offline",
+      "longest": "Longest outage",
+      "availability": "Availability",
+      "faults": "Faults",
+      "by": "By",
+      "expectedAt": "Expected at",
+      "result": "Result",
+      "armedAt": "Armed at",
+      "delay": "Delay",
+      "operator": "Operator",
+      "command": "Command",
+      "user": "User",
+      "completedAt": "Completed at",
+      "failed": "Failed",
+      "unverified": "Not verified",
+      "action": "Action",
+      "object": "Object",
+      "outcome": "Outcome",
+      "startedAt": "Start",
+      "endedAt": "End",
+      "duration": "Duration",
+      "author": "Author",
+      "note": "Note"
+    },
+    "sources": {
+      "alarms": {
+        "stats": {
+          "label": "Alarm statistics"
+        },
+        "list": {
+          "label": "Alarms"
+        }
+      },
+      "events": {
+        "counts": {
+          "label": "Numbers of events"
+        },
+        "list": {
+          "label": "Events"
+        }
+      },
+      "notes": {
+        "list": {
+          "label": "Operator notes"
+        }
+      },
+      "access": {
+        "summary": {
+          "label": "Passages per door"
+        },
+        "denials": {
+          "label": "Refused passages"
+        }
+      },
+      "devices": {
+        "availability": {
+          "label": "Availability of devices"
+        }
+      },
+      "intrusion": {
+        "list": {
+          "label": "Arming and disarming"
+        },
+        "arming": {
+          "label": "Arming on time"
+        }
+      },
+      "operators": {
+        "performance": {
+          "label": "Work of the operators"
+        }
+      },
+      "commands": {
+        "list": {
+          "label": "Commands"
+        },
+        "stats": {
+          "label": "Numbers of commands"
+        }
+      },
+      "audit": {
+        "list": {
+          "label": "Audit trail"
+        }
+      },
+      "maintenance": {
+        "periods": {
+          "label": "Maintenance periods"
+        }
+      }
+    },
+    "denials": {
+      "noRights": "No right",
+      "outsideSchedule": "Outside the allowed hours",
+      "expired": "Expired",
+      "blocked": "Blocked",
+      "unknownCredential": "Unknown credential",
+      "antipassback": "Anti-passback",
+      "other": "Other reason"
+    },
+    "arming": {
+      "onTime": "On time",
+      "late": "Late",
+      "missed": "Not armed"
+    },
+    "parameters": "Parameters",
+    "report": "Report",
+    "figures": "Key figures",
+    "figure": "Figure",
+    "value": "Value",
+    "valueBefore": "Period before",
+    "notes": {
+      "deletedRules": "Alarms of deleted rules are not included."
+    }
+  },
+  "reportPages": {
+    "title": "Reports",
+    "loading": "Loading…",
+    "choose": "Choose…",
+    "search": "Search by name",
+    "nothingFound": "Nothing found.",
+    "remove": "Remove {name}",
+    "unknown": "Unknown or removed",
+    "more": "Show more",
+    "save": "Save",
+    "saved": "Saved.",
+    "calendar": "Calendar",
+    "allLocations": "All locations you may see",
+    "missing": "Still needed: {names}.",
+    "notChoosable": "{name} cannot be chosen here yet; the report uses its default.",
+    "formats": "Formats",
+    "format": {
+      "html": "HTML",
+      "xlsx": "Excel (XLSX)",
+      "csv": "CSV",
+      "pdf": "PDF"
+    },
+    "download": "Download {name}",
+    "make": "Make the report",
+    "making": "The report is being made ({progress}%).",
+    "made": "The report is ready:",
+    "preview": {
+      "show": "Preview",
+      "title": "Preview of the report",
+      "note": "The preview shows at most 200 rows of each table."
+    },
+    "status": {
+      "queued": "Waiting",
+      "running": "Being made",
+      "succeeded": "Made; its files are only for its reader"
+    },
+    "range": {
+      "none": "Not set",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "previousWeek": "Last week",
+      "previousMonth": "Last month",
+      "previousQuarter": "Last quarter",
+      "previousYear": "Last year",
+      "monthToDate": "This month until now",
+      "previousDays": "The last days",
+      "previousHours": "The last hours",
+      "calendar": "The last period of a calendar, such as a shift",
+      "dates": "From … to …",
+      "previousDaysCount": "Number of days",
+      "previousHoursCount": "Number of hours",
+      "from": "From",
+      "to": "To"
+    },
+    "templates": {
+      "title": "Make a report",
+      "none": "There is no report for the data you may see."
+    },
+    "runs": {
+      "title": "My reports",
+      "none": "No reports yet.",
+      "kept": "Reports are kept for 90 days.",
+      "time": "Time",
+      "report": "Report",
+      "reader": "For",
+      "result": "Result"
+    },
+    "schedules": {
+      "title": "Schedules",
+      "add": "Make it on a schedule",
+      "none": "No schedules yet.",
+      "hint": "A schedule makes a report at set times. Open a report to make a schedule for it.",
+      "all": "Schedules of everybody",
+      "name": "Name",
+      "when": "When",
+      "next": "Next",
+      "owner": "Owner",
+      "off": "Switched off",
+      "me": "You",
+      "nextAt": "Next report: {time}.",
+      "ownedBy": "Owner: {name}.",
+      "enabled": "Switched on",
+      "runNow": "Make it now",
+      "delete": "Delete",
+      "deleteTitle": "Delete {name}?",
+      "deleteText": "The reports that were made stay with their readers.",
+      "made": "Reports it made",
+      "timeZone": "Time zone",
+      "myTimeZone": "My time zone",
+      "recipients": "For whom (at most 20)",
+      "nobody": "Nobody chosen yet.",
+      "contact": "External contact",
+      "noEmail": "No e-mail address",
+      "contactNote": "External contacts get the files of your report by e-mail, made with your rights. Each one is written to the audit trail.",
+      "attach": "Send the files by e-mail as well",
+      "attachNote": "Everybody gets a message with a link. Files in an e-mail stay in the mailbox, also when somebody loses the right to see them.",
+      "takeOver": "If you change it, you become its owner and answer for its reports. Switching it on or off leaves the owner.",
+      "readAgain": "Show the saved version"
+    },
+    "when": {
+      "kindLabel": "How often",
+      "daysLabel": "On",
+      "dayLabel": "Day of the month",
+      "timeLabel": "At",
+      "calendarLabel": "Calendar",
+      "edgeLabel": "When",
+      "cronLabel": "Expression (minute, hour, day, month, day of the week)",
+      "edgeEnd": "A period ends",
+      "edgeStart": "A period starts",
+      "kind": {
+        "daily": "Every day",
+        "weekly": "On days of the week",
+        "monthly": "Every month",
+        "calendar": "By a calendar",
+        "cron": "By an expression"
+      },
+      "daily": "Every day at {time}",
+      "weekly": "{days} at {time}",
+      "monthly": "Every month on day {day} at {time}",
+      "end": "At the end of a period of {calendar}",
+      "start": "At the start of a period of {calendar}"
+    },
+    "problem": {
+      "forbidden": "No report: the reader may not see all of its data.",
+      "parameter": "No report: a setting does not fit any more, or no period of the calendar has ended yet.",
+      "template": "No report: its template does not exist any more.",
+      "timeout": "No report: it took too long. Choose a shorter period or fewer locations.",
+      "busy": "Left out: the reports of the time before were not all made yet."
     }
   }
 }

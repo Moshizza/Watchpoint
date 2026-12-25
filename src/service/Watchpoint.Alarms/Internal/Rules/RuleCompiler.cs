@@ -41,19 +41,44 @@ internal sealed record RuleProblem(string Code, string Path, IReadOnlyDictionary
 /// <param name="Rule">The rule.</param>
 /// <param name="Expressions">The compiled expressions by JSON pointer.</param>
 /// <param name="Types">The types the scope can match.</param>
-internal sealed record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, CompiledExpression> Expressions, IReadOnlyList<DeviceTypeDefinition> Types)
+internal sealed partial record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, CompiledExpression> Expressions, IReadOnlyList<DeviceTypeDefinition> Types)
 {
     /// <summary>Gets the properties the expressions reference.</summary>
     public IReadOnlySet<PropertyPath> ReferencedProperties { get; } = Expressions.Values.SelectMany(e => e.ReferencedProperties).ToHashSet();
 
-    /// <summary>Gets a value indicating whether a rule expression uses <c>now</c> or a calendar, or the rule is gated by a calendar.</summary>
+    /// <summary>
+    /// Gets a value indicating whether a rule expression uses <c>now</c>, a calendar, <c>changedAgo</c> or <c>quality</c> (a value gets stale without a record),
+    /// or the rule is gated by a calendar.
+    /// </summary>
     public bool TimeDependent { get; } = Rule.ActiveCalendar is not null || Rule.PriorityByCalendar.Count > 0
-        || Expressions.Values.Any(e => e.UsesNow || e.ReferencedCalendars.Count > 0);
+        || Expressions.Values.Any(UsesTime);
+
+    /// <summary>Gets a value indicating whether a rule expression reads what the registry knows of the device: it changes without a record of the device.</summary>
+    public bool RegistryDependent { get; } = Expressions.Values.Any(UsesRegistry);
+
+    /// <summary>Gets a value indicating whether the condition that ends the alarm depends on time.</summary>
+    public bool EndTimeDependent { get; } = Expressions.TryGetValue(EndCondition, out var end) && UsesTime(end);
+
+    /// <summary>Gets a value indicating whether the condition that ends the alarm reads the registry.</summary>
+    public bool EndRegistryDependent { get; } = Expressions.TryGetValue(EndCondition, out var end) && UsesRegistry(end);
 
     /// <summary>Gets the compiled expression at a path.</summary>
     /// <param name="path">The JSON pointer.</param>
     /// <returns>The expression, or <see langword="null"/>.</returns>
     public CompiledExpression? At(string path) => Expressions.GetValueOrDefault(path);
+
+    /// <summary>The JSON pointer of the condition that ends an event alarm.</summary>
+    public const string EndCondition = "/trigger/end/condition";
+
+    private static bool UsesTime(CompiledExpression e) => e.UsesNow || e.ReferencedCalendars.Count > 0 || TimeReference().IsMatch(e.Source);
+
+    private static bool UsesRegistry(CompiledExpression e) => RegistryReference().IsMatch(e.Source);
+
+    [GeneratedRegex(@"\bdevice\s*\.\s*(changedAgo|quality)\b")]
+    private static partial Regex TimeReference();
+
+    [GeneratedRegex(@"\bdevice\s*\.\s*(tags|location|type|isA|name|attributes|maintenance|enabled)\b")]
+    private static partial Regex RegistryReference();
 }
 
 /// <summary>The outcome of compiling a rule.</summary>

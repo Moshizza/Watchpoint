@@ -98,7 +98,7 @@ CREATE INDEX ON wp_history.events USING gin (person_refs);
 -- alarms [7 days]  one row per alarm, updated through its life
 CREATE TABLE wp_history.alarms (
   time timestamptz NOT NULL,   -- raised_at
-  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0 /* newest record merged: state and priority follow it */, rule_id uuid NOT NULL, rule_key text NOT NULL, rule_version bigint NOT NULL,
+  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0 /* newest record merged: state and priority follow it */, generation int NOT NULL DEFAULT 0, rule_id uuid NOT NULL, rule_key text NOT NULL, rule_version bigint NOT NULL,
   source_id uuid NULL, source_kind smallint NULL, source_name text NULL, location_id uuid NULL, location_ids uuid[] NULL,
   type_id text NULL, tag_keys text[] NULL,
   state smallint NOT NULL, priority_initial int NOT NULL, priority_final int NOT NULL, count int NOT NULL,
@@ -124,7 +124,7 @@ CREATE INDEX ON wp_history.alarm_timeline (alarm_id, time);
 -- commands [7 days]  one row per command, updated through its life
 CREATE TABLE wp_history.commands (
   time timestamptz NOT NULL,   -- requested_at
-  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0, group_id uuid NULL, device_id uuid NOT NULL, device_name text NULL, location_ids uuid[] NULL,
+  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0, generation int NOT NULL DEFAULT 0, group_id uuid NULL, device_id uuid NOT NULL, device_name text NULL, location_ids uuid[] NULL,
   path text NOT NULL, arguments jsonb NOT NULL, issuer jsonb NOT NULL, issuer_user uuid NULL, reason text NULL,
   risk smallint NOT NULL, priority smallint NOT NULL, state smallint NOT NULL, failure jsonb NULL,
   queued_at timestamptz NULL, dispatched_at timestamptz NULL, completed_at timestamptz NULL, verified_at timestamptz NULL,
@@ -190,6 +190,9 @@ Five durable consumers (PIP `ILogConsumerFactory`), each with its own name and k
 | `his-commands` | WP_LOG: `command.*` | commands (upsert) | Same fold/upsert approach |
 | `his-properties` | WP_LOG: `property` | property_changes | History policy (§6) then COPY + ON CONFLICT DO NOTHING |
 
+In a cluster a batch with a device or server this node does not know has the registry compared first (`IRegistryCatchUp`, REG §7.1; T9.02n), so that the row
+gets its source; when that fails the batch is tried again like a failed write.
+
 (`his-events` and `his-events-sys`, and `his-alarms` and `his-alarms-sys`, are two consumers because a table is fed from two streams. `commandGroup.*` records
 of WP_SYS are not consumed: group rows are not stored, groups are derivable from `group_id`.)
 
@@ -212,11 +215,22 @@ from the retry loop too, so a database outage is reported while it lasts.
 timeline and property rows are unique by `(id, time)`, `(record_id, time)`; alarm and command rows merge with the rule below,
 which is the same in the C# fold (a batch) and the SQL upsert (against the stored row):
 
+The sequences of a lost or restored event log start again (PIP §5.6), so a sequence is compared within one **generation** of its stream
+only: alarm and command rows keep the generation of their newest record, and "newer" means a greater `(generation, sequence)`. The durable
+consumer says the generation of each record it delivers (the generation of the batch, not one asked for later); what a replaced stream
+holds from before its resume point is a copy and counts as of the generation before, so reading it again takes nothing back. A late writer
+of the old stream never wins over a newer generation. Existing rows are generation 0. Both columns of `generation` are added with a
+constant default, which rewrites no row or compressed chunk.
+
+A copy within 5 s of the resume point counts as new (PIP §5.6): if the restored log also lacks what closed an alarm or a command, its row
+can step back to that copy.
+
 | Field | Merge of record with sequence `s` into a row with newest sequence `r` |
 |---|---|
-| `state`, `priority_final`, `report`, `owner`, `procedure_*`, `false_alarm`, `failure`, `approval` | follow the newer sequence (`s > r`); an absent value never erases a stored one |
+| `state`, `priority_final`, `report`, `owner`, `procedure_*`, `false_alarm`, `failure`, `approval` | follow the newer record (greater `(generation, s)` than `(generation, r)`); an absent value never erases a stored one |
 | `acknowledged_at/by`, `resolved_at`, `closed_at/by`, `queued_at`, `dispatched_at`, `completed_at`, `verified_at` | set once (the first value that arrives stays) |
-| `count`, `escalation_level`, `attempt`, `last_occurrence_at`, `seq` | the greater |
+| `count`, `escalation_level`, `attempt`, `last_occurrence_at` | the greater |
+| `generation`, `seq` | those of the newer record |
 | request fields of a command (`path`, `arguments`, `issuer`, `issuer_user`, `reason`, `risk`) | the request record's value, whenever it arrives (a row made from another record has `path = ''`, `risk = -1`, `priority = -1` until then) |
 
 **Record bodies.** `command.*` are written and registered by CMD (T2.01): history does **not** register them and does not reference
@@ -269,6 +283,8 @@ public interface IHistoryQueries     // every method returns Result<…>: failur
     Task<Result<Page<AlarmHistoryRow>>> QueryAlarmsAsync(AlarmHistoryQuery query, PageRequest page, CancellationToken ct);
     Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct);
     Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct);
+    Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> QueryAlarmStatsAsync(AlarmStatsQuery query, CancellationToken ct);   // reports
+    Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct);   // reports
     Task<Result<IReadOnlyList<BucketCount>>> CountAsync(CountQuery query, CancellationToken ct);       // reports, dashboards
 }
 public sealed record SeriesQuery(DeviceId Device, PropertyPath Path, DateTimeOffset From, DateTimeOffset To,
@@ -301,6 +317,11 @@ EVT §7.1). History stores events, health events, system events and operator not
   `rule_key`, `state`, `source_id`, `location_id`, `type_id`, `priority_final`, `false_alarm`; commands: `state`, `risk`,
   `priority`, `device_id`, `path`, `issuer_user`. Filter values are a value or an array of values; numbers and UUIDs are validated.
   Buckets are `date_bin` from 2000-01-01 UTC and at least one second.
+- **Statistics** (T5.06): `QueryAlarmStatsAsync` and `QueryEventStatsAsync` group in the database, per hour, day, week or month **of a
+  time zone** (or the whole range), and by rule, source, location, priority band, acknowledging user (alarms) or kind, category,
+  severity, location, source (events). Alarms: numbers raised, acknowledged, closed, false; mean, 90th percentile and maximum of the time to
+  acknowledge, mean and 90th percentile to close. They read the raw tables, so every restriction of the lists applies. Limits:
+  10,000 rows, 366 days for alarms (31 per hour), 32 days for events, the statement timeout.
 - **Series**: raw points are limited to 10,000, buckets to 10,000: above that `history.query.too_many_points` (`max`), "ask for a
   bucket". Bucketed numeric values: min, average, max, count.
 - Statement timeout `History:QueryTimeout` (30 s) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout
@@ -415,7 +436,8 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 - Without TimescaleDB, rows of a month that had no partition when they came (the default partition) are not archived.
 - **Waiting rows** are archived by the next pass: those that a file holds already are thrown away, others get a further file. So an event log that is read
   again from its start brings no archived day back. An alarm or a command that changed after its day was archived is there twice, with another `seq`: the
-  highest `seq` counts, or after a replaced event log the later file. If files were moved away, repeated rows cannot be recognised: a reader compares ids.
+  greatest `(generation, seq)` counts (§5): both are columns of the alarm and command files. A file written before has no `generation` column
+  and counts as generation 0; a reader of the files must not require it. If files were moved away, repeated rows cannot be recognised: a reader compares ids.
 - **The folder has an identity** (`watchpoint-archive-id`) that the database knows. Without it, or with another one, nothing is written or dropped: a share that
   is not mounted looks like an empty folder. Move an archive with this file.
 - **A failure keeps the data.** It is retried with back-off (1 s to 60 s), logged (3221) and shown by a health item of the node (HLT §5), whose change raises

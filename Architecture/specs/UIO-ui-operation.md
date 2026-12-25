@@ -146,7 +146,7 @@ breadcrumb (clickable), server, flags (maintenance, disabled, orphaned, server u
 | Overview | Properties grouped by capability (capability name as section), each `PropertyValue` with quality and times; Health section (connectivity, faults with translated labels, last contact); Last events (from state `lastEvents`) |
 | Children | Child devices list (same list component) |
 | Links | Linked devices by link kind |
-| Attributes | Read-only attributes and custom fields (formatted) |
+| Attributes | Read-only attributes and custom fields (formatted; custom fields by their name, `GET /custom-fields`) |
 | Commands (M2) | Command buttons (§10) |
 | Events (M2) | Event journal filtered on this device |
 | Alarms (M2) | Open alarms of this device; below, those closed in the last 30 days (`GET /history/alarms`, HIS §7.1), paged. One that closes while the page is open appears there: the history is read again until it has it (as §8). *Open* shows the details: the server forgets a closed alarm after 24 hours, then they come from the history, without procedure, with the name of the rule as title |
@@ -254,7 +254,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   reachable steps.
 - **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
   `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
-  `notified`), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
+  `priorityChanged`, `notificationStatus { recipientLabel, channel, status, error }` in words: sent, received, not delivered, or
+  "reached nobody" with its reason), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
   text, never the id) and the workstation's name when the entry has one, with "(not verified)" unless its certificate proved it; personal-data fields of the raised payload are masked without
   `operate.personalData.view`.
 - **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent
@@ -309,6 +310,8 @@ A value that raises the risk (`riskByArgument`) counts as that risk: `commands/a
   then collapses into the command journal.
 - Bulk commands: from a multi-selection in the device list, only commands common to all selected
   devices and batchable; progress panel with per-device results and "retry failed".
+- **Unsure outcome** (T9.02b): after a network failure or `pipeline.operation.not_confirmed` the same command (target, command, arguments, reason) within 10 min has the
+  same `clientCommandId`, so a second click does not do it twice. The step-up proof is not part of the comparison. Once accepted, the next click is a new command.
 
 ### 10.2 Command journal
 

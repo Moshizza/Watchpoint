@@ -11,6 +11,7 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Synoptics.Internal.Storage;
 using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 
@@ -76,7 +77,9 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
 
-    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new(
+        [.. Devices.Values.Where(d => (query.LocationsSubtree is not { } within || within.Any(l => d.LocationId == l || GetAncestors(d.LocationId).Any(a => a.Id == l)))
+            && (query.Types is not { } wanted || wanted.Contains(d.Type.Id)))], null);
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
 
@@ -159,9 +162,33 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public Dictionary<(string Module, string Type, Guid Entity), IReadOnlyList<FileRef>> References { get; } = [];
 
-    public Guid Add(string category = "synoptic.plan", string contentType = "image/png")
+    public Dictionary<Guid, UserId> Senders { get; } = [];
+
+    public Dictionary<Guid, byte[]> Contents { get; } = [];
+
+    public Dictionary<Guid, string> Names { get; } = [];
+
+    /// <summary>Files whose content cannot be opened: the store throws.</summary>
+    public HashSet<Guid> Failing { get; } = [];
+
+    public int Opens { get; set; }
+
+    public Guid Put(byte[] content, string contentType, string category = "synoptic.plan", UserId? by = null, string name = "f")
+    {
+        var id = Add(category, contentType, by);
+        Contents[id] = content;
+        Names[id] = name;
+        return id;
+    }
+
+    public Guid Add(string category = "synoptic.plan", string contentType = "image/png", UserId? by = null)
     {
         var id = Guid.CreateVersion7();
+        if (by is { } sender)
+        {
+            Senders[id] = sender;
+        }
+
         _files[id] = (category, contentType);
         return id;
     }
@@ -171,8 +198,8 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
     public IReadOnlyList<Guid> Of(string type, Guid entity) => [.. References.GetValueOrDefault(("synoptics", type, entity), []).Select(r => r.File.Value)];
 
     public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct) => Task.FromResult(_files.TryGetValue(id.Value, out var file)
-        ? (Result<FileInfo>)new FileInfo(id, "f", file.ContentType, 1, new string('0', 64), new FileCategory(file.Category, "synoptics", 1, new HashSet<string>()),
-            null, "test", DateTimeOffset.UnixEpoch, null, new Dictionary<string, string>(), FileState.Available)
+        ? (Result<FileInfo>)new FileInfo(id, Names.GetValueOrDefault(id.Value, "f"), file.ContentType, Contents.TryGetValue(id.Value, out var bytes) ? bytes.Length : 1, new string('0', 64), new FileCategory(file.Category, "synoptics", 1, new HashSet<string>()),
+            Senders.TryGetValue(id.Value, out var sender) ? sender : null, "test", DateTimeOffset.UnixEpoch, null, new Dictionary<string, string>(), FileState.Available)
         : Error.NotFound("files.file.not_found"));
 
     public Task<Result> ReplaceForEntityAsync(string ownerModule, string entityType, Guid entityId, IReadOnlyList<FileRef> references,
@@ -186,11 +213,46 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public Task<Result> RemoveAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct) => Task.FromResult<IReadOnlyList<FileRef>>([.. References.Values.SelectMany(r => r).Where(r => r.File == file)]);
 
-    public Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct) => throw new NotSupportedException();
+    public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct)
+    {
+        using var copy = new MemoryStream();
+        await content.CopyToAsync(copy, ct);
+        var id = Put(copy.ToArray(), file.ContentType!, file.Category, file.CreatedBy, file.Name);
+        return (await GetInfoAsync(FileId.From(id), ct)).Value;
+    }
 
-    public Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
+    public async Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct)
+    {
+        Opens++;
+        if (Failing.Contains(id.Value))
+        {
+            throw new IOException("The disk gave up.");
+        }
+
+        if (!Contents.TryGetValue(id.Value, out var bytes))
+        {
+            return Error.NotFound("files.file.not_found");
+        }
+
+        var info = (await GetInfoAsync(id, ct)).Value;
+        // As the real store: the range asked for, on a stream that cannot seek.
+        var offset = (int)(range?.Offset ?? 0);
+        var length = (int)Math.Min(range?.Length ?? bytes.Length - offset, bytes.Length - offset);
+        return offset > bytes.Length ? Error.NotFound("files.content.range_invalid") : new FileContent(info, new Unseekable(bytes, offset, length), offset, length);
+    }
+
+    public async Task<IReadOnlyList<FileInfo>> ListAsync(string category, CancellationToken ct)
+    {
+        List<FileInfo> found = [];
+        foreach (var id in _files.Where(f => f.Value.Category == category).Select(f => f.Key))
+        {
+            found.Add((await GetInfoAsync(FileId.From(id), ct)).Value);
+        }
+
+        return found;
+    }
 
     public Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct) => throw new NotSupportedException();
 
@@ -212,6 +274,14 @@ internal sealed class FakeStore : ISynopticStore
             yield return document;
         }
     }
+
+    public Task<IReadOnlyList<StoredSummary>> SummariesAsync(IReadOnlyCollection<Guid>? ids, CancellationToken ct) => Task.FromResult<IReadOnlyList<StoredSummary>>(
+        [.. Documents.Values.Where(d => d.Summary is not null && (ids is null || ids.Contains(d.Id))).OrderBy(d => d.Id).Select(d => new StoredSummary(d.Id, d.Version, d.Summary!))]);
+
+    public Task<IReadOnlyList<StoredStamp>> StampsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<StoredStamp>>(
+        [.. Documents.Values.Where(d => d.Summary is not null).Select(d => new StoredStamp(d.Id, d.Version, DateTimeOffset.UnixEpoch))]);
+
+    public Task<byte[]?> ThumbnailAsync(Guid id, CancellationToken ct) => Task.FromResult(Documents.GetValueOrDefault(("synoptics.document", id))?.Thumbnail);
 
     public Task WriteAsync(IReadOnlyList<StoredDocument> upserts, IReadOnlyList<(string Type, Guid Id)> deletes, DbConnection connection, DbTransaction transaction,
         CancellationToken ct)
@@ -253,4 +323,67 @@ internal sealed class NoVault : ISecretVault
     public Task<IReadOnlyList<SecretMetadata>> ListAsync(SecretOwner? owner, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<Result<int>> RewrapAllAsync(CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>What a user sees: everything until a test narrows it.</summary>
+internal sealed class FakeSight : ISight
+{
+    public HashSet<DeviceId>? Devices { get; set; }
+
+    public HashSet<LocationId>? Locations { get; set; }
+
+    public HashSet<LocationId?>? Covered { get; set; }
+
+    public HashSet<DeviceId>? Commandable { get; set; }
+
+    public bool Automations { get; set; } = true;
+
+    public bool Looking { get; set; } = true;
+
+    public bool Browses() => Looking;
+
+    public HashSet<LocationId?>? Configured { get; set; }
+
+    public bool Sees(DeviceId device) => Devices?.Contains(device) ?? true;
+
+    public bool SeesLocation(LocationId location) => Locations?.Contains(location) ?? true;
+
+    public bool Covers(LocationId? location) => Covered?.Contains(location) ?? true;
+
+    public bool MayCommand(DeviceId device, string command) => Commandable?.Contains(device) ?? true;
+
+    public bool MayRunAutomations() => Automations;
+
+    public bool Configures(LocationId? location, bool change) => Configured?.Contains(location) ?? true;
+
+    public bool KnowsAsEditor(DeviceId device) => Sees(device);
+
+    public bool KnowsLocationAsEditor(LocationId location) => SeesLocation(location);
+}
+
+internal sealed class FakeSights : ISights
+{
+    public Dictionary<UserId, FakeSight> Users { get; } = [];
+
+    public FakeSight For(UserId user) => Users.TryGetValue(user, out var sight) ? sight : Users[user] = new FakeSight();
+
+    public ISight Of(UserId user, Watchpoint.Identity.Contracts.ClientKind? client = null, bool administrator = false) => For(user);
+}
+
+internal sealed class FakeResources : ITypeResources
+{
+    public ReadOnlyMemory<byte> GetTranslationBundle(string culture, out string etag) => throw new NotSupportedException();
+
+    public Result<ReadOnlyMemory<byte>> GetSymbol(string symbolId, OverallState state) => throw new NotSupportedException();
+
+    public IReadOnlyList<string> ListSymbols() => ["ac.door"];
+}
+
+internal sealed class Unseekable(byte[] bytes, int offset, int length) : MemoryStream(bytes, offset, length, writable: false)
+{
+    public override bool CanSeek => false;
+
+    public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
+
+    public override long Position { get => base.Position; set => throw new NotSupportedException(); }
 }

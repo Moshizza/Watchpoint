@@ -229,7 +229,9 @@ public sealed class RecoveryTests
         other.Log.AddRange(node.Log);
         await other.RecoverAsync();
         other.Registry.DeleteDevice(devices[1].Id);
-        var added = TestEntities.Door(serverId: server.Id, locationId: server.LocationId);
+        // In another partition than the first device: in the same one, the checkpoint would be that of this device's record.
+        var added = Enumerable.Range(0, 1000).Select(_ => TestEntities.Door(serverId: server.Id, locationId: server.LocationId))
+            .First(d => Partitioning.Of(d.Id) != Partitioning.Of(devices[0].Id));
         other.Registry.CreateDevice(added);
         var record = other.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("forced"));
         other.Apply(record);
@@ -451,6 +453,73 @@ public sealed class RecoveryTests
         await node.Recovery.LoadGainedAsync([3], CancellationToken.None);
 
         participant.Restored.ContainsKey(3).ShouldBeTrue("its records are in a log that is gone");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(40)]
+    public async Task STA_U_097_In_a_restored_log_a_position_goes_on_where_the_stream_is_new(int newFrom)
+    {
+        var node = new StateFixture();
+        var (_, devices) = Seed(node, 1);
+        node.Retention.End = new LogStreamEnd(1, 0);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed"));
+        node.Apply(record);
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        // New from the record's own number on (it was restored below it), or from well after what the snapshot holds.
+        node.Retention.End = new LogStreamEnd(2, record.Sequence + 50) { ResumeFrom = record.Sequence + newFrom };
+        var restarted = node.Restart([]);
+        await restarted.Recovery.RestoreAsync(CancellationToken.None);
+
+        restarted.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(newFrom == 0 ? record.Sequence - 1 : record.Sequence);
+    }
+
+    [Fact]
+    public async Task STA_U_098_A_log_replaced_under_a_running_node_moves_its_positions_and_keeps_the_state()
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 1);
+        node.Retention.End = new LogStreamEnd(1, 0);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed"));
+        node.Apply(record);
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        participant.Positions[partition] = new SnapshotPosition(record.Sequence);
+
+        node.Recovery.OnLogReplaced(partition, 0, new ReplacedLog(2));
+
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(0);
+        participant.Continued[partition].ShouldBe((new SnapshotPosition(0), true));
+        (await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        node.Persistence.CheckpointOf("state", partition).ShouldBe(0);
+        node.Store.Get(devices[0].Id.Value).Value.Properties[TestTypes.Position].Value.ShouldBe(WpValue.Enum("closed"));
+        node.Snapshotter.Pending.ShouldBeFalse();
+    }
+
+    private sealed class ReplacedLog(long stream) : IEventLogIdentity
+    {
+        public IReadOnlyList<LogReplacement> Unacknowledged => [];
+
+        public Task StartWatchingAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public Task StopWatchingAsync() => Task.CompletedTask;
+
+        public int Generation(LogStream name) => 1;
+
+        public long ResumeFrom(LogStream name) => 1;
+
+        public long? Stream(LogStream name) => stream;
+
+        public DateTimeOffset? ReplacedAt(LogStream name) => null;
+
+        public ValueTask<int> CheckAsync(LogStream name, LogAnchor? seen, CancellationToken ct) => ValueTask.FromResult(1);
+
+        public Task<bool> AcknowledgeAsync(string name, int generation, string by, CancellationToken ct) => Task.FromResult(false);
     }
 
     private static readonly int[] _all = [.. Enumerable.Range(0, Partitioning.PartitionCount)];

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src data:; font-src data:; base-uri &#39;none&#39;; form-action &#39;none&#39;"><title>Test report</title><style>*{box-sizing:border-box}
+html{background:#fff}
+body{margin:0 auto;padding:24px;max-width:1080px;background:#fff;color:#191919;font:13px/1.5 "Noto Sans","Noto Sans Arabic",system-ui,sans-serif}
+header{border-block-end:2px solid #191919;margin-block-end:20px;padding-block-end:12px}
+header h1{margin:0 0 8px;font-size:22px;line-height:1.25}
+dl{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0}
+dl div{display:flex;gap:6px}
+dt{color:#666}
+dd{margin:0}
+h2{font-size:18px;margin:28px 0 8px}
+h3{font-size:15px;margin:24px 0 8px}
+h4{font-size:13px;margin:20px 0 8px}
+section{margin-block:20px;break-inside:avoid-page}
+section.table,section.group{break-inside:auto}
+figure{margin:0}
+figcaption,caption{font-weight:600;text-align:start;padding-block-end:8px}
+svg{display:block;width:100%;height:auto;font-family:inherit}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{border:1px solid #e3e3e3;border-radius:6px;padding:12px}
+.kpi .label{color:#666}
+.kpi .value{font-size:24px;font-weight:600;line-height:1.3}
+.kpi .before{color:#666;font-size:12px}
+table{border-collapse:collapse;width:100%}
+thead{display:table-header-group}
+tr{break-inside:avoid}
+th,td{padding:5px 8px;text-align:start;vertical-align:top;border-block-end:1px solid #e3e3e3;overflow-wrap:anywhere}
+th{border-block-end-color:#666;font-weight:600}
+.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t{font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{border-block-start:1px solid #666;font-weight:600}
+.note{color:#666;font-style:italic;margin:6px 0 0}
+details{margin-block-start:8px}
+summary{color:#666;cursor:pointer}
+.break{break-after:page}
+footer{margin-block-start:28px;padding-block-start:8px;border-block-start:1px solid #e3e3e3;color:#666}
+@media print{body{padding:0;max-width:none}details{display:none}}
+</style></head><body>
+<header><h1>Test report</h1><dl><div><dt>Site</dt><dd><bdi>Harbour &lt;Site&gt;</bdi></dd></div><div><dt>Period</dt><dd><bdi>17 Dec 2026 – 23 Dec 2026</bdi></dd></div><div><dt>Note</dt><dd><bdi>All &amp; sundry</bdi></dd></div><div><dt>Created</dt><dd><bdi>24 Dec 2026, 21:00:00</bdi></dd></div><div><dt>Time zone</dt><dd><bdi>Europe/Paris</bdi></dd></div></dl></header>
+<main>
+<h2>Doors of Harbour &lt;Site&gt;, note All &amp; sundry</h2>
+<section class="text"><p>From <strong>17 Dec 2026</strong> to 23 Dec 2026: All &amp; sundry</p>
+<ul>
+<li>one</li>
+<li><code>All &amp; sundry</code></li>
+</ul>
+<p>&lt;b onclick=x&gt;raw&lt;/b&gt; link image https://example.org</p>
+</section>
+<section class="kpis"><div class="kpi"><div class="label">Alarms</div><div class="value">1,240</div><div class="before">Period before: <bdi>1,240 (⁦0%⁩)</bdi></div></div><div class="kpi"><div class="label">Mean</div><div class="value">31 min 50 s</div></div><div class="kpi"><div class="label">Max</div><div class="value">3</div></div></section>
+<section class="table"><table><caption>Doors</caption><thead><tr><th scope="col" class="t">Period</th><th scope="col">Source</th><th scope="col">Priority</th><th scope="col" class="n">Alarms</th><th scope="col" class="n">Closed</th><th scope="col" class="n">Mean time to acknowledge</th></tr></thead><tbody>
+<tr><td class="t"><bdi>21 Dec 2026</bdi></td><td><bdi>Door 1</bdi></td><td><bdi>Critical</bdi></td><td class="n"><bdi>1,234</bdi></td><td class="n"><bdi>3</bdi></td><td class="n"><bdi>1 min 35 s</bdi></td></tr>
+<tr><td class="t"><bdi>21 Dec 2026</bdi></td><td><bdi>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&gt;&lt;img src=x onerror=y&gt; [a](javascript:z) **b** {{param.note}}</bdi></td><td><bdi>Low</bdi></td><td class="n"><bdi>2</bdi></td><td class="n"></td><td class="n"><bdi>1 h 2 min</bdi></td></tr>
+<tr><td class="t"><bdi>22 Dec 2026</bdi></td><td><bdi>بوابة</bdi></td><td><bdi>Low</bdi></td><td class="n"><bdi>4</bdi></td><td class="n"><bdi>1</bdi></td><td class="n"></td></tr>
+</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="n"><bdi>1,240</bdi></td><td></td><td></td></tr></tfoot></table></section>
+<section class="chart"><figure><figcaption>Alarms</figcaption><svg viewBox="0 0 720 70" role="img" aria-labelledby="c1-t c1-d" direction="ltr" xmlns="http://www.w3.org/2000/svg"><title id="c1-t">Alarms</title><desc id="c1-d">Alarms</desc><text x="216.2" y="15" text-anchor="end" fill="#191919" font-size="11">⁨Door 1⁩</text><path d="M224.2 4H672.5Q676.5 4 676.5 8V14Q676.5 18 672.5 18H224.2Z" fill="#257de0"><title>Door 1: 1,234</title></path><text x="682.5" y="15" text-anchor="start" fill="#191919" font-size="11">1,234</text><text x="216.2" y="37" text-anchor="end" fill="#191919" font-size="11">⁨&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&gt;&lt;img …⁩<title>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&gt;&lt;img src=x onerror=y&gt; [a](javascript:z) **b** {{param.note}}</title></text><path d="M224.2 26H224.2Q224.93 26 224.93 26.73V39.27Q224.93 40 224.2 40H224.2Z" fill="#257de0"><title>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&gt;&lt;img src=x onerror=y&gt; [a](javascript:z) **b** {{param.note}}: 2</title></path><text x="230.93" y="37" text-anchor="start" fill="#191919" font-size="11">2</text><text x="216.2" y="59" text-anchor="end" fill="#191919" font-size="11">⁨بوابة⁩</text><path d="M224.2 48H224.2Q225.67 48 225.67 49.47V60.53Q225.67 62 224.2 62H224.2Z" fill="#257de0"><title>بوابة: 4</title></path><text x="231.67" y="59" text-anchor="start" fill="#191919" font-size="11">4</text><line x1="224.2" y1="0" x2="224.2" y2="66" stroke="#666666" stroke-width="1"/></svg><details><summary>Show the numbers</summary><table><thead><tr><th></th><th scope="col" class="n">Alarms</th></tr></thead><tbody><tr><th scope="row"><bdi>Door 1</bdi></th><td class="n">1,234</td></tr><tr><th scope="row"><bdi>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&gt;&lt;img src=x onerror=y&gt; [a](javascript:z) **b** {{param.note}}</bdi></th><td class="n">2</td></tr><tr><th scope="row"><bdi>بوابة</bdi></th><td class="n">4</td></tr></tbody></table></details></figure></section>
+<section class="group">
+<h3>Door Door 1</h3>
+<section class="table"><table><thead><tr><th scope="col" class="n">Alarms</th></tr></thead><tbody>
+<tr><td class="n"><bdi>1,234</bdi></td></tr>
+</tbody></table></section>
+</section>
+<section class="group">
+<h3>Door &lt;script&gt;alert(1)&lt;/script&gt;&quot;&#39;&gt;&lt;img src=x onerror=y&gt; [a](javascript:z) **b** {{param.note}}</h3>
+<section class="table"><table><thead><tr><th scope="col" class="n">Alarms</th></tr></thead><tbody>
+<tr><td class="n"><bdi>2</bdi></td></tr>
+</tbody></table></section>
+</section>
+<section class="group">
+<h3>Door بوابة</h3>
+<section class="table"><table><thead><tr><th scope="col" class="n">Alarms</th></tr></thead><tbody>
+<tr><td class="n"><bdi>4</bdi></td></tr>
+</tbody></table></section>
+</section>
+</main>
+</body></html>

@@ -113,6 +113,7 @@ g.MapPatch("/{id}", PatchDevice).RequirePermission(Permissions.RegistryEdit).Con
 | `.RequireClientKind(params ClientKind[])` | Explicit client kind restriction |
 | `.Versioned()` | Requires `If-Match` on PATCH/PUT/DELETE (428 `common.version.required` if missing) and writes `ETag` on responses |
 | `.Idempotent()` | Honours `Idempotency-Key` (§5.5) |
+| `.Repeatable()` | Hands `Idempotency-Key` on to what runs the request (§5.5) |
 | `.WithPaging(defaultLimit = 100)` | Binds `limit`, `cursor`, `sort` |
 | `.Heavy()` | Applies the `heavy` rate limit policy |
 | `.OperationRead()` | A read of the operation side: goes on when the node cannot confirm the sessions (IDN §6.2). Everything not marked is refused then, so a new endpoint is refused by default; never for configuration, administration or exports. With `?view=configuration` (REG §11) a marked endpoint is refused too. The list is fixed by IDN-U-169. Live topics have `ILiveTopic.OperationRead` |
@@ -181,6 +182,9 @@ clients" on the server, independent of UI bundles.
 - Same key, same body hash → stored response replayed with header `Idempotent-Replayed: true`.
   Same key, different body → 422 `api.idempotency.mismatch`. Concurrent duplicate while the first
   is running → 409 `api.idempotency.in_progress`.
+- Endpoints marked `.Repeatable()` (actions on alarms; cancel, approve and reject of commands) store nothing and work without the database: `HttpContext.OperationId()` makes one id of user, method,
+  path and key, and what runs the request does nothing twice for it (PIP §8.3). A repeat is recognised for 10 min; another body is another action.
+- Both are marked `x-wp-idempotent` in the OpenAPI document.
 
 ### 5.6 Long-running operations
 
