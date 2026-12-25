@@ -11,7 +11,11 @@ internal sealed class FakeAlarmQuery : IAlarmQuery
 {
     private readonly List<Alarm> _alarms = [];
 
-    public void Add(Alarm alarm) => _alarms.Add(alarm);
+    public void Add(Alarm alarm)
+    {
+        _alarms.RemoveAll(a => a.Id == alarm.Id);
+        _alarms.Add(alarm);
+    }
 
     public static Alarm Alarm(string title, int priority, DateTimeOffset raisedAt, DeviceId? device = null) => new()
     {

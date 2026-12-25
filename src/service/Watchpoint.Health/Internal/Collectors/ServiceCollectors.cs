@@ -338,7 +338,22 @@ internal sealed class NotificationsCollector(INotificationHealthSource? source) 
         [
             new("notifications.unreached", Category, Texts.Item("notificationsUnreached"), [], s.Unreached > 0 ? HealthStatus.Warning : HealthStatus.Ok,
                 s.Unreached > 0 ? Texts.Says("notificationsUnreached", ("count", s.Unreached), ("latest", s.Latest)) : null, "health.notifications.unreached"),
+            new("notifications.rosters", Category, Texts.Item("notificationsRosters"), [], s.RostersWithoutFallback.Count > 0 ? HealthStatus.Error : HealthStatus.Ok,
+                s.RostersWithoutFallback.Count > 0 ? Texts.Says("rosterWithoutFallback", ("rosters", string.Join(", ", s.RostersWithoutFallback))) : null, "health.notifications"),
+            Quotas(s.Quotas ?? new NotificationQuotaSample(0, 0, [])),
         ];
+    }
+
+    private HealthReading Quotas(NotificationQuotaSample q)
+    {
+        var (status, message) = q switch
+        {
+            { Refused: > 0 } => (HealthStatus.Error, Texts.Says("notificationsQuotaRefused", ("count", q.Refused))),
+            { Exceeded.Count: > 0 } => (HealthStatus.Warning, Texts.Says("notificationsQuotaExceeded", ("channels", string.Join(", ", q.Exceeded)))),
+            { Waiting: > 0 } => (HealthStatus.Warning, Texts.Says("notificationsQuotaWaiting", ("count", q.Waiting))),
+            _ => (HealthStatus.Ok, null),
+        };
+        return new("notifications.quotas", Category, Texts.Item("notificationsQuotas"), [], status, message, "health.notifications");
     }
 }
 

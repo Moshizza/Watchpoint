@@ -8,6 +8,9 @@ internal sealed class NotificationsOptions
     /// <summary>Gets or sets the deduplication window.</summary>
     public TimeSpan DedupWindow { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Gets or sets when many alarm messages become one.</summary>
+    public FloodOptions Flood { get; set; } = new();
+
     /// <summary>Gets or sets the retry delays of transient failures; the message is dead-lettered after the last one.</summary>
     public IList<TimeSpan> RetryDelays { get; set; } =
         [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
@@ -44,4 +47,14 @@ internal sealed class NotificationsOptions
 
     /// <summary>Gets or sets the total size limit of e-mail attachments.</summary>
     public long MaxAttachmentBytes { get; set; } = 20 * 1024 * 1024;
+}
+
+/// <summary>When many alarm messages to one address become one (spec NOT §11).</summary>
+internal sealed class FloodOptions
+{
+    /// <summary>Gets or sets the alarm messages sent one by one in a window; 0 = never a summary.</summary>
+    public int Threshold { get; set; } = 5;
+
+    /// <summary>Gets or sets the window.</summary>
+    public TimeSpan Window { get; set; } = TimeSpan.FromMinutes(2);
 }
