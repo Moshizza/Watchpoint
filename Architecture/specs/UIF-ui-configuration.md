@@ -228,7 +228,9 @@ Steps:
    per subtree; set location/tags for selection; devices of unknown types (`irt.inventory.type_unknown`)
    flagged and devices already imported shown, neither selectable. **Import** creates exactly the selected
    devices **at once** (`POST …/discovered/import`, needs `config.registry.edit` and `config.publish`). The summary is read back
-   from the server and names what was not imported. Refused (e.g. because devices need approval, CFG §6.4), the page says why and keeps the selection.
+   from the server and names what was not imported. Refused, the page says why and keeps the selection.
+   **Add to the draft** (`POST /drafts/{id}/discovered`, at most 500 at once) puts the selection into the active draft, or a new one: next to the
+   import when a draft is active, instead of it where devices need approval. The page says how many went in and names the others with the reason.
 
 ### 7.3 Connection details (`/config/integrations/connections/:id`)
 
