@@ -341,9 +341,9 @@ internal static class RelayPackage
     public const string ServerType = "vendor.relay.server";
     public static readonly DateTimeOffset WebhookEventTime = DateTimeOffset.UnixEpoch.AddSeconds(1_000_000);
 
-    public static TestPackage Package()
+    public static TestPackage Package(string version = "1.0.0")
     {
-        var package = new TestPackage(Id);
+        var package = new TestPackage(Id, version);
         var source = $$"""
             using System;
             using System.Collections.Generic;

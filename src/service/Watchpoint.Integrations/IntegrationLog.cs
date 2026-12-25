@@ -217,4 +217,22 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1818, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has")]
     public static partial void InstanceStillEnding(ILogger logger, Guid connectionId, TimeSpan patience);
+
+    [LoggerMessage(EventId = 1900, Level = LogLevel.Warning, Message = "The packages of the other nodes could not be read; this node keeps what it has")]
+    public static partial void PackageSyncFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1901, Level = LogLevel.Warning, Message = "Package {PackageId} {Version} could not be fetched; trying again")]
+    public static partial void PackageFetchFailed(ILogger logger, Exception exception, string packageId, string version);
+
+    [LoggerMessage(EventId = 1902, Level = LogLevel.Information, Message = "Package {PackageId} {Version} fetched from the store")]
+    public static partial void PackageFetched(ILogger logger, string packageId, string version);
+
+    [LoggerMessage(EventId = 1903, Level = LogLevel.Information, Message = "Package {PackageId} {Version} removed by {Actor}")]
+    public static partial void PackageRemovedByUser(ILogger logger, PackageId packageId, SemVersion version, UserId actor);
+
+    [LoggerMessage(EventId = 1904, Level = LogLevel.Warning, Message = "Package {PackageId} {Version} was removed: {Path} is set aside and not loaded")]
+    public static partial void PackageRemovedFileSetAside(ILogger logger, PackageId packageId, SemVersion version, string path);
+
+    [LoggerMessage(EventId = 1905, Level = LogLevel.Warning, Message = "The file of package {PackageId} {Version} was missing and is put back: {Path}")]
+    public static partial void PackageRestored(ILogger logger, string packageId, string version, string path);
 }

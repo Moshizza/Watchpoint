@@ -137,7 +137,7 @@ public sealed class CommandOperationTests
         }
     }
 
-    private static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
+    internal static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var name = Guid.NewGuid().ToString("N")[..8];
         return (ClusterTestNode.Settings("t" + name + "_"), new PipelineOptions
@@ -153,7 +153,7 @@ public sealed class CommandOperationTests
     }
 
     /// <summary>The pipeline and the commands of a node; the connector is a fake.</summary>
-    private sealed class Node : IAsyncDisposable
+    internal sealed class Node : IAsyncDisposable
     {
         private readonly ClusterTestNode _cluster;
         private readonly CommandDispatch? _dispatch;
@@ -181,6 +181,8 @@ public sealed class CommandOperationTests
                 cluster.Ownership.DeclareConnections([Harness.Connection]);
             }
         }
+
+        public ClusterTestNode Cluster => _cluster;
 
         public CommandsHarness Harness { get; } = new();
 

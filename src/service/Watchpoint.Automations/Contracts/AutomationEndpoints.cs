@@ -1,0 +1,200 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Automations.Internal.Control;
+using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Triggers;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
+
+namespace Watchpoint.Automations.Contracts;
+
+/// <summary>Permission codes of the automations on the operation side (spec AUT §10); their scope is the place of the automation.</summary>
+public static class AutomationPermissions
+{
+    /// <summary>See automations and their runs.</summary>
+    public const string View = "automations.view";
+
+    /// <summary>Start automations by hand.</summary>
+    public const string Run = "automations.run";
+
+    /// <summary>End runs.</summary>
+    public const string Control = "automations.control";
+}
+
+/// <summary>The HTTP endpoints of the automations (spec AUT §11). The documents are edited through the drafts of the configuration.</summary>
+public static class AutomationEndpoints
+{
+    /// <summary>The most values of a list filter.</summary>
+    private const int MaxValues = 100;
+
+    /// <summary>Maps the endpoints.</summary>
+    /// <param name="endpoints">The route builder.</param>
+    /// <returns>The same builder.</returns>
+    public static IEndpointRouteBuilder MapAutomationEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
+        automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
+        automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
+        var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
+        runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
+        runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
+        runs.MapPost("/{id:guid}/cancel", CancelAsync).RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Cancel").WithSummary("End a run or a start that waits");
+        return endpoints;
+    }
+
+    /// <summary>The body of <c>start</c>.</summary>
+    internal sealed record StartBody(JsonElement? Parameters, string? StepUpToken, string? ClientKey);
+
+    /// <summary>The answer of <c>start</c>: the run that was asked for. Whether it runs is in the run a moment later.</summary>
+    internal sealed record StartedDto(Guid Run);
+
+    /// <summary>A value to give when starting an automation by hand.</summary>
+    internal sealed record ParameterDto(string Name, string Type, bool Required);
+
+    /// <summary>An automation as operators see it.</summary>
+    /// <param name="Id">The automation.</param>
+    /// <param name="Key">Its key.</param>
+    /// <param name="Name">Its name.</param>
+    /// <param name="LocationId">Where it belongs; <see langword="null"/>: the whole site.</param>
+    /// <param name="Version">The version in force.</param>
+    /// <param name="Enabled">Whether it is on.</param>
+    /// <param name="Safety">Whether it protects life.</param>
+    /// <param name="CanRun">Whether it can run: a device type or right it needs may have changed since it was published.</param>
+    /// <param name="Trigger">The kind of its trigger.</param>
+    /// <param name="Parameters">What to give when starting it by hand.</param>
+    /// <param name="MayStart">Whether the caller can start it by hand.</param>
+    /// <param name="NeedsStepUp">Whether starting it needs a fresh proof.</param>
+    /// <param name="MayControl">Whether the caller can end its runs.</param>
+    internal sealed record AutomationDto(Guid Id, string Key, LocalizedName Name, Guid? LocationId, long Version, bool Enabled, bool Safety, bool CanRun, string Trigger,
+        IReadOnlyList<ParameterDto> Parameters, bool MayStart, bool NeedsStepUp, bool MayControl);
+
+    /// <summary>A run, or a start that did not run.</summary>
+    /// <param name="Id">The run.</param>
+    /// <param name="AutomationId">The automation.</param>
+    /// <param name="AutomationName">Its name now, or what it was called then when it is gone.</param>
+    /// <param name="Version">The version it runs; <see langword="null"/> for several starts in one entry.</param>
+    /// <param name="Status">How it stands.</param>
+    /// <param name="Trigger">The kind of its trigger; <see langword="null"/> for several starts in one entry.</param>
+    /// <param name="DeviceId">The device that started it.</param>
+    /// <param name="AlarmId">The alarm that started it.</param>
+    /// <param name="CommandId">The command whose result started it.</param>
+    /// <param name="StartedBy">Who started it by hand.</param>
+    /// <param name="StartedByName">Their name.</param>
+    /// <param name="RequestedAt">When the reason for it happened.</param>
+    /// <param name="StartedAt">When it started.</param>
+    /// <param name="FinishedAt">When it ended.</param>
+    /// <param name="Error">Why it did not succeed or did not run: a code.</param>
+    /// <param name="Message">What the flow says at its end.</param>
+    /// <param name="MessageLeftOut">Whether there was a message that is not kept, because it could hold personal data.</param>
+    /// <param name="Step">The step it ended at.</param>
+    /// <param name="Count">How many starts the entry stands for.</param>
+    /// <param name="CancelledBy">Who ended it.</param>
+    /// <param name="CancelledByName">Their name.</param>
+    internal sealed record RunDto(Guid Id, Guid AutomationId, LocalizedName AutomationName, long? Version, RunStage Status, string? Trigger, Guid? DeviceId, Guid? AlarmId, Guid? CommandId,
+        Guid? StartedBy, string? StartedByName, DateTimeOffset RequestedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Error, string? Message, bool MessageLeftOut,
+        string? Step, int Count, Guid? CancelledBy, string? CancelledByName);
+
+    /// <summary>A step of a run.</summary>
+    /// <param name="Number">Its number in the run.</param>
+    /// <param name="Step">The step of the flow.</param>
+    /// <param name="Branch">The way it took.</param>
+    /// <param name="Error">Why it failed: a code.</param>
+    /// <param name="StartedAt">When it started.</param>
+    /// <param name="CompletedAt">When it ended; <see langword="null"/>: it is under way.</param>
+    /// <param name="CommandId">The command or group it sent.</param>
+    /// <param name="CommandGroup">Whether that is a group.</param>
+    /// <param name="Succeeded">How many devices did it.</param>
+    /// <param name="Failed">How many did not.</param>
+    internal sealed record StepDto(int Number, string Step, string? Branch, string? Error, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, Guid? CommandId, bool CommandGroup,
+        int? Succeeded, int? Failed);
+
+    /// <summary>A run with its steps in their order.</summary>
+    internal sealed record RunDetailDto(RunDto Run, IReadOnlyList<StepDto> Steps);
+
+    private static Caller CallerOf(HttpContext http)
+    {
+        var user = http.CurrentUser();
+        return new Caller(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId);
+    }
+
+    private static IResult List(HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control)
+    {
+        var user = http.CurrentUser().UserId;
+        return ApiResults.Ok(catalog.All.Values.Where(a => a.Automation is not null && control.May(user, AutomationPermissions.View, a))
+            .OrderBy(a => a.Automation!.Key, StringComparer.Ordinal).Select(a => ToDto(a, a.Automation!, user, control)).ToList());
+    }
+
+    private static AutomationDto ToDto(LiveAutomation live, Automation a, UserId user, AutomationControl control)
+    {
+        var manual = a.Trigger as Trigger.Manual;
+        var mayStart = manual is not null && a.Enabled && live.Compiled is not null && control.May(user, AutomationPermissions.Run, live);
+        return new AutomationDto(a.Id.Value, a.Key, a.Name, a.Location?.Value, live.Version, a.Enabled, a.Safety, live.Compiled is not null,
+            JsonNamingPolicy.CamelCase.ConvertName(a.Trigger.GetType().Name),
+            [.. (manual?.Parameters ?? []).Select(p => new ParameterDto(p.Name, AutomationControl.NameOf(p.Type), p.Required))],
+            mayStart, mayStart && control.NeedsProof(a), control.May(user, AutomationPermissions.Control, live));
+    }
+
+    private static async Task<IResult> StartAsync(Guid id, StartBody? body, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct)
+    {
+        var started = await control.StartAsync(AutomationId.From(id), new StartByHand(body?.Parameters, body?.StepUpToken, body?.ClientKey), CallerOf(http), ct).ConfigureAwait(false);
+        return HttpResults.From(started, run => Results.Json(new StartedDto(run.Value), ApiJson.Options, statusCode: StatusCodes.Status202Accepted));
+    }
+
+    private static async Task<IResult> CancelAsync(Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) =>
+        HttpResults.From(await control.CancelAsync(AutomationRunId.From(id), CallerOf(http), ct).ConfigureAwait(false), () => Results.NoContent());
+
+    private static async Task<IResult> ListRunsAsync(HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
+        [FromServices] IRunHistoryStore history, [FromServices] IUserNames names, CancellationToken ct)
+    {
+        if (!http.Paging().TryGetValue(out var paging, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        var q = new QueryReader(http.Request.Query);
+        var wanted = q.Many("automation", "uuid", MaxValues, QueryReader.Uuid);
+        var statuses = q.Many("status", "runStatus", MaxValues, QueryReader.Name<RunStage>);
+        var from = q.One("from", "date-time", Time);
+        var to = q.One("to", "date-time", Time);
+        if (q.Errors.Count > 0)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed(q.Errors));
+        }
+
+        // Whoever sees the whole site also sees the runs of automations that are gone.
+        var user = http.CurrentUser().UserId;
+        IReadOnlyCollection<Guid>? visible = control.May(user, AutomationPermissions.View, null) ? wanted
+            : [.. catalog.All.Values.Where(a => control.May(user, AutomationPermissions.View, a)).Select(a => a.Id.Value).Where(a => wanted?.Contains(a) != false)];
+        var page = await history.QueryAsync(new RunQuery(visible, statuses, from, to), paging.Page, ct).ConfigureAwait(false);
+        return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => ToDto(r, catalog, names))], p.NextCursor));
+    }
+
+    private static async Task<IResult> GetRunAsync(Guid id, HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
+        [FromServices] IUserNames names, CancellationToken ct)
+    {
+        var known = await control.FindAsync(AutomationRunId.From(id), ct).ConfigureAwait(false);
+        var run = known?.Run;
+        return run is not null && control.May(http.CurrentUser().UserId, AutomationPermissions.View, catalog.All.GetValueOrDefault(AutomationId.From(run.AutomationId)))
+            ? ApiResults.Ok(new RunDetailDto(ToDto(run, catalog, names), [.. (known?.Steps ?? []).Select(s =>
+                new StepDto(s.Number, s.Step, s.Branch, s.Error, s.StartedAt, s.CompletedAt, s.CommandId, s.CommandGroup, s.Succeeded, s.Failed))]))
+            : HttpResults.Problem(Error.NotFound(AutomationErrors.RunNotFound, ("id", id)));
+    }
+
+    private static DateTimeOffset? Time(string text) =>
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time) ? time : null;
+
+    private static RunDto ToDto(RunRow r, AutomationCatalog catalog, IUserNames names) => new(r.Id, r.AutomationId,
+        catalog.All.GetValueOrDefault(AutomationId.From(r.AutomationId))?.Automation?.Name ?? LocalizedName.Of(r.Name), r.Version, r.Status, r.Kind, r.DeviceId, r.AlarmId, r.CommandId,
+        r.StartedBy, Name(names, r.StartedBy), r.RequestedAt, r.StartedAt, r.FinishedAt, r.Error, r.Message, r.MessageLeftOut, r.Step, r.Count, r.CancelledBy, Name(names, r.CancelledBy));
+
+    private static string? Name(IUserNames names, Guid? user) => names.NameOf(user is { } id ? UserId.From(id) : null);
+}

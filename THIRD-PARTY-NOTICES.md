@@ -21,6 +21,12 @@ what it brings.
 | [SkiaSharp](https://github.com/mono/SkiaSharp) (with its Win32, macOS and Linux native assets) | 4.159.0 | MIT | 2015-2016 Xamarin, Inc.; 2017-present Microsoft Corporation |
 | [Skia](https://skia.org), in the native assets | as built into SkiaSharp 4.159.0 | BSD-3-Clause | 2011 Google Inc. |
 
+## Synoptic viewer (spec SYN §7)
+
+| Package | Version | Licence | Copyright |
+|---|---|---|---|
+| [Konva](https://github.com/konvajs/konva) | 10.14.0 | MIT | 2011-2013 Eric Rowell (KineticJS); 2014-present Anton Lavrenov |
+
 ## MIT License
 
 ```text

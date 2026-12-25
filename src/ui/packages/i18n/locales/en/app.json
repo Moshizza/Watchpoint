@@ -123,6 +123,10 @@
         "approved": "Command approved",
         "cancelled": "Command cancelled"
       },
+      "automations": {
+        "started": "Automation started by hand",
+        "cancelled": "Automation run ended by hand"
+      },
       "alarms": {
         "acknowledged": "Alarm acknowledged",
         "closed": "Alarm closed",
@@ -880,7 +884,8 @@
     "noFavourites": "No favourites yet",
     "journals": "Journals",
     "events": "Events",
-    "commands": "Commands"
+    "commands": "Commands",
+    "synoptics": "Synoptics"
   },
   "deviceList": {
     "title": "Devices",
@@ -2196,7 +2201,8 @@
         "privacy": "Privacy",
         "audit": "Audit",
         "reports": "Reports",
-        "licence": "Licence"
+        "licence": "Licence",
+        "automations": "Automations"
       },
       "columns": {
         "occurredAt": "When",
@@ -2484,6 +2490,21 @@
           "function": "Function",
           "targetSource": "The alarm's device",
           "targetDevice": "Another device"
+        },
+        "channelNames": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "None chosen: each recipient gets it by the channels they prefer.",
+        "noRecipients": "Nobody chosen: only who subscribed to such alarms gets it.",
+        "recipientKinds": {
+          "user": "User",
+          "group": "User group",
+          "contact": "External contact",
+          "roster": "On-call roster",
+          "address": "E-mail address",
+          "invalid": "Cannot be read: choose again"
         }
       },
       "audience": {
@@ -2611,6 +2632,9 @@
       "reasons": {
         "restart": "Restart requested",
         "settingsChanged": "The settings changed",
+        "packageFetching": "Waiting for this node to receive the package",
+        "packageRefused": "The package is refused on this node ({code})",
+        "packagePlatform": "The package does not run on this node’s operating system",
         "packageDisabled": "The package version is disabled",
         "packageUnavailable": "The package version is not available",
         "notOwned": "Another server runs this connection",
@@ -2718,6 +2742,10 @@
         "disable": "Disable",
         "enableVersion": "Enable version {version}",
         "disableVersion": "Disable version {version}",
+        "remove": "Remove",
+        "removeVersion": "Remove version {version}",
+        "removeTitle": "Remove this version?",
+        "removeText": "Version {version} is removed from every node. To use it again, upload it again.",
         "disableTitle": "Disable this version?",
         "disableText": "{count, plural, one {# connection stops} other {# connections stop}} until the version is enabled again."
       },
@@ -3887,5 +3915,28 @@
     },
     "noPeople": "You need the right for reports about the work of persons to choose them.",
     "everybody": "Everybody"
+  },
+  "synoptics": {
+    "title": "Plans",
+    "none": "No plan to show",
+    "loading": "Loading the plan…",
+    "closed": "This plan is not available",
+    "unreadable": "This plan cannot be read by this version",
+    "elements": "On this plan",
+    "drawing": "Drawing of {name}; its elements are listed beside it",
+    "device": "Device",
+    "deleted": "Deleted",
+    "unavailable": "Not available yet",
+    "broken": "Element cannot be shown",
+    "backgroundMissing": "The background is missing",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Whole plan",
+    "plan": "Plan",
+    "zoomForDevices": "Zoom in to see the devices",
+    "noReading": "no current value",
+    "notInView": "not in view",
+    "alarms": "{count, plural, one {# alarm} other {# alarms}}",
+    "faults": "{count, plural, one {# fault} other {# faults}}"
   }
 }

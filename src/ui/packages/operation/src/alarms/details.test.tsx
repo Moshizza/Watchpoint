@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
 import { alarmsExtension } from './extension.tsx';
+import { messagesInterval } from './history.ts';
 import type { TimelineEntry } from './hooks.ts';
 import type { AlarmItem } from './model.ts';
 import type { Procedure } from './procedure.ts';
@@ -631,6 +632,23 @@ describe('alarm details', () => {
         .filter((v) => v.impact === 'serious' || v.impact === 'critical')
         .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
       expect(serious).toEqual([]);
+    }
+  });
+
+  it('UIO-U-127 a message that is sent while the details are open appears', async () => {
+    const { history, item, routes } = lateHistory();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await openDetails({ item, routes });
+      await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(1));
+      history.entries.push({
+        ...entry(1, 'alarm.notificationStatus', 'active'),
+        body: { status: 'sent', channel: 'email', recipientLabel: 'Olga One' },
+      });
+      await vi.advanceTimersByTimeAsync(messagesInterval);
+      await waitFor(() => expect(screen.getByText(/Olga One/)).toBeTruthy());
+    } finally {
+      vi.useRealTimers();
     }
   });
 

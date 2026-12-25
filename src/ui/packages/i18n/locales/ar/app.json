@@ -123,6 +123,10 @@
         "approved": "الموافقة على أمر",
         "cancelled": "إلغاء أمر"
       },
+      "automations": {
+        "started": "بدء أتمتة يدويًا",
+        "cancelled": "إنهاء تشغيل أتمتة يدويًا"
+      },
       "alarms": {
         "acknowledged": "إقرار إنذار",
         "closed": "إغلاق إنذار",
@@ -880,7 +884,8 @@
     "noFavourites": "لا توجد مفضلات بعد",
     "journals": "السجلات",
     "events": "الأحداث",
-    "commands": "الأوامر"
+    "commands": "الأوامر",
+    "synoptics": "المخططات التفاعلية"
   },
   "deviceList": {
     "title": "الأجهزة",
@@ -2196,7 +2201,8 @@
         "privacy": "الخصوصية",
         "audit": "التدقيق",
         "reports": "التقارير",
-        "licence": "الترخيص"
+        "licence": "الترخيص",
+        "automations": "الأتمتة"
       },
       "columns": {
         "occurredAt": "الوقت",
@@ -2484,6 +2490,21 @@
           "function": "الدالة",
           "targetSource": "جهاز الإنذار",
           "targetDevice": "جهاز آخر"
+        },
+        "channelNames": {
+          "email": "البريد الإلكتروني",
+          "sms": "رسالة نصية",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "لم تُختر أي قناة: يتلقاها كل مستلم عبر القنوات التي يفضلها.",
+        "noRecipients": "لم يُختر أحد: لا يتلقاها إلا من اشترك في هذه الإنذارات.",
+        "recipientKinds": {
+          "user": "مستخدم",
+          "group": "مجموعة مستخدمين",
+          "contact": "جهة اتصال خارجية",
+          "roster": "جدول المناوبة",
+          "address": "عنوان بريد إلكتروني",
+          "invalid": "غير مقروء: اختر من جديد"
         }
       },
       "audience": {
@@ -2611,6 +2632,9 @@
       "reasons": {
         "restart": "طُلبت إعادة التشغيل",
         "settingsChanged": "تغيّرت الإعدادات",
+        "packageFetching": "في انتظار وصول الحزمة إلى هذه العقدة",
+        "packageRefused": "الحزمة مرفوضة على هذه العقدة ({code})",
+        "packagePlatform": "الحزمة لا تعمل على نظام تشغيل هذه العقدة",
         "packageDisabled": "إصدار الحزمة معطّل",
         "packageUnavailable": "إصدار الحزمة غير متوفر",
         "notOwned": "خادم آخر يشغّل هذا الاتصال",
@@ -2718,6 +2742,10 @@
         "disable": "تعطيل",
         "enableVersion": "تفعيل الإصدار {version}",
         "disableVersion": "تعطيل الإصدار {version}",
+        "remove": "إزالة",
+        "removeVersion": "إزالة الإصدار {version}",
+        "removeTitle": "إزالة هذا الإصدار؟",
+        "removeText": "يُزال الإصدار {version} من كل العُقد. لاستخدامه من جديد، ارفعه مرة أخرى.",
         "disableTitle": "تعطيل هذا الإصدار؟",
         "disableText": "{count, plural, one {سيتوقف اتصال واحد} two {سيتوقف اتصالان} few {ستتوقف # اتصالات} other {سيتوقف # اتصالًا}} حتى يُفعَّل الإصدار من جديد."
       },
@@ -3887,5 +3915,28 @@
     },
     "noPeople": "يلزمك الحق في التقارير عن عمل الأشخاص لاختيارهم.",
     "everybody": "الجميع"
+  },
+  "synoptics": {
+    "title": "المخططات",
+    "none": "لا يوجد مخطط لعرضه",
+    "loading": "جارٍ تحميل المخطط…",
+    "closed": "هذا المخطط غير متاح",
+    "unreadable": "لا يستطيع هذا الإصدار قراءة هذا المخطط",
+    "elements": "على هذا المخطط",
+    "drawing": "رسم {name}؛ عناصره مدرجة بجانبه",
+    "device": "جهاز",
+    "deleted": "محذوف",
+    "unavailable": "غير متاح بعد",
+    "broken": "تعذّر عرض العنصر",
+    "backgroundMissing": "الخلفية مفقودة",
+    "zoomIn": "تكبير",
+    "zoomOut": "تصغير",
+    "fit": "المخطط كاملاً",
+    "plan": "مخطط",
+    "zoomForDevices": "كبّر العرض لرؤية الأجهزة",
+    "noReading": "لا توجد قيمة حالية",
+    "notInView": "خارج العرض",
+    "alarms": "{count, plural, zero {لا إنذارات} one {إنذار واحد} two {إنذاران} few {# إنذارات} many {# إنذارًا} other {# إنذار}}",
+    "faults": "{count, plural, zero {لا أعطال} one {عطل واحد} two {عطلان} few {# أعطال} many {# عطلًا} other {# عطل}}"
   }
 }

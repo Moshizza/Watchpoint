@@ -400,8 +400,44 @@ describe('alarm rule editor', () => {
     expectNoUntranslatedText(escalation);
   });
 
+  const people = {
+    'GET /api/v1/users': ({ url }: { url: URL }) => ({
+      items: [{ id: 'u1', displayName: 'Olga Operator' }].filter((u) =>
+        u.displayName.toLowerCase().includes(url.searchParams.get('text') ?? ''),
+      ),
+      nextCursor: null,
+    }),
+    'GET /api/v1/users/{id}': () => ({ id: 'u1', displayName: 'Olga Operator' }),
+    'GET /api/v1/notification-contacts': () => ({ items: [{ id: 'c1', name: 'Insurer' }] }),
+  };
+
+  it('UIF-U-152 a recipient that cannot be read is shown and can be taken away; nothing chosen is left out', async () => {
+    const notify = (parameters: Record<string, unknown>) => ({ on: 'raised', kind: 'notify', parameters });
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      rules: [
+        rule('r1', 'Door unlocked', {
+          actions: [notify({ channels: ['email'], recipients: ['Guards', { user: 'u1' }] })],
+        } as never),
+      ],
+      routes: people,
+    });
+    const form = await screen.findByTestId('action-0-form');
+    expect(within(form).getByText('Cannot be read: choose again')).toBeTruthy();
+    await within(form).findByText('Olga Operator');
+    const user = userEvent.setup();
+    await user.click(within(form).getByRole('button', { name: /^Remove .*Guards/ }));
+    await user.click(within(form).getByRole('checkbox', { name: 'E-mail' }));
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }] })]);
+  });
+
   it('UIF-U-082 action forms per kind build the ALM parameters', async () => {
-    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf(), routes: people });
     const actions = await screen.findByTestId('actions');
     await within(screen.getByTestId('rule-general')).findByDisplayValue('Door unlocked');
     const user = userEvent.setup();
@@ -424,7 +460,16 @@ describe('alarm rule editor', () => {
     const third = within(actions).getByTestId('action-2');
     await user.selectOptions(within(third).getByRole('combobox', { name: 'Kind' }), 'notify');
     const notify = within(within(actions).getByTestId('action-2')).getByTestId('action-2-form');
-    await user.type(within(notify).getByRole('textbox', { name: 'Channels' }), 'email, sms');
+    await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
+    await user.click(within(notify).getByRole('checkbox', { name: 'SMS' }));
+    const pick = async (text: string, name: RegExp) => {
+      await user.type(within(notify).getByRole('searchbox'), text);
+      await user.click(await within(notify).findByRole('button', { name }));
+    };
+    await pick('guar', /^Guards/);
+    await pick('olga', /^Olga/);
+    await pick('insurer', /^Insurer/);
+    await pick('ops@site.test', /^ops@site.test/);
     await user.type(within(notify).getByRole('textbox', { name: 'Template' }), 'door-open');
     await user.click(save());
     await waitFor(() => {
@@ -436,7 +481,16 @@ describe('alarm rule editor', () => {
       {
         on: 'raised',
         kind: 'notify',
-        parameters: { channels: ['email', 'sms'], recipients: [], template: 'door-open' },
+        parameters: {
+          channels: ['email', 'sms'],
+          recipients: [
+            { group: 'g1' },
+            { user: 'u1' },
+            { contact: 'c1' },
+            { address: { channel: 'email', value: 'ops@site.test' } },
+          ],
+          template: 'door-open',
+        },
       },
     ]);
     expectNoUntranslatedText(actions);

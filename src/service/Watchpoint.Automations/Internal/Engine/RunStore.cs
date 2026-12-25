@@ -18,8 +18,17 @@ internal sealed record EndedRun(AutomationRunId Run, AutomationId Automation, IR
 /// <param name="Open">The runs.</param>
 /// <param name="Queued">The starts that wait, the oldest first.</param>
 /// <param name="Ended">What ended a short while ago.</param>
+/// <param name="Asked">The starts by hand nobody decided about yet.</param>
+/// <param name="Cancelled">The runs and starts somebody ended, until the engine did.</param>
+/// <param name="Keys">What the clients called their starts.</param>
 internal sealed record EngineSnapshot(int Generation, long Position, int? RequestGeneration, long Request, IReadOnlyList<RunState> Open, IReadOnlyList<RunStart> Queued,
-    IReadOnlyList<EndedRun> Ended);
+    IReadOnlyList<EndedRun> Ended, IReadOnlyList<RunStart>? Asked = null, IReadOnlyList<AutomationRunId>? Cancelled = null, IReadOnlyList<AskedKey>? Keys = null);
+
+/// <summary>What a client called a start by hand: asked for again, it is the same start.</summary>
+/// <param name="Key">The user, the automation and their key.</param>
+/// <param name="Run">The run.</param>
+/// <param name="At">When.</param>
+internal sealed record AskedKey(string Key, AutomationRunId Run, DateTimeOffset At);
 
 /// <summary>
 /// The runs as the records of <c>WP_AUT</c> say (spec AUT §7.1). Every node keeps them, so that the next engine has them at once, without the database. A record
@@ -33,6 +42,9 @@ internal sealed class RunStore
     private readonly Lock _gate = new();
     private readonly Dictionary<AutomationRunId, RunState> _open = [];
     private readonly List<RunStart> _queued = [];
+    private readonly List<RunStart> _asked = [];
+    private readonly HashSet<AutomationRunId> _cancelled = [];
+    private readonly Dictionary<string, AskedKey> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<AutomationRunId, EndedRun> _ended = [];
     private readonly Queue<EndedRun> _endings = new();
     private readonly Queue<(DateTimeOffset At, AutomationId Automation)> _starts = new();
@@ -90,6 +102,51 @@ internal sealed class RunStore
         }
     }
 
+    /// <summary>The starts by hand nobody decided about yet, the oldest first.</summary>
+    /// <returns>The starts.</returns>
+    public IReadOnlyList<RunStart> Asked()
+    {
+        lock (_gate)
+        {
+            return [.. _asked];
+        }
+    }
+
+    /// <summary>Whether somebody ended a run or start and the engine has not done so yet.</summary>
+    /// <param name="run">The run.</param>
+    /// <returns>Whether they did.</returns>
+    public bool IsCancelled(AutomationRunId run)
+    {
+        lock (_gate)
+        {
+            return _cancelled.Contains(run);
+        }
+    }
+
+    /// <summary>The automation of a run that has not ended, or of a start that waits.</summary>
+    /// <param name="run">The run.</param>
+    /// <returns>The automation, or <see langword="null"/>.</returns>
+    public AutomationId? Unfinished(AutomationRunId run)
+    {
+        lock (_gate)
+        {
+            return _open.GetValueOrDefault(run)?.Automation ?? _queued.Find(q => q.Run == run)?.Automation ?? _asked.Find(a => a.Run == run)?.Automation;
+        }
+    }
+
+    /// <summary>The run a client asked for under a key a short while ago.</summary>
+    /// <param name="by">Who asked.</param>
+    /// <param name="automation">The automation.</param>
+    /// <param name="key">What the client called it.</param>
+    /// <returns>The run, or <see langword="null"/>.</returns>
+    public AutomationRunId? AskedAs(UserId by, AutomationId automation, string key)
+    {
+        lock (_gate)
+        {
+            return _keys.GetValueOrDefault(KeyOf(by, automation, key))?.Run;
+        }
+    }
+
     /// <summary>A run that has not ended.</summary>
     /// <param name="run">The run.</param>
     /// <returns>The run, or <see langword="null"/>.</returns>
@@ -108,7 +165,7 @@ internal sealed class RunStore
     {
         lock (_gate)
         {
-            return _open.ContainsKey(run) || _ended.ContainsKey(run) || _queued.Exists(q => q.Run == run);
+            return Known(run);
         }
     }
 
@@ -194,7 +251,7 @@ internal sealed class RunStore
     {
         lock (_gate)
         {
-            return new EngineSnapshot(_generation, _position, Request.Generation, Request.Sequence, [.. _open.Values], [.. _queued], [.. _ended.Values]);
+            return new EngineSnapshot(_generation, _position, Request.Generation, Request.Sequence, [.. _open.Values], [.. _queued], [.. _ended.Values], [.. _asked], [.. _cancelled], [.. _keys.Values]);
         }
     }
 
@@ -213,6 +270,13 @@ internal sealed class RunStore
             }
 
             _queued.AddRange(snapshot.Queued);
+            _asked.AddRange(snapshot.Asked ?? []);
+            _cancelled.UnionWith(snapshot.Cancelled ?? []);
+            foreach (var key in snapshot.Keys ?? [])
+            {
+                _keys[key.Key] = key;
+            }
+
             foreach (var ended in snapshot.Ended.OrderBy(e => e.At))
             {
                 End(ended);
@@ -224,6 +288,18 @@ internal sealed class RunStore
     {
         switch (e.Kind)
         {
+            case AutomationRecords.StartRequested when record.BodyAs<StartRequestedBody>(registry) is var body:
+                var asked = AutomationRunId.From(e.Id);
+                if (Known(asked) || (body is { By: { } by, ClientKey: { } key } && !_keys.TryAdd(KeyOf(by, body.Automation, key), new AskedKey(KeyOf(by, body.Automation, key), asked, e.Ts))))
+                {
+                    // Asked for twice: the first one counts, on every node.
+                    return null;
+                }
+
+                _asked.Add(new RunStart(asked, body.Automation, body.Version, body.At, [], null, body.Trigger));
+                return asked;
+            case AutomationRecords.CancelRequested when record.BodyAs<CancelRequestedBody>(registry) is var body:
+                return Known(body.Run) && !_ended.ContainsKey(body.Run) && _cancelled.Add(body.Run) ? body.Run : null;
             case AutomationRecords.RunStarted when record.BodyAs<RunStartedBody>(registry) is var body:
                 Looked(body.Request);
                 var start = body.Start;
@@ -232,6 +308,7 @@ internal sealed class RunStore
                     return null;
                 }
 
+                _asked.RemoveAll(a => a.Run == start.Run);
                 _queued.RemoveAll(q => q.Run == start.Run);
                 _starts.Enqueue((e.Ts, start.Automation));
                 _open[start.Run] = new RunState(start.Run, start.Automation, start.Version, start.Chain, e.Ts, start.Trigger, body.Vars, new Dictionary<string, Kernel.Values.WpValue>(), body.First,
@@ -239,6 +316,7 @@ internal sealed class RunStore
                 return start.Run;
             case AutomationRecords.RunQueued when record.BodyAs<RunQueuedBody>(registry) is var body:
                 Looked(body.Request);
+                _asked.RemoveAll(a => a.Run == body.Start.Run);
                 if (!_open.ContainsKey(body.Start.Run) && !_ended.ContainsKey(body.Start.Run) && !_queued.Exists(q => q.Run == body.Start.Run))
                 {
                     _queued.Add(body.Start);
@@ -251,6 +329,7 @@ internal sealed class RunStore
                 {
                     var waited = _queued.Find(q => q.Run == skipped);
                     _queued.RemoveAll(q => q.Run == skipped);
+                    _asked.RemoveAll(a => a.Run == skipped);
                     End(new EndedRun(skipped, body.Automation, waited?.Chain ?? [], e.Ts));
                 }
 
@@ -303,6 +382,10 @@ internal sealed class RunStore
         return id;
     }
 
+    private static string KeyOf(UserId by, AutomationId automation, string key) => $"{by.Value:N}:{automation.Value:N}:{key}";
+
+    private bool Known(AutomationRunId run) => _open.ContainsKey(run) || _ended.ContainsKey(run) || _queued.Exists(q => q.Run == run) || _asked.Exists(a => a.Run == run);
+
     private void Looked(long request)
     {
         if (request > Request.Sequence)
@@ -313,6 +396,7 @@ internal sealed class RunStore
 
     private void End(EndedRun ended)
     {
+        _cancelled.Remove(ended.Run);
         if (_ended.TryAdd(ended.Run, ended))
         {
             _endings.Enqueue(ended);
@@ -324,6 +408,11 @@ internal sealed class RunStore
         while (_endings.TryPeek(out var oldest) && oldest.At < now - Memory)
         {
             _ended.Remove(_endings.Dequeue().Run);
+        }
+
+        foreach (var old in _keys.Values.Where(k => k.At < now - Memory).ToList())
+        {
+            _keys.Remove(old.Key);
         }
 
         while (_starts.TryPeek(out var start) && start.At < now - TimeSpan.FromMinutes(1))

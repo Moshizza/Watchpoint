@@ -9,9 +9,6 @@ public static class AutomationErrors
     /// <summary>A kind of trigger or step this version cannot run (argument <c>type</c>).</summary>
     public const string BlockNotAvailable = "aut.block.not_available";
 
-    /// <summary>Nobody can start an automation by hand yet: a warning on an enabled one that waits for that.</summary>
-    public const string EngineNotAvailable = "aut.engine.not_available";
-
     /// <summary>The trigger names an event no device type of its scope has (argument <c>kind</c>).</summary>
     public const string EventUnknown = "aut.trigger.event_unknown";
 
@@ -107,6 +104,24 @@ public static class AutomationErrors
 
     /// <summary>The version of the run is not there any more, or cannot run.</summary>
     public const string RunVersionGone = "aut.run.version_gone";
+
+    /// <summary>Somebody ended the run, or the start before it ran.</summary>
+    public const string RunCancelled = "aut.run.cancelled";
+
+    /// <summary>The run does not exist, or whoever asks may not see it.</summary>
+    public const string RunNotFound = "aut.run.not_found";
+
+    /// <summary>The run has ended already.</summary>
+    public const string RunNotRunning = "aut.run.not_running";
+
+    /// <summary>The automation does not exist, or whoever asks may not see it (argument <c>id</c>).</summary>
+    public const string AutomationNotFound = "aut.automation.not_found";
+
+    /// <summary>The automation is started by something else than a person.</summary>
+    public const string StartNotManual = "aut.start.not_manual";
+
+    /// <summary>The automation cannot run any more, although it could when it was published.</summary>
+    public const string StartCannotRun = "aut.start.cannot_run";
 
     /// <summary>A start was too old to run.</summary>
     public const string StartTooOld = "aut.start.too_old";

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
+using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -15,7 +16,11 @@ namespace Watchpoint.Automations.Internal.Triggers;
 /// <param name="PublishedAt">When this version was published.</param>
 /// <param name="Compiled">What runs; <see langword="null"/> when it cannot any more, although it could when it was published.</param>
 /// <param name="Problems">Why it cannot.</param>
-internal sealed record LiveAutomation(AutomationId Id, long Version, DateTimeOffset PublishedAt, CompiledAutomation? Compiled, IReadOnlyList<Problem> Problems);
+internal sealed record LiveAutomation(AutomationId Id, long Version, DateTimeOffset PublishedAt, CompiledAutomation? Compiled, IReadOnlyList<Problem> Problems)
+{
+    /// <summary>Gets the document, also of one that cannot run; <see langword="null"/> when it could not be read.</summary>
+    public Automation? Automation { get; init; }
+}
 
 /// <summary>The published automations in force on this node.</summary>
 /// <param name="store">The published automations.</param>
@@ -47,7 +52,10 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
                 // A calendar that is gone makes its condition false, as for alarm rules (SCH §8); the module reports it.
                 var compilation = compiler.Compile(row.Id, AutomationDocuments.Of(row).Content, _ => true);
                 var live = new LiveAutomation(AutomationId.From(row.Id), row.Version, row.PublishedAt, compilation.Compiled,
-                    [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error)]);
+                    [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error)])
+                {
+                    Automation = compilation.Automation,
+                };
                 automations[live.Id] = live;
                 _replaced.TryRemove((live.Id, live.Version), out _);
                 if (live.Compiled is null)

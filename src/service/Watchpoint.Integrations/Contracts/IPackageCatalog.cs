@@ -59,4 +59,33 @@ public interface IPackageCatalog
 
     /// <summary>Raised after a package was added, changed state or was removed.</summary>
     event EventHandler<PackageChangedEventArgs>? Changed;
+
+    /// <summary>Why a connection on the version cannot start on this node (spec IRT §4.6).</summary>
+    /// <param name="id">The package id.</param>
+    /// <param name="version">The version.</param>
+    /// <returns>Why, or <see langword="null"/> when the version is usable or this catalogue cannot tell.</returns>
+    PackageAbsence? WhyNotActive(PackageId id, SemVersion version) => null;
+}
+
+/// <summary>Why a package version is not usable on this node.</summary>
+/// <param name="Reason">
+/// <see cref="Fetching"/>, <see cref="Refused"/>, <see cref="Platform"/>, <see cref="Disabled"/> or <see cref="Missing"/>.
+/// </param>
+/// <param name="Code">The verification code of a refused package.</param>
+public sealed record PackageAbsence(string Reason, string? Code = null)
+{
+    /// <summary>The site has it; this node is still getting it.</summary>
+    public const string Fetching = "packageFetching";
+
+    /// <summary>This node's verification refuses it.</summary>
+    public const string Refused = "packageRefused";
+
+    /// <summary>It does not run on this node's platform.</summary>
+    public const string Platform = "packagePlatform";
+
+    /// <summary>It was disabled.</summary>
+    public const string Disabled = "packageDisabled";
+
+    /// <summary>This node does not have it and nothing is coming.</summary>
+    public const string Missing = "packageUnavailable";
 }

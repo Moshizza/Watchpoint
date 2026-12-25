@@ -146,5 +146,6 @@ internal abstract record RunEvent
     /// <param name="Error">Why it did not succeed.</param>
     /// <param name="Message">What the flow says.</param>
     /// <param name="Step">The step it ended at.</param>
-    internal sealed record Finished(RunStatus Status, string? Error = null, string? Message = null, string? Step = null) : RunEvent;
+    /// <param name="Personal">Whether the message can hold personal data.</param>
+    internal sealed record Finished(RunStatus Status, string? Error = null, string? Message = null, string? Step = null, bool Personal = false) : RunEvent;
 }

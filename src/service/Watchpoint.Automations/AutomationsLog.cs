@@ -50,6 +50,9 @@ internal static partial class AutomationsLog
     [LoggerMessage(2912, LogLevel.Warning, "Automation {Key} protects life, but its identity lost the right to send commands before all others: they go with normal priority")]
     public static partial void PriorityLost(ILogger logger, string key);
 
+    [LoggerMessage(2914, LogLevel.Warning, "The history of the automation runs could not be written; it is tried again. The runs go on")]
+    public static partial void HistoryFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(2931, LogLevel.Error, "The trigger of automation {Key} could not be evaluated for record {RecordId}")]
     public static partial void TriggerFailed(ILogger logger, string key, Guid recordId, Exception exception);
 }
