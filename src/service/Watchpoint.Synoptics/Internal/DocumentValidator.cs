@@ -228,7 +228,7 @@ internal sealed class DocumentValidator(
                     BindingKind.File => await FileAsync(binding.Id, ct).ConfigureAwait(false) is not null,
                     BindingKind.Synoptic => await ExistsAsync(SynopticTypes.Document, binding.Id, context, ct).ConfigureAwait(false),
                     BindingKind.SmartSymbol => await ExistsAsync(SynopticTypes.SmartSymbol, binding.Id, context, ct).ConfigureAwait(false),
-                    _ => false, // Automations arrive with M8.
+                    _ => await ExistsAsync(SynopticTypes.Automation, binding.Id, context, ct).ConfigureAwait(false),
                 };
                 known[(binding.Kind, binding.Id)] = exists;
             }

@@ -80,7 +80,7 @@ internal sealed class SynopticObjectType(SynopticDocuments documents, DocumentVa
 
     public IReadOnlyList<ConfigObjectRef> GetSoftReferences(JsonElement content) =>
     [
-        .. Bindings.Of(Current(content)).Where(b => b.Kind is BindingKind.Device or BindingKind.Location or BindingKind.Synoptic or BindingKind.SmartSymbol)
+        .. Bindings.Of(Current(content)).Where(b => b.Kind != BindingKind.File)
             .Select(b => new ConfigObjectRef(TargetType(b.Kind), b.Id)).Distinct(),
     ];
 
@@ -100,6 +100,7 @@ internal sealed class SynopticObjectType(SynopticDocuments documents, DocumentVa
         BindingKind.Device => "registry.device",
         BindingKind.Location => "registry.location",
         BindingKind.Synoptic => SynopticTypes.Document,
+        BindingKind.Automation => SynopticTypes.Automation,
         _ => SynopticTypes.SmartSymbol,
     };
 }

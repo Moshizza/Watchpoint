@@ -33,6 +33,12 @@ public interface ICommandAuthorizer
     bool CanApprove(UserId approver, Command command, DateTimeOffset now);
 
     /// <summary>
+    /// Whether a right may have been taken away without this node knowing, because it could not read the rights for too long
+    /// (spec RGT §11.1): the commands of people wait then (CMD §7.1).
+    /// </summary>
+    bool MayMissChanges => false;
+
+    /// <summary>
     /// The devices <paramref name="issuer"/> may see: a group selector is resolved within them (spec CMD §10).
     /// <see langword="null"/> = every device (the M2 fallback; RGT narrows it in M3).
     /// </summary>

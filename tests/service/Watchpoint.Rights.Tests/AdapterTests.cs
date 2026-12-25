@@ -80,6 +80,35 @@ public sealed class AdapterTests
     }
 
     [Fact]
+    public async Task RGT_U_132_A_disabled_or_deleted_account_has_no_right_to_a_command_nor_to_approve_one()
+    {
+        using var h = new Harness();
+        var (command, _) = LockCommand(h);
+        var authorizer = new CommandAuthorizer(h.Evaluator, h.Time);
+        var device = h.Registry.GetDevice(h.DoorA1).Value;
+        foreach (var admin in new[] { false, true })
+        {
+            var (disabled, deleted) = (h.NewUser(admin: admin), h.NewUser(admin: admin));
+            foreach (var user in new[] { disabled, deleted })
+            {
+                await h.Give(user, Harness.Grant(user, "commands." + command.Path.Value), Harness.Grant(user, "commands.approve"));
+                (Requests(user), Approves(user)).ShouldBe((true, true));
+            }
+
+            h.Users.Disable(disabled);
+            h.Users.Delete(deleted);
+            foreach (var user in new[] { disabled, deleted })
+            {
+                (Requests(user), Approves(user)).ShouldBe((false, false));
+            }
+        }
+
+        bool Requests(UserId user) => authorizer.Authorize(new CommandIssuer.User(user, SessionId.New(), ClientKind.Desktop, null), device, command, Risk.Normal,
+            new Dictionary<string, Watchpoint.Kernel.Values.WpValue>(), h.Now).Allowed;
+        bool Approves(UserId user) => h.Authorize(user, "commands.approve", h.DoorA1).Allowed;
+    }
+
+    [Fact]
     public async Task RGT_U_028_Script_identity_is_evaluated_like_a_user()
     {
         using var h = new Harness();

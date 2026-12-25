@@ -92,6 +92,41 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
         entry!["actorUserName"]!.GetValue<string>().ShouldBe((me["user"] ?? me)["displayName"]!.GetValue<string>());
         entry["body"]!["workstation"]!.GetValue<string>().ShouldBe(workstation.Id, "from the session, not from the header");
         entry["actorWorkstationName"]!.GetValue<string>().ShouldBe("Desk 7");
+        entry["actorWorkstationVerified"]!.GetValue<bool>().ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ALM_I_027_The_name_of_a_workstation_without_certificate_shows_as_not_verified()
+    {
+        using var admin = await AdminAsync();
+        using var enrolled = await EnrolledWorkstation.EnrolAsync(admin, "Desk 8", node.DesktopPort, Ct);
+        object Body(string name) => new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = "desk-" + Guid.NewGuid().ToString("N"), workstationName = name };
+        using var anonymous = node.Client();
+        using var refused = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in", Body("Desk\u202e8"), Ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // The same name as the enrolled one: still not that workstation.
+        using var signedIn = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in", Body("Desk 8"), Ct);
+        var tokens = JsonNode.Parse(await signedIn.Content.ReadAsStringAsync(Ct))!;
+        using var client = node.Client(tokens["accessToken"]!.GetValue<string>());
+        var alarm = await OpenForcedAsync(client);
+        using var comment = await client.PostAsJsonAsync($"api/v1/alarms/{alarm.Id}/comment", new { text = "seen from desk 8" }, Ct);
+        ((int)comment.StatusCode).ShouldBeLessThan(300);
+
+        JsonNode? entry = null;
+        await ApiNodeFixture.PollAsync(async () => (entry = JsonNode.Parse(await client.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct))!["timeline"]!.AsArray()
+            .FirstOrDefault(e => e!["body"]!["detail"]?["text"]?.GetValue<string>() == "seen from desk 8")) is not null, _wait, "the comment is in the timeline", Ct);
+        entry!["actorWorkstationName"]!.GetValue<string>().ShouldBe("Desk 8");
+        entry["actorWorkstationVerified"]!.GetValue<bool>().ShouldBeFalse();
+        entry["body"]!["workstation"].ShouldBeNull();
+
+        // The list of sessions says the same, and names the enrolled workstation of a verified session.
+        using var desktop = await enrolled.Desktop.PostAsJsonAsync("api/v1/auth/desktop/sign-in", Body("Another name"), Ct);
+        var verified = JsonNode.Parse(await desktop.Content.ReadAsStringAsync(Ct))!["sessionId"]!.GetValue<string>();
+        var sessions = JsonNode.Parse(await admin.GetStringAsync("api/v1/sessions?all=true", Ct))!["items"]!.AsArray();
+        (string?, bool) Shown(string id) => sessions.Single(s => s!["id"]!.GetValue<string>() == id) is { } s ? (s["workstationName"]?.GetValue<string>(), s["workstationVerified"]!.GetValue<bool>()) : default;
+        Shown(tokens["sessionId"]!.GetValue<string>()).ShouldBe(("Desk 8", false));
+        Shown(verified).ShouldBe(("Desk 8", true));
     }
 
     [Fact]

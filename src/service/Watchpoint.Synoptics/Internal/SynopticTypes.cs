@@ -9,5 +9,7 @@ internal static class SynopticTypes
 
     public const string SmartSymbol = "synoptics.smartSymbol";
 
+    public const string Automation = "automations.automation";
+
     public const string PlanCategory = "synoptic.plan";
 }

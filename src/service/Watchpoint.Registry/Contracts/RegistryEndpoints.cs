@@ -7,6 +7,7 @@ using Microsoft.Extensions.Primitives;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Internal.Api;
 
@@ -150,7 +151,7 @@ public static class RegistryEndpoints
     }
 
     private static async Task<IResult> PatchDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry, [FromServices] IRegistryWriter writer,
-        [FromServices] IRegistryQuickEditRouter? router = null, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
+        [FromServices] ITypeCatalog types, [FromServices] IValueValidator values, [FromServices] IRegistryQuickEditRouter? router = null, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -167,6 +168,11 @@ public static class RegistryEndpoints
 
         var deviceId = DeviceId.From(id);
         var user = http.CurrentUser();
+        if (InvalidAttributes(registry.GetDevice(deviceId), patch, types, values) is { } invalid)
+        {
+            return HttpResults.Problem(invalid);
+        }
+
         if (router is not null)
         {
             var routed = await router.PatchDeviceAsync(deviceId, patch, http.ExpectedVersion(), user.UserId, http.RequestAborted).ConfigureAwait(false);
@@ -202,7 +208,8 @@ public static class RegistryEndpoints
         return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
     }
 
-    private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer, [FromServices] IRegistryWriteAuthorizer? authorizer = null)
+    private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer, [FromServices] IRegistryWriteAuthorizer? authorizer = null,
+        [FromServices] IRegistryQuickEditRouter? router = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -216,13 +223,24 @@ public static class RegistryEndpoints
             return HttpResults.Problem(error);
         }
 
-        if (authorizer?.MayApply(http.CurrentUser().UserId, changes) == false)
+        var actor = http.CurrentUser().UserId;
+        if (authorizer?.MayApply(actor, changes) == false)
         {
             return HttpResults.Problem(ForbiddenThere);
         }
 
+        if (router is not null && await router.RefuseBatchAsync(changes, actor, http.RequestAborted).ConfigureAwait(false) is { } refused)
+        {
+            return HttpResults.Problem(refused);
+        }
+
         var comment = body.RootElement.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-        var applied = await writer.ApplyAsync(changes, new ChangeContext(http.CurrentUser().UserId, "api", null, comment), http.RequestAborted).ConfigureAwait(false);
+        var applied = await writer.ApplyAsync(changes, new ChangeContext(actor, "api", null, comment), http.RequestAborted).ConfigureAwait(false);
+        if (applied.IsSuccess && router is not null)
+        {
+            await router.BatchAppliedAsync(changes, actor, comment).ConfigureAwait(false);
+        }
+
         return HttpResults.From(applied, () => Results.Json(new { applied = changes.Changes.Count }, ApiJson.Options));
     }
 
@@ -408,7 +426,8 @@ public static class RegistryEndpoints
 
     internal sealed record IgnoreBody(IReadOnlyList<string>? NativeIds, bool? Ignored);
 
-    private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler)
+    private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler,
+        [FromServices] IRegistryQuickEditRouter? router = null)
     {
         if (body.NativeIds is not { Count: > 0 } ids)
         {
@@ -418,7 +437,7 @@ public static class RegistryEndpoints
         var overrides = body.Overrides?.ToDictionary(o => o.Key, o => new ImportOverrides(o.Value.Name,
             o.Value.LocationId is { } l ? LocationId.From(l) : null, o.Value.Tags?.Select(TagId.From).ToList()));
         var request = new ImportRequest(ids, overrides, body.DefaultLocation is { } d ? LocationId.From(d) : null);
-        var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), http.RequestAborted)
+        var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), router, http.RequestAborted)
             .ConfigureAwait(false);
         return HttpResults.From(imported);
     }
@@ -448,6 +467,36 @@ public static class RegistryEndpoints
         }
 
         return HttpResults.From(await reconciler.SetIgnoredAsync(ConnectionId.From(id), ids, body.Ignored ?? true, http.RequestAborted).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The attributes of the device as the patch leaves them, against its type (REG R8), with the paths of the patch: a quick edit checks the document only
+    /// when it is published, which would be too late for an answer about a field.
+    /// </summary>
+    private static Error? InvalidAttributes(Result<Device> found, DevicePatch patch, ITypeCatalog types, IValueValidator values)
+    {
+        if (!patch.AttributesMerge.IsSpecified || !found.TryGetValue(out var device, out _) || !types.Get(device.Type).TryGetValue(out var type, out _))
+        {
+            return null;
+        }
+
+        var merged = new Dictionary<string, Kernel.Values.WpValue>(device.Attributes, StringComparer.Ordinal);
+        foreach (var (key, value) in patch.AttributesMerge.Value!)
+        {
+            if (value.IsNull)
+            {
+                merged.Remove(key);
+            }
+            else
+            {
+                merged[key] = value;
+            }
+        }
+
+        return values.ValidateAttributes(type, merged).TryGetValue(out _, out var error) ? null
+            : CommonErrors.ValidationFailed(error.FieldErrors.Count == 0
+                ? [new FieldError("/attributes", error.Code, error.Args)]
+                : [.. error.FieldErrors.Select(f => f with { Path = "/attributes" + f.Path })]);
     }
 
     /// <summary>The same answer for an object elsewhere and for one that does not exist.</summary>

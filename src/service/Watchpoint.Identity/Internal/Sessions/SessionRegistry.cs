@@ -89,6 +89,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             RevokedAt = session.RevokedAt,
             RevokedReason = session.RevokedReason,
             WorkstationVerified = session.WorkstationVerified,
+            WorkstationName = session.WorkstationName,
             Side = session.Side.ToString(),
             ChangedAt = await DatabaseNowAsync(db, ct).ConfigureAwait(false),
         });
@@ -242,7 +243,8 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             entity.RevokedAt,
             entity.RevokedReason,
             entity.WorkstationVerified,
-            side);
+            side,
+            entity.WorkstationName);
     }
 
     public IReadOnlyList<Session> ListActive(SessionQuery query)

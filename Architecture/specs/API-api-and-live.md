@@ -69,7 +69,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
 | 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
-| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh |
+| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2; `rights.unconfirmed`, RGT §11.1) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh and what is open to all but answers to a right of its own (`.CarriesOwnRight()`: file contents, FIL §6.1) |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
 
 ### 4.1 Limits
@@ -130,6 +130,7 @@ public interface ICurrentUser
     SessionId SessionId { get; }
     ClientKind ClientKind { get; }
     string? WorkstationId { get; }          // of the session (claim wks), null when it has none
+    string? WorkstationName { get; }        // what the client calls it, not verified (claim wkn): to show only
     bool IsAdministrator { get; }
     string Language { get; }
     ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct);

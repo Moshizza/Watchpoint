@@ -19,6 +19,15 @@ internal static partial class RightsLog
     [LoggerMessage(EventId = 2804, Level = LogLevel.Warning, Message = "{Count} users who are not administrators can publish configuration (config.publish)")]
     public static partial void ConfigurationPublishers(ILogger logger, int count);
 
+    [LoggerMessage(EventId = 2805, Level = LogLevel.Warning, Message = "Could not read the rights that other nodes changed; tried again")]
+    public static partial void RightsReadFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2806, Level = LogLevel.Error, Message = "Rights not read for {Seconds} s: only the operation side stays open")]
+    public static partial void RightsUnconfirmed(ILogger logger, double seconds);
+
+    [LoggerMessage(EventId = 2807, Level = LogLevel.Information, Message = "Rights read again: everything is open again")]
+    public static partial void RightsConfirmed(ILogger logger);
+
     [LoggerMessage(EventId = 2810, Level = LogLevel.Information, Message = "Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed}")]
     public static partial void CopyApplied(ILogger logger, Guid operationId, Guid actor, int targets, int added, int removed, int changed);
 

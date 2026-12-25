@@ -8,13 +8,15 @@ export interface StepUpDialogProps {
   onCancel: () => void;
   /** Called with the single-use step-up token (IDN §10) once the factor is accepted. */
   onVerified: (stepUpToken: string) => void;
+  /** Why it is asked; by default, for a command. */
+  description?: string;
 }
 
 /**
- * Re-authentication before a critical command (UIO §10.1, IDN §10): password or authenticator code. A wrong factor
+ * Re-authentication before a critical command (UIO §10.1, IDN §10) or a publish that asks for it (UIF §5.4): password or authenticator code. A wrong factor
  * keeps the dialog open with the translated error. Passkeys come with the M3 MFA UI.
  */
-export function StepUpDialog({ open, onCancel, onVerified }: StepUpDialogProps) {
+export function StepUpDialog({ open, onCancel, onVerified, description }: StepUpDialogProps) {
   const { t, errorText } = useOperationText();
   const stepUp = useStepUp();
   const inputId = useId();
@@ -52,7 +54,7 @@ export function StepUpDialog({ open, onCancel, onVerified }: StepUpDialogProps) 
       }}
       onConfirm={verify}
       title={t('commands.stepUp.title')}
-      description={t('commands.stepUp.description')}
+      description={description ?? t('commands.stepUp.description')}
       confirmLabel={t('commands.stepUp.verify')}
       confirmDisabled={secret === '' || stepUp.isPending}
     >

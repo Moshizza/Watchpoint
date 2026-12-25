@@ -24,7 +24,7 @@ public sealed class PlacedDocumentAuthorizerTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RGT_U_128_A_grant_for_a_building_covers_the_documents_placed_in_it_only()
+    public async Task RGT_U_134_A_grant_for_a_building_covers_the_documents_placed_in_it_only()
     {
         var authorizer = new ConfigurationAuthorizer(_h.Evaluator, _h.Catalogue, _h.Registry, _h.Time, new Types(_type));
         var user = _h.NewUser();

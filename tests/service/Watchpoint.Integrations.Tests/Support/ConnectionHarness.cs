@@ -419,10 +419,13 @@ internal sealed class FakePackages : IPackageCatalog
         """), [new SecretFieldSchema("password", "password", true), new SecretFieldSchema("token", "token", false),
             new SecretFieldSchema("community", "password", false, Pattern: true)], null);
 
-    public IReadOnlyList<PackageInfo> List() => [Info];
+    public IReadOnlyList<PackageInfo> List() => [Info, .. Others.Select(o => Info with { Version = o.Key, State = o.Value.State, Isolation = o.Value.Isolation })];
 
     public Result<PackageInfo> Get(PackageId id, SemVersion version) =>
-        id == ConnectionHarness.Package && version == ConnectionHarness.Version ? Info : IntegrationErrors.NotFound(id, version.ToString());
+        id != ConnectionHarness.Package ? IntegrationErrors.NotFound(id, version.ToString())
+        : version == ConnectionHarness.Version ? Info
+        : Others.TryGetValue(version, out var other) ? Info with { Version = version, State = other.State, Isolation = other.Isolation }
+        : IntegrationErrors.NotFound(id, version.ToString());
 
     public Result<PackageInfo> GetLatestActive(PackageId id) => id == ConnectionHarness.Package && State == PackageState.Active ? Info : IntegrationErrors.NotFound(id);
 
@@ -431,9 +434,23 @@ internal sealed class FakePackages : IPackageCatalog
     public Task<Result> SetEnabledAsync(PackageId id, SemVersion version, bool enabled, UserId actor, CancellationToken ct) => throw new NotSupportedException();
 
     public Result<ConnectionSettingsSchema> GetSettingsSchema(PackageId id, SemVersion version, string serverType) =>
-        serverType == ConnectionHarness.ServerType ? SettingsSchema ?? Schema : IntegrationErrors.NotFound(id, version.ToString());
+        serverType != ConnectionHarness.ServerType ? IntegrationErrors.NotFound(id, version.ToString())
+        : Others.TryGetValue(version, out var other) && other.Schema is { } schema ? schema
+        : SettingsSchema ?? Schema;
+
+    /// <summary>Gets the other versions of the package the harness knows, by version.</summary>
+    public Dictionary<SemVersion, OtherVersion> Others { get; } = [];
+
+    public Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType) =>
+        Result.Success<IReadOnlyList<SettingsMigrationDoc>>(Others.TryGetValue(version, out var other) ? other.Migrations : []);
 
     public void RaiseChanged(PackageState? previous) => Changed?.Invoke(this, new PackageChangedEventArgs(Info, previous));
+}
+
+/// <summary>Another version of the fake package.</summary>
+internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed")
+{
+    public IReadOnlyList<SettingsMigrationDoc> Migrations { get; init; } = [];
 }
 
 /// <summary>Records the batches; <see cref="Gate"/> stalls every call until set.</summary>
@@ -588,7 +605,7 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     public Task<IReadOnlyList<DiscoveredItem>> GetDiscoveredAsync(ConnectionId connection, DiscoveredStatus? status = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<Result> ImportAsync(ConnectionId connection, ImportRequest request, ChangeContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<Result> ImportAsync(ConnectionId connection, ImportRequest request, ChangeContext ctx, IRegistryQuickEditRouter? publish, CancellationToken ct = default) => throw new NotSupportedException();
 
     public Task<Result> SetIgnoredAsync(ConnectionId connection, IReadOnlyList<string> nativeIds, bool ignored, CancellationToken ct = default) =>
         throw new NotSupportedException();

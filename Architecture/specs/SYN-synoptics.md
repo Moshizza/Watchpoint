@@ -128,7 +128,7 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   (`lon`/`lat` on a map), smart-symbol slots are declared parameters; bindings; addresses; commands, arguments and properties
   on the device type; expressions.
 - **Bindings** (`Bindings`, the one reading of what a document points at): devices, locations, files, linked plans, smart
-  symbols, automations (missing until M8). A missing target is an **error** when the reference is new and a **warning** when
+  symbols, automations. A missing target is an **error** when the reference is new and a **warning** when
   the published version holds it already or the draft is a rollback or restore. Files are of category `synoptic.plan`.
   Plans and symbols are **soft references** (CFG §4): deleting a device, a location or a linked plan is never blocked by a
   plan, which then says what is missing; an import maps them and warns.
