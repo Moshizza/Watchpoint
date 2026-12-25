@@ -182,6 +182,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1886, Level = LogLevel.Warning, Message = "Bulk upgrade {BatchId} stopped at connection {ConnectionId}: {Reason}")]
     public static partial void UpgradeBatchStopped(ILogger logger, Guid batchId, string connectionId, string reason);
 
+    [LoggerMessage(EventId = 1887, Level = LogLevel.Error, Message = "Bulk upgrade {BatchId} could not be moved on; trying again")]
+    public static partial void UpgradeBatchStalled(ILogger logger, Exception exception, Guid batchId);
+
     [LoggerMessage(EventId = 1890, Level = LogLevel.Information, Message = "Host {HostId} restarted by {Actor}")]
     public static partial void HostRestartedByUser(ILogger logger, Guid hostId, UserId actor);
 

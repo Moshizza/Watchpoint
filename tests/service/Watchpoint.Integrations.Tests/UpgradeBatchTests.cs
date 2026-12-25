@@ -233,9 +233,73 @@ public sealed class UpgradeBatchTests
         (await h.Manager.CancelBatchAsync(batch.Id, _alice, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeBatchNotOpen);
     }
 
+    [Fact]
+    public async Task IRT_U_121_Who_is_up_is_taken_when_an_approved_batch_starts()
+    {
+        var policy = new Policy { RequiresApproval = true };
+        await using var h = Harness(policy);
+        var links = new Dictionary<string, FakeConnector>();
+        h.Host.ConfigureFor = (c, connection) => links[connection.Name.Default] = c;
+        var ids = await ConnectionsAsync(h, "A", "B", "C");
+        Offer(h);
+        var request = await CreateAsync(h, ids);
+
+        // While the request waits, the canary drops: the approval is refused and the request stays open.
+        links["A"].Context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected);
+        await h.WaitForAsync(ids[0], ConnectionState.Reconnecting);
+        (await h.Manager.ApproveBatchAsync(request.Id, _bob, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeCanaryNotConnected);
+        h.Repository.Batch(request.Id)!.Status.ShouldBe(UpgradeBatchStatus.AwaitingApproval);
+
+        // Back; another one goes down before the approval, which therefore does not count it.
+        links["A"].Context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Connected);
+        await h.WaitForAsync(ids[0], ConnectionState.Connected, 2);
+        links["B"].Context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected);
+        await h.WaitForAsync(ids[1], ConnectionState.Reconnecting);
+        (await h.Manager.ApproveBatchAsync(request.Id, _bob, Ct)).IsSuccess.ShouldBeTrue();
+        h.Repository.Batch(request.Id)!.Items.Select(i => i.WasConnected).ShouldBe([true, false, true]);
+    }
+
+    [Fact]
+    public async Task IRT_U_122_One_package_is_upgraded_one_connection_at_a_time_whoever_asks()
+    {
+        await using var h = Harness();
+        var ids = await ConnectionsAsync(h, "Single", "A", "B", "C");
+        var most = 0;
+        Offer(h, (_, _) => most = Math.Max(most, h.Repository.OpenUpgrades()));
+
+        (await h.Manager.StartUpgradeAsync(ids[0], _next, _none, _alice, Ct)).IsSuccess.ShouldBeTrue();
+        var first = await CreateAsync(h, [ids[1], ids[2]]);
+        var second = await CreateAsync(h, [ids[3]]);
+        await EndsAsync(h, first.Id, UpgradeBatchStatus.Completed);
+        h.Repository.Batch(second.Id)!.Items[0].Status.ShouldNotBe(UpgradeItemStatus.Upgraded, "the younger batch waits for the older one");
+        await EndsAsync(h, second.Id, UpgradeBatchStatus.Completed);
+
+        most.ShouldBe(1, "never two upgrades of the package side by side");
+    }
+
+    [Fact]
+    public async Task IRT_U_123_A_batch_that_fails_to_move_does_not_stop_the_others()
+    {
+        var policy = new Policy { RequiresApproval = true };
+        await using var h = Harness(policy);
+        var ids = await ConnectionsAsync(h, "A", "B", "C");
+        Offer(h);
+        var broken = await CreateAsync(h, [ids[0], ids[1]]);
+        var waiting = await CreateAsync(h, [ids[2]]);
+        (await h.Manager.ApproveBatchAsync(broken.Id, _bob, Ct)).IsSuccess.ShouldBeTrue();
+        await UntilAsync(h, () => h.Repository.Batch(broken.Id)!.Items[0].Status == UpgradeItemStatus.Upgraded, "the first of the batch is kept");
+        policy.Allows = (_, _, _) => throw new InvalidOperationException("rights are away");
+
+        // The running batch throws at its next turn; the request behind it still expires.
+        h.Clock.Advance(TimeSpan.FromHours(24));
+
+        await EndsAsync(h, waiting.Id, UpgradeBatchStatus.Expired);
+        h.Logs.WithEventId(1887).ShouldNotBeEmpty();
+    }
+
     private sealed class Policy : IUpgradePolicy
     {
-        public bool RequiresApproval { get; init; }
+        public bool RequiresApproval { get; set; }
 
         public Func<UserId, ConnectionId, UpgradeRight, bool> Allows { get; set; } = (_, _, _) => true;
 

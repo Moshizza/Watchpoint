@@ -55,14 +55,7 @@ internal sealed partial class ConnectionManager
             return checkedAll.Error;
         }
 
-        var connected = new HashSet<ConnectionId>();
-        foreach (var id in ids)
-        {
-            if (await IsConnectedAsync(id, ct).ConfigureAwait(false))
-            {
-                connected.Add(id);
-            }
-        }
+        var connected = await ConnectedAsync(ids, ct).ConfigureAwait(false);
 
         var first = canary ?? ids.FirstOrDefault(connected.Contains);
         if (ids.Count > 1 && (first == default || !ids.Contains(first) || !connected.Contains(first)))
@@ -92,12 +85,13 @@ internal sealed partial class ConnectionManager
 
         var approval = _policy is { RequiresApproval: true };
         var now = _time.GetUtcNow();
-        var batch = new BatchRun(Guid.CreateVersion7(), toVersion, approval ? UpgradeBatchStatus.AwaitingApproval : UpgradeBatchStatus.Running,
-            [.. ids.Select(i => new BatchItem(i.Value, UpgradeItemStatus.Pending) { WasConnected = connected.Contains(i), Secrets = secrets })],
+        var batch = new BatchRun(Guid.CreateVersion7(), _runtimes[ids[0]].Connection.PackageId, toVersion, approval ? UpgradeBatchStatus.AwaitingApproval : UpgradeBatchStatus.Running,
+            [.. ids.Select(i => new BatchItem(i.Value, UpgradeItemStatus.Pending) { WasConnected = !approval && connected.Contains(i), Secrets = secrets })],
             actor, now)
         {
             ExpiresAt = approval ? now + _requestLifetime : null,
-            Neighbours = await NeighboursAsync(ids, ct).ConfigureAwait(false),
+            // Who is up counts from when the batch runs: a request can wait a day.
+            Neighbours = approval ? [] : await NeighboursAsync(ids, ct).ConfigureAwait(false),
         };
         var inserted = false;
         try
@@ -142,7 +136,20 @@ internal sealed partial class ConnectionManager
             return checkedAll.Error;
         }
 
-        var approved = await _batches!.TryUpdateBatchAsync(batch with { Status = UpgradeBatchStatus.Running, ApprovedBy = ctx.Actor }, ct).ConfigureAwait(false);
+        var connected = await ConnectedAsync(items, ct).ConfigureAwait(false);
+        if (items.Count > 1 && !connected.Contains(items[0]))
+        {
+            // The request stays open: it can be approved once the canary is back.
+            return Error.Unprocessable(IntegrationErrors.UpgradeCanaryNotConnected, ("connection", items[0].Value.ToString("D")));
+        }
+
+        var approved = await _batches!.TryUpdateBatchAsync(batch with
+        {
+            Status = UpgradeBatchStatus.Running,
+            ApprovedBy = ctx.Actor,
+            Items = [.. batch.Items.Select(i => i with { WasConnected = connected.Contains(ConnectionId.From(i.Connection)) })],
+            Neighbours = await NeighboursAsync(items, ct).ConfigureAwait(false),
+        }, ct).ConfigureAwait(false);
         if (approved is null)
         {
             return NotOpen(batch);
@@ -161,7 +168,12 @@ internal sealed partial class ConnectionManager
             return error;
         }
 
-        var rejected = await _batches!.TryUpdateBatchAsync(batch with { Status = UpgradeBatchStatus.Rejected, FinishedAt = _time.GetUtcNow() }, ct).ConfigureAwait(false);
+        var rejected = await _batches!.TryUpdateBatchAsync(batch with
+        {
+            Status = UpgradeBatchStatus.Rejected,
+            Reason = KernelMessage.Of("irt.upgrade.rejected", ("reason", reason ?? string.Empty)),
+            FinishedAt = _time.GetUtcNow(),
+        }, ct).ConfigureAwait(false);
         if (rejected is null)
         {
             return NotOpen(batch);
@@ -320,6 +332,20 @@ internal sealed partial class ConnectionManager
         return neighbours;
     }
 
+    private async Task<HashSet<ConnectionId>> ConnectedAsync(IEnumerable<ConnectionId> ids, CancellationToken ct)
+    {
+        var connected = new HashSet<ConnectionId>();
+        foreach (var id in ids)
+        {
+            if (await IsConnectedAsync(id, ct).ConfigureAwait(false))
+            {
+                connected.Add(id);
+            }
+        }
+
+        return connected;
+    }
+
     /// <summary>Whether a connection is up: as this node runs it, or as the node that does last recorded it.</summary>
     private async Task<bool> IsConnectedAsync(ConnectionId id, CancellationToken ct)
     {
@@ -330,14 +356,13 @@ internal sealed partial class ConnectionManager
         }
         else
         {
-            var now = _time.GetUtcNow();
-            var events = await _repository.ListEventsAsync(id, now - EventRetention, now.AddMinutes(1), ct).ConfigureAwait(false);
-            if (events.Count == 0)
+            // Its newest event, however old: a state that has not changed for months has no younger one.
+            if (await _repository.GetLastEventAsync(id, ct).ConfigureAwait(false) is not { } last)
             {
                 return false;
             }
 
-            state = events[^1].State;
+            state = last.State;
         }
 
         return state is ConnectionState.Connected or ConnectionState.Degraded;
@@ -353,22 +378,20 @@ internal sealed partial class ConnectionManager
 
         try
         {
-            foreach (var batch in await _batches.ListOpenBatchesAsync(ct).ConfigureAwait(false))
+            var open = await _batches.ListOpenBatchesAsync(ct).ConfigureAwait(false);
+
+            // Only the oldest running batch of a package moves: two would touch the same isolated host side by side.
+            var leading = open.Where(b => b.Status == UpgradeBatchStatus.Running && b.FinishedAt is null)
+                .GroupBy(b => b.Package).Select(g => g.OrderBy(b => b.RequestedAt).ThenBy(b => b.Id).First().Id).ToHashSet();
+            foreach (var batch in open)
             {
-                if (batch.SecretsPending)
+                try
                 {
-                    await DeleteBatchSecretsAsync(batch, ct).ConfigureAwait(false);
+                    await MoveAsync(batch, leading.Contains(batch.Id), ct).ConfigureAwait(false);
                 }
-                else if (batch.Status == UpgradeBatchStatus.AwaitingApproval && batch.ExpiresAt <= _time.GetUtcNow())
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    if (await _batches.TryUpdateBatchAsync(batch with { Status = UpgradeBatchStatus.Expired, FinishedAt = _time.GetUtcNow() }, ct).ConfigureAwait(false) is { } expired)
-                    {
-                        await DeleteBatchSecretsAsync(expired, ct).ConfigureAwait(false);
-                    }
-                }
-                else if (batch.Status == UpgradeBatchStatus.Running)
-                {
-                    await StepAsync(batch, ct).ConfigureAwait(false);
+                    IntegrationLog.UpgradeBatchStalled(_logger, ex, batch.Id);
                 }
             }
         }
@@ -377,6 +400,29 @@ internal sealed partial class ConnectionManager
             _batchGate.Release();
         }
     }
+
+    private async Task MoveAsync(BatchRun batch, bool leads, CancellationToken ct)
+    {
+        if (batch.SecretsPending)
+        {
+            await DeleteBatchSecretsAsync(batch, ct).ConfigureAwait(false);
+        }
+        else if (batch.Status == UpgradeBatchStatus.AwaitingApproval && batch.ExpiresAt <= _time.GetUtcNow())
+        {
+            if (await _batches!.TryUpdateBatchAsync(batch with { Status = UpgradeBatchStatus.Expired, FinishedAt = _time.GetUtcNow() }, ct).ConfigureAwait(false) is { } expired)
+            {
+                await DeleteBatchSecretsAsync(expired, ct).ConfigureAwait(false);
+            }
+        }
+        else if (batch.Status == UpgradeBatchStatus.Running && leads)
+        {
+            await StepAsync(batch, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether a connection of the package is being upgraded, by hand or by another batch.</summary>
+    private async Task<bool> UpgradeUnderWayAsync(PackageId package, CancellationToken ct) =>
+        (await _upgrades!.ListOpenAsync(ct).ConfigureAwait(false)).Any(r => _runtimes.TryGetValue(r.Connection, out var runtime) && runtime.Connection.PackageId == package);
 
     private async Task StepAsync(BatchRun batch, CancellationToken ct)
     {
@@ -423,7 +469,7 @@ internal sealed partial class ConnectionManager
             return;
         }
 
-        if (index > 0 && batch.NextAt > now)
+        if ((index > 0 && batch.NextAt > now) || await UpgradeUnderWayAsync(batch.Package, ct).ConfigureAwait(false))
         {
             return;
         }

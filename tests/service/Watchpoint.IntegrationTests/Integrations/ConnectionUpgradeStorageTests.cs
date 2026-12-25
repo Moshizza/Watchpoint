@@ -59,7 +59,7 @@ public sealed class ConnectionUpgradeStorageTests(PostgresContainerFixture postg
         // A bulk upgrade: one writer per version there too, and its lists come back as written.
         var batches = (IUpgradeBatchRepository)repository;
         var user = UserId.New();
-        var batch = new BatchRun(Guid.CreateVersion7(), new SemVersion(1, 1, 0), UpgradeBatchStatus.AwaitingApproval,
+        var batch = new BatchRun(Guid.CreateVersion7(), PackageId.FromTrusted("vendor.relay"), new SemVersion(1, 1, 0), UpgradeBatchStatus.AwaitingApproval,
             [new BatchItem(connection.Value, UpgradeItemStatus.Pending) { WasConnected = true, Secrets = new() { ["apiKey"] = Guid.CreateVersion7() } }], user, DateTimeOffset.UtcNow)
         {
             ExpiresAt = DateTimeOffset.UtcNow.AddHours(24),
@@ -75,6 +75,15 @@ public sealed class ConnectionUpgradeStorageTests(PostgresContainerFixture postg
         (await batches.ListOpenBatchesAsync(Ct)).ShouldHaveSingleItem();
         (await batches.TryUpdateBatchAsync(read with { Status = UpgradeBatchStatus.Completed, FinishedAt = DateTimeOffset.UtcNow, Items = [] }, Ct)).ShouldNotBeNull();
         (await batches.ListOpenBatchesAsync(Ct)).ShouldBeEmpty();
+
+        // The purge keeps the newest event of a connection however old, and it is read without a time limit.
+        var long40 = DateTimeOffset.UtcNow.AddDays(-40);
+        await repository.AppendEventAsync(new ConnectionEvent(connection, long40.AddDays(-1), ConnectionState.Starting, null), Ct);
+        await repository.AppendEventAsync(new ConnectionEvent(connection, long40, ConnectionState.Connected, null), Ct);
+        await repository.PurgeEventsAsync(DateTimeOffset.UtcNow.AddDays(-30), Ct);
+        (await repository.ListEventsAsync(connection, DateTimeOffset.MinValue, DateTimeOffset.UtcNow.AddDays(-30), Ct)).ShouldHaveSingleItem().State
+            .ShouldBe(ConnectionState.Connected);
+        (await repository.GetLastEventAsync(connection, Ct))!.State.ShouldBe(ConnectionState.Connected);
 
         // A failure that is not "one is under way" is not reported as that.
         await Should.ThrowAsync<Exception>(() => upgrades.TryInsertAsync(Run() with { Connection = ConnectionId.New() }, Ct));

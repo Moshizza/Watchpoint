@@ -23,7 +23,7 @@ internal sealed record BatchItem(Guid Connection, UpgradeItemStatus Status)
 }
 
 /// <summary>A bulk upgrade or a request for one, as stored (IRT §11).</summary>
-internal sealed record BatchRun(Guid Id, SemVersion To, UpgradeBatchStatus Status, IReadOnlyList<BatchItem> Items, UserId RequestedBy, DateTimeOffset RequestedAt)
+internal sealed record BatchRun(Guid Id, PackageId Package, SemVersion To, UpgradeBatchStatus Status, IReadOnlyList<BatchItem> Items, UserId RequestedBy, DateTimeOffset RequestedAt)
 {
     public UserId? ApprovedBy { get; init; }
 
@@ -78,6 +78,8 @@ internal sealed class UpgradeBatchRecord
 {
     public Guid Id { get; set; }
 
+    public string PackageId { get; set; } = string.Empty;
+
     public string ToVersion { get; set; } = string.Empty;
 
     public string Status { get; set; } = string.Empty;
@@ -108,7 +110,7 @@ internal sealed class UpgradeBatchRecord
 
     public long RunVersion { get; set; }
 
-    public static BatchRun ToRun(UpgradeBatchRecord r) => new(r.Id, SemVersion.Parse(r.ToVersion).Value, Enum.Parse<UpgradeBatchStatus>(r.Status),
+    public static BatchRun ToRun(UpgradeBatchRecord r) => new(r.Id, Kernel.Ids.PackageId.FromTrusted(r.PackageId), SemVersion.Parse(r.ToVersion).Value, Enum.Parse<UpgradeBatchStatus>(r.Status),
         JsonSerializer.Deserialize<List<BatchItem>>(r.Items)!, UserId.From(r.RequestedBy), r.RequestedAt)
     {
         Neighbours = JsonSerializer.Deserialize<List<Guid>>(r.Neighbours)!,
@@ -124,6 +126,7 @@ internal sealed class UpgradeBatchRecord
 
     public void Fill(BatchRun batch)
     {
+        PackageId = batch.Package.Value;
         ToVersion = batch.To.ToString();
         Status = batch.Status.ToString();
         Items = JsonSerializer.Serialize(batch.Items);
@@ -268,6 +271,7 @@ internal sealed class ConnectionUpgradeBatchesMigration : Migration
             columns: table => new
             {
                 id = table.Column<Guid>(type: "uuid", nullable: false),
+                package_id = table.Column<string>(type: "text", nullable: false),
                 to_version = table.Column<string>(type: "text", nullable: false),
                 status = table.Column<string>(type: "text", nullable: false),
                 items = table.Column<string>(type: "jsonb", nullable: false),

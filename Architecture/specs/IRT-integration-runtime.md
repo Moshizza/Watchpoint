@@ -215,9 +215,9 @@ package code (they root the load context and prevent unloading).
 | `packages` | id text, version text, state text, source text, file_path text null, problems jsonb, signed_by_dev bool, enabled bool, discovered_at, updated_at | PK (id, version) |
 | `connections` | id uuid, name jsonb (LocalizedName), package_id text, package_version text, server_type text, settings jsonb, secrets jsonb (`{ fieldId: secretId }`), location_id uuid, host_mode text (`inProcess` \| `isolated` \| `remote`), host_id uuid null, enabled bool, auto_import bool, describe_interval interval, protocol_trace_until timestamptz null, row_version bigint, created_at, updated_at | PK id; index (package_id, package_version) |
 | `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, old_degraded bool, orderly_stops int, instance_abandoned bool, secrets_pending bool, run_version bigint (concurrency token: one writer per version) | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
-| `connection_upgrade_batches` | id uuid, to_version, status text, items jsonb (connection, status, upgrade id, was connected, secret ids), neighbours jsonb, requested_by, requested_at, approved_by null, expires_at null, stopped_at null, reason jsonb null, next_at null, finished_at null, cancel_requested bool, open bool, run_version bigint (concurrency token) | PK id; index requested_at (T4.09) |
+| `connection_upgrade_batches` | id uuid, package_id, to_version, status text, items jsonb (connection, status, upgrade id, was connected, secret ids), neighbours jsonb, requested_by, requested_at, approved_by null, expires_at null, stopped_at null, reason jsonb null, next_at null, finished_at null, cancel_requested bool, open bool, run_version bigint (concurrency token) | PK id; index requested_at (T4.09) |
 | `connection_store` | connection_id uuid, key text, value bytea, updated_at | PK (connection_id, key); FK connection_id ON DELETE CASCADE |
-| `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog) — used by the connection *Health* timeline |
+| `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog), the newest event of each connection for as long as it exists (T4.09) — used by the connection *Health* timeline |
 
 ## 7. Connections (T1.16)
 
@@ -664,6 +664,12 @@ Live stream topic `connections` (API §8): status changes.
   again at each turn. The batch **stops** at the first refusal or rollback, lost connection (`irt.upgrade.connectionLost`) or
   lost right (`rightLost`), says where (`stoppedAt`, log 1886) and why; those upgraded stay. `…/cancel` starts no further
   one; the one under way finishes. Any node moves a batch on, each move a compare-and-swap, so it survives a restart.
+- **One package at a time**: only the oldest running batch of a package moves, and its next connection waits while any
+  upgrade of the package is under way. A single upgrade asked by hand is not held back.
+- Who was connected, the canary's connection included, is taken when the batch starts to run (at the approval, which is
+  refused with `irt.upgrade.canary_not_connected` while the canary is down; the request stays open). For a connection of
+  another node it is its newest recorded event, however old: the purge keeps that one.
+- **Known limit**: no test runs a batch over two real nodes.
 - **Second person**: where approval is required, a bulk request and the single `POST {id}/upgrade` answer `202` with a batch
   `awaitingApproval`. Someone else than the requester (`config.approval.self_forbidden`) with `config.approve` for every
   connection approves or rejects within 24 h, else it expires; the upgrade is checked again at approval. Audited as the
@@ -759,6 +765,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1883 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} refused before anything changed: {Reason} |
 | 1884 (T4.09) | Error | Upgrade of {ConnectionId} could not go on; trying again |
 | 1885 (T4.09) | Warning | Connection {ConnectionId} cannot read its event cursor after a rollback: events since {Since} may be missing |
+| 1887 (T4.09) | Error | Bulk upgrade {BatchId} could not be moved on; trying again |
 | 1886 (T4.09) | Warning | Bulk upgrade {BatchId} stopped at connection {ConnectionId}: {Reason} |
 | 1871 (T9.02l) | Warning | What other nodes changed on {What} could not be read; trying again (§7.6, IHO §9; once per outage) |
 | 1872 (T9.02l) | Warning | Connection {ConnectionId} taken over as this node knows it: its stored settings could not be read (§7.6) |
