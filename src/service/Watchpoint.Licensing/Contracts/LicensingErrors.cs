@@ -41,4 +41,16 @@ public static class LicensingErrors
 
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";
+
+    /// <summary>A field of a licence request is too long or not of its form (arg <c>field</c>).</summary>
+    public const string RequestInvalid = "licensing.request.invalid";
+
+    /// <summary>There is no such licence request.</summary>
+    public const string RequestNotFound = "licensing.request.not_found";
+
+    /// <summary>A member of the cluster has not said what its hardware is yet (arg <c>nodes</c>).</summary>
+    public const string RequestNodeUnknown = "licensing.request.node_unknown";
+
+    /// <summary>The secrets vault does not give the installation key.</summary>
+    public const string RequestKeyUnavailable = "licensing.request.key_unavailable";
 }

@@ -894,6 +894,12 @@
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
     },
+    "request": {
+      "node_unknown": "The hardware of these cluster members is not known yet: {nodes}. Start them, then prepare the request again.",
+      "key_unavailable": "The secrets vault does not give the installation key. Check the vault, then try again.",
+      "invalid": "A field of the request is too long or not in the expected form.",
+      "not_found": "This request is no longer there. Prepare it again."
+    },
     "restricted": {
       "connection": "The site is restricted: import a valid licence before adding anything new.",
       "history": "History older than {from} is not shown while the site is restricted. Nothing has been deleted; import a valid licence to see it."
