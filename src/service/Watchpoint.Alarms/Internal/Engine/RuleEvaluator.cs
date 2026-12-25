@@ -31,6 +31,8 @@ internal sealed class RuleEvaluator
     private readonly HashSet<Key> _open = [];
     private readonly Dictionary<Key, PendingRaise> _pending = [];
     private readonly HashSet<Key> _watch = [];
+    private readonly HashSet<Key> _due = [];
+    private long? _registryRevision;
     private int _tickCursor;
 
     /// <summary>The most keys (devices, or the rule itself) a composite rule tracks in its count windows or sequences (ALM §10).</summary>
@@ -86,6 +88,8 @@ internal sealed class RuleEvaluator
         _counts.Clear();
         _sequences.Clear();
         _open.Clear();
+        _due.Clear();
+        _registryRevision = null;
         _pending.Clear();
         _watch.Clear();
         SystemSequence = snapshot.System;
@@ -404,7 +408,7 @@ internal sealed class RuleEvaluator
     {
         var seen = new HashSet<AlarmRuleId>();
         var index = _index();
-        foreach (var compiled in s.Changed.SelectMany(index.ForProperty).Concat(index.OverallRules))
+        foreach (var compiled in s.Changed.SelectMany(index.ForProperty).Concat(index.OverallRules).Concat(index.RegistryRules))
         {
             if (seen.Add(compiled.Rule.Id))
             {
@@ -426,9 +430,9 @@ internal sealed class RuleEvaluator
         switch (compiled.Rule.Trigger)
         {
             case RuleTrigger.OnState state:
-                if (compiled.TimeDependent)
+                if (compiled.TimeDependent || compiled.RegistryDependent)
                 {
-                    // Re-evaluated on ticks, so that `now` and calendar edges take effect without a new record (ALM §10).
+                    // Re-evaluated on ticks, so that `now`, calendar edges and changes of the registry take effect without a new record (ALM §10).
                     _watch.Add(new Key(compiled.Rule.Id, device));
                 }
 
@@ -466,14 +470,14 @@ internal sealed class RuleEvaluator
     private void EndOnCondition(CompiledRule compiled, DeviceId device, DateTimeOffset at, bool replay, List<AlarmRequest> requests)
     {
         var key = new Key(compiled.Rule.Id, device);
-        if (_pending.ContainsKey(key) && Eval(compiled, "/trigger/end/condition", device, at, null))
+        if (_pending.ContainsKey(key) && Eval(compiled, CompiledRule.EndCondition, device, at, null))
         {
             // Ended within the start delay: no alarm, no record (ALM §10).
             _pending.Remove(key);
             return;
         }
 
-        if (_open.Contains(key) && Eval(compiled, "/trigger/end/condition", device, at, null))
+        if (_open.Contains(key) && Eval(compiled, CompiledRule.EndCondition, device, at, null))
         {
             _open.Remove(key);
             requests.Add(new AlarmRequest.Resolve(compiled.Rule.Id, device, at, replay));
@@ -574,22 +578,42 @@ internal sealed class RuleEvaluator
             }
         }
 
-        // Forget watched pairs whose rule is gone or no longer time-dependent, or whose device is gone.
-        _watch.RemoveWhere(k => rules.GetValueOrDefault(k.Rule) is not { TimeDependent: true, Rule.Trigger: RuleTrigger.OnState } || k.Device is not { } d || _facts.Find(d) is null);
+        // Forget watched pairs whose rule is gone or no longer depends on time or the registry, or whose device is gone.
+        _watch.RemoveWhere(k => rules.GetValueOrDefault(k.Rule) is not { Rule.Trigger: RuleTrigger.OnState } watched || !(watched.TimeDependent || watched.RegistryDependent) || k.Device is not { } d || _facts.Find(d) is null);
+
+        // What reads the registry is due once after each change of it, not on every tick.
+        var open = _open.Union(_pending.Keys).ToList();
+        if (_registryRevision != _facts.Revision)
+        {
+            _registryRevision = _facts.Revision;
+            _due.UnionWith(_watch.Where(k => rules[k.Rule].RegistryDependent));
+            _due.UnionWith(open.Where(k => rules.GetValueOrDefault(k.Rule)?.EndRegistryDependent == true));
+        }
 
         // Delays and time-dependent conditions of the (rule, device) pairs in progress or watched, within the budget, round-robin.
-        var pairs = _states.Keys.Union(_watch).OrderBy(k => k.Rule.Value).ThenBy(k => k.Device?.Value).ToList();
+        var pairs = _states.Keys.Union(_watch.Where(k => rules[k.Rule].TimeDependent)).Union(open.Where(k => rules.GetValueOrDefault(k.Rule)?.EndTimeDependent == true))
+            .Union(_due).OrderBy(k => k.Rule.Value).ThenBy(k => k.Device?.Value).ToList();
         var budget = Math.Min(_tickBudget, pairs.Count);
         for (var i = 0; i < budget; i++)
         {
             var key = pairs[(_tickCursor + i) % pairs.Count];
-            if (key.Device is { } device && rules.TryGetValue(key.Rule, out var compiled) && compiled.Rule.Trigger is RuleTrigger.OnState or RuleTrigger.OnHealth)
+            _due.Remove(key);
+            if (key.Device is not { } device || !rules.TryGetValue(key.Rule, out var compiled))
+            {
+                continue;
+            }
+
+            if (compiled.Rule.Trigger is RuleTrigger.OnState or RuleTrigger.OnHealth)
             {
                 var entry = _states.GetValueOrDefault(key);
                 var condition = compiled.Rule.Trigger is RuleTrigger.OnState
                     ? StateCondition(compiled, "/trigger/condition", device, t.At)
                     : Eligible(compiled, device, t.At) && entry?.Phase is Phase.Active or Phase.PendingStart;
                 Advance(compiled, device, t.At, t.Replay, condition, entry?.Cause ?? "state", requests);
+            }
+            else
+            {
+                EndOnCondition(compiled, device, t.At, t.Replay, requests);
             }
         }
 
@@ -778,7 +802,7 @@ internal sealed class RuleEvaluator
 
     private bool Run(CompiledRule compiled, CompiledExpression expression, DateTimeOffset at, DeviceId? device, IExprObject? payload)
     {
-        var context = new EvaluationContext(at, _zone, device, device is { } d ? _devices.Find(d) : null, payload, _calendars, _devices);
+        var context = new EvaluationContext(at, _zone, device, device is { } d ? _devices.Find(d, at) : null, payload, _calendars, _devices);
         var result = expression.Evaluate(context);
         if (result.ErrorCode is { } code)
         {

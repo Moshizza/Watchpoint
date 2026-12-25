@@ -54,7 +54,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         PipelineMetrics metrics,
         ILogger<PartitionRouter> logger,
         IWorkOwnership? ownership = null,
-        ILogConsumerFactory? consumers = null)
+        ILogConsumerFactory? consumers = null,
+        IEventLogIdentity? identity = null)
     {
         _ownership = ownership ?? new SingleNodeWorkOwnership();
         // Ascending order; registration order among equals (OrderBy is stable).
@@ -71,7 +72,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         if (_ownership.IsClustered)
         {
             _ownership.Changed += OnOwnershipChanged;
-            _follower = consumers is null ? null : new PartitionFollower(_services, consumers);
+            _follower = consumers is null ? null : new PartitionFollower(_services, consumers, identity: identity);
         }
     }
 

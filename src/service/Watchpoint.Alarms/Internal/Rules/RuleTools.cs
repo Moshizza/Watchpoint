@@ -75,7 +75,8 @@ internal sealed class RuleTools(IDeviceFactsSource facts, IRuleEnvironment envir
             return new ConditionTest(null, null, diagnostics);
         }
 
-        var context = new EvaluationContext(clock.GetUtcNow(), zone, device, devices.Find(device), null, calendars, devices);
+        var now = clock.GetUtcNow();
+        var context = new EvaluationContext(now, zone, device, devices.Find(device, now), null, calendars, devices);
         var result = compiled.Expression!.Evaluate(context);
         if (result.ErrorCode is { } error)
         {
