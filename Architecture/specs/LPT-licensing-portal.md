@@ -124,14 +124,31 @@ end all sessions of the person.
 
 ## 5. Orders and activation codes (T7.03)
 
-- Order: id, customer, partner, items (edition, device units, seats per kind, mobile users,
-  nodes, remote hosts, integrations feature keys, options, model and terms: perpetual + SUP
-  until, subscription term, trial/demo/NFR), status.
-- Import from ERP: CSV/JSON upload or `POST /api/v1/orders` (service account token) — mapping
-  of ERP product codes to licence items in a table maintained by staff.
-- Activation code per order (or per order item group): 20 characters Crockford base32 in groups
-  (`XXXXX-XXXXX-XXXXX-XXXXX`) with check digit; single site; consumable once for activation,
-  reusable for modifications of the same site.
+- **Order**: number of the ERP (used once), customer and partner by the company's numbers for them, licence model, `until` (last day of
+  support for `perpetual`, of the term for `subscription`, of the licence for `trial`, `demo` and `nfr`; at most 10 years ahead), and its
+  lines: product code, quantity, site (1 when not given, at most 100). An order is not changed: a wrong one is cancelled and entered again.
+- **Product table**, kept by the staff: product code → an edition, a feature key (`int.*`, `opt.*`) or a number of device units, seats,
+  mobile users, nodes or remote hosts for each piece. An order keeps the meaning that the table had when it came in. A site has at most
+  one edition and each feature once. An unknown or disabled product code refuses the order.
+- **Import**: `POST orders` (JSON, one order) or `POST orders/import` (CSV, RFC 4180, UTF-8, comma or semicolon; columns `order`,
+  `customer`, `partner`, `model`, `until` as `yyyy-MM-dd`, `site`, `product`, `quantity`, in any order). Lines with the same number are one
+  order. At most 1,000 lines. All orders are taken or none; the refusal names every wrong line and its field (`lines`).
+- **Service account**: the token of a program such as the ERP (`Authorization: Bearer`, shown once, kept as SHA-256). It can bring
+  orders and nothing else; it gets the activation codes in the answer. A `staff.admin` makes and ends it.
+- **Activation code**, one for each site of an order: 20 characters of Crockford's base32 in groups (`XXXXX-XXXXX-XXXXX-XXXXX`), the last
+  one a check that finds every single wrong character and every two that changed places. Small letters, spaces, `O` for 0 and `I` or `L`
+  for 1 are accepted. It is shown once and kept as SHA-256 with its last group; a lost one is replaced, which ends the old one.
+- **Use**: the first installation that sends the code has it, and the code stays good for the later requests of that installation only. The
+  code of a cancelled order is good for nothing; a licence that was issued stays until it is revoked (§7).
+
+| Method and path (`/api/v1`) | Permission | Description |
+|---|---|---|
+| `GET`/`PUT products` | `WriteOrders` | Product table; `PUT` adds or changes one code |
+| `GET orders`, `GET orders/{id}` | `ReadOrders` | 100 a page, `after` = last id; a partner sees the orders it placed, never a code |
+| `POST orders`, `POST orders/import` | `ImportOrders` | One order as JSON; a CSV file. The answer has the codes |
+| `POST orders/{id}/cancel` | `WriteOrders` | Ends its codes |
+| `POST orders/{id}/sites/{number}/code` | `WriteOrders` | A new code in place of a lost one |
+| `GET`/`POST service-accounts`, `DELETE service-accounts/{id}` | `WriteSettings` | Tokens of programs |
 
 ## 6. Requests intake and review (T7.03)
 
@@ -302,4 +319,5 @@ Health: `/health/live`, `/health/ready` (the database answers).
 Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.04): `portal.signIn.refused`,
 `portal.secondFactor.not_open`, `portal.secondFactor.code_wrong`, `portal.password.link_invalid`, `portal.password.too_weak`,
 `portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`, `portal.user.too_many_links`,
-`portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`.
+`portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`,
+`portal.conflict`, `portal.order.invalid`, `portal.order.csv_invalid` (the last two with `lines`: `line` and `what`).
