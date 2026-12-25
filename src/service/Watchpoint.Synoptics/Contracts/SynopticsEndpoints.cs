@@ -90,7 +90,8 @@ public static class SynopticsEndpoints
     }
 
     /// <summary>A plan in a list.</summary>
-    internal sealed record PlanDto(Guid Id, string Kind, IReadOnlyDictionary<string, string> Name, Guid? Location, long Version)
+    internal sealed record PlanDto(Guid Id, string Kind, IReadOnlyDictionary<string, string> Name,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? Location, long Version)
     {
         public static PlanDto Of(PlanItem item) => new(item.Id, item.Kind, item.Name, item.Location, item.Version);
     }

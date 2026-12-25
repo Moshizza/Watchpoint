@@ -134,7 +134,11 @@ internal static class ProblemValues
 /// <param name="BaseVersion">The version of the object the edit started from; <see langword="null"/> for a create.</param>
 /// <param name="Content">The full new document; <see langword="null"/> for a delete.</param>
 /// <param name="UpdatedAt">When the entry last changed.</param>
-public sealed record DraftEntry(Guid EntryId, ConfigObjectRef Ref, EntryOperation Operation, long? BaseVersion, JsonElement? Content, DateTimeOffset UpdatedAt);
+public sealed record DraftEntry(Guid EntryId, ConfigObjectRef Ref, EntryOperation Operation, long? BaseVersion, JsonElement? Content, DateTimeOffset UpdatedAt)
+{
+    /// <summary>Gets who saved the entry last; <see langword="null"/> for an entry of an older draft (its owner).</summary>
+    public UserId? UpdatedBy { get; init; }
+}
 
 /// <summary>The life cycle of a draft.</summary>
 public enum DraftStatus

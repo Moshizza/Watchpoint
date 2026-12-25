@@ -36,6 +36,7 @@ public static class SynopticsModule
         services.TryAddSingleton<ISights, RightsSights>();
         services.TryAddSingleton<PlanOpening>();
         services.TryAddSingleton<PlanFileAccess>();
+        services.TryAddSingleton<PlanIndex>();
         services.TryAddSingleton<SynopticReader>();
         foreach (var category in (string[])[SynopticTypes.PlanCategory, SynopticTypes.SymbolCategory])
         {

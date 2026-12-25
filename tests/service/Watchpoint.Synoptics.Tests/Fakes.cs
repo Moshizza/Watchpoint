@@ -223,8 +223,11 @@ internal sealed class FakeStore : ISynopticStore
         }
     }
 
-    public Task<IReadOnlyList<StoredSummary>> SummariesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<StoredSummary>>(
-        [.. Documents.Values.Where(d => d.Summary is not null).OrderBy(d => d.Id).Select(d => new StoredSummary(d.Id, d.Version, d.Summary!))]);
+    public Task<IReadOnlyList<StoredSummary>> SummariesAsync(IReadOnlyCollection<Guid>? ids, CancellationToken ct) => Task.FromResult<IReadOnlyList<StoredSummary>>(
+        [.. Documents.Values.Where(d => d.Summary is not null && (ids is null || ids.Contains(d.Id))).OrderBy(d => d.Id).Select(d => new StoredSummary(d.Id, d.Version, d.Summary!))]);
+
+    public Task<IReadOnlyList<StoredStamp>> StampsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<StoredStamp>>(
+        [.. Documents.Values.Where(d => d.Summary is not null).Select(d => new StoredStamp(d.Id, d.Version, DateTimeOffset.UnixEpoch))]);
 
     public Task WriteAsync(IReadOnlyList<StoredDocument> upserts, IReadOnlyList<(string Type, Guid Id)> deletes, DbConnection connection, DbTransaction transaction,
         CancellationToken ct)

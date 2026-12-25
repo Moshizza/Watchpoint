@@ -34,7 +34,7 @@ public interface IDraftView
     bool IsRollback => false;
 
     /// <summary>
-    /// Gets those who make the draft: its owner and collaborators; empty when nobody is known. A rule that depends on what an
+    /// Gets those who make the draft: its owner and whoever saved one of its entries, not those only invited; empty when nobody is known. A rule that depends on what an
     /// editor may see holds when one of them may, so that the publisher of a draft is not refused what its editor put there.
     /// </summary>
     IReadOnlyCollection<UserId> Editors => [];

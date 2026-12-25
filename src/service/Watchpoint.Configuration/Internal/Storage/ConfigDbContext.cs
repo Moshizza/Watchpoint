@@ -56,6 +56,8 @@ internal sealed class DraftEntryRow
     public string? Content { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
 }
 
 /// <summary>A row of <c>wp_config.draft_problems</c> (rewritten on each validation).</summary>
@@ -390,4 +392,14 @@ internal sealed class DraftRollbackMigration : Migration
         migrationBuilder.DropColumn(name: "rollback_restore", schema: Schema, table: "drafts");
         migrationBuilder.DropColumn(name: "rollback_version", schema: Schema, table: "drafts");
     }
+}
+
+[DbContext(typeof(ConfigPostgresDbContext))]
+[Migration("20261225000000_DraftEntryAuthor")]
+internal sealed class DraftEntryAuthorMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<Guid>(name: "updated_by", schema: "wp_config", table: "draft_entries", type: "uuid", nullable: true);
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "updated_by", schema: "wp_config", table: "draft_entries");
 }

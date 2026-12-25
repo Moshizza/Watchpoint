@@ -10,6 +10,9 @@ internal sealed record StoredDocument(string Type, Guid Id, long Version, string
 /// <summary>A published plan without its document.</summary>
 internal sealed record StoredSummary(Guid Id, long Version, string Summary);
 
+/// <summary>Which publish of a plan is stored: the time too, so that a restored database is not mistaken for what was read before.</summary>
+internal sealed record StoredStamp(Guid Id, long Version, DateTimeOffset UpdatedAt);
+
 /// <summary>The published documents. Only publishing writes them, in its transaction.</summary>
 internal interface ISynopticStore
 {
@@ -17,8 +20,11 @@ internal interface ISynopticStore
 
     IAsyncEnumerable<StoredDocument> ListAsync(string type, CancellationToken ct);
 
-    /// <summary>The summaries of the published plans, without their documents.</summary>
-    Task<IReadOnlyList<StoredSummary>> SummariesAsync(CancellationToken ct);
+    /// <summary>The summaries of published plans, without their documents: those of <paramref name="ids"/>, or all.</summary>
+    Task<IReadOnlyList<StoredSummary>> SummariesAsync(IReadOnlyCollection<Guid>? ids, CancellationToken ct);
+
+    /// <summary>Which publish of each plan is stored, without summaries or documents.</summary>
+    Task<IReadOnlyList<StoredStamp>> StampsAsync(CancellationToken ct);
 
     Task WriteAsync(IReadOnlyList<StoredDocument> upserts, IReadOnlyList<(string Type, Guid Id)> deletes, DbConnection connection, DbTransaction transaction,
         CancellationToken ct);
@@ -44,11 +50,24 @@ internal sealed class SynopticStore(IDbContextFactory<SynopticsDbContext> factor
         }
     }
 
-    public async Task<IReadOnlyList<StoredSummary>> SummariesAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<StoredSummary>> SummariesAsync(IReadOnlyCollection<Guid>? ids, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        return await db.Documents.AsNoTracking().Where(d => d.Type == SynopticTypes.Document && d.Summary != null).OrderBy(d => d.Id)
+        var plans = db.Documents.AsNoTracking().Where(d => d.Type == SynopticTypes.Document && d.Summary != null);
+        if (ids is not null)
+        {
+            plans = plans.Where(d => ids.Contains(d.Id));
+        }
+
+        return await plans.OrderBy(d => d.Id)
             .Select(d => new StoredSummary(d.Id, d.Version, d.Summary!)).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<StoredStamp>> StampsAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Documents.AsNoTracking().Where(d => d.Type == SynopticTypes.Document && d.Summary != null)
+            .Select(d => new StoredStamp(d.Id, d.Version, d.UpdatedAt)).ToListAsync(ct).ConfigureAwait(false);
     }
 
     public async Task WriteAsync(IReadOnlyList<StoredDocument> upserts, IReadOnlyList<(string Type, Guid Id)> deletes, DbConnection connection,

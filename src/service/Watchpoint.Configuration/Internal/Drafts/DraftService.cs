@@ -325,12 +325,12 @@ internal sealed class DraftService(
             touched.Add(request.Ref);
             if (existing is not null)
             {
-                slots[position] = entry is null ? null : entry with { UpdatedAt = now };
+                slots[position] = entry is null ? null : entry with { UpdatedAt = now, UpdatedBy = actor };
             }
             else if (entry is not null)
             {
                 index[request.Ref] = slots.Count;
-                slots.Add(entry with { UpdatedAt = now });
+                slots.Add(entry with { UpdatedAt = now, UpdatedBy = actor });
             }
         }
 
@@ -503,7 +503,7 @@ internal sealed class DraftService(
         var now = time.GetUtcNow();
         if (entry is not null)
         {
-            entry = entry with { UpdatedAt = now };
+            entry = entry with { UpdatedAt = now, UpdatedBy = actor };
             entries[entries.FindIndex(e => e.EntryId == entry.EntryId)] = entry;
         }
 

@@ -157,7 +157,9 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | `GET /api/v1/synoptics/for-device/{id}` | The plans that show the device, deepest location first (for "show on plan") |
 
 All need `operate.devices.view` and are operation reads (they go on while sessions cannot be confirmed, as the device reads
-do). Lists and resolution use a summary kept beside each published document; every node reads the database.
+do). Lists and resolution use a summary kept beside each published document. A node keeps the summaries it has read and asks
+the database at every list which publish of each plan is stored, so no node has to be told of a publish. `location` is in an
+answer only for a caller who sees that location.
 
 **What a user sees.** The whole document is given only through the draft and configuration APIs (`config.synoptics.view`
 over its place). On the read API a user opens a plan when they see at least one device bound on it, or hold
@@ -168,11 +170,11 @@ and an element with an emptied list goes. A command button also goes without the
 an automation button without `automations.run` and the whole location; a link to a plan the user may not open. Smart
 symbol definitions that no remaining element uses go. What is deleted (device, location, file, linked plan) leaves
 `{ "type": "missing", id, layer, geometry }` for a user who covers the whole location of the document, else nothing; a
-missing background sets `canvas.backgroundMissing` for them. Background, free text and shapes are seen by everybody who may
-open the plan. The plan decides no right: commands are checked by CMD as everywhere.
+missing background sets `canvas.backgroundMissing` for them. Background, pictures (`image` elements), free text and shapes are
+seen by everybody who may open the plan, who may read their files. The plan decides no right: commands are checked by CMD as everywhere.
 
 **Editors.** A draft's problems give the same answer for a device or location that is not there and one that no editor of the
-draft (owner or collaborator, CFG §4 `Editors`) knows of: seen with `operate.devices.view`, or covered by
+draft (its owner and whoever saved one of its entries, CFG §4 `Editors`; an invitation alone adds nothing) knows of: seen with `operate.devices.view`, or covered by
 `config.synoptics.edit`. A plan file the published version does not use yet must be readable by one of them, else it is
 `synoptics.binding.file_missing`.
 
@@ -237,6 +239,13 @@ the sender or an editor of the whole site.
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | Focus cycles through interactive elements in reading order (logical, RTL-aware); Enter activates |
 | Search (Ctrl+F) | Device/label search within the document → centre and pulse |
+
+### 7.4 Plans that change while open
+
+A live topic `synoptics` (server and client, T6.02) carries `{ id, version }` of the plans the caller may open and no others:
+a delta when a plan is published, a removal when the caller may no longer open it (a right goes, or the plan is deleted).
+The viewer reads the plan again on a delta, closes it on a removal, and reads it again after a reconnect. Device states come
+from the `devices` topic, which the server filters.
 
 ## 8. Alarm focus and navigation (T6.02)
 

@@ -26,9 +26,9 @@ internal sealed class PlanFileAccess(ISynopticStore store, PlanOpening opening)
             return false;
         }
 
-        foreach (var stored in await store.SummariesAsync(ct).ConfigureAwait(false))
+        foreach (var stored in await store.SummariesAsync(plans, ct).ConfigureAwait(false))
         {
-            if (plans.Contains(stored.Id) && PlanSummary.Read(stored.Summary) is var plan
+            if (PlanSummary.Read(stored.Summary) is var plan
                 && (opening.Opens(plan, sight) || sight.Configures(plan.Location is { } at ? LocationId.From(at) : null, change: false)))
             {
                 return true;

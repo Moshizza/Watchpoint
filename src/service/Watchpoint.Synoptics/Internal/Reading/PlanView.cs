@@ -12,7 +12,8 @@ namespace Watchpoint.Synoptics.Internal.Reading;
 /// left out whole, with no placeholder, count or id; lists are filtered and an element with an emptied list goes. What is gone
 /// (deleted) is a bare "missing" box for a user who sees the whole location of the plan, else left out as well.
 /// </summary>
-internal sealed class PlanView(ISight sight, IRegistryReader registry, ITypeCatalog types, Func<Guid, bool> opens, Func<Guid, bool> fileExists, bool covers)
+internal sealed class PlanView(
+    ISight sight, IRegistryReader registry, ITypeCatalog types, Func<Guid, bool> planExists, Func<Guid, bool> opens, Func<Guid, bool> fileExists, bool covers)
 {
     public const string Missing = "missing";
 
@@ -28,10 +29,16 @@ internal sealed class PlanView(ISight sight, IRegistryReader registry, ITypeCata
     public JsonObject Of(JsonElement document)
     {
         var plan = JsonObject.Create(document)!;
-        var elements = new List<JsonObject>();
-        foreach (var element in plan["elements"]!.AsArray().Select(e => e!.AsObject()).ToList())
+        if (Id(plan, "location") is { } place && Location(place) != Verdict.Shown)
         {
-            var verdict = Judge(element);
+            plan.Remove("location");
+        }
+
+        var elements = new List<JsonObject>();
+        // The same elements twice, in one order: what was parsed is what Bindings reads, what is answered is what is edited.
+        foreach (var (source, element) in document.GetProperty("elements").EnumerateArray().Zip(plan["elements"]!.AsArray().Select(e => e!.AsObject()).ToList()))
+        {
+            var verdict = Judge(source, element);
             if (verdict == Verdict.Shown)
             {
                 elements.Add(element);
@@ -111,88 +118,76 @@ internal sealed class PlanView(ISight sight, IRegistryReader registry, ITypeCata
         while (changed);
     }
 
-    /// <summary>Judges an element, filtering its lists. Hidden wins over gone: nothing is said about what the user may not see.</summary>
-    private Verdict Judge(JsonObject element)
+    /// <summary>
+    /// Judges an element by what <see cref="Bindings"/> says it points at, the one reading of a document: a field that names
+    /// something is added there and nowhere else. An item of a list that may not be shown leaves the list; an emptied list
+    /// takes its element with it. Hidden wins over gone: nothing is said about what the user may not see.
+    /// </summary>
+    private Verdict Judge(JsonElement source, JsonObject element)
     {
         var verdicts = new List<Verdict>();
+        Dictionary<string, Dictionary<int, Verdict>>? lists = null;
+        foreach (var binding in Bindings.OfElement(source, string.Empty))
+        {
+            var verdict = Of(binding);
+            if (binding.List is not { } list)
+            {
+                verdicts.Add(verdict);
+            }
+            else if (verdict != Verdict.Shown)
+            {
+                lists ??= new(StringComparer.Ordinal);
+                if (!lists.TryGetValue(list, out var items))
+                {
+                    lists[list] = items = [];
+                }
+
+                items[binding.Index] = verdict;
+            }
+        }
+
+        foreach (var (path, refused) in lists ?? [])
+        {
+            var list = path.Split('/').Aggregate((JsonNode)element, (node, step) => node[step]!).AsArray();
+            foreach (var index in refused.Keys.OrderDescending())
+            {
+                list.RemoveAt(index);
+            }
+
+            // An emptied list takes the element: an emptied filter, for one, would mean everything.
+            if (list.Count == 0)
+            {
+                verdicts.Add(refused.ContainsValue(Verdict.Hidden) ? Verdict.Hidden : Verdict.Gone);
+            }
+        }
+
         var type = (string?)element["type"];
-        if (Id(element, "device") is { } device)
-        {
-            verdicts.Add(Device(device));
-        }
-
-        if (Id(element, "location") is { } location)
-        {
-            verdicts.Add(Location(location));
-        }
-
-        if (element["target"] is JsonObject target)
-        {
-            if (Id(target, "location") is { } to)
-            {
-                verdicts.Add(Location(to));
-            }
-
-            if (Id(target, "synoptic") is { } synoptic)
-            {
-                verdicts.Add(opens(synoptic) ? Verdict.Shown : Verdict.Hidden);
-            }
-        }
-
-        if (Id(element, "file") is { } file)
-        {
-            verdicts.Add(fileExists(file) ? Verdict.Shown : Verdict.Gone);
-        }
-
-        if (element["parameters"] is JsonObject parameters && type == "smartSymbolInstance")
-        {
-            verdicts.AddRange(parameters.Where(p => p.Value is JsonValue v && v.TryGetValue<string>(out var text) && Guid.TryParse(text, out _))
-                .Select(p => Device(Guid.Parse((string)p.Value!))));
-        }
-
-        verdicts.Add(Filter(element, "devices", item => Device(Guid.Parse((string)item!))));
-        verdicts.Add(Filter(element, "series", item => Device(Guid.Parse((string)item!["device"]!))));
-        if (element["filter"] is JsonObject filter)
-        {
-            // An emptied filter would mean everything: the element goes with it.
-            verdicts.Add(Filter(filter, "devices", item => Device(Guid.Parse((string)item!))));
-            verdicts.Add(Filter(filter, "locations", item => Location(Guid.Parse((string)item!))));
-        }
-
         if (type == "commandButton" && verdicts.All(v => v == Verdict.Shown))
         {
             verdicts.Add(Command(element));
         }
 
-        if (type == "automationButton" && !(covers && sight.MayRunAutomations()))
-        {
-            verdicts.Add(Verdict.Hidden);
-        }
-
         return verdicts.Contains(Verdict.Hidden) ? Verdict.Hidden : verdicts.Contains(Verdict.Gone) ? Verdict.Gone : Verdict.Shown;
     }
 
-    private static Guid? Id(JsonObject owner, string name) => owner[name] is JsonValue value && value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) ? id : null;
-
-    private static Verdict Filter(JsonObject owner, string name, Func<JsonNode?, Verdict> judge)
+    private Verdict Of(Binding binding) => binding.Kind switch
     {
-        if (owner[name] is not JsonArray list || list.Count == 0)
-        {
-            return Verdict.Shown;
-        }
+        BindingKind.Device => Device(binding.Id),
+        BindingKind.Location => Location(binding.Id),
+        BindingKind.File => fileExists(binding.Id) ? Verdict.Shown : Verdict.Gone,
+        BindingKind.Synoptic => !planExists(binding.Id) ? Verdict.Gone : opens(binding.Id) ? Verdict.Shown : Verdict.Hidden,
 
-        var worst = Verdict.Gone;
-        foreach (var (item, verdict) in list.Select(i => (i, judge(i))).ToList())
-        {
-            if (verdict != Verdict.Shown)
-            {
-                list.Remove(item);
-                worst = verdict == Verdict.Hidden ? Verdict.Hidden : worst;
-            }
-        }
+        // A smart symbol is a drawing with slots: it names nothing of the site.
+        BindingKind.SmartSymbol => Verdict.Shown,
 
-        return list.Count > 0 ? Verdict.Shown : worst;
-    }
+        // What starts an automation, for those who may start one and see the whole place.
+        BindingKind.Automation => covers && sight.MayRunAutomations() ? Verdict.Shown : Verdict.Hidden,
+
+        // A kind nobody has a rule for is shown to nobody.
+        _ => Verdict.Hidden,
+    };
+
+    private static Guid? Id(JsonObject owner, string name) => owner[name] is JsonValue value && value.TryGetValue<string>(out var text) && Guid.TryParse(text, out var id) ? id : null;
 
     private Verdict Device(Guid id)
     {

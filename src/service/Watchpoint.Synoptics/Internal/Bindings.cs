@@ -13,7 +13,14 @@ internal enum BindingKind
 }
 
 /// <summary>Something a document points at.</summary>
-internal sealed record Binding(BindingKind Kind, Guid Id, string Path);
+internal sealed record Binding(BindingKind Kind, Guid Id, string Path)
+{
+    /// <summary>Gets the list the binding is an item of, as a path below the element; <see langword="null"/> for a single field.</summary>
+    public string? List { get; init; }
+
+    /// <summary>Gets the item of <see cref="List"/>.</summary>
+    public int Index { get; init; }
+}
 
 /// <summary>
 /// What a document points at (spec SYN §4.1): the one reading of a document for validation, file references and, on reading,
@@ -23,13 +30,13 @@ internal static class Bindings
 {
     public static IEnumerable<Binding> Of(JsonElement document)
     {
-        if (Id(document, "location", BindingKind.Location, string.Empty) is { } place)
+        if (document.TryGetProperty("location", out var at) && Id(at, BindingKind.Location, string.Empty, "/location") is { } place)
         {
             yield return place;
         }
 
         if (Object(document, "canvas") is { } canvas && Object(canvas, "background") is { } background
-            && Id(background, "file", BindingKind.File, "/canvas/background") is { } plan)
+            && background.TryGetProperty("file", out var drawing) && Id(drawing, BindingKind.File, "/canvas/background", "/file") is { } plan)
         {
             yield return plan;
         }
@@ -49,89 +56,96 @@ internal static class Bindings
         }
     }
 
+    /// <summary>What one element points at, read in one pass over its properties: a plan has many elements and is read often.</summary>
     public static IEnumerable<Binding> OfElement(JsonElement element, string path)
     {
-        var type = Text(element, "type");
-        if (Id(element, "device", BindingKind.Device, path) is { } device)
+        foreach (var property in element.EnumerateObject())
         {
-            yield return device;
-        }
-
-        if (Id(element, "location", BindingKind.Location, path) is { } location)
-        {
-            yield return location;
-        }
-
-        foreach (var binding in List(element, "devices", BindingKind.Device, path))
-        {
-            yield return binding;
-        }
-
-        if (Id(element, "automation", BindingKind.Automation, path) is { } automation)
-        {
-            yield return automation;
-        }
-
-        if (type == "image" || (type == "widget" && Text(element, "widget") == "image"))
-        {
-            if (Id(element, "file", BindingKind.File, path) is { } file)
+            var value = property.Value;
+            switch (property.Name)
             {
-                yield return file;
-            }
-        }
+                case "device" when Id(value, BindingKind.Device, path, "/device") is { } device:
+                    yield return device;
+                    break;
+                case "location" when Id(value, BindingKind.Location, path, "/location") is { } location:
+                    yield return location;
+                    break;
+                case "automation" when Id(value, BindingKind.Automation, path, "/automation") is { } automation:
+                    yield return automation;
+                    break;
 
-        if (type == "smartSymbolInstance")
-        {
-            if (Id(element, "definition", BindingKind.SmartSymbol, path) is { } definition)
-            {
-                yield return definition;
-            }
-
-            if (Object(element, "parameters") is { } parameters)
-            {
-                foreach (var parameter in parameters.EnumerateObject())
-                {
-                    if (parameter.Value.ValueKind == JsonValueKind.String && Guid.TryParse(parameter.Value.GetString(), out var id))
+                // Any element that names a file, whatever it does with it: the schema lets every widget carry one.
+                case "file" when Id(value, BindingKind.File, path, "/file") is { } file:
+                    yield return file;
+                    break;
+                case "definition" when Id(value, BindingKind.SmartSymbol, path, "/definition") is { } definition:
+                    yield return definition;
+                    break;
+                case "devices":
+                    foreach (var binding in List(value, BindingKind.Device, path, "devices"))
                     {
-                        yield return new Binding(BindingKind.Device, id, path + "/parameters/" + parameter.Name);
+                        yield return binding;
                     }
-                }
-            }
-        }
 
-        if (Object(element, "target") is { } target)
-        {
-            if (Id(target, "location", BindingKind.Location, path + "/target") is { } place)
-            {
-                yield return place;
-            }
+                    break;
+                case "series" when value.ValueKind == JsonValueKind.Array:
+                    var index = 0;
+                    foreach (var item in value.EnumerateArray())
+                    {
+                        if (Text(item, "device") is { } text && Guid.TryParse(text, out var of))
+                        {
+                            yield return new Binding(BindingKind.Device, of, path + "/series/" + index + "/device") { List = "series", Index = index };
+                        }
 
-            if (Id(target, "synoptic", BindingKind.Synoptic, path + "/target") is { } synoptic)
-            {
-                yield return synoptic;
-            }
-        }
+                        index++;
+                    }
 
-        if (Object(element, "filter") is { } filter)
-        {
-            foreach (var binding in List(filter, "locations", BindingKind.Location, path + "/filter")
-                         .Concat(List(filter, "devices", BindingKind.Device, path + "/filter")))
-            {
-                yield return binding;
-            }
-        }
+                    break;
+                case "parameters" when value.ValueKind == JsonValueKind.Object && Text(element, "type") == "smartSymbolInstance":
+                    foreach (var parameter in value.EnumerateObject())
+                    {
+                        if (Id(parameter.Value, BindingKind.Device, path + "/parameters/", parameter.Name) is { } slot)
+                        {
+                            yield return slot;
+                        }
+                    }
 
-        if (Object(element, "group") is { } group && Id(group, "location", BindingKind.Location, path + "/group") is { } where)
-        {
-            yield return where;
-        }
+                    break;
+                case "target" when value.ValueKind == JsonValueKind.Object:
+                    foreach (var target in value.EnumerateObject())
+                    {
+                        if (target.Name == "location" && Id(target.Value, BindingKind.Location, path, "/target/location") is { } to)
+                        {
+                            yield return to;
+                        }
+                        else if (target.Name == "synoptic" && Id(target.Value, BindingKind.Synoptic, path, "/target/synoptic") is { } plan)
+                        {
+                            yield return plan;
+                        }
+                    }
 
-        var series = 0;
-        foreach (var item in Items(element, "series"))
-        {
-            if (Id(item, "device", BindingKind.Device, path + "/series/" + series++) is { } of)
-            {
-                yield return of;
+                    break;
+                case "filter" when value.ValueKind == JsonValueKind.Object:
+                    foreach (var filter in value.EnumerateObject())
+                    {
+                        if (filter.Name is "locations" or "devices")
+                        {
+                            var kind = filter.Name == "devices" ? BindingKind.Device : BindingKind.Location;
+                            foreach (var binding in List(filter.Value, kind, path, "filter/" + filter.Name))
+                            {
+                                yield return binding;
+                            }
+                        }
+                    }
+
+                    break;
+                case "group" when value.ValueKind == JsonValueKind.Object:
+                    if (value.TryGetProperty("location", out var within) && Id(within, BindingKind.Location, path, "/group/location") is { } where)
+                    {
+                        yield return where;
+                    }
+
+                    break;
             }
         }
     }
@@ -145,18 +159,23 @@ internal static class Bindings
     public static IEnumerable<JsonElement> Items(JsonElement owner, string name) =>
         owner.ValueKind == JsonValueKind.Object && owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : [];
 
-    private static Binding? Id(JsonElement owner, string name, BindingKind kind, string path) =>
-        Guid.TryParse(Text(owner, name), out var id) ? new Binding(kind, id, path + "/" + name) : null;
+    private static Binding? Id(JsonElement value, BindingKind kind, string path, string field) =>
+        value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id) ? new Binding(kind, id, path + field) : null;
 
-    private static IEnumerable<Binding> List(JsonElement owner, string name, BindingKind kind, string path)
+    private static IEnumerable<Binding> List(JsonElement value, BindingKind kind, string path, string list)
     {
-        var index = 0;
-        foreach (var item in Items(owner, name))
+        if (value.ValueKind != JsonValueKind.Array)
         {
-            var at = path + "/" + name + "/" + index++;
-            if (item.ValueKind == JsonValueKind.String && Guid.TryParse(item.GetString(), out var id))
+            yield break;
+        }
+
+        var index = 0;
+        foreach (var item in value.EnumerateArray())
+        {
+            var at = index++;
+            if (item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id))
             {
-                yield return new Binding(kind, id, at);
+                yield return new Binding(kind, id, path + "/" + list + "/" + at) { List = list, Index = at };
             }
         }
     }
