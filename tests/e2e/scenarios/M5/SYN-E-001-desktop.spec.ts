@@ -87,7 +87,7 @@ test('SYN-E-001 a plan on a real node', async () => {
   const { page } = desktop;
   await desktop.addSite(node.url);
   await desktop.signIn(adminLogin, adminPassword);
-  await page.getByRole('link', { name: 'Synoptics' }).click();
+  await page.getByRole('button', { name: 'Synoptics' }).click();
   const symbol = page.waitForResponse((r) => r.url().includes('/api/v1/symbols/') && r.ok());
   const history = page.waitForResponse((r) => r.url().endsWith('/api/v1/history/series'));
   await page.getByRole('link', { name: 'E2E plan' }).click();
@@ -105,7 +105,7 @@ test('SYN-E-001 a plan on a real node', async () => {
   await expect(list.getByRole('listitem').filter({ hasText: 'Temperature' })).toContainText(/\d/);
 
   const whole = await view(page);
-  await page.getByRole('button', { name: '+', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect.poll(async () => (await view(page)).scale).toBeGreaterThan(whole.scale);
   const zoomed = await view(page);
   const box = await page.locator('canvas').first().boundingBox();
