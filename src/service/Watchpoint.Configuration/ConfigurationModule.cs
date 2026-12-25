@@ -195,13 +195,20 @@ public static class ConfigurationModule
     {
         private static readonly string[] _start = ["config.integrations.edit", "config.publish"];
         private static readonly string[] _approve = ["config.approve"];
+        private static readonly string[] _view = ["config.integrations.view"];
 
         public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
 
         public async ValueTask<bool> IsAllowedAsync(Kernel.Ids.UserId user, Kernel.Ids.ConnectionId connection, Integrations.Contracts.UpgradeRight right, CancellationToken ct)
         {
             var scope = new ConfigObjectRef(IntegrationsDocuments.ConnectionType, connection.Value);
-            foreach (var code in right == Integrations.Contracts.UpgradeRight.Start ? _start : _approve)
+            var codes = right switch
+            {
+                Integrations.Contracts.UpgradeRight.Start => _start,
+                Integrations.Contracts.UpgradeRight.Approve => _approve,
+                _ => _view,
+            };
+            foreach (var code in codes)
             {
                 if (!await authorizer.IsAllowedAsync(user, Kernel.Ids.PermissionCode.FromTrusted(code), scope, ct).ConfigureAwait(false))
                 {

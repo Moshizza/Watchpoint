@@ -266,7 +266,7 @@ public enum UpgradePhase { Requested, Switching, Canary, RollingBack, Upgraded, 
 public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromVersion, SemVersion ToVersion, UpgradePhase Phase, Message? Reason,
     UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
 { public DateTimeOffset? EventsMissingSince { get; init; } }
-public enum UpgradeRight { Start, Approve }
+public enum UpgradeRight { Start, Approve, View }
 public interface IUpgradePolicy     // implemented by CFG
 {
     bool RequiresApproval { get; }
@@ -579,7 +579,8 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `POST /api/v1/connections/upgrades` | `config.integrations.edit` and `config.publish` | Bulk upgrade or request (§11) → `202` |
 | `POST /api/v1/connections/upgrades/{id}/cancel` | same | → `204` |
 | `POST /api/v1/connections/upgrades/{id}/approve` / `reject` `{ reason? }` | `config.approve` | Second person |
-| `GET /api/v1/connections/upgrades?status=` / `{id}` | `config.integrations.view` | |
+| `GET /api/v1/connections/upgrades?status=` | `config.integrations.view` | |
+| `GET /api/v1/connections/upgrades/{id}` | `config.integrations.view` or `config.approve` | With `changes` (§11) |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
 | `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
@@ -676,6 +677,9 @@ Live stream topic `connections` (API §8): status changes.
   approval of a draft (`config.approvalRequested`, `config.approved`, `config.rejected`). Secrets given are stored at the
   request and deleted when it is rejected, expires or stops before they are used. A batch is not a CFG draft: the package
   of a connection is not part of its document.
+- **What it would change**: `GET …/upgrades/{id}` (view or `config.approve`) adds `changes` for the connections not yet
+  upgraded that the caller may view or approve: `current` and `next` settings as checked **now**, `problem` (the code of a
+  refusal), `newSecrets` (field names a new value is given for, never more) and `changedSinceRequest`.
 - Old package versions become `Removed` when no connection references them and the file is
   gone; their types stay resolvable (MOD §5.2).
 

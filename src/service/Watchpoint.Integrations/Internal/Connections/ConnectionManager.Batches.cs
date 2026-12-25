@@ -86,7 +86,12 @@ internal sealed partial class ConnectionManager
         var approval = _policy is { RequiresApproval: true };
         var now = _time.GetUtcNow();
         var batch = new BatchRun(Guid.CreateVersion7(), _runtimes[ids[0]].Connection.PackageId, toVersion, approval ? UpgradeBatchStatus.AwaitingApproval : UpgradeBatchStatus.Running,
-            [.. ids.Select(i => new BatchItem(i.Value, UpgradeItemStatus.Pending) { WasConnected = !approval && connected.Contains(i), Secrets = secrets })],
+            [.. ids.Select(i => new BatchItem(i.Value, UpgradeItemStatus.Pending)
+            {
+                WasConnected = !approval && connected.Contains(i),
+                Secrets = secrets,
+                Requested = approval && Validate(_runtimes[i].Connection, toVersion, secretValues).TryGetValue(out var asked, out _) ? asked.Settings.GetRawText() : null,
+            })],
             actor, now)
         {
             ExpiresAt = approval ? now + _requestLifetime : null,
@@ -225,6 +230,39 @@ internal sealed partial class ConnectionManager
 
     public async Task<IReadOnlyList<UpgradeBatch>> ListBatchesAsync(UpgradeBatchStatus? status, CancellationToken ct) =>
         _batches is null ? [] : [.. (await _batches.ListBatchRunsAsync(status, ct).ConfigureAwait(false)).Select(b => b.ToBatch())];
+
+    public async Task<IReadOnlyList<UpgradeChange>> GetChangesAsync(Guid id, UserId user, CancellationToken ct)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        if (_batches is null || await _batches.GetBatchRunAsync(id, ct).ConfigureAwait(false) is not { FinishedAt: null } batch)
+        {
+            return [];
+        }
+
+        var changes = new List<UpgradeChange>();
+        foreach (var item in batch.Items.Where(i => i.Status == UpgradeItemStatus.Pending))
+        {
+            var connection = ConnectionId.From(item.Connection);
+            if (!_runtimes.TryGetValue(connection, out var runtime)
+                || !(await MayAsync(user, connection, UpgradeRight.View, ct).ConfigureAwait(false)
+                    || await MayAsync(user, connection, UpgradeRight.Approve, ct).ConfigureAwait(false)))
+            {
+                continue;
+            }
+
+            var current = runtime.Connection;
+            var given = Present(item.Secrets.Keys);
+            var checkedNow = Validate(current, batch.To, given);
+            JsonElement? next = checkedNow.IsSuccess ? checkedNow.Value.Settings : null;
+            var differs = item.Requested is { } asked && (next is not { } now || !JsonElement.DeepEquals(now, JsonElement.Parse(asked)));
+            changes.Add(new UpgradeChange(connection, current.Settings, next, checkedNow.IsSuccess ? null : ProblemCode(checkedNow.Error),
+                [.. item.Secrets.Keys.Order(StringComparer.Ordinal)], differs));
+        }
+
+        return changes;
+    }
+
+    private static string ProblemCode(Error error) => error.FieldErrors.Count > 0 ? error.FieldErrors[0].Code.Value : error.Code.Value;
 
     private static Error NotOpen(BatchRun batch) =>
         Error.Conflict(IntegrationErrors.UpgradeBatchNotOpen, ("batch", batch.Id.ToString("D")), ("status", JsonNamingPolicy.CamelCase.ConvertName(batch.Status.ToString())));

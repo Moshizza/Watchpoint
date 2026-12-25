@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Registry.Contracts;
@@ -58,6 +59,9 @@ public enum UpgradeRight
 
     /// <summary>Approve or reject a request: <c>config.approve</c>.</summary>
     Approve,
+
+    /// <summary>See its settings: <c>config.integrations.view</c>.</summary>
+    View,
 }
 
 /// <summary>The rules of the configuration module that upgrades follow: rights per connection and the second person.</summary>
@@ -149,6 +153,15 @@ public sealed record UpgradeBatch(Guid Id, SemVersion ToVersion, UpgradeBatchSta
     public DateTimeOffset? FinishedAt { get; init; }
 }
 
+/// <summary>What the upgrade would change for one connection of a batch, as the server checks it now (IRT §11). Settings only.</summary>
+/// <param name="Connection">The connection.</param>
+/// <param name="Current">Its settings.</param>
+/// <param name="Next">The settings the new version would get; <see langword="null"/> when it would be refused.</param>
+/// <param name="Problem">The code of that refusal.</param>
+/// <param name="NewSecrets">The secret fields a new value is given for; never a value.</param>
+/// <param name="ChangedSinceRequest">Whether <paramref name="Next"/> differs from what was asked for.</param>
+public sealed record UpgradeChange(ConnectionId Connection, JsonElement Current, JsonElement? Next, string? Problem, IReadOnlyList<string> NewSecrets, bool ChangedSinceRequest);
+
 /// <summary>Bulk upgrades and the approval of upgrades (IRT §11).</summary>
 public interface IUpgradeBatches
 {
@@ -199,4 +212,11 @@ public interface IUpgradeBatches
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>At most 100, newest first.</returns>
     Task<IReadOnlyList<UpgradeBatch>> ListBatchesAsync(UpgradeBatchStatus? status, CancellationToken ct);
+
+    /// <summary>Gets what an open batch would still change, for the connections <paramref name="user"/> may see or approve.</summary>
+    /// <param name="id">The batch.</param>
+    /// <param name="user">Who looks.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The changes of its pending connections; empty for a finished batch.</returns>
+    Task<IReadOnlyList<UpgradeChange>> GetChangesAsync(Guid id, UserId user, CancellationToken ct);
 }

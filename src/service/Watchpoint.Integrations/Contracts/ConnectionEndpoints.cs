@@ -163,11 +163,9 @@ public static class ConnectionEndpoints
                 writer.WriteEndObject();
             });
         }).WithName("Connections_ListUpgradeBatches").WithSummary("Bulk upgrades and requested upgrades, newest first");
-        view.MapGet("upgrades/{batchId:guid}", async (Guid batchId, IUpgradeBatches batches, CancellationToken ct) =>
-            await batches.GetBatchAsync(batchId, ct).ConfigureAwait(false) is { } batch
-                ? EndpointResults.Json(StatusCodes.Status200OK, writer => Write(writer, batch))
-                : EndpointResults.Problem(Error.NotFound(IntegrationErrors.UpgradeBatchNotFound, ("batch", batchId.ToString("D")))))
-            .WithName("Connections_GetUpgradeBatch").WithSummary("A bulk upgrade or requested upgrade");
+        // Readable by those who see integrations and by those who approve; what they see of each connection is checked again.
+        group.MapGroup(string.Empty).RequireAuthentication().MapGet("upgrades/{batchId:guid}", GetBatchAsync)
+            .WithName("Connections_GetUpgradeBatch").WithSummary("A bulk upgrade or requested upgrade, with what it would still change");
         view.MapGet("{id:guid}/upgrade", async (Guid id, IConnectionUpgrades upgrades, CancellationToken ct) =>
             await upgrades.GetUpgradeAsync(ConnectionId.From(id), ct).ConfigureAwait(false) is { } latest
                 ? EndpointResults.Json(StatusCodes.Status200OK, writer => Write(writer, latest))
@@ -362,6 +360,24 @@ public static class ConnectionEndpoints
             : EndpointResults.Problem(error);
     }
 
+    private static async Task<IResult> GetBatchAsync(Guid batchId, HttpContext http, IUpgradeBatches batches, IPermissionEvaluator permissions, CancellationToken ct)
+    {
+        var user = http.CurrentUser();
+        if (!await permissions.HasPermissionAsync(user, PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false)
+            && !await permissions.HasPermissionAsync(user, PermissionCode.FromTrusted(ApprovePermission), ct).ConfigureAwait(false))
+        {
+            return EndpointResults.Problem(Error.Forbidden("common.forbidden"));
+        }
+
+        if (await batches.GetBatchAsync(batchId, ct).ConfigureAwait(false) is not { } batch)
+        {
+            return EndpointResults.Problem(Error.NotFound(IntegrationErrors.UpgradeBatchNotFound, ("batch", batchId.ToString("D"))));
+        }
+
+        var changes = await batches.GetChangesAsync(batchId, user.UserId, ct).ConfigureAwait(false);
+        return EndpointResults.Json(StatusCodes.Status200OK, writer => Write(writer, batch, changes));
+    }
+
     private static async Task<IResult> CreateBatchAsync(HttpContext http, IUpgradeBatches batches, CancellationToken ct)
     {
         using var body = await ReadAsync(http.Request, ct).ConfigureAwait(false);
@@ -403,7 +419,7 @@ public static class ConnectionEndpoints
     private static IResult Accepted(UpgradeBatch batch) =>
         EndpointResults.Json(StatusCodes.Status202Accepted, writer => Write(writer, batch), $"/api/v1/connections/upgrades/{batch.Id:D}");
 
-    private static void Write(Utf8JsonWriter writer, UpgradeBatch batch)
+    private static void Write(Utf8JsonWriter writer, UpgradeBatch batch, IReadOnlyList<UpgradeChange>? changes = null)
     {
         static string Text(Enum value) => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
         static string? Time(DateTimeOffset? at) => at?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
@@ -430,6 +446,40 @@ public static class ConnectionEndpoints
         WriteMessage(writer, "reason", batch.Reason);
         writer.WriteString("nextAt", Time(batch.NextAt));
         writer.WriteString("finishedAt", Time(batch.FinishedAt));
+        if (changes is not null)
+        {
+            writer.WriteStartArray("changes");
+            foreach (var change in changes)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("connectionId", change.Connection.Value.ToString("D"));
+                writer.WritePropertyName("current");
+                change.Current.WriteTo(writer);
+                writer.WritePropertyName("next");
+                if (change.Next is { } next)
+                {
+                    next.WriteTo(writer);
+                }
+                else
+                {
+                    writer.WriteNullValue();
+                }
+
+                writer.WriteString("problem", change.Problem);
+                writer.WriteStartArray("newSecrets");
+                foreach (var field in change.NewSecrets)
+                {
+                    writer.WriteStringValue(field);
+                }
+
+                writer.WriteEndArray();
+                writer.WriteBoolean("changedSinceRequest", change.ChangedSinceRequest);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
         writer.WriteEndObject();
     }
 
