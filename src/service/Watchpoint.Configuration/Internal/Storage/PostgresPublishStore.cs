@@ -10,7 +10,8 @@ namespace Watchpoint.Configuration.Internal.Storage;
 
 /// <summary>
 /// The versions in <c>wp_config</c> and the publish transaction on the configuration database (spec CFG §7.1): the
-/// publish lock is <c>pg_advisory_xact_lock</c>, released with the transaction; modules write in the same transaction.
+/// publish lock is an advisory lock of the connection, held until everything after the commit is done and gone with the node;
+/// modules write in the same transaction.
 /// </summary>
 internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, IDbContextFactory<ConfigDbContext> factory) : IPublishStore
 {
@@ -19,25 +20,16 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
 
     private (string Versions, string Entries)? _tables;
 
-    public async Task<IPublishTransaction> BeginAsync(CancellationToken ct)
-    {
-        var tables = await TablesAsync(ct).ConfigureAwait(false);
-        var connection = await connections.OpenConnectionAsync(StoreKind.Configuration, ct).ConfigureAwait(false);
-        try
-        {
-            var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
-            await using (var command = Command(connection, transaction, "SELECT pg_advisory_xact_lock(@key)", ("key", PublishLockKey)))
-            {
-                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
+    public async Task<IPublishTransaction> BeginAsync(CancellationToken ct) => (await BeginAsync("SELECT pg_advisory_lock(@key)", ct).ConfigureAwait(false))!;
 
-            return new PublishTransaction(connection, transaction, tables.Versions, tables.Entries);
-        }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+    public Task<IPublishTransaction?> TryBeginAsync(CancellationToken ct) => BeginAsync("SELECT pg_try_advisory_lock(@key)", ct);
+
+    public async Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Versions.AsNoTracking().FirstOrDefaultAsync(v => v.DraftId == draft.Value, ct).ConfigureAwait(false) is { } row
+            ? await RecordAsync(db, row, ct).ConfigureAwait(false)
+            : null;
     }
 
     public async Task<VersionRecord?> GetAsync(long version, CancellationToken ct)
@@ -116,6 +108,55 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
     private static AppliedEntry Applied(VersionEntryRow row) =>
         new(new ConfigObjectRef(row.Type, row.ObjectId), Enum.Parse<EntryOperation>(row.Operation), row.NewVersion, ConfigJson.Document(row.Before), ConfigJson.Document(row.After));
 
+    private async Task<IPublishTransaction?> BeginAsync(string takeLock, CancellationToken ct)
+    {
+        var tables = await TablesAsync(ct).ConfigureAwait(false);
+        var connection = await connections.OpenConnectionAsync(StoreKind.Configuration, ct).ConfigureAwait(false);
+        try
+        {
+            await using (var command = Command(connection, null, takeLock, ("key", PublishLockKey)))
+            {
+                if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is false)
+                {
+                    await connection.DisposeAsync().ConfigureAwait(false);
+                    return null;
+                }
+            }
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        try
+        {
+            var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+            return new PublishTransaction(connection, transaction, tables.Versions, tables.Entries);
+        }
+        catch
+        {
+            await ReleaseAsync(connection).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Gives the lock back before the connection goes to the pool, where it would live on.</summary>
+    private static async Task ReleaseAsync(DbConnection connection)
+    {
+        try
+        {
+            await using var command = Command(connection, null, "SELECT pg_advisory_unlock(@key)", ("key", PublishLockKey));
+            await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is DbException or InvalidOperationException)
+        {
+            // The connection is broken, and its lock gone with it.
+        }
+
+        await connection.DisposeAsync().ConfigureAwait(false);
+    }
+
     private async Task<(string Versions, string Entries)> TablesAsync(CancellationToken ct)
     {
         if (_tables is { } known)
@@ -135,7 +176,7 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
         return tables;
     }
 
-    private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql, params (string Name, object? Value)[] parameters)
+    private static DbCommand Command(DbConnection connection, DbTransaction? transaction, string sql, params (string Name, object? Value)[] parameters)
     {
         var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -194,10 +235,12 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
 
         public Task CommitAsync(CancellationToken ct) => transaction.CommitAsync(ct);
 
+        public async Task RollbackAsync() => await transaction.DisposeAsync().ConfigureAwait(false);
+
         public async ValueTask DisposeAsync()
         {
             await transaction.DisposeAsync().ConfigureAwait(false);
-            await connection.DisposeAsync().ConfigureAwait(false);
+            await ReleaseAsync(connection).ConfigureAwait(false);
         }
     }
 }

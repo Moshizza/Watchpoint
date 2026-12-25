@@ -31,8 +31,6 @@ internal sealed class DraftPublisher(
     /// <summary>The permission to approve or reject a draft (spec RGT §4.1); <c>config.publish</c> does not include it.</summary>
     public static readonly PermissionCode ApprovePermission = PermissionCode.FromTrusted("config.approve");
 
-    /// <summary>The comments of drafts waiting for approval or a scheduled time (kept until they are published).</summary>
-    private readonly ConcurrentDictionary<DraftId, string?> _comments = new();
     private readonly ConcurrentDictionary<DraftId, (DateTimeOffset At, IDisposable Trigger)> _schedules = new();
 
     /// <summary>The drafts whose time has come and that are being published now.</summary>
@@ -61,13 +59,12 @@ internal sealed class DraftPublisher(
 
         if (approval.RequiresApproval([.. draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
         {
-            if (!(await drafts.SetStatusAsync(draft, DraftStatus.AwaitingApproval, publishAt, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false))
+            if (!(await drafts.SetStatusAsync(draft, DraftStatus.AwaitingApproval, publishAt, new ApprovalInfo(actor, time.GetUtcNow()) { Comment = comment }, null, ct).ConfigureAwait(false))
                 .TryGetValue(out var waiting, out var waitError))
             {
                 return waitError;
             }
 
-            _comments[id] = comment;
             await audit.RecordAsync(logger, ConfigAuditStep.ApprovalRequested, waiting, actor, comment).ConfigureAwait(false);
             return new PublishOutcome(DraftStatus.AwaitingApproval, null);
         }
@@ -103,10 +100,9 @@ internal sealed class DraftPublisher(
             return error;
         }
 
-        _comments.TryRemove(id, out var comment);
         var approved = request with { ApprovedBy = approver, ApprovedAt = time.GetUtcNow() };
         await audit.RecordAsync(logger, ConfigAuditStep.Approved, draft with { Approval = approved }, approver, null).ConfigureAwait(false);
-        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(open, request.RequestedBy, request.Comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -133,7 +129,6 @@ internal sealed class DraftPublisher(
 
         var rejected = new Problem(ProblemSeverity.Warning, ConfigurationErrors.ApprovalRejected,
             new Dictionary<string, object?> { ["reason"] = reason, ["by"] = approver.Value }, null, null, []);
-        _comments.TryRemove(id, out _);
         if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, null, null, [.. draft.Problems, rejected], ct).ConfigureAwait(false)).IsSuccess)
         {
             return ConfigurationErrors.VersionConflict(draft.Version, -1);
@@ -217,38 +212,43 @@ internal sealed class DraftPublisher(
     private async Task PublishScheduledAsync(DraftId id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (await repository.GetAsync(id, ct).ConfigureAwait(false) is not { Status: DraftStatus.Scheduled } draft)
+        var draft = await repository.GetAsync(id, ct).ConfigureAwait(false);
+        if (draft?.Status == DraftStatus.Publishing)
+        {
+            // Another node is at it, or stopped while it was: the time counts as handled only when that is settled (PublishRecovery).
+            throw new InvalidOperationException("The draft is being published: asked again later.");
+        }
+
+        if (draft is not { Status: DraftStatus.Scheduled })
         {
             return;
         }
 
         // The rights are those of now: they may have been taken away since the draft was scheduled.
         var publisherId = draft.Approval?.RequestedBy ?? draft.Owner;
-        var forbidden = await MayPublishAsync(draft, publisherId, ct).ConfigureAwait(false);
-        IReadOnlyList<Problem>? problems = forbidden is null ? null
-            : [.. draft.Problems, new Problem(ProblemSeverity.Warning, forbidden.Code.Value, forbidden.Args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, [])];
-        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, problems, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out var open, out var error))
-        {
-            if (await repository.GetAsync(id, ct).ConfigureAwait(false) is not { Status: DraftStatus.Scheduled })
-            {
-                return; // another node was faster
-            }
+        var refused = await MayPublishAsync(draft, publisherId, ct).ConfigureAwait(false);
 
-            ConfigurationLog.ScheduledFailed(logger, id.Value, error.Code.Value);
+        // The draft stays Scheduled until its node holds the publish lock, so a node that stops before that loses nothing.
+        if (refused is null
+            && (await PublishNowAsync(draft, publisherId, draft.Approval?.Comment, draft.Approval, CancellationToken.None, scheduled: true).ConfigureAwait(false)).TryGetValue(out _, out refused))
+        {
             return;
         }
 
-        _comments.TryRemove(id, out var comment);
-        if (forbidden is not null)
+        var after = await repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false);
+        if (after is { Status: DraftStatus.Scheduled })
         {
-            ConfigurationLog.ScheduledFailed(logger, id.Value, forbidden.Code.Value);
-            return;
+            // Refused before anything began: open again, and its author sees why.
+            IReadOnlyList<Problem> problems = after.Problems.Any(p => p.Severity == ProblemSeverity.Error) ? after.Problems
+                : [.. after.Problems, new Problem(ProblemSeverity.Warning, refused!.Code.Value, refused.Args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, [])];
+            await drafts.SetStatusAsync(after, DraftStatus.Open, after.PublishAt, null, problems, CancellationToken.None).ConfigureAwait(false);
+        }
+        else if (after is { Status: DraftStatus.Published or DraftStatus.Publishing })
+        {
+            return; // another node was faster
         }
 
-        if (!(await PublishNowAsync(open, publisherId, comment, draft.Approval, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out _, out var refused))
-        {
-            ConfigurationLog.ScheduledFailed(logger, id.Value, refused.Code.Value);
-        }
+        ConfigurationLog.ScheduledFailed(logger, id.Value, refused!.Code.Value);
     }
 
     private async Task<Result<PublishOutcome>> PublishOrScheduleAsync(
@@ -261,12 +261,11 @@ internal sealed class DraftPublisher(
                 return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "scheduling"));
             }
 
-            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, approved ?? new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
+            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, approved ?? new ApprovalInfo(actor, time.GetUtcNow()) { Comment = comment }, null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
             {
                 return error;
             }
 
-            _comments[draft.Id] = comment;
             Schedule(draft.Id, at);
             return new PublishOutcome(DraftStatus.Scheduled, null);
         }
@@ -274,9 +273,10 @@ internal sealed class DraftPublisher(
         return await PublishNowAsync(draft, actor, comment, approved, ct).ConfigureAwait(false);
     }
 
-    private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, ApprovalInfo? approved, CancellationToken ct)
+    private async Task<Result<PublishOutcome>> PublishNowAsync(
+        Draft draft, UserId actor, string? comment, ApprovalInfo? approved, CancellationToken ct, bool scheduled = false)
     {
-        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
+        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct, scheduled).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
         {
             return invalid;
         }

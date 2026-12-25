@@ -70,6 +70,16 @@ internal sealed class FakeHistory : IHistoryQueries
 
     public Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<Result<IReadOnlyList<Watchpoint.Storage.Contracts.HistoryAlarmStatsRow>>> QueryAlarmStatsAsync(AlarmStatsQuery query, CancellationToken ct) => throw new NotSupportedException();
+
+    public EventStatsQuery? Stats { get; private set; }
+
+    public Task<Result<IReadOnlyList<Watchpoint.Storage.Contracts.HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct)
+    {
+        Stats = query;
+        return Task.FromResult<Result<IReadOnlyList<Watchpoint.Storage.Contracts.HistoryEventStatsRow>>>(new List<Watchpoint.Storage.Contracts.HistoryEventStatsRow>());
+    }
+
     public Task<Result<IReadOnlyList<BucketCount>>> CountAsync(CountQuery query, CancellationToken ct) => throw new NotSupportedException();
 }
 

@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Contracts;
 
@@ -43,6 +44,21 @@ public interface IHistoryQueries
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The points, or <c>history.query.too_many_points</c> (more than 10,000 raw points: ask for a bucket).</returns>
     Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct);
+
+    /// <summary>Statistics of the alarms a query selects, per period and group, computed by the database (reports).</summary>
+    /// <param name="query">The query.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>
+    /// The rows, by period, then the most alarms first; or <c>history.query.range_too_large</c> (more than 366 days),
+    /// <c>history.query.invalid</c> (period, time zone, bands or limit), <c>history.query.timeout</c>.
+    /// </returns>
+    Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> QueryAlarmStatsAsync(AlarmStatsQuery query, CancellationToken ct);
+
+    /// <summary>Counts events per period and group.</summary>
+    /// <param name="query">Which events, and how they are grouped.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The rows by period, the most frequent first.</returns>
+    Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct);
 
     /// <summary>Counts events, alarms or commands per bucket and group (reports, dashboards).</summary>
     /// <param name="query">The query.</param>
@@ -252,6 +268,33 @@ public sealed record AlarmHistoryRow(
     string? Report,
     int EscalationLevel,
     bool? FalseAlarm);
+
+/// <summary>A query for alarm statistics.</summary>
+/// <param name="Alarms">Which alarms, what the reader may see included.</param>
+/// <param name="Period"><c>hour</c>, <c>day</c>, <c>week</c>, <c>month</c>, or <see langword="null"/> for the whole range.</param>
+/// <param name="TimeZone">The IANA time zone in which a day, week or month starts: the reader's.</param>
+/// <param name="GroupBy">The groups.</param>
+/// <param name="Bands">The first priority of each band, ascending; for <see cref="HistoryAlarmGroup.Band"/>.</param>
+/// <param name="Limit">The most rows, at most <see cref="MaxRows"/>.</param>
+public sealed record AlarmStatsQuery(AlarmHistoryQuery Alarms, string? Period, string TimeZone, IReadOnlyList<HistoryAlarmGroup> GroupBy, IReadOnlyList<int>? Bands = null,
+    int Limit = AlarmStatsQuery.MaxRows)
+{
+    /// <summary>The most rows of an answer.</summary>
+    public const int MaxRows = 10_000;
+}
+
+/// <summary>A query for the numbers of events.</summary>
+/// <param name="Events">Which events, what the reader may see included.</param>
+/// <param name="SourcesOnly">Leaves out the events without a source.</param>
+/// <param name="Period"><c>hour</c>, <c>day</c>, <c>week</c>, <c>month</c>, or <see langword="null"/> for the whole range.</param>
+/// <param name="TimeZone">The IANA time zone in which a day, week or month starts: the reader's.</param>
+/// <param name="GroupBy">The groups.</param>
+/// <param name="Limit">The most rows, at most <see cref="AlarmStatsQuery.MaxRows"/>.</param>
+public sealed record EventStatsQuery(EventQuery Events, bool SourcesOnly, string? Period, string TimeZone, IReadOnlyList<HistoryEventGroup> GroupBy, int Limit = AlarmStatsQuery.MaxRows)
+{
+    /// <summary>The longest range in days: a month, also one with the longer day of a clock change.</summary>
+    public const int MaxDays = 32;
+}
 
 /// <summary>A command query.</summary>
 /// <param name="From">Inclusive start of the request time.</param>

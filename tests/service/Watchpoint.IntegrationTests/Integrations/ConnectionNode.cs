@@ -36,7 +36,8 @@ internal sealed class ConnectionNode : IAsyncDisposable
     private static readonly IWatchpointModule[] _modules =
         [new SecretsModule(), new StorageModule(), new ModelModule(), new RegistryModule(), new PipelineModule(), new IntegrationRuntimeModule()];
 
-    private readonly Guid _siteId = Guid.CreateVersion7();
+    private Guid _siteId = Guid.CreateVersion7();
+    private bool _shares;
     private readonly NodeOptions _options;
     private WebApplication? _app;
 
@@ -96,6 +97,22 @@ internal sealed class ConnectionNode : IAsyncDisposable
         return node;
     }
 
+    /// <summary>Starts a second node on the database and the NATS server of this one, which must outlive it.</summary>
+    public async Task<ConnectionNode> StartSecondAsync(NodeOptions options, CancellationToken ct)
+    {
+        var data = Directory.CreateTempSubdirectory("wp-irt-c2-").FullName;
+        foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + "logs" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+        {
+            var target = Path.Combine(data, Path.GetRelativePath(Data, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+
+        var node = new ConnectionNode(Database, Nats, data, options) { _shares = true, _siteId = _siteId };
+        await node.StartAsync(ct);
+        return node;
+    }
+
     /// <summary>Stops the node (shutdown tasks, then the host) and starts it again on the same database, NATS server and folder.</summary>
     public Task RestartAsync(CancellationToken ct) => RestartAsync(() => Task.CompletedTask, ct);
 
@@ -148,8 +165,12 @@ internal sealed class ConnectionNode : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopAsync(CancellationToken.None);
-        await Nats.DisposeAsync();
-        await Database.DisposeAsync();
+        if (!_shares)
+        {
+            await Nats.DisposeAsync();
+            await Database.DisposeAsync();
+        }
+
         Logs.Dispose();
         try
         {
