@@ -1439,7 +1439,8 @@
           }
         },
         "x-wp-permission": "config.registry.edit",
-        "x-wp-config": true
+        "x-wp-config": true,
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/servers": {

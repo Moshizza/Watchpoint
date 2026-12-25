@@ -482,6 +482,10 @@
       "malformed": "The observation is malformed.",
       "superseded": "The connection now runs on another node, which reports the current values."
     },
+    "operation": {
+      "not_confirmed": "The action could not be confirmed. Repeat it: it is not done twice.",
+      "not_taken": "No node could do this at the moment, nothing was changed; try again."
+    },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."
     },

@@ -58,7 +58,7 @@ public sealed class ActionTests : IDisposable
             [new CommandActionHandler(new FixedIdentity(), _commands), new NotifyActionHandler(_hook), new PopupActionHandler(_popups)],
             _partitions, _time, _metrics, _loggers.CreateLogger<AlarmActionRunner>());
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, actions: runner);
-        _service = new AlarmService(_runtime, _partitions, new FallbackAlarmPermissions(), _time);
+        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _time), _partitions), new FallbackAlarmPermissions(), _time);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
