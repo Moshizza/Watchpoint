@@ -27,9 +27,21 @@ internal sealed class EngineSnapshotStore(IDbContextFactory<AutomationsDbContext
     public async Task<EngineSnapshot?> LoadAsync(CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        return await db.Engine.Select(e => e.State).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } state
-            ? JsonSerializer.Deserialize(state, AutomationRecords.Info<EngineSnapshot>())
-            : null;
+        return Read(await db.Engine.Select(e => e.State).FirstOrDefaultAsync(ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Reads a stored snapshot.</summary>
+    /// <param name="state">Its text.</param>
+    /// <returns>The snapshot; <see langword="null"/> when there is none, or a version with another form of it wrote it.</returns>
+    internal static EngineSnapshot? Read(string? state)
+    {
+        if (state is null)
+        {
+            return null;
+        }
+
+        using var json = JsonDocument.Parse(state);
+        return json.RootElement.TryGetProperty("format", out var format) && format.GetInt32() == EngineSnapshot.Present ? json.RootElement.Deserialize(AutomationRecords.Info<EngineSnapshot>()) : null;
     }
 
     /// <inheritdoc />

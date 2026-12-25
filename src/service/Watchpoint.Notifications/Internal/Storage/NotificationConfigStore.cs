@@ -6,6 +6,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Contracts.Templates;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Notifications.Internal.Storage;
@@ -39,14 +40,16 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             var channels = await db.Channels.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             var templates = await db.Templates.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             var contacts = await db.Contacts.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+            var rosters = await db.Rosters.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             var subscriptions = await db.Subscriptions.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             var settings = await db.UserSettings.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
             var snapshot = new Snapshot(
                 channels.Select(c => (c.Id, c.RowVersion, Document: NotificationsJson.Deserialize<ChannelDocument>(c.Document)!)).ToDictionary(c => c.Document.InstanceId, c => new StoredChannel(c.Id, c.Document, c.RowVersion), StringComparer.Ordinal),
                 templates.Select(ToTemplate).ToDictionary(t => (t.Template.Key, t.Template.Channel, t.Template.Culture)),
-                contacts.ToDictionary(c => new ContactId(c.Id), ToContact),
+                contacts.ToDictionary(c => new ContactId(c.Id), c => ToContact(new ContactId(c.Id), NotificationsJson.Deserialize<ContactDocument>(c.Document)!, c.RowVersion)),
                 subscriptions.Select(ToSubscription).ToList(),
-                settings.ToDictionary(s => UserId.From(s.UserId), s => NotificationsJson.Deserialize<UserNotificationSettings>(s.Document) ?? UserNotificationSettings.Default));
+                settings.ToDictionary(s => UserId.From(s.UserId), s => NotificationsJson.Deserialize<UserNotificationSettings>(s.Document) ?? UserNotificationSettings.Default),
+                rosters.ToDictionary(r => new RosterId(r.Id), r => new StoredRoster(new RosterId(r.Id), NotificationsJson.Deserialize<RosterDocument>(r.Document)!, r.RowVersion)));
             _snapshot = snapshot;
             return snapshot;
         }
@@ -154,9 +157,44 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
     }
 
     /// <summary>Deletes a contact, or answers <c>notifications.contact.not_found</c>.</summary>
-    public Task<Result> DeleteContactAsync(ContactId id, CancellationToken ct) => WriteAsync(null, async (db, token) =>
+    public Task<Result> DeleteContactAsync(ContactId id, CancellationToken ct) => DeleteContactAsync(id, null, ct);
+
+    /// <summary>Deletes a contact, unless <paramref name="check"/> refuses it.</summary>
+    public Task<Result> DeleteContactAsync(ContactId id, Func<Snapshot, Error?>? check, CancellationToken ct) => WriteAsync(check, async (db, token) =>
         await db.Contacts.Where(c => c.Id == id.Value).ExecuteDeleteAsync(token).ConfigureAwait(false) == 0
             ? Error.NotFound(NotificationErrors.ContactNotFound, ("id", id.Value))
+            : null, ct);
+
+    /// <summary>Creates or updates a roster, unless <paramref name="check"/> refuses it; <paramref name="expectedVersion"/> (when given; 0: a new one) must match the stored one.</summary>
+    /// <returns>The new version (1: created), <c>common.version.conflict</c>, or <c>notifications.roster.not_found</c> when a version of none is expected.</returns>
+    public async Task<Result<long>> SaveRosterAsync(RosterId id, RosterDocument document, long? expectedVersion, Func<Snapshot, Error?>? check, CancellationToken ct)
+    {
+        var version = 0L;
+        var done = await WriteAsync(check, async (db, token) =>
+        {
+            var row = await db.Rosters.AsTracking().FirstOrDefaultAsync(r => r.Id == id.Value, token).ConfigureAwait(false);
+            if (expectedVersion is { } expected && expected != (row?.RowVersion ?? 0))
+            {
+                return row is null ? Error.NotFound(NotificationErrors.RosterNotFound, ("id", id.Value)) : Stale(expected, row.RowVersion);
+            }
+
+            if (row is null)
+            {
+                row = new RosterRecord { Id = id.Value };
+                db.Rosters.Add(row);
+            }
+
+            row.Document = NotificationsJson.Serialize(document);
+            version = ++row.RowVersion;
+            return null;
+        }, ct).ConfigureAwait(false);
+        return done.IsSuccess ? version : done.Error;
+    }
+
+    /// <summary>Deletes a roster, or answers <c>notifications.roster.not_found</c>.</summary>
+    public Task<Result> DeleteRosterAsync(RosterId id, CancellationToken ct) => WriteAsync(null, async (db, token) =>
+        await db.Rosters.Where(r => r.Id == id.Value).ExecuteDeleteAsync(token).ConfigureAwait(false) == 0
+            ? Error.NotFound(NotificationErrors.RosterNotFound, ("id", id.Value))
             : null, ct);
 
     public Task<Result> SaveSubscriptionAsync(Subscription subscription, CancellationToken ct) => SaveSubscriptionAsync(subscription, null, ct);
@@ -261,11 +299,8 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
     private static StoredTemplate ToTemplate(TemplateRecord r) =>
         new(r.Id, new NotificationTemplate(r.Key, new NotificationKind(r.Kind), (ChannelKind)r.Channel, r.Culture, r.Subject, r.Body, (TemplateFormat)r.Format, r.RowVersion));
 
-    private static ExternalContact ToContact(ContactRecord r)
-    {
-        var d = NotificationsJson.Deserialize<ContactDocument>(r.Document)!;
-        return new ExternalContact(new ContactId(r.Id), d.Name, d.Email, d.Phone, d.Language ?? "en", d.TimeZone, d.PreferredChannels ?? [ChannelKind.Email], d.Notes, r.RowVersion);
-    }
+    internal static ExternalContact ToContact(ContactId id, ContactDocument d, long version) =>
+        new(id, d.Name, d.Email, d.Phone, d.Language ?? "en", d.TimeZone, d.PreferredChannels ?? [ChannelKind.Email], d.Notes, version);
 
     private static Subscription ToSubscription(SubscriptionRecord r)
     {
@@ -283,7 +318,8 @@ internal sealed record Snapshot(
     IReadOnlyDictionary<(string Key, ChannelKind Channel, string Culture), StoredTemplate> Templates,
     IReadOnlyDictionary<ContactId, ExternalContact> Contacts,
     IReadOnlyList<Subscription> Subscriptions,
-    IReadOnlyDictionary<UserId, UserNotificationSettings> UserSettings)
+    IReadOnlyDictionary<UserId, UserNotificationSettings> UserSettings,
+    IReadOnlyDictionary<RosterId, StoredRoster> Rosters)
 {
     public UserNotificationSettings SettingsOf(UserId user) => UserSettings.GetValueOrDefault(user) ?? UserNotificationSettings.Default;
 }

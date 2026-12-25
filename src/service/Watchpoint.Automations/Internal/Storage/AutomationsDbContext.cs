@@ -271,3 +271,23 @@ internal sealed class AutomationRunsMigration : Migration
         migrationBuilder.DropTable(name: "runs", schema: Schema);
     }
 }
+
+/// <summary>Adds since when and by whom a run is held (AUT §7.5).</summary>
+[DbContext(typeof(AutomationsPostgresDbContext))]
+[Migration("20261225180000_AutomationHolds")]
+internal sealed class AutomationHoldsMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<DateTimeOffset>(name: "held_at", schema: "wp_automations", table: "runs", type: "timestamp with time zone", nullable: true);
+        migrationBuilder.AddColumn<Guid>(name: "held_by", schema: "wp_automations", table: "runs", type: "uuid", nullable: true);
+        migrationBuilder.AddColumn<bool>(name: "in_maintenance", schema: "wp_automations", table: "runs", type: "boolean", nullable: false, defaultValue: false);
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: "in_maintenance", schema: "wp_automations", table: "runs");
+        migrationBuilder.DropColumn(name: "held_by", schema: "wp_automations", table: "runs");
+        migrationBuilder.DropColumn(name: "held_at", schema: "wp_automations", table: "runs");
+    }
+}

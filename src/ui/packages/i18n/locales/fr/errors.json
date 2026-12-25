@@ -881,7 +881,13 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason})."
+      "invalid": "Le contact est invalide ({reason}).",
+      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+    },
+    "roster": {
+      "not_found": "Le planning d’astreinte {id} est introuvable.",
+      "invalid": "Le planning d’astreinte est invalide ({reason}).",
+      "in_use": "Des règles d’alarme utilisent ce planning d’astreinte : {reason}. Modifiez-les d’abord."
     },
     "subscription": {
       "not_found": "L'abonnement {id} est introuvable.",
@@ -1063,6 +1069,7 @@
       "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
     },
     "flow": {
+      "too_deep": "Des étapes peuvent en contenir d'autres sur {max} niveaux au plus.",
       "empty": "L'automatisation n'a aucune étape.",
       "start_unclear": "La première étape n'est pas claire : {steps}. Reliez toutes les étapes à un seul début.",
       "cycle": "Ces étapes reviennent sur elles-mêmes : {steps}.",
@@ -1105,6 +1112,7 @@
       "exceeded": "L'automatisation a atteint sa limite d'étapes ou de durée."
     },
     "step": {
+      "stopped": "Cette étape s'est arrêtée parce que l'étape qui la contient s'est terminée.",
       "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
       "value_unknown": "La valeur de la variable est inconnue ou d'un autre type.",
       "timed_out": "Tous les équipements n'ont pas répondu à temps.",
@@ -1112,6 +1120,8 @@
       "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
     },
     "run": {
+      "maintenance": "La maintenance a retenu cette exécution trop longtemps ; elle a été arrêtée au lieu de reprendre. Ce qu'elle avait commencé n'est pas terminé.",
+      "held_too_long": "Personne n'a repris cette exécution pendant une semaine ; elle a donc été arrêtée.",
       "cancelled": "Quelqu'un a mis fin à cette exécution.",
       "not_found": "Cette exécution n'existe pas, ou vous n'avez pas le droit de la voir.",
       "not_running": "Cette exécution est déjà terminée.",
@@ -1122,6 +1132,7 @@
       "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
     },
     "start": {
+      "maintenance": "La maintenance met en pause les automatisations de cet emplacement.",
       "not_manual": "Cette automatisation est démarrée par un événement, pas par une personne.",
       "cannot_run": "Cette automatisation ne peut pas s'exécuter pour le moment : un élément dont elle a besoin a changé depuis sa publication.",
       "too_old": "La raison de ce démarrage était trop ancienne.",

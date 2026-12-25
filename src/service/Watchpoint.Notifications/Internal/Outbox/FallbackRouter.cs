@@ -82,6 +82,7 @@ internal sealed class FallbackRouter(
                 AlarmId = failed.AlarmId,
                 DeviceId = failed.DeviceId,
                 AlarmPartition = failed.AlarmPartition,
+                OnDuty = failed.OnDuty,
                 FallbackChannels = rest.Count > 0 ? NotificationsJson.Serialize(rest) : null,
                 CreatedAt = now,
                 UpdatedAt = now,

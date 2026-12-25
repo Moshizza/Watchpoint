@@ -329,11 +329,41 @@ public sealed class CollectorTests
     {
         var source = new FakeNotifications();
         (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"].Status.ShouldBe(HealthStatus.Ok);
-        source.Sample = new NotificationSample(3, At(0).AddHours(-2));
+        source.Sample = new NotificationSample(3, At(0).AddHours(-2), []);
         var item = (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"];
         item.Status.ShouldBe(HealthStatus.Warning);
         item.Message!.Key.ShouldBe("health.messages.notificationsUnreached");
         item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["count"] = 3, ["latest"] = At(0).AddHours(-2) }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task HLT_U_099_A_roster_whose_fallback_reaches_nobody()
+    {
+        var source = new FakeNotifications();
+        (await RunAsync(new NotificationsCollector(source)))["notifications.rosters"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new NotificationSample(0, null, ["Guards", "Night"]);
+        var item = (await RunAsync(new NotificationsCollector(source)))["notifications.rosters"];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.rosterWithoutFallback");
+        item.Message.Args["rosters"].ShouldBe("Guards, Night");
+    }
+
+    [Fact]
+    public async Task HLT_U_103_A_quota_that_stops_or_delays_messages()
+    {
+        var source = new FakeNotifications();
+        async Task<(HealthStatus, string?, object?)> ItemAsync(string arg, NotificationQuotaSample? quotas)
+        {
+            source.Sample = new NotificationSample(0, null, [], quotas);
+            var item = (await RunAsync(new NotificationsCollector(source)))["notifications.quotas"];
+            return (item.Status, item.Message?.Key, item.Message?.Args[arg]);
+        }
+
+        (await ItemAsync("count", null)).ShouldBe((HealthStatus.Ok, null, null));
+        (await ItemAsync("count", new(0, 0, []))).ShouldBe((HealthStatus.Ok, null, null));
+        (await ItemAsync("count", new(7, 0, []))).ShouldBe((HealthStatus.Warning, "health.messages.notificationsQuotaWaiting", 7));
+        (await ItemAsync("channels", new(7, 0, ["sms", "sms-2"]))).ShouldBe((HealthStatus.Warning, "health.messages.notificationsQuotaExceeded", "sms, sms-2"));
+        (await ItemAsync("count", new(7, 2, ["sms"]))).ShouldBe((HealthStatus.Error, "health.messages.notificationsQuotaRefused", 2));
     }
 
     [Fact]
@@ -516,7 +546,7 @@ public sealed class CollectorTests
 
     private sealed class FakeNotifications : INotificationHealthSource
     {
-        public NotificationSample Sample { get; set; } = new(0, null);
+        public NotificationSample Sample { get; set; } = new(0, null, []);
 
         public ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct) => ValueTask.FromResult(Sample);
     }

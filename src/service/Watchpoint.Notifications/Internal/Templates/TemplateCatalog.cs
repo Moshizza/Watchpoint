@@ -37,6 +37,11 @@ internal sealed class TemplateCatalog(DefaultTemplates defaults)
         return kind == NotificationKind.Custom ? null : Find(config, null, NotificationKind.Custom, channel, culture) is { } custom ? custom with { Kind = kind } : null;
     }
 
+    /// <summary>The shipped template of a kind, whatever the site has.</summary>
+    public NotificationTemplate? Shipped(NotificationKind kind, ChannelKind channel, string culture) =>
+        Cultures(culture).Select(c => defaults.Find(DefaultTemplates.KeyPrefix + kind.Value, channel, c)).FirstOrDefault(t => t is not null)
+        ?? (kind == NotificationKind.Custom ? null : Shipped(NotificationKind.Custom, channel, culture));
+
     private static IEnumerable<string> Cultures(string culture)
     {
         if (!string.IsNullOrEmpty(culture))

@@ -22,6 +22,9 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>A reminder about an alarm still open.</summary>
     public static NotificationKind AlarmReminder { get; } = new("alarm.reminder");
 
+    /// <summary>Many alarm messages in one (spec NOT §11). Made by the outbox, never asked for.</summary>
+    public static NotificationKind AlarmSummary { get; } = new("alarm.summary");
+
     /// <summary>Maintenance started.</summary>
     public static NotificationKind MaintenanceStarted { get; } = new("maintenance.started");
 
@@ -52,7 +55,7 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>Gets every built-in kind (default templates exist for each).</summary>
     public static IReadOnlyList<NotificationKind> All { get; } =
     [
-        AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
+        AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, AlarmSummary, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
         SystemEvent, Custom, ContactVerification,
     ];
 

@@ -25,7 +25,7 @@ public sealed class AuditModelTests
         "config.published", "config.rolledBack", "config.approvalRequested", "config.approved", "config.rejected", "config.lockBroken", "config.imported", "config.exported",
         "rights.grantsChanged", "rights.copyApplied", "rights.copyUndone", "rights.groupChanged", "rights.escalationDenied",
         "commands.requested", "commands.rejected", "commands.approved", "commands.cancelled",
-        "automations.started", "automations.cancelled",
+        "automations.started", "automations.cancelled", "automations.held", "automations.resumed",
         "alarms.acknowledged", "alarms.closed", "alarms.closedWithoutReport", "alarms.shelved", "alarms.transferred", "alarms.muted",
         "secrets.created", "secrets.replaced", "secrets.deleted", "secrets.readDenied", "secrets.readAggregate",
         "maintenance.started", "maintenance.extended", "maintenance.ended", "maintenance.autoEnded",

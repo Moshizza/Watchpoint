@@ -43,4 +43,19 @@ internal static partial class NotificationsLog
 
     [LoggerMessage(EventId = 3119, Level = LogLevel.Warning, Message = "A message about alarm {AlarmId} reached nobody ({Reason})")]
     public static partial void NobodyReached(ILogger logger, Guid alarmId, string reason);
+
+    [LoggerMessage(EventId = 3122, Level = LogLevel.Warning, Message = "On-call roster {RosterId} of a message does not exist")]
+    public static partial void RosterUnknown(ILogger logger, Guid rosterId);
+
+    [LoggerMessage(EventId = 3120, Level = LogLevel.Warning, Message = "Quota of {Channel} reached ({Limit}; critical: {Critical})")]
+    public static partial void QuotaReached(ILogger logger, string channel, string limit, bool critical);
+
+    [LoggerMessage(EventId = 3121, Level = LogLevel.Error, Message = "A summary of {Channel} could not be made; it is tried again")]
+    public static partial void SummaryFailed(ILogger logger, Exception exception, string channel);
+
+    [LoggerMessage(EventId = 3123, Level = LogLevel.Warning, Message = "The next call of a roster for alarm {AlarmId} failed; it is tried again")]
+    public static partial void RosterCallFailed(ILogger logger, Exception exception, Guid alarmId);
+
+    [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "SMS template {Key} uses personal data; the shipped text is sent instead")]
+    public static partial void TemplateNotForSms(ILogger logger, string key);
 }

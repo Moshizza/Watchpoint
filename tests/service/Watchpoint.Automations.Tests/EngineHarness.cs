@@ -145,13 +145,34 @@ internal sealed class FakeLog(TimeProvider time) : IEventLogWriter, IEventLogRea
     public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => throw new NotSupportedException();
 }
 
+/// <summary>What the tests ask of a run whose steps follow each other.</summary>
+internal static class RunViews
+{
+    extension(RunState run)
+    {
+        /// <summary>The step the flow of the automation is at.</summary>
+        public string? Next => run.Strands[string.Empty].Next;
+
+        /// <summary>What it sent.</summary>
+        public SentCommand? Sent => run.Strands[string.Empty].Sent;
+    }
+}
+
+/// <summary>Maintenance that pauses automations at the places of the list; <see langword="null"/>: the whole site.</summary>
+internal sealed class FakeMaintenance : IAutomationMaintenance
+{
+    public HashSet<LocationId?> Paused { get; } = [];
+
+    public bool Pauses(LocationId? place) => Paused.Contains(null) || (place is not null && Paused.Contains(place));
+}
+
 /// <summary>The stored snapshot, kept as text as the database does.</summary>
 internal sealed class FakeSnapshots : IEngineSnapshotStore
 {
     public string? Stored { get; set; }
 
     public Task<EngineSnapshot?> LoadAsync(CancellationToken ct) =>
-        Task.FromResult(Stored is null ? null : JsonSerializer.Deserialize(Stored, AutomationRecords.Info<EngineSnapshot>()));
+        Task.FromResult(EngineSnapshotStore.Read(Stored));
 
     public Task SaveAsync(EngineSnapshot snapshot, CancellationToken ct)
     {
@@ -310,7 +331,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
         Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
         _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry), h.Devices,
-            options ?? new AutomationsOptions(), _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
+            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
         _history = new RunHistoryWriter(site.History, Store, _catalog, log.Consumers, log.Identity, log.Records, options ?? new AutomationsOptions(), _time, _loggers.CreateLogger<RunHistoryWriter>());
         Control = new AutomationControl(_catalog, Store, Journal, site.History, h.Identities, site.Proofs, h.Rights, new FakeNames(h.Users), _time, site.Audit);
     }
@@ -337,6 +358,14 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
 
     public List<(int Runs, IReadOnlyList<string> Names)> Interrupted { get; } = [];
 
+    public List<(string Automation, AutomationRunId Run, int Steps, string Place, TimeSpan Stood)> NotResumed { get; } = [];
+
+    public ValueTask RunNotResumedAsync(string automation, AutomationRunId run, int steps, string place, TimeSpan stood, CancellationToken ct)
+    {
+        NotResumed.Add((automation, run, steps, place, stood));
+        return ValueTask.CompletedTask;
+    }
+
     /// <summary>What the node learns of a publish.</summary>
     public Task ReloadAsync() => _catalog.LoadAsync(Harness.Ct);
 
@@ -345,6 +374,13 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _lease = new CancellationTokenSource();
         _running = Task.Run(() => _engine.RunAsync(_lease.Token));
         _following = Task.Run(() => FollowAsync(_lease.Token));
+    }
+
+    /// <summary>Takes the lease with all that goes with it.</summary>
+    public void WriteHistoryWithLease()
+    {
+        TakeLease();
+        WriteHistory();
     }
 
     /// <summary>Copies the runs into the tables while the node has the lease.</summary>
@@ -424,6 +460,8 @@ internal sealed class EngineSite : IDisposable
     public FakeProofs Proofs { get; } = new();
 
     public FakeAudit Audit { get; } = new();
+
+    public FakeMaintenance Maintenance { get; } = new();
 
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;
