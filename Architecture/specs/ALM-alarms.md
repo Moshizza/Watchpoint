@@ -188,7 +188,8 @@ device until rules/overrides/registry change.
   template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
   when the current template's hash differs (a user's edit of the rule is not a template change).
   Deleting a rule that has a `TemplateKey` **dismisses** the template: it is never installed
-  again, system templates included.
+  again, system templates included. The rule and the state of its template are one write, and a template is installed only if the site
+  has no rule of it and did not dismiss it at that moment, so that two nodes do not install it twice (T9.02m).
 - The installer also runs in the background on every registry or type-catalogue change
   (`TemplateInstallTrigger`; requests during a run make one more run), so the first device of a
   type installs its templates without a restart.
@@ -411,7 +412,7 @@ API:
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rule-overrides…` | `config.alarms.view/edit` | Validated: `appliesTo` only devices/locations/tags (at least one), priority 1–1000, delays 0–24 h, procedure exists → `alarms.override.invalid` with field errors (`alarms.override.scope_invalid`, …) |
 | `GET/POST/PATCH/DELETE /api/v1/procedures…` | `config.alarms.view/edit` | Procedure CRUD (§12); `PATCH` with `If-Match` = version; `DELETE` refused while a rule or override uses it (`alarms.procedure.in_use`) |
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
-| `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
+| `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band; versioned: `GET` answers an `ETag`, `PUT` needs `If-Match` (T9.02m) |
 
 The workstation of a reader and of an actor is the one of the session (token claim `wks`, IDN §12), in REST and live — see §13.
 

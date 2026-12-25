@@ -407,7 +407,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-005 | DraftPicker create/select persists per user |
 | UIF-U-006 | useDraftObject reads through draft endpoint when a draft is active, module endpoint otherwise |
 | UIF-U-007 | Save with draft → entry PUT; problems shown inline |
-| UIF-U-008 | Save without draft → quick edit with If-Match; 412 shows reload/merge prompt |
+| UIF-U-008 | Save without draft → quick edit with If-Match; 412 or 409 shows what the other person changed, and a reload/merge prompt |
 | UIF-U-009 | Quick edit 202 → awaiting approval toast with link |
 | UIF-U-010 | Draft dots and strike-through for deleted objects in grids/trees |
 | UIF-U-011 | Draft bar counts update from `drafts` live topic |
