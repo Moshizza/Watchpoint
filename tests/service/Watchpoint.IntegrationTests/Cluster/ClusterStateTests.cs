@@ -216,6 +216,7 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
             TimeSpan.FromSeconds(60), "both nodes see the new stream", ct: Ct);
         await ReportAsync(a, "forced");
         await Eventually.UntilAsync(() => viewB.Shows("forced", 11), TimeSpan.FromSeconds(30), "B shows what A writes to the new stream", ct: Ct);
+        await Eventually.UntilAsync(() => viewA.Shows("forced", 11), TimeSpan.FromSeconds(10), "so does A, which owns them", ct: Ct);
 
         var last = await a.Services.GetRequiredService<IEventLogReader>().GetLastSequenceAsync(Ct);
         last.ShouldBeLessThan(before);
@@ -225,11 +226,16 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
                 && (await store.ReadStreamsAsync("state", Ct)).Values.All(s => s == identityA.Stream(LogStream.Log)),
             TimeSpan.FromSeconds(30), "the stored positions are those of the new stream", ct: Ct);
 
+        // The snapshot B takes over from is behind the log: what A wrote after it is read from there (#496).
+        await ReportAsync(a, "closed");
+        await Eventually.UntilAsync(() => viewB.Shows("closed", 12), TimeSpan.FromSeconds(10), "B has it too", ct: Ct);
+        viewA.ShouldShow("closed", 12);
+
         nats.Isolate(1);
         await Eventually.UntilAsync(() => b.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(60), "B takes over", ct: Ct);
         await ReportAsync(b, "open").WaitAsync(TimeSpan.FromSeconds(60), Ct);
-        await Eventually.UntilAsync(() => viewB.Shows("open", 12), TimeSpan.FromSeconds(10), "B has its own", ct: Ct);
-        viewB.ShouldShow("open", 12);
+        await Eventually.UntilAsync(() => viewB.Shows("open", 13), TimeSpan.FromSeconds(10), "B has its own", ct: Ct);
+        viewB.ShouldShow("open", 13);
         await identityA.StopWatchingAsync();
         await identityB.StopWatchingAsync();
     }

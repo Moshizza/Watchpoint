@@ -219,6 +219,9 @@ holds from before its resume point is a copy and counts as of the generation bef
 of the old stream never wins over a newer generation. Existing rows are generation 0. Both columns of `generation` are added with a
 constant default, which rewrites no row or compressed chunk.
 
+A copy within 5 s of the resume point counts as new (PIP §5.6): if the restored log also lacks what closed an alarm or a command, its row
+can step back to that copy.
+
 | Field | Merge of record with sequence `s` into a row with newest sequence `r` |
 |---|---|
 | `state`, `priority_final`, `report`, `owner`, `procedure_*`, `false_alarm`, `failure`, `approval` | follow the newer record (greater `(generation, s)` than `(generation, r)`); an absent value never erases a stored one |
@@ -430,7 +433,8 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 - Without TimescaleDB, rows of a month that had no partition when they came (the default partition) are not archived.
 - **Waiting rows** are archived by the next pass: those that a file holds already are thrown away, others get a further file. So an event log that is read
   again from its start brings no archived day back. An alarm or a command that changed after its day was archived is there twice, with another `seq`: the
-  highest `seq` counts, or after a replaced event log the later file. If files were moved away, repeated rows cannot be recognised: a reader compares ids.
+  greatest `(generation, seq)` counts (§5): both are columns of the alarm and command files. A file written before has no `generation` column
+  and counts as generation 0; a reader of the files must not require it. If files were moved away, repeated rows cannot be recognised: a reader compares ids.
 - **The folder has an identity** (`watchpoint-archive-id`) that the database knows. Without it, or with another one, nothing is written or dropped: a share that
   is not mounted looks like an empty folder. Move an archive with this file.
 - **A failure keeps the data.** It is retried with back-off (1 s to 60 s), logged (3221) and shown by a health item of the node (HLT §5), whose change raises

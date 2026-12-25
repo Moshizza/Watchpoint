@@ -83,6 +83,38 @@ public sealed class ReplacedPartitionTests
         subscriber.Replaced.ShouldBe([(3, 4L)]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the watcher saw nothing after the backup: only the worker knows that the log went back
+    public async Task PIP_U_120_The_owner_applies_what_a_log_put_back_holds_under_numbers_it_already_saw(bool watched)
+    {
+        var subscriber = new Watching();
+        await using var node = new IngestHarness(null, subscriber);
+        await node.StartAsync();
+        await node.IngestAsync(node.PositionOf(node.Door, "closed"));
+        var backup = node.Log.Broker.Take(node.Log.LogStreamName);
+        await node.Watcher.CheckAllAsync(Ct);
+        foreach (var code in (string[])["open", "closed", "open"])
+        {
+            node.Time.Advance(TimeSpan.FromMinutes(1));
+            await node.IngestAsync(node.PositionOf(node.Door, code));
+        }
+
+        if (watched)
+        {
+            await node.Watcher.CheckAllAsync(Ct);
+        }
+
+        node.Log.Broker.Restore(backup);
+        node.Time.Advance(TimeSpan.FromMinutes(1));
+
+        // Nobody has looked at the log since it was put back: the append is the first to meet it.
+        await node.IngestAsync(node.PositionOf(node.Door, "closed"));
+
+        subscriber.Sequences.ShouldBe([1L, 2, 3, 4, 2]);
+        subscriber.Replaced.ShouldContain(r => r.Position < 2);
+    }
+
     private static async Task TickAsync(IngestHarness node, Watching subscriber, int running = Partitioning.PartitionCount)
     {
         var ticks = subscriber.Ticks;
@@ -109,6 +141,8 @@ public sealed class ReplacedPartitionTests
 
         public Action? Loading { get; set; }
 
+        public ConcurrentQueue<long> Sequences { get; } = new();
+
         public ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
         {
             Loading?.Invoke();
@@ -119,6 +153,10 @@ public sealed class ReplacedPartitionTests
 
         public void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records)
         {
+            foreach (var record in records)
+            {
+                Sequences.Enqueue(record.Sequence);
+            }
         }
 
         public void OnTick(PartitionContext context) => Interlocked.Increment(ref _ticks);

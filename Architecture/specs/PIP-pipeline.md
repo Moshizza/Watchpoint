@@ -488,8 +488,10 @@ in memory or in a snapshot, stays past it; the state stays, nothing is emitted a
 those of the snapshot participants and replaces the stored ones at the next snapshot (STA §8.4). A command that waited for its result
 ends by its time limit as always. A worker takes the generation before the positions of its partition are read, so a replacement it recovered
 from is not told again. At the start of a node the state restores its snapshots before the pipeline does this: a replacement seen in that
-moment is found by the next recovery only. Records the owner wrote to the new stream before its tick saw the generation are replayed once more if the partition
-changes hands before its next record; a replay raises and sends nothing twice (ALM-U-144, CMD-U-043).
+moment is found by the next recovery only. A worker does not wait for the tick: before it applies records appended just now it takes the
+generation, and when one of them has a number the partition is already past, it looks at the log itself, with the last record it applied.
+Such a record is either one sent again (skipped, IHO §10) or the first of a log nobody has looked at since it was replaced; without the
+look the owner's subscribers would never get it.
 
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.
