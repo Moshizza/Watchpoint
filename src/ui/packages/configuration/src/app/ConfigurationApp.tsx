@@ -24,6 +24,9 @@ import { HealthPage } from '../system/health/HealthPage.tsx';
 import { HealthLink, operationHealthPath } from '../system/health/operationSide.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
+import { templateObjectType } from '../reports/reportTypes.ts';
+import { TemplateEditor } from '../reports/TemplateEditor.tsx';
+import { TemplatesPage } from '../reports/TemplatesPage.tsx';
 import { AuditViewer } from '../system/AuditViewer.tsx';
 import { SessionsPage } from '../system/SessionsGrid.tsx';
 import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
@@ -76,6 +79,8 @@ const builtSections: RouteObject[] = [
   { path: 'config/alarm-rules/:id', element: <AlarmRuleEditor /> },
   { path: 'config/procedures', element: <ProceduresPage /> },
   { path: 'config/procedures/:id', element: <ProcedureEditor /> },
+  { path: 'config/report-templates', element: <TemplatesPage /> },
+  { path: 'config/report-templates/:id', element: <TemplateEditor /> },
   { path: 'config/workstations', element: <WorkstationsPage /> },
   { path: 'config/audit', element: <AuditViewer /> },
   { path: 'config/users', element: <UsersPage /> },
@@ -96,6 +101,7 @@ const built = new Set([
   'integrations',
   'alarmRules',
   'procedures',
+  'reportTemplates',
   'workstations',
   'audit',
   'groups',
@@ -140,7 +146,13 @@ export interface ConfigurationOptions {
  */
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
-  const builtIn = [...registryObjectTypes, connectionObjectType, ...alarmObjectTypes, grantsObjectType];
+  const builtIn = [
+    ...registryObjectTypes,
+    connectionObjectType,
+    ...alarmObjectTypes,
+    templateObjectType,
+    grantsObjectType,
+  ];
   const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];
   return {
     id: 'configuration',
