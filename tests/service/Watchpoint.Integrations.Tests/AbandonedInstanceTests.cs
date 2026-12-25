@@ -18,7 +18,7 @@ public sealed class AbandonedInstanceTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task IRT_U_097_An_abandoned_instance_records_nothing()
+    public async Task IRT_U_106_An_abandoned_instance_records_nothing()
     {
         await using var h = new ConnectionHarness();
         var hung = new TaskCompletionSource();
@@ -49,7 +49,7 @@ public sealed class AbandonedInstanceTests
     }
 
     [Fact]
-    public async Task IRT_U_098_A_description_that_arrives_after_the_abandonment_is_not_reconciled()
+    public async Task IRT_U_107_A_description_that_arrives_after_the_abandonment_is_not_reconciled()
     {
         await using var h = new ConnectionHarness();
         var described = new TaskCompletionSource<InventorySnapshot>();

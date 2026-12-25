@@ -333,8 +333,8 @@ Implementation rules (T1.16):
   the mailbox never awaits connector code. Connector calls run on their own tasks (`Task.Run`, so a connector blocking
   before its first `await` is bounded too), each bounded with the node's `TimeProvider`: `InitializeAsync` 30 s,
   `StartAsync` 5 s (the "hung start" of §7.3: log 1861, `Faulted`, restart with back-off), `StopAsync` 15 s then
-  `DisposeAsync` 15 s. A connection never has two live instances: a new instance starts once the previous one is
-  stopped or abandoned.
+  `DisposeAsync` 15 s. A new instance starts once the previous one is stopped or abandoned;
+  whether an abandoned one can still be running by then depends on where it runs (below).
 - **Once torn down, an instance records nothing.** Whatever it still reports or writes after its `DisposeAsync`
   returned or was given up (observations, events, health, inventory, a late description, store writes) is refused,
   counted as a rejected observation and logged once per instance (1817); a store write throws. A command result that
@@ -648,8 +648,8 @@ Live stream topic `connections` (API §8): status changes.
 | 1813 | Warning | Development key {File} ignored: {Reason} |
 | 1814 | Warning | Package {Package}@{Version} ships its own copy of shared assembly {Assembly}; the host's copy is used |
 | 1815 | Information | Package {FileName} installed by {Actor} |
-| 1817 | Warning | Connector {ConnectionId} still reports after its instance ended; refused and counted |
 | 1816 | Debug | Load context {Context} unloaded |
+| 1817 | Warning | Connector {ConnectionId} still reports after its instance ended; refused and counted |
 | 1820 (T1.16) | Information | Connection {ConnectionId} ({Name}) state {From} → {To}: {Reason} |
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
