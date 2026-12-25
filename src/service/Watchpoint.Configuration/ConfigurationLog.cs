@@ -52,4 +52,13 @@ internal static partial class ConfigurationLog
 
     [LoggerMessage(EventId = 1337, Level = LogLevel.Error, Message = "Could not settle the interrupted publish of draft {DraftId}; tried again in a minute")]
     public static partial void RecoveryOfDraftFailed(ILogger logger, Exception exception, Guid draftId);
+
+    [LoggerMessage(EventId = 1334, Level = LogLevel.Warning, Message = "Publish of draft {DraftId} not started: the configuration of {Module} changed on another node and could not be read")]
+    public static partial void NotCurrent(ILogger logger, Exception exception, Guid draftId, string module);
+
+    [LoggerMessage(EventId = 1335, Level = LogLevel.Information, Message = "Publish of draft {DraftId}, attempt {Attempt}: the same modules were written elsewhere since the check")]
+    public static partial void PublishAgain(ILogger logger, Guid draftId, int attempt);
+
+    [LoggerMessage(EventId = 1336, Level = LogLevel.Warning, Message = "Could not find out whether another node caused the refusal of a publish")]
+    public static partial void RevisionsUnread(ILogger logger, Exception exception);
 }

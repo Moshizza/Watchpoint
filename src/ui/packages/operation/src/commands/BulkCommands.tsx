@@ -10,6 +10,7 @@ import {
   useInvalidateCommandGroup,
   useLiveCommandGroups,
   useRetryGroup,
+  commandRequest,
   useSendCommand,
 } from './hooks.ts';
 import { useErrorText } from '../shared/errors.ts';
@@ -65,12 +66,11 @@ export function BulkCommands({ devices }: BulkCommandsProps) {
     setError(null);
     send.mutate(
       {
-        body: {
+        body: commandRequest({
           target: { deviceIds: devices.map((d) => d.id) },
           command: available.command,
-          clientCommandId: crypto.randomUUID(),
           ...submission,
-        },
+        }),
       },
       { onSuccess: (accepted) => setGroupId(accepted.id), onError: (e) => setError(e) },
     );

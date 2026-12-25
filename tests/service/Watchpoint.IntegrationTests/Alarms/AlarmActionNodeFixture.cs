@@ -7,6 +7,7 @@ using Watchpoint.IntegrationTests.Api;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Http;
 
 namespace Watchpoint.IntegrationTests.Alarms;
 
@@ -75,7 +76,7 @@ public class AlarmActionNodeFixture(PostgresContainerFixture postgres) : ApiNode
             return user is not null;
         }, TimeSpan.FromSeconds(60), "the alarm-actions identity exists", ct);
 
-        using var put = await admin.PutAsJsonAsync($"api/v1/users/{user}/grants",
+        using var put = await admin.PutVersionedAsync($"api/v1/users/{user}/grants", 0,
             new { grants = new[] { new { permission = "commands.openable.open", scope = new { everything = true } } } }, ct);
         if (!put.IsSuccessStatusCode)
         {

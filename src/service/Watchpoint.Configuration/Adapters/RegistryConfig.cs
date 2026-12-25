@@ -31,7 +31,7 @@ public static class RegistryDocuments
         return type switch
         {
             "registry.site" => registry.Site is { } site && site.Id.Value == id ? Doc(reference, site.Version, Site(site)) : null,
-            "registry.location" => registry.GetLocation(LocationId.From(id)).TryGetValue(out var l, out _) ? Doc(reference, l.Version, Location(l)) : null,
+            "registry.location" => registry.GetLocation(LocationId.From(id)).TryGetValue(out var l, out _) ? Doc(reference, l.Version, Location(registry, l)) : null,
             "registry.tagFamily" => registry.GetTagFamilies().FirstOrDefault(f => f.Id.Value == id) is { } f ? Doc(reference, f.Version, TagFamily(f)) : null,
             "registry.tag" => registry.GetTags().FirstOrDefault(t => t.Id.Value == id) is { } t ? Doc(reference, t.Version, Tag(t)) : null,
             "registry.server" => registry.GetServer(ServerId.From(id)).TryGetValue(out var s, out _) ? Doc(reference, s.Version, Server(s)) : null,
@@ -95,7 +95,7 @@ public static class RegistryDocuments
                     DefaultTimezone = Text(c!, "timeZone") ?? registry.Site.DefaultTimezone,
                 }, expected),
                 ("registry.location", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertLocation(
-                    LocationOf(registry, id, c!), entry.Operation == EntryOperation.Create ? null : expected),
+                    LocationOf(registry, id, c!, published), entry.Operation == EntryOperation.Create ? null : expected),
                 ("registry.location", EntryOperation.Delete) => new RegistryChange.DeleteLocation(LocationId.From(id), null, expected),
                 ("registry.tagFamily", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertTagFamily(
                     new TagFamily(TagFamilyId.From(id), Text(c!, "key")!, Name(c!)!, Text(c!, "color"),
@@ -130,13 +130,26 @@ public static class RegistryDocuments
         Error.Create(ErrorKind.Unprocessable, ConfigurationErrors.PublishNotSupported, ("type", entry.Ref.Type), ("module", "Registry"),
             ("operation", entry.Operation.ToString().ToLowerInvariant()));
 
-    private static Location LocationOf(IRegistryReader registry, Guid id, JsonObject c)
+    private static Location LocationOf(IRegistryReader registry, Guid id, JsonObject c, IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition>? published)
     {
         var existing = registry.GetLocation(LocationId.From(id)).TryGetValue(out var l, out _) ? l : null;
         var parent = Text(c, "parentId") is { } p ? LocationId.From(Guid.Parse(p)) : (LocationId?)null;
         var kind = Text(c, "kind") is { } k ? Enum.Parse<LocationKind>(k, ignoreCase: true) : existing?.Kind ?? LocationKind.Zone;
         return new Location(LocationId.From(id), parent, Name(c)!, kind, existing?.Path ?? string.Empty, existing?.Depth ?? 0, Text(c, "timeZone"),
-            Text(c, "address"), existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0);
+            Text(c, "address"), existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0)
+        { CustomFields = LocationFieldsOf(c, published ?? CustomFields(registry).ToDictionary(f => f.Id)) };
+    }
+
+    /// <summary>The custom fields of a location document, the whole set by definition; <see langword="null"/>, which leaves them as they are, without the member.</summary>
+    private static Dictionary<CustomFieldId, WpValue>? LocationFieldsOf(JsonObject c, IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> definitions)
+    {
+        if (c["customFields"] is not JsonObject fields)
+        {
+            return null;
+        }
+
+        var byKey = definitions.Values.Where(f => f.Target == CustomFieldTarget.Location).DistinctBy(f => f.Key, StringComparer.Ordinal).ToDictionary(f => f.Key, f => f.Id, StringComparer.Ordinal);
+        return fields.Where(f => f.Value is not null).ToDictionary(f => byKey[f.Key], f => f.Value!.Deserialize<WpValue>());
     }
 
     private static CustomFieldDefinition CustomFieldOf(Guid id, JsonObject c) => new(
@@ -145,7 +158,7 @@ public static class RegistryDocuments
 
     /// <summary>
     /// The custom field definitions once the creates and updates among <paramref name="entries"/> are applied; an entry that cannot be read
-    /// changes nothing here (the document schema reports it). A deleted definition is still there: it goes after the devices are written.
+    /// changes nothing here (the document schema reports it). A deleted definition is still there: it goes after the locations and devices are written.
     /// </summary>
     /// <param name="registry">The live registry.</param>
     /// <param name="entries">The entries of the draft.</param>
@@ -315,7 +328,7 @@ public static class RegistryDocuments
 
     private static JsonObject Site(Site s) => new() { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone };
 
-    private static JsonObject Location(Location l)
+    private static JsonObject Location(IRegistryReader registry, Location l)
     {
         var o = new JsonObject { ["name"] = NameJson(l.Name), ["kind"] = Camel(l.Kind.ToString()) };
         if (l.ParentId is { } parent)
@@ -333,6 +346,8 @@ public static class RegistryDocuments
             o["address"] = address;
         }
 
+        // Always there, also when empty (see the device).
+        o["customFields"] = CustomFieldsJson(registry, CustomFieldTarget.Location, l.CustomFields);
         return o;
     }
 
@@ -383,9 +398,7 @@ public static class RegistryDocuments
                 .Select(a => KeyValuePair.Create(a.Key, JsonSerializer.SerializeToNode(a.Value)))]),
 
             // Always there, also when empty: a document without them leaves the device's as they are, and a rollback could not clear them.
-            ["customFields"] = d.CustomFields.Count == 0 ? [] : new JsonObject([.. registry.GetCustomFields(CustomFieldTarget.Device)
-                .Where(f => d.CustomFields.ContainsKey(f.Id)).OrderBy(f => f.Key, StringComparer.Ordinal)
-                .Select(f => KeyValuePair.Create(f.Key, JsonSerializer.SerializeToNode(d.CustomFields[f.Id])))]),
+            ["customFields"] = CustomFieldsJson(registry, CustomFieldTarget.Device, d.CustomFields),
             ["geometry"] = GeometryJson(d.Geometry),
         };
         if (registry.GetServer(d.ServerId).TryGetValue(out var server, out _))
@@ -434,6 +447,11 @@ public static class RegistryDocuments
 
     private static JsonObject Link(DeviceLink k) =>
         new() { ["from"] = k.From.Value.ToString("D"), ["to"] = k.To.Value.ToString("D"), ["kind"] = Camel(k.Kind.ToString()) };
+
+    private static JsonObject CustomFieldsJson(IRegistryReader registry, CustomFieldTarget target, IReadOnlyDictionary<CustomFieldId, WpValue>? values) => values is not { Count: > 0 }
+        ? []
+        : new JsonObject([.. registry.GetCustomFields(target).Where(f => values.ContainsKey(f.Id)).OrderBy(f => f.Key, StringComparer.Ordinal)
+            .Select(f => KeyValuePair.Create(f.Key, JsonSerializer.SerializeToNode(values[f.Id])))]);
 
     internal static JsonObject GeometryJson(DeviceGeometry? geometry)
     {
@@ -625,8 +643,9 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
         var cleared = entries.Where(e => e is { Ref.Type: "registry.customField", Operation: EntryOperation.Delete }).ToDictionary(e => e.Ref, _ => 0);
         if (cleared.Count > 0)
         {
-            foreach (var field in RegistryDocuments.Devices(registry).Where(d => prepared.Staged.GetDevice(d.Id).IsSuccess)
-                         .SelectMany(d => d.CustomFields.Keys).Select(f => new ConfigObjectRef("registry.customField", f.Value)).Where(cleared.ContainsKey))
+            var held = RegistryDocuments.Devices(registry).Where(d => prepared.Staged.GetDevice(d.Id).IsSuccess).SelectMany(d => d.CustomFields.Keys)
+                .Concat(registry.GetLocationTree().Where(l => prepared.Staged.GetLocation(l.Id).IsSuccess).SelectMany(l => l.CustomFields?.Keys ?? []));
+            foreach (var field in held.Select(f => new ConfigObjectRef("registry.customField", f.Value)).Where(cleared.ContainsKey))
             {
                 cleared[field]++;
             }
@@ -635,7 +654,7 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
         return entries.Select(e =>
         {
             var after = e.Operation == EntryOperation.Delete ? null : RegistryDocuments.Load(prepared.Staged, e.Ref.Type, e.Ref.Id);
-            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content) { DevicesCleared = cleared.TryGetValue(e.Ref, out var count) ? count : null };
+            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content) { ValuesDeleted = cleared.TryGetValue(e.Ref, out var count) ? count : null };
         }).ToList();
     }
 

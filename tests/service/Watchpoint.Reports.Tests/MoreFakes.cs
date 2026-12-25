@@ -83,8 +83,13 @@ internal sealed class FakeMaintenance : IMaintenanceService
 /// <summary>Open from 8:00 to 18:00 UTC on every day.</summary>
 internal sealed class OpeningHours : IOpeningHours
 {
+    public IReadOnlyList<ReportCalendar> Calendars => [];
+
     public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) => calendar != "opening" ? null
         : [.. Enumerable.Range(0, (int)(before - after).TotalDays + 2).Select(d => new OpenPeriod(Day(after, d).AddHours(8), Day(after, d).AddHours(18))).Where(p => p.To > after && p.From < before)];
+
+    public DateTimeOffset? NextEdge(string calendar, PeriodEdge edge, DateTimeOffset after) => calendar != "opening" ? null
+        : Enumerable.Range(0, 2).Select(d => Day(after, d).AddHours(edge == PeriodEdge.Start ? 8 : 18)).First(t => t > after);
 
     private static DateTimeOffset Day(DateTimeOffset from, int days) => new(from.UtcDateTime.Date.AddDays(days), TimeSpan.Zero);
 }

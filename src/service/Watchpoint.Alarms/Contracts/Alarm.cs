@@ -54,6 +54,13 @@ public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind Cli
 {
     /// <summary>Gets the system as actor (auto-close, shelve expiry, escalation).</summary>
     public static AlarmActor System { get; } = new(null, null, ClientKind.Api);
+
+    /// <summary>
+    /// Gets the id of the request, when the actor may repeat it: the same request again has the same id and does nothing twice, also when another
+    /// node answers it.
+    /// </summary>
+    [global::System.Text.Json.Serialization.JsonIgnore]
+    public Guid? Request { get; init; }
 }
 
 /// <summary>An alarm (spec ALM §7.1).</summary>

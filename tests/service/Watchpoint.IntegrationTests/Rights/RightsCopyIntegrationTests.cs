@@ -307,10 +307,10 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
 
     [Fact]
     [Trait("spec", "CFG")]
-    public async Task CFG_I_026_Discovered_devices_go_into_a_draft_only_where_the_user_may_edit_and_from_a_connection_they_may_see()
+    public async Task CFG_I_028_Discovered_devices_go_into_a_draft_only_where_the_user_may_edit_and_from_a_connection_they_may_see()
     {
         var users = new TestDirectory();
-        await using var node = await StartAsync("i026", users);
+        await using var node = await StartAsync("i028", users);
         var site = await SeedAsync(node);
         UserId editor = users.Add("editor"), blind = users.Add("blind");
         GrantScope inB = new(LocationsSubtree: [site.BuildingB]);

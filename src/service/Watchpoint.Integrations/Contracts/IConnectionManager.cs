@@ -188,10 +188,10 @@ public interface IConnectionCommandChannel
     bool SupportsBatch(ConnectionId connection);
 }
 
-/// <summary>Admission of a connection by the licence (LIC adds the feature check in M7; M1 allows all).</summary>
+/// <summary>Admission of a new connection by the licence (LIC §10); existing connections are never asked.</summary>
 public interface IConnectionAdmission
 {
-    /// <summary>Checks that a connection on this package may be created or started.</summary>
+    /// <summary>Checks that a connection on this package may be created.</summary>
     /// <param name="package">The package.</param>
     /// <param name="serverType">The server type.</param>
     /// <returns>Success or the refusal.</returns>

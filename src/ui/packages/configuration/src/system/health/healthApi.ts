@@ -150,6 +150,7 @@ export const healthCategories = [
   'licence',
   'backups',
   'configuration',
+  'notifications',
 ] as const;
 
 const severity: Record<HealthStatus, number> = { ok: 0, unknown: 1, warning: 2, error: 3 };

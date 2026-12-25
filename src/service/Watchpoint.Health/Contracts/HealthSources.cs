@@ -133,8 +133,15 @@ public sealed record ReplacedStreamSample(string Stream, int Generation, DateTim
 /// <param name="Coalesced">Observations coalesced since the last sample.</param>
 /// <param name="QuotaDropped">Observations dropped by quotas since the last sample, or null where none are dropped.</param>
 /// <param name="SideEffectQueues">The depth of each side-effect queue.</param>
+/// <param name="Aside">Records that wait until this node knows their device, or null on a node on its own.</param>
 public sealed record PipelineSample(double IngestPerSecond, double LatencyP95Ms, long Backlog, long Coalesced, long? QuotaDropped,
-    IReadOnlyDictionary<string, long> SideEffectQueues);
+    IReadOnlyDictionary<string, long> SideEffectQueues, AsideSample? Aside = null);
+
+/// <summary>Records of devices this node does not know yet (spec PIP §7.6).</summary>
+/// <param name="Waiting">How many wait.</param>
+/// <param name="Since">Since when the oldest one waits.</param>
+/// <param name="ValuesLost">Whether values were given up because too many wait.</param>
+public sealed record AsideSample(int Waiting, DateTimeOffset? Since, bool ValuesLost);
 
 /// <summary>Measures the pipeline.</summary>
 public interface IPipelineHealthSource
@@ -224,6 +231,19 @@ public interface IScriptHostHealthSource
     /// <summary>Measures now.</summary>
     /// <returns>The sample.</returns>
     ScriptHostSample Sample();
+}
+
+/// <summary>Whether this node makes PDF documents (RPT).</summary>
+/// <param name="Installed">Whether the browser for them is there. PDF is optional.</param>
+/// <param name="Problem"><c>sandbox</c> or <c>not_started</c> when it is there and does not work.</param>
+public sealed record PdfSample(bool Installed, string? Problem);
+
+/// <summary>Reads whether this node makes PDF documents.</summary>
+public interface IPdfHealthSource
+{
+    /// <summary>Reads the last result.</summary>
+    /// <returns>The sample.</returns>
+    PdfSample Sample();
 }
 
 /// <summary>The file storage of one category.</summary>
@@ -334,6 +354,21 @@ public interface IBackupHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample.</returns>
     ValueTask<BackupSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The messages about alarms that reached nobody (NOT §7).</summary>
+/// <param name="Unreached">How many in the period asked for.</param>
+/// <param name="Latest">When the latest was, or null.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest);
+
+/// <summary>Reads the state of the notifications.</summary>
+public interface INotificationHealthSource
+{
+    /// <summary>Reads now.</summary>
+    /// <param name="since">The oldest message counted.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct);
 }
 
 /// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>

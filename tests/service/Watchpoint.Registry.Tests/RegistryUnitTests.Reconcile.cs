@@ -345,7 +345,7 @@ public partial class RegistryUnitTests
     }
 
     [Fact]
-    public async Task REG_U_083_The_discovered_list_follows_the_registry_and_the_last_complete_report()
+    public async Task REG_U_087_The_discovered_list_follows_the_registry_and_the_last_complete_report()
     {
         var ct = TestContext.Current.CancellationToken;
         var connection = ConnectionId.New();

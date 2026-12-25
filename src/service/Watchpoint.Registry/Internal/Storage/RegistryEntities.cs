@@ -44,6 +44,7 @@ internal sealed class LocationRecord
     public string? Tz { get; set; }
     public string? Address { get; set; }
     public string? Notes { get; set; }
+    public string? CustomFields { get; set; }
     public int SortOrder { get; set; }
     public long RowVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -173,5 +174,8 @@ internal sealed class OutboxRecord
     public Guid? ChangeSet { get; set; }
     public string? Comment { get; set; }
     public string Changes { get; set; } = "[]";
+
+    /// <summary>Everything the batch wrote (<see cref="RegistryTouched"/>); <see langword="null"/>: too much, or an older version wrote it.</summary>
+    public string? Touched { get; set; }
     public DateTimeOffset? SentAt { get; set; }
 }

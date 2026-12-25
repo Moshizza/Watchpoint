@@ -6,14 +6,19 @@ using Watchpoint.Pipeline.Internal.Log;
 
 namespace Watchpoint.Pipeline.Internal.Nats;
 
-/// <summary>
-/// Requests between nodes over NATS (spec PIP §8.1), on a connection of their own, so that they never queue behind the log.
-/// </summary>
+/// <summary>The observations over NATS.</summary>
 internal sealed class NatsObservationTransport(NatsConnectionProvider connections, PipelineOptions options, ILogger<NatsObservationTransport> logger)
-    : IObservationTransport
-{
-    private readonly LogNaming _naming = new(options);
+    : NatsPartitionRequests(connections, new LogNaming(options).IngestSubject, logger), IObservationTransport;
 
+/// <summary>The operations over NATS.</summary>
+internal sealed class NatsOperationTransport(NatsConnectionProvider connections, PipelineOptions options, ILogger<NatsOperationTransport> logger)
+    : NatsPartitionRequests(connections, new LogNaming(options).OperationSubject, logger), IOperationTransport;
+
+/// <summary>
+/// Requests between nodes over NATS (spec PIP §8.1, §8.3), on a connection of their own, so that they never queue behind the log.
+/// </summary>
+internal abstract class NatsPartitionRequests(NatsConnectionProvider connections, Func<int, string> subject, ILogger logger) : IPartitionRequests
+{
     public async Task<byte[]> RequestAsync(int partition, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
     {
         // The timeout covers the sending too: without a connection the request waits for one.
@@ -22,7 +27,7 @@ internal sealed class NatsObservationTransport(NatsConnectionProvider connection
         try
         {
             var reply = await connections.Ingest.RequestAsync<ReadOnlyMemory<byte>, byte[]>(
-                _naming.IngestSubject(partition), request, replyOpts: new NatsSubOpts { Timeout = timeout }, cancellationToken: limit.Token).ConfigureAwait(false);
+                subject(partition), request, replyOpts: new NatsSubOpts { Timeout = timeout }, cancellationToken: limit.Token).ConfigureAwait(false);
             return reply.Data ?? [];
         }
         catch (NatsNoRespondersException ex)
@@ -41,7 +46,7 @@ internal sealed class NatsObservationTransport(NatsConnectionProvider connection
 
     public async Task<IAsyncDisposable> ListenAsync(int partition, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
     {
-        var subscription = await connections.Ingest.SubscribeCoreAsync<byte[]>(_naming.IngestSubject(partition), cancellationToken: ct).ConfigureAwait(false);
+        var subscription = await connections.Ingest.SubscribeCoreAsync<byte[]>(subject(partition), cancellationToken: ct).ConfigureAwait(false);
         return new Listener(subscription, handler, logger);
     }
 

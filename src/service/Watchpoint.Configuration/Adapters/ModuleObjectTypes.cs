@@ -43,12 +43,15 @@ public static class ModuleObjectTypes
     private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal)
         .Replace("@DAYS", """{"type":"integer"}""", StringComparison.Ordinal).Replace("@DATE", Date, StringComparison.Ordinal).Replace("@DAYMODE", DayMode, StringComparison.Ordinal).Replace("@RANGES", Ranges, StringComparison.Ordinal);
 
-    /// <summary>The registry types (REG): site, location, tag family, tag, server, custom field, device, link.</summary>
+    /// <summary>The registry types (REG): site, custom field, location, tag family, tag, server, device, link.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
         new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500}}}"""), []),
-        new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500}}}"""), [new("/parentId", "registry.location")])
+        // Before the locations and devices: a publish can define a field and give it values.
+        new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","date","enum"]},"options":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
+        new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500},"customFields":{"type":"object"}}}"""), [new("/parentId", "registry.location")])
         {
+            SupportsSoftLock = true,
             Tabular = true,
             Mapping = new([_nameColumn, Column("/parentId", "Parent location", "Emplacement parent", "الموقع الأصل"), Column("/kind", "Kind", "Type", "النوع"),
                 Column("/timeZone", "Time zone", "Fuseau horaire", "المنطقة الزمنية")]),
@@ -62,11 +65,11 @@ public static class ModuleObjectTypes
         },
         new("registry.server", "Registry", _registry, S("""{"type":"object","required":["type","connectionId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"connectionId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true}}}"""),
             [new("/connectionId", "integrations.connection"), new("/locationId", "registry.location"), new("/tags", "registry.tag")]),
-        // Before the devices: a publish can define a field and give it values.
-        new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","date","enum"]},"options":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
         new("registry.device", "Registry", _registry, S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"connectionId":@UUID,"nativeId":{"type":"string","minLength":1},"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false},"attributes":{"type":"object"},"customFields":{"type":"object"},"geometry":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"},"azimuth":{"type":"number"},"fieldOfView":{"type":"number"},"range":{"type":"number"}}}}}"""),
             [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")])
         {
+            SupportsSoftLock = true,
+            LockFreeMembers = ["maintenance", "enabled"],
             Tabular = true,
             Mapping = new([
                 _nameColumn, Column("/type", "Device type", "Type d'équipement", "نوع الجهاز"), Column("/serverId", "Server", "Serveur", "الخادم"),
@@ -81,7 +84,7 @@ public static class ModuleObjectTypes
     /// <summary>The integration runtime types (IRT).</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Integrations { get; } =
     [
-        new("integrations.connection", "Integrations", _integrations, S("""{"type":"object","required":["name","package"],"additionalProperties":false,"properties":{"name":@NAME,"package":{"type":"string","minLength":1},"serverType":{"type":"string","minLength":1},"locationId":@UUID,"settings":{"type":"object"},"hostMode":{"type":"string","enum":["inProcess","isolated","remote"]},"enabled":{"type":"boolean","default":true},"autoImport":{"type":"boolean"},"describeInterval":{"type":"string"}}}"""), [new("/locationId", "registry.location")]),
+        new("integrations.connection", "Integrations", _integrations, S("""{"type":"object","required":["name","package"],"additionalProperties":false,"properties":{"name":@NAME,"package":{"type":"string","minLength":1},"serverType":{"type":"string","minLength":1},"locationId":@UUID,"settings":{"type":"object"},"hostMode":{"type":"string","enum":["inProcess","isolated","remote"]},"enabled":{"type":"boolean","default":true},"autoImport":{"type":"boolean"},"describeInterval":{"type":"string"}}}"""), [new("/locationId", "registry.location")]) { SupportsSoftLock = true },
     ];
 
     /// <summary>The scheduling types (SCH).</summary>

@@ -71,6 +71,8 @@ public sealed class PurgeAndBudgetTests
             await harness.IngestAsync(harness.PositionOf(harness.Door, codes[i % 2]));
         }
 
+        // The clock moves under the ticks of the other partitions too: one of them may be the call that is reported, on its own thread.
+        await IngestHarness.UntilAsync(() => harness.Logs.WithEventId(1646).Any(), "the first report is logged");
         var logged = harness.Logs.WithEventId(1646).ShouldHaveSingleItem("at most once per minute per subscriber");
         logged.Level.ShouldBe(LogLevel.Warning);
         logged.Properties["Subscriber"].ShouldBe("slow");
@@ -78,6 +80,7 @@ public sealed class PurgeAndBudgetTests
         harness.Time.Advance(TimeSpan.FromMinutes(1));
         (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
 
+        await IngestHarness.UntilAsync(() => harness.Logs.WithEventId(1646).Count() >= 2, "the second report, a minute later, is logged");
         harness.Logs.WithEventId(1646).Count().ShouldBe(2);
         slow.Records.Count.ShouldBe(6, "a slow subscriber is never interrupted");
     }

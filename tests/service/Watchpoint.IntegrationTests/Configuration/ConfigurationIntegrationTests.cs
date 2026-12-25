@@ -538,9 +538,9 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
-    public async Task CFG_I_025_Discovered_devices_are_imported_with_a_draft_after_an_approval()
+    public async Task CFG_I_027_Discovered_devices_are_imported_with_a_draft_after_an_approval()
     {
-        await using var node = await StartAsync("i025", settings: new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "registry.device" });
+        await using var node = await StartAsync("i027", settings: new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "registry.device" });
         var (serverId, _) = await SeedAsync(node);
         var server = node.Registry.GetServer(serverId).Value;
         var reconciler = node.Services.GetRequiredService<IInventoryReconciler>();

@@ -12,6 +12,8 @@ internal sealed class DoorRegistry : IRegistryReader
 
     public IReadOnlyList<Device> Devices { get; set; } = [];
 
+    public IReadOnlyList<Location> Locations { get; set; } = [];
+
     public IReadOnlyList<Server> Servers { get; set; } = [];
 
     public event EventHandler<RegistryChangedEventArgs>? Changed
@@ -30,9 +32,9 @@ internal sealed class DoorRegistry : IRegistryReader
 
     public IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target) => [.. Fields.Where(f => f.Target == target)];
 
-    public Result<Location> GetLocation(LocationId id) => throw new NotSupportedException();
+    public Result<Location> GetLocation(LocationId id) => Locations.FirstOrDefault(l => l.Id == id) is { } location ? location : RegistryErrors.LocationNotFound(id.Value.ToString());
 
-    public IReadOnlyList<Location> GetLocationTree() => throw new NotSupportedException();
+    public IReadOnlyList<Location> GetLocationTree() => Locations;
 
     public IReadOnlyList<Location> GetAncestors(LocationId id) => throw new NotSupportedException();
 

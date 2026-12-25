@@ -23,7 +23,7 @@
 
 | Uses | Used by |
 |---|---|
-| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) + bundled `chrome-headless-shell` (BSD-3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
+| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) with an optional `chrome-headless-shell` (§6.3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
 
 ## 3. Layout
 
@@ -31,14 +31,16 @@ Log event ids: 3250–3299 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Reports/
-├── Contracts/  ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
+├── Contracts/  ScheduleTrigger.cs, IScheduleTriggers.cs and IOpeningHours.cs (SCH, given by the host), ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
 │               ReportErrors.cs, ReportPermissions.cs
 ├── Internal/
 │   ├── Catalogue/DataSourceCatalogue.cs
 │   ├── Model/ TemplateValidator.cs, ParameterValues.cs, ReportRange.cs (relative ranges), Placeholders.cs, ReportJson.cs
 │   ├── Providers/ (one class per data source), LocationNames.cs
 │   ├── Execution/ ReportExecutor.cs, ParameterResolver.cs, BindingKeys.cs
-│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, report.css
+│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, Paper.cs, report.css, Fonts/
+│   ├── Pdf/ PdfBrowser.cs, PdfCheck.cs
+│   ├── Schedules/ ScheduleService.cs, ScheduleStore.cs, ScheduleTimes.cs, ScheduleTriggers.cs (SCH), ScheduleCalendars.cs, ScheduleWorker.cs
 │   ├── Standard/ (standard templates, JSON)
 │   ├── Configuration/ReportTemplateObjectType.cs, Storage/ (ReportsDbContext.cs, TemplateStore.cs, Migrations/)
 │   └── ReportService.cs
@@ -128,7 +130,7 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
   without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
-- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has
+- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML, 2,000 for PDF, 200 in a preview; what was cut says so in the output. A source has
   60 s. **One** time limit covers the wait, the queries and the rendering: 60 s for a preview, 10 min for a run.
 - A node makes two previews at a time and a person one (`reports.busy`).
 
@@ -136,22 +138,16 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 ### 6.1 Run
 
-```csharp
-public interface IReportService
-{
-    Task<Result<JobRef>> RunAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct);   // API job
-    Task<Result<ReportPreview>> PreviewAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct); // HTML, row limit 200
-}
-public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictionary<string, JsonElement> Parameters,
-    IReadOnlySet<ReportFormat> Formats /* Html | Pdf | Xlsx | Csv */, string? Culture, string? TimeZone);
-```
+A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes files in a job:
 
-1. Resolve parameters (relative ranges §8.1, defaults, validation).
-2. Execute data bindings (deduplicated identical bindings; parallel up to 4).
-3. Render requested formats; store each output in FIL category `report.output` (retention 90
-   days) with metadata (template key/version, parameters, identity, row counts).
-4. Record `report_runs` row (status, durations, outputs, warnings); audit `reports.run` for
-   templates containing `audit.list` or personal data.
+1. The request is checked: template, rights, parameters. A relative range is the one of the request. The run is a row of `runs`.
+2. It waits for its turn: one report at a time per node, at most 20 waiting (`reports.queue_full`), at most 3 of one person (`reports.busy`).
+3. When it is made, the rights are those of that moment: who was disabled, or lost a right, has none (`reports.datasource.forbidden`).
+4. The sources are read (a question asked twice is read once; 4 at a time), the formats are written to a temporary file, not to memory, and
+   stored in FIL (category `report.output`, 200 MB, 90 days, sensitive). One limit of 10 min covers reading and rendering.
+5. **A file is for the person the report was made for**, as long as that person holds `reports.run` and the permission of every source in it
+   (and `reports.operators` for a report by person). Nobody else can open it, not even an administrator.
+6. A run that the node could not end is `reports.interrupted` at its next start; one of a schedule waits again (§8.2). Runs are forgotten with their files.
 
 ### 6.2 HTML
 
@@ -168,22 +164,34 @@ public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictio
 
 ### 6.3 PDF
 
-- `PdfRenderer` keeps a pool of 2 headless Chromium processes (`chrome-headless-shell` shipped in
-  `<install>/chromium/`, version pinned per release), launched with `--headless`, `--no-sandbox`
-  only on Linux containers where the sandbox is unavailable (otherwise sandbox on), no network:
-  request interception aborts every request that is not `data:` or the in-memory document.
-- `page.SetContentAsync(html)` then `PdfAsync` with page size/orientation, margins, header/footer
-  templates (site name, page x/y, generation time); timeout 120 s; process recycled after 50
-  renders or on crash.
-- Fonts: bundled Noto Sans, Noto Sans Arabic, Noto Kufi (OFL) — no system font dependency.
+The HTML document of §6.2 (2,000 rows per table, 12,000 values in all, which need about 600 MB) printed by a headless Chromium (`chrome-headless-shell`), with a page of its own (`Paper`):
+size and margins of the template, site and title above, the template's footer (else the time and the zone) and "page / pages" below. A chart is
+never higher than a page. Tables repeat their head.
+
+- **PDF is optional.** The browser is not part of the service: `Reports:Pdf:Browser` names it, `<install>/chromium/` otherwise. Without it there
+  is no PDF (`reports.pdf.unavailable`, reason `not_installed`), and `GET /report-formats` says why.
+- **We ship no browser**; the administrator installs one. The builds that Google offers for automation (Chrome for Testing) come under Google's
+  Terms of Service, not under a licence that lets us give them on, and a browser needs its security updates sooner than our releases come. The
+  tests download the version pinned in `deploy/versions.env`.
+- **The browser runs in its sandbox or not at all.** When it cannot start with it, there is no PDF (reason `sandbox`; `not_started` for
+  anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work.
+- **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
+- The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
+- Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
+- It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
+  `memory` or `browser`. The time limit of the run (§5) counts as well.
+- Fonts: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans Arabic (OFL) are in the document. Other scripts use the fonts of the server.
 
 ### 6.4 XLSX and CSV
 
-- XLSX: one sheet per table/chart data set (sheet names from block titles, ≤ 31 chars,
-  deduplicated), header styles, typed cells (numbers, dates in the time zone with format),
-  auto-filter, frozen header, column widths; a "Parameters" sheet; RTL sheets for Arabic.
-- CSV: one file per data set (zip if several), RFC 4180, UTF-8 with BOM (option), culture-
-  independent invariant numbers and ISO 8601 times with offset.
+Every data set is there once, whatever shows it, with the columns that have values; the key figures are a data set of their own.
+
+- XLSX: a sheet with the parameters and a sheet per data set (names from the titles, ≤ 31 characters, different), frozen header, filter, right
+  to left for Arabic. Numbers, times (in the report's zone) and durations are values with a format. **Text is always text**, whatever it begins
+  with. At most 250,000 values, because a workbook is held in memory (about 50 MB): what is left out is said.
+- CSV: a file per data set, a ZIP file for several; RFC 4180, UTF-8 with BOM, written row by row. For programs: numbers with a point,
+  durations in seconds, shares from 0 to 1, ISO 8601 times with offset. Text that a spreadsheet would run as a formula gets an apostrophe
+  (`CsvText.Field` in Kernel, also used by the exports of events and audit).
 
 ## 7. Standard templates and BI views (T5.06)
 
@@ -200,45 +208,81 @@ versioned contract (`v1_` prefix; breaking changes create `v2_` views).
 
 ## 8. Schedules and delivery (T5.07)
 
-```csharp
-public sealed record ReportSchedule(ReportScheduleId Id, LocalizedName Name, ReportTemplateId Template,
-    IReadOnlyDictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, IReadOnlySet<ReportFormat> Formats,
-    UserId Owner /* identity for rights */, string Culture, string TimeZone,
-    IReadOnlyList<RecipientRef> Recipients /* NOT */, string? ExportFolder, bool Enabled, long Version);
+A schedule makes a report at set times for up to 20 users: `(Id, Owner, Name, Template, Parameters, Trigger, Formats, Culture?, TimeZone,
+Recipients, Contacts, Attach, Enabled, Version)`. The trigger is one of:
 
-public abstract record ScheduleTrigger
-{
-    public sealed record Cron(string Expression /* Cronos, 5 fields */) : ScheduleTrigger;
-    public sealed record CalendarEdge(string CalendarKey, EdgeKind Edge) : ScheduleTrigger;   // end of shift
-}
-```
+- `{ "type": "cron", "expression": "0 6 * * *" }`: 5 fields (Cronos) in the time zone of the schedule, at most one report per hour
+  (`reports.schedule.invalid`: `cron`, `never`, `too_often`);
+- `{ "type": "calendar", "calendar": "<key>", "edge": "start" | "end" }`: when a period of a calendar starts or ends, such as a shift.
+
+**Rights**
+- With `reports.schedule` a person has reports made for oneself (at most 50 schedules). Reports for other people, and the schedules of
+  everybody, need `reports.schedule.manage` as well.
+- **Each recipient gets a run of their own, made with their own rights** (§6.1). Who has no right on the data gets nothing; the runs of the
+  schedule say so to its owner, without the files of the others.
+- **The owner answers for the schedule.** When it is due, the owner must still be allowed to have it: enabled, with the permissions above and
+  those of every source. Otherwise the schedule stops (`reports.schedule.owner_rights`, in the audit trail); it is switched on again by hand.
+- **Who changes a schedule becomes its owner**, unless only `enabled` changes: nobody decides what is made with the rights of somebody else.
+- Creating, changing, deleting and stopping are in the audit trail (`reports.scheduleCreated`, `…Changed`, `…Deleted`, `…Stopped`).
 
 ### 8.1 Relative ranges
 
-Time range parameters accept relative values resolved at run time in the schedule's time zone:
+Time range parameters accept relative values resolved for the time the schedule is due, in its time zone:
 `today`, `yesterday`, `previousHours:N`, `previousDays:N`, `previousWeek` (ISO), `previousMonth`,
 `previousQuarter`, `previousYear`, `monthToDate`, `previousCalendarPeriod:<calendarKey>` (last
 completed active period of a calendar — shift reports). DST-safe (NodaTime local dates).
 
+A calendar in a trigger or in a range is in use (SCH §7.1): it is neither deleted nor renamed. A template does not name one (`calendar`); it is
+chosen for the report. Without a period that ended in the last 61 days there is no report (`reports.parameter.invalid`, `no_period`).
+
 ### 8.2 Running and delivery
 
-- `ScheduleRunner` uses SCH triggers (leader-only in M9). Missed runs (node down) are run once at
-  start-up if missed by < 24 h, with the range of the missed time.
-- Identity: the **owner's** current rights; if the owner is disabled or lacks a data source
-  permission, the run fails with `reports.schedule.owner_rights` and a notification to the owner
-  and to users with `config.reports.edit`.
-- Delivery: NOT request kind `report.ready` to recipients: attachments if total ≤ 10 MB, else a
-  link to the web client report-run page (recipients must sign in; external contacts only get
-  attachments and are refused for templates with personal data —
-  `reports.delivery.personal_data_external`).
-- Export folder (optional, admin-configured allow-list of base paths `Reports:ExportFolders`):
-  write `<template>/<yyyy>/<MM>/<name>_<from>_<to>.<ext>`; failures retried 3× then reported.
+- The triggers are those of SCH (owner `reports`), fired on one node. What was missed is made up for **once**: the last time that is younger than
+  24 h, with its own range. A new time counts from when it was set (in a cluster within a minute), a schedule that was off from when it was switched on.
+- When it is due, one row of `runs` per recipient is added, all together. The index on schedule, time and reader lets only one node in, so a
+  time that SCH brings twice makes one report. If the reports of the time before are not all made yet, this time is left out (`reports.busy`).
+- The rows wait in the database, so many schedules at 06:00 do not refuse each other, and they take no place from the queue of the people (§6.1).
+  The node that holds the lease `reports.schedules` makes them one after the other. A node that stops leaves them to the next one; a report that was begun three
+  times ends with `reports.interrupted`.
+- In a cluster every node may make them: install the PDF browser (§6.3) on each.
+- While the licence restricts the site (LIC §10) no schedule makes reports: its time is left out (`reports.schedule.paused`) and not made up for.
+  "Run now" goes on.
+- `problemCode` of a schedule says why there was no report the last time. A template that does not exist does not stop it.
 
-### 8.3 UI (T5.07)
+### 8.3 Delivery
 
-- Operation side: **Reports** page — template list (by permission), run dialog (parameters
-  form generated from parameter kinds), HTML preview (sandboxed iframe, `srcdoc`, CSP no
-  scripts), downloads, my runs history, schedules list (own; all with `reports.schedule.manage`).
+The node that made a report hands the messages to NOT (kind `report.ready`), one request per person.
+
+- **Users** get a link to the page of their run (`/reports/runs/{id}`) by the channels they chose. With `attach` the files come by e-mail as well, up to
+  10 MB together, else only the link. An attachment stays in the mailbox when a right is taken away: the screen says so next to the choice.
+- **External contacts** (`contacts`, with the users at most 20) get the files of **the owner's report** by e-mail, without a link. They need
+  `reports.schedule.manage`, and the owner needs the rights at the time of the run and still when it is sent. Never for a template with a sensitive source or
+  about persons (`reports.delivery.personal_data_external`): this is asked when the schedule is saved, when it is due, and of the files before they leave. More than 10 MB is not sent
+  (`reports.delivery.too_large`). Each send is in the audit trail before it leaves (`reports.sentExternal`: owner, run, contact, names of the files).
+- **Once, and again rather than never.** `runs.delivered_at` is set when NOT has stored the messages. What a node did not finish is asked for again by the next one; the id of
+  a request follows from the run and the person, so NOT sends it once (NOT §4). A message that cannot be stored waits and keeps no other back;
+  a day after the report was made it is given up (`reports.delivery.not_sent`) and the owner is told.
+- **The owner is told** (`report.failed`), at most once a day per schedule, when a report was not made, not for everybody, or did not reach a contact. While the licence pauses the schedules nobody is told.
+- **Who holds `reports.schedule.manage` is told**, and the owner, when a schedule stops (`report.stopped`).
+
+An export folder is a task of its own.
+
+### 8.4 UI (T5.07)
+
+Operation side (`operation/src/reports`): the entry **Reports** of the navigator (`reports.run`) opens three lists.
+
+- **Make a report** (`/reports`, `/reports/templates/{key}`): the reports whose data the person may see; a field for each parameter, the
+  formats of this node (one that is missing says why), a preview and the files. A needed value that is missing is named, and nothing can be started.
+- **The preview is shown in a frame with an empty `sandbox`**: no script, no form, no window, an origin of its own; the content policy of the application and
+  that of the document (§6.2) both hold in it.
+- **My reports** (`/reports/runs`, `/reports/runs/{id}`): what was asked for or came from a schedule, with its files or why there are none. The links of the messages (§8.3) lead here.
+- **Schedules** (`/reports/schedules`, `…/{id}`, `…/new/{template}`; `reports.schedule`): when (a day of the week or month, a period of a calendar, or an
+  expression), the parameters, the formats, and what it made. Fixed dates are not offered, because every report would be the same. Only with
+  `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts. A contact without an e-mail address cannot be chosen.
+- The choice to attach the files says that they stay in the mailbox. A schedule of somebody else says that who changes it becomes its owner. What
+  somebody else saved meanwhile is not overwritten.
+- Parameters of the kinds `users` and `userGroups` cannot be chosen here yet; no standard report has one.
+
 - Configuration side: template editor — block list with drag-and-drop, block property forms,
   data source picker with argument forms (schemas) and column pickers, live preview with sample
   parameters, duplicate standard template.
@@ -249,37 +293,51 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template_id, version, parameters,
-identity, formats, status, started_at, finished_at, outputs jsonb (file ids), warnings,
-error), `schedule_state` (schedule_id, last_run_at, next_run_at).
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules` (id, owner, document, enabled, armed_at, last_run_at, problem, notice,
+row_version), `runs` (id, template, template_version, reader, node, parameters, culture, time_zone, status, queued_at, started_at, finished_at,
+outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). The next time of a schedule is computed, not stored.
 
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
+| `GET /api/v1/report-formats` | `reports.run` | `{ items: [{ format, available, reason? }] }` for this node |
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
-| `POST /api/v1/reports/runs` | `reports.run` | → job; result = run with outputs |
-| `GET /api/v1/reports/runs?mine=` / `{id}` | `reports.run` (own) / `admin.audit.view` (all) | |
-| `GET/POST/PATCH/DELETE /api/v1/report-schedules…` | `reports.schedule` (own) / `reports.schedule.manage` | |
-| `POST /api/v1/report-schedules/{id}/run-now` | same | |
+| `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
+| `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
+| `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
+| `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
+| `GET /api/v1/report-schedules/recipients` | `reports.schedule.manage` | Enabled persons and contacts to choose: `{ kind, id, name, hasEmail? }`, by a part of the name (`text`) or by `id` (≤ 100), in pages. Addresses are neither shown nor searched |
+| `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
+| `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
+| `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
 
 ## 10. Errors, observability
 
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
-`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`,
-`reports.render.failed`, `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
-`reports.export.folder_not_allowed`.
+`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
+`reports.run.not_found`, `reports.interrupted`,
+`reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
+`reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
+`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3250 | Information | Report {Template} run {RunId} by {Identity}: {Formats} in {ElapsedMs} ms ({Rows} rows) |
 | 3251 | Warning | Report run {RunId} failed: {Error} |
-| 3260 | Warning | Chromium process recycled ({Reason}) |
+| 3260 | Warning | The PDF browser does not start ({Reason}); there is no PDF. It said: {Words} |
+| 3261 | Warning | The PDF browser failed ({Reason}) |
+| 3262 | Warning | The PDF browser was ended ({Reason}) |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
+| 3271 | Warning | Schedule {Schedule} stopped: its owner {Owner} does not have the rights for it |
+| 3272 | Warning | Schedule {Schedule} made no report for {ScheduledAt}: {Reason} |
+| 3273 | Error | The reports of the schedules could not be made; trying again |
+| 3274 | Warning | The time of a changed schedule counts only from the next minute on |
+| 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
-(histogram), `watchpoint.reports.pdf.pool.busy` (gauge).
+(histogram).
 
 ## 11. Tests
 
@@ -303,8 +361,8 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-016 | SVG charts: bar, stacked, line, area, pie, heatmap golden SVGs; RTL mirroring; accessibility titles |
 | RPT-U-017 | KPI comparison to previous period |
 | RPT-U-018 | Group blocks repeat per value |
-| RPT-U-019 | PDF renderer: network requests blocked (test page referencing external URL) |
-| RPT-U-020 | PDF pool recycling after N renders and on crash |
+| RPT-U-019 | PDF: nothing is loaded and nothing runs |
+| RPT-U-020 | PDF: a browser per document that leaves nothing; ended after its time or memory; not used without its sandbox |
 | RPT-U-021 | PDF page setup, header/footer, fonts embedded (Arabic shaping) |
 | RPT-U-022 | XLSX: sheets naming, typed cells, filters, frozen header, parameters sheet, RTL |
 | RPT-U-023 | CSV: RFC 4180 quoting, BOM option, zip for several data sets |
@@ -333,7 +391,7 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries |
 | RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable |
 | RPT-I-003 | BI role can read views, cannot read base tables or write |
-| RPT-I-004 | Scheduled daily shift report delivered by e-mail (Mailpit) with PDF attachment |
+| RPT-I-004 | A scheduled report through a real host reaches a user and an external contact by e-mail (Mailpit) with its files |
 | RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s |
 
 ## 12. Tasks

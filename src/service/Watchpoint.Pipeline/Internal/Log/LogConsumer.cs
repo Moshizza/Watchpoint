@@ -84,6 +84,12 @@ internal sealed class LogConsumer(
                     continue;
                 }
 
+                // The stream was found replaced while this fetch waited: what it brought is read again.
+                if (CurrentGeneration != _generation)
+                {
+                    continue;
+                }
+
                 var records = new List<LogRecord>(fetch.Messages.Count);
                 foreach (var delivery in fetch.Messages)
                 {
@@ -94,7 +100,7 @@ internal sealed class LogConsumer(
 
                     if (LogMessageCodec.Decode(delivery, out var reason) is { } record)
                     {
-                        records.Add(record);
+                        records.Add(record with { Generation = GenerationOf(record.Sequence) });
                     }
                     else
                     {
@@ -170,6 +176,13 @@ internal sealed class LogConsumer(
     }
 
     private int CurrentGeneration => identity?.Generation(stream) ?? 0;
+
+    /// <summary>
+    /// What a replaced stream holds from before its resume point is a copy of what was read already: it counts as of the generation before,
+    /// so that it never takes back what a later record of that one said.
+    /// </summary>
+    private int GenerationOf(long sequence) =>
+        _generation > 0 && sequence < identity!.ResumeFrom(stream) ? _generation - 1 : _generation;
 
     /// <summary>After the stream was replaced, what this consumer knows of positions is void: it reads the new one from its start.</summary>
     private async ValueTask FollowGenerationAsync()

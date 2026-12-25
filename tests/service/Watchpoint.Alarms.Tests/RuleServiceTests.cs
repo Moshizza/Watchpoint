@@ -2,12 +2,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Configuration;
+using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Scheduling;
 using Xunit;
@@ -267,4 +269,87 @@ public sealed class RuleServiceTests : IDisposable
         await Eventually.UntilAsync(() => _set.Index.Rules.Count == 2, ct: Ct);
         await trigger.StopAsync(Ct);
     }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_207_Rules_read_again_without_a_change_keep_their_delays_counts_and_sequences()
+    {
+        var minute = TimeSpan.FromMinutes(1);
+        var held = Harness.Rule(new RuleTrigger.OnState("device.doorPosition.position == \"heldOpen\""), key: "a.held", start: minute, end: minute);
+        var delayed = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Manual()), key: "b.delayed", start: minute);
+        var counted = Harness.Rule(new RuleTrigger.OnCount(["accessEvents.denied"], null, 3, minute, PerDevice: true, new EndMode.Immediate()), key: "c.counted");
+        var sequence = Harness.Rule(new RuleTrigger.OnSequence([new SequenceStep(["accessEvents.granted"], null, false), new SequenceStep(["doorPosition.opened"], null, false)], minute,
+            SameDevice: true, new EndMode.Immediate()), key: "d.sequence");
+        foreach (var rule in new[] { held, delayed, counted, sequence })
+        {
+            await _store.SaveRuleAsync(rule with { Version = 1 }, Ct);
+        }
+
+        (await _service.LoadAsync(Ct)).ShouldBeEmpty();
+        var evaluator = Evaluator();
+
+        // Each step is followed by what a write to the alarm settings on another node brings: everything read again, and a tick.
+        async Task<List<AlarmRequest>> StepAsync(int seconds, params AlarmInput[] inputs)
+        {
+            var requests = inputs.SelectMany(evaluator.Process).ToList();
+            (await _service.LoadAsync(Ct)).ShouldBeEmpty();
+            requests.AddRange(evaluator.Process(Harness.Tick(seconds)));
+            return requests;
+        }
+
+        _h.Devices.Position(Ids.D1, "heldOpen");
+        (await StepAsync(0, Harness.State(Ids.D1), Harness.Event("doorPosition.forced", Ids.D2), Harness.Event("accessEvents.denied", Ids.D3),
+            Harness.Event("accessEvents.granted", Ids.D3))).ShouldBeEmpty();
+        (await StepAsync(20, Harness.Event("accessEvents.denied", Ids.D3, 20))).ShouldBeEmpty();
+        Raised(await StepAsync(40, Harness.Event("accessEvents.denied", Ids.D3, 40), Harness.Event("doorPosition.opened", Ids.D3, 40))).ShouldBe([counted.Id, sequence.Id]);
+        (await StepAsync(59)).ShouldBeEmpty();
+        Raised(await StepAsync(60)).ShouldBe([held.Id, delayed.Id], ignoreOrder: true);
+        (await StepAsync(65)).ShouldBeEmpty("raised once");
+
+        _h.Devices.Position(Ids.D1, "closed");
+        (await StepAsync(70, Harness.State(Ids.D1, 70))).ShouldBeEmpty();
+        (await StepAsync(129)).ShouldBeEmpty();
+        (await StepAsync(130)).ShouldHaveSingleItem().ShouldBeOfType<AlarmRequest.Resolve>().Rule.ShouldBe(held.Id);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_208_A_changed_rule_read_before_what_it_names_goes_on_as_it_was()
+    {
+        var held = Harness.Rule(new RuleTrigger.OnState("device.doorPosition.position == \"heldOpen\""), key: "a.held", start: TimeSpan.FromMinutes(1)) with { Version = 1 };
+        await _store.SaveRuleAsync(held, Ct);
+        await _service.LoadAsync(Ct);
+        var evaluator = Evaluator();
+        _h.Devices.Position(Ids.D1, "heldOpen");
+        evaluator.Process(Harness.State(Ids.D1)).ShouldBeEmpty();
+
+        // Another node published the rule with a new calendar and a new procedure; this one knows neither yet.
+        var procedure = ProcedureId.New();
+        await _store.SaveRuleAsync(held with { Version = 2, Priority = 100, ActiveCalendar = "new", Procedure = procedure }, Ct);
+        (await _service.LoadAsync(Ct)).ShouldHaveSingleItem().Problems.Select(p => p.Code)
+            .ShouldBe([AlarmErrors.RuleCalendarUnknown, AlarmErrors.RuleProcedureUnknown], ignoreOrder: true);
+        _service.GoesOnAsBefore(held.Id).ShouldBeTrue();
+        _service.Faults().ShouldHaveSingleItem().Rule.ShouldBe(held.Id);
+        _set.Index.Rules.ShouldHaveSingleItem().Rule.Version.ShouldBe(1);
+        evaluator.Process(Harness.Tick(30)).ShouldBeEmpty();
+
+        _h.Environment.Procedures.Add(procedure);
+        _h.Environment.CalendarKeys.Add("new");
+        _h.Calendars.Active.Add("new");
+        await _service.CalendarsChangedAsync(Ct);
+        _service.GoesOnAsBefore(held.Id).ShouldBeFalse();
+        _service.Faults().ShouldBeEmpty();
+        evaluator.Process(Harness.Tick(60)).ShouldHaveSingleItem().ShouldBeOfType<AlarmRequest.Raise>().Priority.ShouldBe(100, "at its time, as it is now");
+
+        // Switched off: it does not go on, whatever is missing.
+        await _store.SaveRuleAsync(held with { Version = 3, Enabled = false, ActiveCalendar = "newer" }, Ct);
+        await _service.LoadAsync(Ct);
+        _set.Index.Rules.ShouldBeEmpty();
+        _set.IsDeleted(held.Id).ShouldBeFalse();
+    }
+
+    private static List<AlarmRuleId> Raised(IEnumerable<AlarmRequest> requests) => [.. requests.OfType<AlarmRequest.Raise>().Select(r => r.Rule)];
+
+    /// <summary>An evaluator over the rules in force, as the host builds it.</summary>
+    private RuleEvaluator Evaluator() => new(() => _set.Index, _h.Scope, _h.Overrides, _h.Facts, _h.Devices, _h.Calendars, SiteTimeZone.FromIana("UTC").Value);
 }

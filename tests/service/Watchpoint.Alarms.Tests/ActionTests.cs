@@ -58,7 +58,7 @@ public sealed class ActionTests : IDisposable
             [new CommandActionHandler(new FixedIdentity(), _commands), new NotifyActionHandler(_hook), new PopupActionHandler(_popups)],
             _partitions, _time, _metrics, _loggers.CreateLogger<AlarmActionRunner>());
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, actions: runner);
-        _service = new AlarmService(_runtime, _partitions, new FallbackAlarmPermissions(), _time);
+        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _time), _partitions), new FallbackAlarmPermissions(), _time);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -135,6 +135,7 @@ public sealed class ActionTests : IDisposable
         sent.Reason.ShouldBe("action");
         sent.Alarm.Id.ShouldBe(alarm.Id);
         sent.Alarm.State.ShouldBe(AlarmState.Acknowledged);
+        (sent.On, sent.At).ShouldBe((AlarmActionOn.Acknowledged, sent.Alarm.AcknowledgedAt));
         sent.Parameters!.Value.GetProperty("template").GetString().ShouldBe("alarm");
         Executed().ShouldHaveSingleItem().GetProperty("on").GetString().ShouldBe("acknowledged");
     }
@@ -194,7 +195,7 @@ public sealed class ActionTests : IDisposable
 
         // A system alarm has no source: a command on "source" fails without reaching CMD.
         var handler = new CommandActionHandler(new FixedIdentity(), _commands);
-        var none = await handler.ExecuteAsync(new AlarmActionRequest(alarm with { Source = new AlarmSource(null) }, rule, rule.Actions[0], 0), Ct);
+        var none = await handler.ExecuteAsync(new AlarmActionRequest(alarm with { Source = new AlarmSource(null) }, rule, rule.Actions[0], 0, alarm.RaisedAt), Ct);
         none.Error.Code.Value.ShouldBe(AlarmErrors.ActionNoSource);
         _commands.Requests.Count.ShouldBe(2);
     }
@@ -340,11 +341,11 @@ public sealed class ActionTests : IDisposable
             return Respond(request);
         }
 
-        public Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 
-        public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 
-        public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct, Guid? operation = null) => throw new NotSupportedException();
 
         public Result<Command> Get(CommandId id) => throw new NotSupportedException();
 

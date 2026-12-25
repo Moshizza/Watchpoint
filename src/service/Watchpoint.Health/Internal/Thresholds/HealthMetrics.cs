@@ -32,6 +32,7 @@ internal static class HealthMetrics
     public const string LogEffectiveRetention = "log.effectiveRetention";
     public const string PipelineIngestRate = "pipeline.ingestRate";
     public const string PipelineLatencyP95 = "pipeline.latencyP95";
+    public const string PipelineAside = "pipeline.aside";
     public const string PipelineBacklog = "pipeline.backlog";
     public const string PipelineCoalesced = "pipeline.coalesced";
     public const string PipelineQuotaDropped = "pipeline.quotaDropped";

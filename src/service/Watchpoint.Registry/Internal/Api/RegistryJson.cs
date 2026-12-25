@@ -379,12 +379,29 @@ internal sealed record DeviceDto(Guid Id, TypeRefDto Type, Guid ServerId, Guid? 
 {
     public static DeviceDto Of(Device d, string culture, IRegistryReader registry) => new(d.Id.Value, TypeRefDto.Of(d.Type), d.ServerId.Value, d.ParentId?.Value, d.NativeId,
         d.DisplayName, d.VendorName, d.DisplayName?.Resolve(culture) ?? d.VendorName, d.LocationId.Value, [.. d.Tags.Select(t => t.Value)],
-        d.Attributes, ByKey(d, registry), d.Geometry, d.Enabled, d.Maintenance, d.Orphaned,
+        d.Attributes, ByKey(d.CustomFields, CustomFieldTarget.Device, registry), d.Geometry, d.Enabled, d.Maintenance, d.Orphaned,
         d.CreatedAt, d.Version);
 
-    private static Dictionary<string, WpValue> ByKey(Device d, IRegistryReader registry) => d.CustomFields.Count == 0
+    /// <summary>Custom field values by the key of their definition.</summary>
+    internal static Dictionary<string, WpValue> ByKey(IReadOnlyDictionary<CustomFieldId, WpValue>? values, CustomFieldTarget target, IRegistryReader registry) => values is not { Count: > 0 }
         ? []
-        : registry.GetCustomFields(CustomFieldTarget.Device).Where(f => d.CustomFields.ContainsKey(f.Id)).ToDictionary(f => f.Key, f => d.CustomFields[f.Id], StringComparer.Ordinal);
+        : registry.GetCustomFields(target).Where(f => values.ContainsKey(f.Id)).ToDictionary(f => f.Key, f => values[f.Id], StringComparer.Ordinal);
+}
+
+/// <summary>
+/// The JSON shape of a location (REG §11). <c>customFields</c>, by key, is there only in the configuration view: the values count as
+/// configuration, and no page of the operation side shows them.
+/// </summary>
+internal sealed record LocationDto(Guid Id, Guid? ParentId, LocalizedName Name, LocationKind Kind, string Path, int Depth, string? Tz, string? Address, string? Notes,
+    int SortOrder, long Version)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, WpValue>? CustomFields { get; init; }
+
+    public static LocationDto Of(Location l, IRegistryReader? values) => new(l.Id.Value, l.ParentId?.Value, l.Name, l.Kind, l.Path, l.Depth, l.Tz, l.Address, l.Notes, l.SortOrder, l.Version)
+    {
+        CustomFields = values is null ? null : DeviceDto.ByKey(l.CustomFields, CustomFieldTarget.Location, values),
+    };
 }
 
 /// <summary>A type reference: <c>{ id, version }</c>.</summary>

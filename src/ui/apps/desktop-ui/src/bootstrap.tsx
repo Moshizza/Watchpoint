@@ -9,6 +9,7 @@ import {
   createLiveStatusFeed,
   createSessionEvents,
   journalsExtension,
+  reportsExtension,
 } from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
 import { StrictMode } from 'react';
@@ -29,10 +30,10 @@ export function initialRoute(hash: string): string {
 }
 
 /**
- * The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11) and the
+ * The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11; reports: RPT §8.4) and the
  * configuration side, which only the desktop app bundles (UIF §1, §4).
  */
-export const desktopExtensions = [alarmsExtension, journalsExtension, configurationExtension];
+export const desktopExtensions = [alarmsExtension, journalsExtension, reportsExtension, configurationExtension];
 
 /**
  * Starts the operation UI inside the shell (spec DSK §3, §4.2 step 5): the page is served by the node,

@@ -44,6 +44,9 @@ public static class StorageServiceCollectionExtensions
             return (IEventLogIdentityStore)connections.GetProvider(StoreKind.State).CreateStateStore(connections.GetDatabase(StoreKind.State));
         });
         services.AddHostedService<DatabaseSizePoller>();
+        services.AddSingleton<ConfigurationRevisions>();
+        services.AddSingleton<IConfigurationRevisions>(sp => sp.GetRequiredService<ConfigurationRevisions>());
+        services.AddHostedService(sp => sp.GetRequiredService<ConfigurationRevisions>());
         services.AddHealthChecks().AddCheck<StorageHealthCheck>(HealthCheckName, tags: ["ready"]);
         return services;
     }
