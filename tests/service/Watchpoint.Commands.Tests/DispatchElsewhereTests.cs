@@ -99,24 +99,23 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         _a.Options.MaxInFlightPerConnection = 1;
         var silent = Partitioning.Of(_a.Door);
         var owned = new TaskCompletionSource();
+        _a.Operations.OnTheWay = p => p == silent ? owned.Task : Task.CompletedTask;
+        var first = await QueueAsync();
+        var second = await QueueAsync();
         if (refusesAtOnce)
         {
             _a.Operations.Unowned = p => p == silent;
-        }
-        else
-        {
-            _a.Operations.OnTheWay = p => p == silent ? owned.Task : Task.CompletedTask;
+            owned.SetResult();
+            await Eventually.UntilAsync(() => _a.Logs.WithEventId(2442).Any(), ct: Ct);
         }
 
-        var first = await QueueAsync();
-        var second = await QueueAsync();
         var elsewhere = await QueueAsync(_other);
         await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
         _a.Channel.Calls.ShouldHaveSingleItem().CommandId.ShouldBe(elsewhere.Value);
 
         // Its owner is there: one after the other, in their order, and not more at once than allowed.
         _a.Operations.Unowned = _ => false;
-        owned.SetResult();
+        owned.TrySetResult();
         await UntilAsync(first, CommandState.Dispatched, advance: true);
         _a.Channel.Calls.Count.ShouldBe(1);
         _a.Channel.Complete(elsewhere.Value, ConnectorCommandResult.Succeeded());
@@ -182,11 +181,17 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         _b.Command(sent).Attempt.ShouldBe(2);
         await Eventually.UntilAsync(() => _b.Channel.Calls.Count > 0, ct: Ct);
 
-        // Which one comes first is open; both go out here, one at a time, with the new token.
-        _a.Channel.Complete(sent.Value, ConnectorCommandResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of("late")));
+        // Both go out here, one at a time, with the new token. The result of the first attempt comes while the second one is out.
         for (var i = 0; i < 2; i++)
         {
             await Eventually.UntilAsync(() => _b.Channel.Calls.Count > i, ct: Ct);
+            if (_b.Channel.Calls[i].CommandId == sent.Value)
+            {
+                await UntilAsync(sent, CommandState.Dispatched);
+                _a.Channel.Complete(sent.Value, ConnectorCommandResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of("late")));
+                await Eventually.UntilAsync(() => _b.Logs.WithEventId(2420).Any(), ct: Ct);
+            }
+
             _b.Channel.Complete(_b.Channel.Calls[i].CommandId, ConnectorCommandResult.Succeeded());
         }
 
@@ -258,6 +263,19 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         await UntilAsync(id, CommandState.Succeeded);
         _a.Channel.Calls.ShouldHaveSingleItem().Attempt.ShouldBe(2);
         _a.Channel.Fences.ShouldBe([9UL]);
+    }
+
+    [Fact]
+    public async Task CMD_U_121_A_node_that_has_not_heard_yet_that_its_connection_moved_sends_nothing()
+    {
+        _workOfB.HeldElsewhere(_a.Connection, 9);
+        var id = await QueueAsync();
+        await Eventually.UntilAsync(() => _a.Operations.Steps > 0, because: "the owner has answered", ct: Ct);
+        _workOfB.HeldElsewhere(_a.Connection, 7);
+        var next = await QueueAsync();
+        await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
+        _a.Channel.Calls.ShouldHaveSingleItem().CommandId.ShouldBe(next.Value);
+        _b.Command(id).State.ShouldBe(CommandState.Queued);
     }
 
     [Theory]

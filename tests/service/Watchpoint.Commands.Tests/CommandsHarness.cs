@@ -798,6 +798,7 @@ internal sealed class TestMeterFactory : IMeterFactory
 internal sealed class FakeOperations(IReadOnlyList<IPartitionOperationHandler> handlers, FakePartitions partitions) : IPartitionOperations
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _asked = new();
+    private int _steps;
 
     /// <summary>The harness that runs a partition; <see langword="null"/>: this one.</summary>
     public Func<int, CommandsHarness?>? Owner { get; set; }
@@ -811,6 +812,9 @@ internal sealed class FakeOperations(IReadOnlyList<IPartitionOperationHandler> h
     /// <summary>Awaited before the owner of a partition gets an operation.</summary>
     public Func<int, Task>? OnTheWay { get; set; }
 
+    /// <summary>How many steps of the dispatch were answered by the owner.</summary>
+    public int Steps => Volatile.Read(ref _steps);
+
     /// <summary>The operations asked for, with the size of the request.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<(int Partition, Guid Id, int Bytes)> Asked { get; } = [];
 
@@ -821,18 +825,23 @@ internal sealed class FakeOperations(IReadOnlyList<IPartitionOperationHandler> h
             Asked.Enqueue((partition, id, request.Length));
         }
 
-        if (Unowned(partition) || (Owner?.Invoke(partition) is null && partitions.Owns?.Invoke(partition) == false))
-        {
-            throw new PipelineException(PipelineErrors.OperationNotTaken());
-        }
-
         if (OnTheWay is { } way)
         {
             await way(partition).WaitAsync(ct);
         }
 
+        if (Unowned(partition) || (Owner?.Invoke(partition) is null && partitions.Owns?.Invoke(partition) == false))
+        {
+            throw new PipelineException(PipelineErrors.OperationNotTaken());
+        }
+
         var other = Owner?.Invoke(partition);
         var body = await (other?.Operations ?? this).RunAsync(partition, name, id, request, ct);
+        if (name == DispatchOperationHandler.OperationName)
+        {
+            Interlocked.Increment(ref _steps);
+        }
+
         return LosesAnswer(partition)
             ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
             : new PartitionOperationResult(body, other is null);
