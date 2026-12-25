@@ -873,6 +873,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "لا يوجد استبدال لـ {stream} بانتظار الإقرار."
+    },
     "item": {
       "not_found": "عنصر الحالة {id} غير موجود."
     },
