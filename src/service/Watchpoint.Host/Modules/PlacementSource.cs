@@ -14,9 +14,13 @@ namespace Watchpoint.Host.Modules;
 /// <param name="services">The services.</param>
 internal sealed class PlacementSource(IServiceProvider services) : IPlacementSource
 {
-    private readonly Lock _gate = new();
-    private Dictionary<ConnectionId, int> _devices = [];
-    private long _countedAt = -1;
+    /// <summary>How long at least between two counts: the weight of a connection does not have to follow an import device by device.</summary>
+    internal static readonly TimeSpan CountInterval = TimeSpan.FromSeconds(30);
+
+    private volatile Dictionary<ConnectionId, int> _devices = [];
+    private long _countedRevision = -1;
+    private long _countedAt;
+    private int _counting;
     private volatile bool _asked;
 
     /// <inheritdoc />
@@ -43,59 +47,74 @@ internal sealed class PlacementSource(IServiceProvider services) : IPlacementSou
         return new ConnectionPlacement(Devices(connection), platforms);
     }
 
-    /// <summary>The devices of a connection, counted once per revision of the registry.</summary>
+    /// <summary>
+    /// The devices of a connection as last counted; 0 before the first count. The heartbeat asks, and a late heartbeat looks like a dead node, so the count runs
+    /// beside it: one at a time, not more often than every <see cref="CountInterval"/>, and only when the registry changed.
+    /// </summary>
     private int Devices(ConnectionId connection)
     {
-        if (services.GetService<IRegistryReader>() is not { } registry)
+        if (services.GetService<IRegistryReader>() is { } registry && Interlocked.CompareExchange(ref _counting, 1, 0) == 0)
         {
-            return 0;
+            var due = _countedRevision == -1 || Time.GetElapsedTime(_countedAt) >= CountInterval;
+            if (due)
+            {
+                Counting = Task.Run(() => Recount(registry));
+            }
+            else
+            {
+                Volatile.Write(ref _counting, 0);
+            }
         }
 
-        lock (_gate)
-        {
-            try
-            {
-                var revision = registry.Revision;
-                if (revision != _countedAt)
-                {
-                    _devices = Count(registry);
-                    _countedAt = revision;
-                }
-            }
-            catch (InvalidOperationException)
-            {
-                // The registry is not loaded yet.
-                return 0;
-            }
+        return _devices.GetValueOrDefault(connection);
+    }
 
-            return _devices.GetValueOrDefault(connection);
+    /// <summary>Gets the last count that was started (tests).</summary>
+    internal Task Counting { get; private set; } = Task.CompletedTask;
+
+    private TimeProvider Time => services.GetService<TimeProvider>() ?? TimeProvider.System;
+
+    private void Recount(IRegistryReader registry)
+    {
+        try
+        {
+            var revision = registry.Revision;
+            if (revision != _countedRevision)
+            {
+                _devices = Count(registry);
+                _countedAt = Time.GetTimestamp();
+                _countedRevision = revision;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // The registry is not loaded yet: the next question tries again.
+        }
+        finally
+        {
+            Volatile.Write(ref _counting, 0);
         }
     }
 
-    private static Dictionary<ConnectionId, int> Count(IRegistryReader registry)
+    internal static Dictionary<ConnectionId, int> Count(IRegistryReader registry)
     {
         var counts = new Dictionary<ConnectionId, int>();
         var connections = new Dictionary<ServerId, ConnectionId?>();
-        string? cursor = null;
-        do
-        {
-            var page = registry.QueryDevices(new DeviceQuery(), new PageRequest(PageRequest.MaxLimit, cursor));
-            foreach (var device in page.Items)
-            {
-                if (!connections.TryGetValue(device.ServerId, out var connection))
-                {
-                    connections[device.ServerId] = connection = registry.GetServer(device.ServerId).TryGetValue(out var server, out _) ? server.ConnectionId : null;
-                }
 
-                if (connection is { } id)
-                {
-                    counts[id] = counts.GetValueOrDefault(id) + 1;
-                }
+        // One page: the reader sorts all the devices again for each (100,000 devices: 7 s in pages of 1,000).
+        foreach (var device in registry.QueryDevices(new DeviceQuery(), new PageRequest(int.MaxValue)).Items)
+        {
+            if (!connections.TryGetValue(device.ServerId, out var connection))
+            {
+                connections[device.ServerId] = connection = registry.GetServer(device.ServerId).TryGetValue(out var server, out _) ? server.ConnectionId : null;
             }
 
-            cursor = page.NextCursor;
+            if (connection is { } id)
+            {
+                counts[id] = counts.GetValueOrDefault(id) + 1;
+            }
         }
-        while (cursor is not null);
+
         return counts;
     }
 }

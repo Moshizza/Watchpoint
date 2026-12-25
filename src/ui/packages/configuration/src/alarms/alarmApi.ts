@@ -1,5 +1,5 @@
+import { typeInfoOf, type TypeDefinition } from '@watchpoint/operation';
 import type { ApiAnswer, ApiClient } from '@watchpoint/api-client';
-import type { DeviceTypeInfo, PropertyInfo } from '@watchpoint/expressions';
 import { ifMatch, type LocalizedName } from '../shared/configApi.ts';
 
 /** `RuleScope` (ALM §4.1): every set member narrows the scope; `system` is the system-event scope. */
@@ -203,43 +203,7 @@ export interface TypeSummary {
   category: string;
 }
 
-/** The members of a flattened type definition (`GET /types/{id}/versions/{version}`, MDL §4.1) the editor uses. */
-export interface TypeDefinition {
-  ref: { id: string; version: string };
-  category: string;
-  lineage: { id: string; version: string }[];
-  capabilities: Record<string, unknown>;
-  properties: Record<
-    string,
-    {
-      valueType: string;
-      enumValues?: { code: string }[];
-      itemType?: string | null;
-      unit?: string | null;
-      history?: { mode: string };
-    }
-  >;
-  events: Record<string, unknown>;
-}
-
-/** The checker's view of a type definition (EXP §8 `DeviceTypeInfo`). */
-export function typeInfoOf(definition: TypeDefinition): DeviceTypeInfo {
-  const properties: Record<string, PropertyInfo> = {};
-  for (const [path, property] of Object.entries(definition.properties)) {
-    properties[path] = {
-      valueType: property.valueType,
-      ...(property.enumValues === undefined ? {} : { enumValues: property.enumValues.map((value) => value.code) }),
-      ...(property.itemType === undefined ? {} : { itemType: property.itemType }),
-      ...(property.unit === undefined ? {} : { unit: property.unit }),
-    };
-  }
-  return {
-    id: definition.ref.id,
-    capabilities: Object.keys(definition.capabilities),
-    properties,
-    lineage: definition.lineage.map((ref) => ref.id),
-  };
-}
+export { typeInfoOf, type TypeDefinition };
 
 /** The document of a stored rule or procedure: the record without `id` and `version` (CFG §4). */
 export function documentOf<T extends { id: string; version: number }>(record: T): Omit<T, 'id' | 'version'> {

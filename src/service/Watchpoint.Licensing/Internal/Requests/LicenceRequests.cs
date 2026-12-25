@@ -51,6 +51,7 @@ internal sealed class LicenceRequests(
     public const string Rejected = "rejected";
     public const string NeedsCorrection = "needsCorrection";
     public const string Refused = "importRefused";
+    public const string Abandoned = "abandoned";
 
     private static readonly string _version =
         typeof(LicenceRequests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
@@ -132,8 +133,8 @@ internal sealed class LicenceRequests(
         }
 
         // Saving a copy of a request that was sent changes nothing of what became of it.
-        row.Status = row.Status == Prepared ? Saved : row.Status;
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.Requests.Where(r => r.Id == id && r.Status == Prepared)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Status, Saved), ct).ConfigureAwait(false);
         await audit.WriteAsync(new AuditRecord(new AuditAction("licence.requested"), AuditOutcome.Success,
             AuditActor.User(user.Value, user.ToString()), [], null,
             Element(new JsonObject { ["requestId"] = row.Id, ["kind"] = row.Kind, ["sha256"] = row.Sha256, ["mode"] = "file" }),

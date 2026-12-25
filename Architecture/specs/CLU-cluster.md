@@ -276,6 +276,9 @@ Integration points (implemented in the owning modules by T9.01/T9.02):
 | ALM/AUT timers | In partition state → restored by replay on gain |
 | Singletons | `scheduler` (SCH triggers), `automations` (AUT §7: the engine), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance-timers`, `licensing.checkin`, `alarm-notifications` (reads the alarm records for messages, ALM §14.1), `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
 
+A node that holds a connection but cannot run its package version (platform, refused, not yet fetched) shows why and keeps
+the lease (IRT §4.6). Handing the lease to a node that can run it is part of placement (T9.03).
+
 ## 7. Failover (T9.02)
 
 Sequence on node loss (A owns partitions P and connections C):
@@ -375,6 +378,9 @@ public interface IPlacementSource                                               
   devices + 1; its observations per second / 10,000; twice its CPU above 50 %. The two shares come from the leases and the registry, which every node sees
   alike; the two measures come with the heartbeat, averaged over about 30 s, and matter only on a node that is really busy. The lowest load is chosen, among
   equals the lowest node id.
+- **Devices of a connection**: the host counts them beside the loops that ask, one count at a time and at most every 30 s; meanwhile the last count is used, 0 before the
+  first. A heartbeat never waits for the registry. Measured with 100,000 devices on 20 connections: 0.2 s for one count (7 s when read in pages of 1,000, which sorts the
+  devices again for each).
 - **Free leases** (`Internal/Placement/LeasePlacement`): in each round of the ownership loop a node counts the leases that are held for their owners, then gives out
   the free ones one after the other, the heaviest connection first, and acquires those that fall to itself. Every node comes to the same result; where two see
   something else for a moment, `TakeoverGrace` and the CAS decide (§6). Leases that are held stay where they are until the rebalance moves them.
