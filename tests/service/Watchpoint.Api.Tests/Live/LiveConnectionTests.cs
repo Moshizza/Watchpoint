@@ -359,8 +359,9 @@ public sealed class LiveConnectionTests
         await Real.PauseAsync();
         h.Aborted.ShouldBeFalse("handed over is not received yet");
 
-        h.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "the cut", ct: Ct);
+        // In steps: the timer of the cut starts in the background, maybe after the first one. All together less than the life of the token.
+        await Real.AdvanceUntilAsync(h.Time, LiveConnection.ClosingGrace, () => h.Aborted, maxSteps: 2_000);
+        h.Aborted.ShouldBeTrue("the cut");
 
         // A client that leaves on the message is gone before: nothing is left to cut.
         var left = new LiveHarness([]);

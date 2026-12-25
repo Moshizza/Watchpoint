@@ -19,6 +19,7 @@ import {
   type ProcedureRecord,
   type UserGroupRecord,
 } from './alarmApi.ts';
+import { NotifyForm } from './NotifyForm.tsx';
 import { AlarmField, DurationField, isoSeconds } from './alarmFields.tsx';
 
 /** One member of the edited document. */
@@ -455,7 +456,7 @@ function ActionItem(props: {
 }) {
   const t = useT('app');
   const { action } = props;
-  const form = action.kind === 'popup' ? undefined : actionForms[action.kind];
+  const form = action.kind === 'popup' || action.kind === 'notify' ? undefined : actionForms[action.kind];
   const [flat, setFlat] = useState<Record<string, unknown>>(() => form?.fromParameters(action.parameters) ?? {});
   const groups = Array.isArray(action.parameters['userGroups']) ? (action.parameters['userGroups'] as string[]) : [];
   return (
@@ -501,7 +502,17 @@ function ActionItem(props: {
           {t('config.alarms.list.remove')}
         </button>
       </div>
-      {form === undefined ? (
+      {action.kind === 'notify' ? (
+        <fieldset disabled={props.disabled} data-testid={`action-${props.index}-form`}>
+          <NotifyForm
+            parameters={action.parameters}
+            groups={props.groups}
+            onChange={(parameters) => {
+              props.onChange({ ...action, parameters });
+            }}
+          />
+        </fieldset>
+      ) : form === undefined ? (
         <GroupsPick
           legend={t('config.alarms.actions.popupGroups')}
           groups={props.groups}

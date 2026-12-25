@@ -2477,6 +2477,21 @@
           "function": "Fonction",
           "targetSource": "L'équipement de l'alarme",
           "targetDevice": "Un autre équipement"
+        },
+        "channelNames": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "Aucun choisi : chaque destinataire le reçoit par les canaux qu’il préfère.",
+        "noRecipients": "Personne n’est choisi : seules les personnes abonnées à ces alarmes le reçoivent.",
+        "recipientKinds": {
+          "user": "Utilisateur",
+          "group": "Groupe d’utilisateurs",
+          "contact": "Contact externe",
+          "roster": "Tableau d’astreinte",
+          "address": "Adresse e-mail",
+          "invalid": "Illisible : choisissez de nouveau"
         }
       },
       "audience": {
@@ -3181,6 +3196,8 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "clusterRemoved": "Nœud retiré {node}",
+      "clusterWitness": "Majorité du cluster",
       "connection": "Connexion {name}",
       "cpu": "Processeur de {node}",
       "database": "Base de données",
@@ -3232,6 +3249,8 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "clusterNoWitness": "Le cluster a deux serveurs de journal d''événements et aucun témoin : si l''un s''arrête, les deux s''arrêtent. Ajoutez un troisième nœud ou un témoin.",
+      "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",
       "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",

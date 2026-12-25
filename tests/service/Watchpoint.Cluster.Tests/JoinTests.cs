@@ -33,6 +33,8 @@ public sealed class JoinTests : IDisposable
     private static readonly IPAddress _address = IPAddress.Parse("10.0.0.9");
     private readonly TestClock _clock = new();
     private readonly InMemoryKv _kv = new();
+    private readonly InMemoryKv _nodes = new();
+    private PeerDirectory? _peers;
     private readonly LogCollector _logs = new();
     private readonly RecordingAudit _audit = new();
     private readonly List<NodeInfo> _members = [];
@@ -137,10 +139,14 @@ public sealed class JoinTests : IDisposable
         bundle.SiteId.ShouldBe(_siteId);
         bundle.Settings.ShouldBe(_site.Settings);
         bundle.Routes.ShouldBe(_site.Routes);
+        var peer = bundle.Peers.ShouldHaveSingleItem();
+        (peer.Id, peer.Name, peer.Server).ShouldBe((node.Id, "node-2", node.Id.ToString("D")));
+        peer.Key.ShouldBe(Convert.ToHexStringLower(SHA256.HashData(node.NodeKey.ExportSubjectPublicKeyInfo())));
+        Peers.Peers.ShouldBe([peer], "the others let it in");
         using var secrets = JsonDocument.Parse(bundle.Secrets);
         secrets.RootElement.GetProperty("masterKey").GetBytesFromBase64().ShouldBe(_masterKey);
         var shared = secrets.RootElement.GetProperty("bootstrap").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetBytesFromBase64());
-        shared.Keys.Order().ToList().ShouldBe(["database.default", "nats.token", "site-ca.key"], "what every node needs, and nothing of this node alone");
+        shared.Keys.Order().ToList().ShouldBe(["database.default", "site-ca.key"], "what every node needs, and nothing of this node alone");
         shared["database.default"].ShouldBe("db-password"u8.ToArray());
 
         using var ca = X509Certificate2.CreateFromPem(bundle.CaCertificate);
@@ -328,9 +334,12 @@ public sealed class JoinTests : IDisposable
     private static NodeInfo Member(string name, NodeState state) => new(
         NodeId.From(Guid.CreateVersion7()), name, new HashSet<NodeRole> { NodeRole.Front }, state, Version, [], "linux", DateTimeOffset.UnixEpoch, new NodeLoad(0, 0, 0, 0, 0, 0));
 
+    private PeerDirectory Peers => _peers ??= new PeerDirectory(_nodes, null, new ClusterNodeIdentity(NodeId.From(Guid.CreateVersion7()), "node-1", new HashSet<NodeRole>(), Version, [], "linux", _siteId),
+        ClusterSettings.Bind(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()), _clock, Logger);
+
     private ClusterJoin Join() => new(
         _tokens, new ClusterNodeIdentity(NodeId.From(Guid.CreateVersion7()), "node-1", new HashSet<NodeRole> { NodeRole.Front }, Version, [], "linux", _siteId), _site,
-        () => _members, _ => ValueTask.FromResult(_servers), _certificates, _secrets, _audit, _clock, Logger);
+        () => _members, _ => ValueTask.FromResult(_servers), Peers, _certificates, _secrets, _audit, _clock, Logger);
 
     private async Task<JoinToken> TokenAsync(bool withoutWitness = false) =>
         JoinToken.Parse((await _tokens.CreateAsync(null, _certificates.GetCaFingerprintSha256(), withoutWitness, Ct)).ShouldBeSuccess().Value).ShouldBeSuccess();

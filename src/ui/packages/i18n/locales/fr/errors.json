@@ -679,7 +679,9 @@
       "incompatible": "Ce nœud est en version {actual}, le cluster en version {expected}. Installez d'abord la même version."
     },
     "node": {
-      "not_found": "Le nœud {node} est introuvable dans le cluster."
+      "not_found": "Le nœud {node} est introuvable dans le cluster.",
+      "not_drained": "Le nœud {node} fonctionne encore. Arrêtez-le d'abord, puis retirez-le.",
+      "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres."
     },
     "lease": {
       "held": "{key} est détenu par le nœud {owner}.",
