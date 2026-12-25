@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { problem } from '@watchpoint/operation/testing';
 import { describe, expect, it } from 'vitest';
@@ -141,7 +141,7 @@ describe('drafts', () => {
     const first = within(groups[0] as HTMLElement);
     expect(first.getByRole('img', { name: 'Update' })).toBeTruthy();
     const diff = first.getByTestId('field-diff');
-    expect(within(diff).getByText('/name')).toBeTruthy();
+    expect(within(diff).getByText('Name')).toBeTruthy();
     expect(within(diff).getByText('"Lobby"')).toBeTruthy();
     expect(within(diff).getByText('"Main lobby"')).toBeTruthy();
     expect(within(groups[1] as HTMLElement).getByRole('img', { name: 'Create' })).toBeTruthy();
@@ -203,7 +203,7 @@ describe('drafts', () => {
     expect(within(rows[0] as HTMLElement).getByText('"Theirs"')).toBeTruthy();
     expect(within(rows[0] as HTMLElement).getByText('"Mine"')).toBeTruthy();
 
-    await user.click(within(resolver).getByRole('radio', { name: /Keep live for .\/name/ }));
+    await user.click(within(resolver).getByRole('radio', { name: /Keep live for .Name/ }));
     await user.click(within(resolver).getByRole('radio', { name: /Edit .\/capacity/ }));
     const value = within(resolver).getByRole('textbox', { name: /Value of .\/capacity/ });
     await user.clear(value);
@@ -590,5 +590,96 @@ describe('drafts', () => {
     expect(within(await bar()).getByText('Rollback of version 3')).toBeTruthy();
     expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d9');
     expect(await screen.findByTestId('diff-view')).toBeTruthy();
+  });
+
+  it('UIF-U-167 versions and conflicts show the fields of the editor and the names of objects', async () => {
+    const user = userEvent.setup();
+    const names = {
+      d1: { name: 'Back door', deleted: false },
+      a: { name: 'Building A', deleted: false },
+      b: { name: 'Building B', deleted: true },
+      t1: { name: 'Night', deleted: false },
+      t2: { name: 'Fire', deleted: false },
+    };
+    const ref = { type: 'registry.device', id: 'd1' };
+    const draft = draftOf({ entries: [{ ...entry('d1'), ref }] });
+    const posts: unknown[] = [];
+    const open = (page: string) =>
+      renderConfig({
+        initialEntries: [page],
+        draft,
+        routes: {
+          'GET /api/v1/config/versions/{version}': () => ({
+            version: { version: 3, publishedAt: '2026-12-01T08:00:00Z', author: 'user-2', draft: 'd0', summary: {} },
+            entries: [],
+            names,
+            diff: [
+              {
+                ref,
+                operation: 'update',
+                changes: [
+                  { path: '/locationId', before: 'a', after: 'b' },
+                  { path: '/tags', before: ['t1', 't2'], after: ['t1', 'hidden'] },
+                  { path: '/name/translations/fr', after: 'Porte' },
+                  { path: '/attributes/kind', before: 1, after: 2 },
+                  { path: '/somethingNew/x', before: 1, after: 2 },
+                ],
+              },
+            ],
+          }),
+          'GET /api/v1/drafts/{id}/diff': () => ({
+            names,
+            items: [
+              {
+                entryId: 'e-d1',
+                ref,
+                operation: 'update',
+                baseVersion: 3,
+                liveVersion: 5,
+                changedMeanwhile: true,
+                changes: [],
+              },
+            ],
+          }),
+          'POST /api/v1/drafts/{id}/entries/{entryId}/rebase': ({ body }) => {
+            posts.push(body);
+            return {
+              merged: { locationId: 'a' },
+              conflicts: ['/locationId'],
+              liveVersion: 5,
+              draft,
+              base: { locationId: 'hidden' },
+              live: { locationId: 'b' },
+              mine: { locationId: 'a' },
+              names,
+            };
+          },
+        },
+      });
+    await open('/config/versions/3');
+    const detail = await screen.findByTestId('version-detail');
+    expect(within(detail).getByRole('heading').textContent).toBe('Update · Device · Back door');
+    const cells = within(within(detail).getByTestId('field-diff'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => Array.from(row.children, (cell) => plain(cell.textContent)));
+    expect(cells).toEqual([
+      ['Location', 'Building A', 'Building B (deleted)'],
+      ['Tags', 'Night, Fire', '["Night","hidden"]'],
+      ['Name › fr', '—', '"Porte"'],
+      ['Attributes › kind', '1', '2'],
+      ['/somethingNew/x', '1', '2'],
+    ]);
+
+    cleanup();
+    await open('/config/drafts/d1');
+    const marker = await screen.findByTestId('changed-meanwhile');
+    expect(within(screen.getByTestId('diff-entry')).getByText('Back door')).toBeTruthy();
+    await user.click(marker);
+    const conflict = await screen.findByTestId('conflict-row');
+    expect(plain(conflict.textContent)).toContain('Location"hidden"Building B (deleted)Building A');
+    await user.click(within(conflict).getByRole('radio', { name: /Keep live for .Location/ }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(posts.at(-1)).toEqual({ resolved: { locationId: 'b' } }));
   });
 });

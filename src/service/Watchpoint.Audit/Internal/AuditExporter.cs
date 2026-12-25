@@ -14,7 +14,7 @@ internal sealed class AuditExporter(AuditQueryService queries, IAuditSink sink) 
     private const int PageSize = 1_000;
 
     private static readonly string[] _header =
-        ["occurredAt", "recordedAt", "chain", "sequence", "action", "actionLabel", "outcome", "severity", "actorKind", "actorId", "actor", "objects", "reason", "correlationId", "details"];
+        ["occurredAt", "recordedAt", "chain", "sequence", "action", "actionLabel", "outcome", "severity", "actorKind", "actorId", "actor", "objects", "objectNames", "reason", "correlationId", "details"];
 
     public async Task<Result<long>> ExportCsvAsync(AuditQuery query, Stream output, string language, AuditActor actor, CancellationToken ct)
     {
@@ -31,9 +31,10 @@ internal sealed class AuditExporter(AuditQueryService queries, IAuditSink sink) 
         await writer.WriteLineAsync(string.Join(',', _header)).ConfigureAwait(false);
         long count = 0;
         var page = first.Value;
+        var reader = actor is { Kind: ActorKind.User, Id: { } user } ? new AuditReader(user, language) : null;
         while (true)
         {
-            foreach (var entry in await queries.ToEntriesAsync(page.Rows, language, ct).ConfigureAwait(false))
+            foreach (var entry in await queries.ToEntriesAsync(page.Rows, reader, language, ct).ConfigureAwait(false))
             {
                 await writer.WriteLineAsync(Line(entry)).ConfigureAwait(false);
                 count++;
@@ -75,7 +76,8 @@ internal sealed class AuditExporter(AuditQueryService queries, IAuditSink sink) 
         CsvText.Field(e.Actor.Kind.ToString()),
         CsvText.Field(e.Actor.Id?.ToString("D")),
         CsvText.Field(e.Actor.DisplayName),
-        CsvText.Field(string.Join("; ", e.Objects.Select(o => o.Type + ":" + o.Id?.ToString("D") + (o.Label is null ? string.Empty : " (" + o.Label + ")")))),
+        CsvText.Field(string.Join("; ", e.Objects.Select(o => o.Type + ":" + o.Id?.ToString("D")))),
+        CsvText.Field(string.Join("; ", e.Objects.Where(o => o.Label is not null).Select(o => o.Deleted ? o.Label + " (deleted)" : o.Label))),
         CsvText.Field(e.Reason),
         CsvText.Field(e.CorrelationId?.ToString("D")),
         CsvText.Field(e.Details?.GetRawText()));

@@ -112,8 +112,9 @@ internal sealed record AppliedEntryDto(RefDto Ref, EntryOperation Operation, lon
     public static AppliedEntryDto Of(AppliedEntry entry) => new(RefDto.Of(entry.Ref), entry.Operation, entry.NewVersion, entry.Before, entry.After);
 }
 
-/// <summary>A version with its entries and diff.</summary>
-internal sealed record VersionDetailDto(VersionDto Version, IReadOnlyList<AppliedEntryDto> Entries, IReadOnlyList<DiffEntryDto> Diff);
+/// <summary>A version with its entries and diff, and the names of the objects in them by id (spec CFG §7.5).</summary>
+internal sealed record VersionDetailDto(
+    VersionDto Version, IReadOnlyList<AppliedEntryDto> Entries, IReadOnlyList<DiffEntryDto> Diff, IReadOnlyDictionary<Guid, ObjectNameDto> Names);
 
 /// <summary>What happened to a draft asked to publish (or approved).</summary>
 internal sealed record PublishOutcomeDto(DraftStatus Status, long? Version);
@@ -122,7 +123,9 @@ internal sealed record PublishOutcomeDto(DraftStatus Status, long? Version);
 internal sealed record ConfigSettingsDto(bool PublishCommentRequired, IReadOnlyList<string> ApprovalRequiredFor);
 
 /// <summary>A rebase (spec CFG §8).</summary>
-internal sealed record RebaseDto(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, DraftDto Draft, JsonElement? Base, JsonElement? Live, JsonElement? Mine);
+internal sealed record RebaseDto(
+    JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, DraftDto Draft, JsonElement? Base, JsonElement? Live, JsonElement? Mine,
+    IReadOnlyDictionary<Guid, ObjectNameDto> Names);
 
 /// <summary>A soft lock (spec CFG §9).</summary>
 internal sealed record LockDto(Guid Id, RefDto Ref, Guid User, DateTimeOffset AcquiredAt, DateTimeOffset ExpiresAt)

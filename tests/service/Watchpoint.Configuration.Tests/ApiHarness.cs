@@ -64,6 +64,7 @@ internal sealed class ApiHarness : IAsyncDisposable
         services.AddSingleton<IDraftService>(config.Drafts);
         services.AddSingleton<IDraftPublisher>(publish.Publisher);
         services.AddSingleton<IVersionService>(publish.Versions);
+        services.AddSingleton<IConfigObjectNames>(new Internal.Versions.ConfigObjectNames(config.Types, config.Authorizer, publish.Store));
         services.AddSingleton<ILockService>(config.Locks);
         services.AddSingleton<IImportExportService>(config.ImportExport);
         services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);

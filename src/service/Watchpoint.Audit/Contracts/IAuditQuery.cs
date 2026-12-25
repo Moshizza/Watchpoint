@@ -15,7 +15,8 @@ public interface IAuditQuery
 
     /// <summary>Gets one entry.</summary>
     /// <param name="id">The store id.</param>
+    /// <param name="reader">Who reads it, for the names of the objects; <see langword="null"/> for none.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The entry, or <see langword="null"/>.</returns>
-    Task<AuditEntry?> GetAsync(long id, CancellationToken ct);
+    Task<AuditEntry?> GetAsync(long id, AuditReader? reader, CancellationToken ct);
 }
