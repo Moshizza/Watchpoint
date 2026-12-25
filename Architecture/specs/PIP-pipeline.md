@@ -454,6 +454,24 @@ known, time of the newest one there is now). The health item `log.replaced.<stre
 operator acknowledges it. A **durable consumer** carries the generation of its stream (consumer metadata `wp.generation`); one of an
 earlier generation is deleted and reads the stream from its start. History writes by record id, so a record read again adds no row.
 
+**Reading again, consumer by consumer.** The durable consumers are the six of history (HIS §5); they only write history tables.
+
+| Consumer | Reading a record a second time |
+|---|---|
+| `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
+| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer sequence (part 3 of T9.02o: the sequences of a replaced stream) |
+| `his-commands` | As the alarms |
+| `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
+
+None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
+(a system event that rules act on). The lag metric of the consumers shows the re-reading.
+
+**Followers** (live views, followed partitions, system alarms, groups of commands) do not start again yet: part 2 of T9.02o. A restored
+log must not show old alarms or popups on the nodes that follow.
+
+**Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
+2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
+
 **A missing stream.** A node creates the streams at its start (§5.1). A running node creates a stream it knew again only after the leader
 has said without a break for `Log:RecreateMissingAfter` that it does not exist, and only one node of a cluster does it.
 

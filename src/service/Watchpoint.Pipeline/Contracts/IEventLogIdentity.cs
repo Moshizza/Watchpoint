@@ -21,6 +21,14 @@ public interface IEventLogIdentity
     int Generation(LogStream stream);
 
     /// <summary>
+    /// Returns when the stream was last found replaced, acknowledged or not: a reader that reads it again meets records from before that
+    /// time, which are not new.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <returns>The time, or <see langword="null"/> when it never was.</returns>
+    DateTimeOffset? ReplacedAt(LogStream stream);
+
+    /// <summary>
     /// Looks at the stream now, for a caller that has a reason to doubt it: <paramref name="seen"/> is a record it has read, which the
     /// stream must still have at that sequence unless retention removed it.
     /// </summary>

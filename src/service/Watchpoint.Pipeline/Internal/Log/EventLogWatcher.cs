@@ -37,6 +37,8 @@ internal sealed class EventLogWatcher(
 
     public int Generation(LogStream stream) => Of(stream).Generation;
 
+    public DateTimeOffset? ReplacedAt(LogStream stream) => Of(stream).ReplacedAt is var ticks && ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+
     public async ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct)
     {
         var watched = Of(stream);
@@ -235,6 +237,7 @@ internal sealed class EventLogWatcher(
             PipelineLog.LogReplaced(logger, row.Stream, row.Generation, r.NewestHad, r.NewestNow);
         }
 
+        watched.ReplacedAt = row.Replaced?.At.UtcTicks ?? 0;
         watched.Generation = row.Generation;
         watched.Unacknowledged = row.Replaced is { AcknowledgedAt: null } replaced
             ? new LogReplacement(row.Stream, row.Generation, replaced.At, replaced.NewestHad, replaced.NewestNow)
@@ -259,6 +262,14 @@ internal sealed class EventLogWatcher(
     {
         private volatile int _generation;
         private volatile LogReplacement? _unacknowledged;
+
+        private long _replacedAt;
+
+        public long ReplacedAt
+        {
+            get => Interlocked.Read(ref _replacedAt);
+            set => Interlocked.Exchange(ref _replacedAt, value);
+        }
 
         public SemaphoreSlim Gate { get; } = new(1, 1);
 

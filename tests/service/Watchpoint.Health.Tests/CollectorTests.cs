@@ -80,7 +80,7 @@ public sealed class CollectorTests
     }
 
     [Fact]
-    public async Task HLT_U_089_A_replaced_event_log_is_shown_also_while_the_log_does_not_answer()
+    public async Task HLT_U_092_A_replaced_event_log_is_shown_also_while_the_log_does_not_answer()
     {
         var sample = new EventLogSample(1, 1, 1, 100, [], 100, null, TimeSpan.FromDays(7), TimeSpan.FromSeconds(5), false);
         foreach (var source in (IEventLogHealthSource[])[new ReplacedEventLog(sample), new ReplacedEventLog(null)])
