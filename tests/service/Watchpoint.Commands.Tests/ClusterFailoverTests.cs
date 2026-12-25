@@ -6,8 +6,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
-using CommandPriority = Watchpoint.Commands.Contracts.CommandPriority;
 using Xunit;
+using CommandPriority = Watchpoint.Commands.Contracts.CommandPriority;
 
 namespace Watchpoint.Commands.Tests;
 
