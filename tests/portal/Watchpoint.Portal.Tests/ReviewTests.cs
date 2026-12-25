@@ -243,20 +243,17 @@ public sealed class ReviewTests(PortalDatabase database)
         var (site, id) = await SiteAsync(portal, bank);
         await SiteAsync(portal, bank);
         await SiteAsync(portal, await portal.AddOrganisationAsync(OrganisationKind.Customer));
-        await portal.WithDbAsync(async db =>
-        {
-            await AddOrderAsync(portal, bank, number: "free");
-            await AddOrderAsync(portal, bank, number: "cancelled", cancelled: true);
-            return 0;
-        });
+        await AddOrderAsync(portal, bank, number: "free");
+        await AddOrderAsync(portal, bank, number: "cancelled", cancelled: true);
+        await AddOrderAsync(portal, await portal.AddOrganisationAsync(OrganisationKind.Customer), number: "of another customer");
         await team.StatusAsync(HttpMethod.Post, $"requests/{id}/assign", new { revision = 0 });
         var offered = (await team.JsonAsync(HttpMethod.Get, $"requests/{id}/review")).GetProperty("team").GetProperty("lines").EnumerateArray().ToList();
         offered.Count.ShouldBe(6, "its own order and the free one");
         var own = await portal.WithDbAsync(db => db.OrderSites.Where(s => s.InstallationId == site.InstallationId).SelectMany(s => s.Items).Select(i => i.Id).ToListAsync(PortalHarness.Ct));
         var free = offered.Where(l => l.GetProperty("orderNumber").GetString() == "free").ToDictionary(l => l.GetProperty("item").GetProperty("kind").GetString()!, l => l.GetProperty("id").GetGuid());
         var others = await portal.WithDbAsync(db => db.OrderSites.SelectMany(s => s.Items).Where(i => i.Kind == ItemKind.DeviceUnits && !own.Contains(i.Id) && i.Id != free["deviceUnits"]).Select(i => i.Id).ToListAsync(PortalHarness.Ct));
-        others.Count.ShouldBe(3);
-        foreach (var lines in new List<Guid>[] { [], [.. own, own[0]], [.. own, Guid.NewGuid()], [free["deviceUnits"]], [.. own, free["edition"]], [.. own, others[0]], [.. own, others[1]], [.. own, others[2]] })
+        others.Count.ShouldBe(4);
+        foreach (var lines in new List<Guid>[] { [], [.. own, own[0]], [.. own, Guid.NewGuid()], [free["deviceUnits"]], [.. own, free["edition"]], [.. own, others[0]], [.. own, others[1]], [.. own, others[2]], [.. own, others[3]] })
         {
             (await team.RefusalAsync(HttpMethod.Post, $"requests/{id}/approve", new { revision = 1, lines })).ShouldBe((HttpStatusCode.BadRequest, "portal.request.lines_invalid"));
         }

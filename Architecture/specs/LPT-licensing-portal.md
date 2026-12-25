@@ -319,7 +319,7 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | LPT-U-001…008 | Accounts and roles: permissions matrix (001), every endpoint asks for one (002), partner→customer visibility (003), MFA enforcement (004, 005), session timeouts (006), changes that count at once (007), refusals and locking (008) |
 | LPT-U-009…015 | Orders: model validation, ERP CSV/JSON import with product mapping, activation code format/check digit, consumption rules |
 | LPT-U-016…022 | Intake: online request validation, `.wprq` signature verification, activation code ownership, consumed code refusal, rate limit |
-| LPT-U-023…026 | What the lines of orders give together, and each check with fixtures (027…030 are not used) |
+| LPT-U-023…030 | Anomaly detection: each check with fixtures |
 | LPT-U-031…036 | Review workflow states, comments vs internal notes, assignment, second approval threshold |
 | LPT-U-037…042 | Licence builder: payload from order + request + previous licence; version increments; edition defaults; dates per model |
 | LPT-U-043…046 | Signer: policy checks, PKCS#11 (SoftHSM2 in tests), key file with 2-of-3 shares, audit log |
