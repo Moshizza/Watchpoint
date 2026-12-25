@@ -3,6 +3,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Evaluation;
 using Xunit;
 
 namespace Watchpoint.Rights.Tests;
@@ -263,6 +264,86 @@ public sealed class EvaluatorTests
         h.Scope(u, View).ContainsDevice(h.CameraB).ShouldBeTrue();
         h.Registry.Retag(h.CameraA, h.TagFront);
         h.Allowed(u, "alarms.view", h.CameraA).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RGT_U_137_The_parts_with_their_priorities_say_the_same_as_the_decision_for_each_device(bool maintenance)
+    {
+        using var h = new Harness();
+        var filter = new Without(maintenance ? h.DoorB : null);
+        using var evaluator = new RightsEvaluator(h.Store, h.Users, h.Catalogue, h.Registry, h.Types, h.Calendars, h.Time, maintenance ? [filter] : [], h.Sink,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<RightsEvaluator>.Instance);
+        var alarms = PermissionCode.FromTrusted("alarms.view");
+        var u = h.NewUser();
+
+        // "1 to 299 in building A, all in building B".
+        await h.Give(u, Ranged(new GrantScope(LocationsSubtree: [h.BuildingA]), new PriorityRange(1, 299)), Ranged(new GrantScope(LocationsSubtree: [h.BuildingB]), null));
+        var parts = evaluator.GetPriorityScopes(u, alarms, h.Now);
+        parts.Count.ShouldBe(2);
+        parts.Single(p => p.Priorities == new PriorityRange(1, 299)).Devices!.ShouldBe([h.DoorA1, h.CameraA], ignoreOrder: true);
+        parts.Single(p => p.Priorities is null).Devices!.ShouldBe(maintenance ? [h.CameraB] : [h.DoorB, h.CameraB], ignoreOrder: true);
+        parts.ShouldAllBe(p => !p.WithoutDevice);
+        Agree();
+
+        GrantScope[] scopes = [GrantScope.All, new GrantScope(LocationsSubtree: [h.BuildingA]), new GrantScope(LocationsSubtree: [h.BuildingB]), new GrantScope(Devices: [h.DoorB]), new GrantScope(TagsAny: [h.TagFront])];
+        PriorityRange?[] ranges = [null, new PriorityRange(1, 299), new PriorityRange(200, 500), new PriorityRange(600, 1000)];
+        var random = new Random(7);
+        for (var n = 0; n < 200; n++)
+        {
+            await h.Give(u, [.. Enumerable.Range(0, random.Next(0, 5)).Select(_ => Ranged(scopes[random.Next(scopes.Length)], ranges[random.Next(ranges.Length)]))]);
+            Agree();
+        }
+
+        evaluator.GetPriorityScopes(h.NewUser(admin: true), alarms, h.Now).ShouldBe([new PriorityScope(null, true, null)]);
+        evaluator.GetPriorityScopes(h.NewUser(enabled: false), alarms, h.Now).ShouldBeEmpty();
+
+        RightGrant Ranged(GrantScope scope, PriorityRange? range) => Harness.Grant(u, "alarms.view", scope, constraints: new GrantConstraints(Priorities: range));
+
+        void Agree()
+        {
+            var seen = evaluator.GetPriorityScopes(u, alarms, h.Now);
+            foreach (var device in new DeviceId?[] { h.DoorA1, h.CameraA, h.DoorB, h.CameraB, null })
+            {
+                AuthorizationTarget target = device is { } id ? new AuthorizationTarget.Device(id) : new AuthorizationTarget.System();
+                foreach (var priority in new[] { 1, 199, 200, 299, 300, 500, 501, 600, 1000 })
+                {
+                    seen.Any(p => (device is { } d ? p.Devices?.Contains(d) != false : p.WithoutDevice) && (p.Priorities is not { } r || (priority >= r.Min && priority <= r.Max)))
+                        .ShouldBe(evaluator.Authorize(u, alarms, target, h.Now).Allows(priority), $"{device} {priority}");
+                }
+            }
+        }
+    }
+
+    private sealed class Without(DeviceId? device) : IVisibleScopePostFilter
+    {
+        public event EventHandler? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public bool Excludes(DeviceId id) => id == device;
+    }
+
+    [Fact]
+    public async Task RGT_U_138_A_device_that_moves_to_a_place_with_other_priorities_changes_the_rights()
+    {
+        using var h = new Harness();
+        var u = h.NewUser();
+        var alarms = PermissionCode.FromTrusted("alarms.view");
+        await h.Give(u,
+            Harness.Grant(u, "alarms.view", new GrantScope(LocationsSubtree: [h.BuildingA]), constraints: new GrantConstraints(Priorities: new PriorityRange(1, 299))),
+            Harness.Grant(u, "alarms.view", new GrantScope(LocationsSubtree: [h.BuildingB])));
+        h.Evaluator.GetPriorityScopes(u, alarms, h.Now).Count.ShouldBe(2);
+        h.Sink.Calls.Clear();
+
+        h.Registry.Move(h.CameraB, h.BuildingA);
+
+        h.Sink.Calls.SelectMany(c => c).ShouldBe([u], "the same devices are visible, but not with the same priorities");
+        h.Evaluator.Authorize(u, alarms, new AuthorizationTarget.Device(h.CameraB), h.Now).Allows(300).ShouldBeFalse();
+        h.Evaluator.GetPriorityScopes(u, alarms, h.Now).Single(p => p.Priorities is null).Devices!.ShouldBe([h.DoorB]);
     }
 
     [Fact]

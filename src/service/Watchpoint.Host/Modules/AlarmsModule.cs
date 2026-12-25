@@ -19,7 +19,6 @@ public sealed class AlarmsModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
         services.TryAddSingleton<ICalendarProbe>(sp => sp.GetService<ICalendarService>() is { } calendars ? new SchedulingProbe(calendars) : NoCalendars.Instance);
-        services.TryAddSingleton<IAlarmViewerDirectory, RightsViewerDirectory>();
         services.TryAddSingleton<IAlarmAuthorizer, RightsAlarmAuthorizer>();
         services.AddWatchpointExpressions();
         services.AddWatchpointAlarms(notifyMaxAge: context.Configuration.GetValue<TimeSpan?>("Alarms:NotifyMaxAge"));
@@ -55,24 +54,6 @@ public sealed class AlarmsModule : IWatchpointModule
         public bool IsActive(string calendar, DateTimeOffset at) => _calendars.IsActive(calendar, at);
 
         public bool Exists(string calendar) => _calendars.Get(calendar).IsSuccess;
-    }
-
-    /// <summary>The audience facts from RGT (ALM §13): the user's groups, the priority range and system scope of <c>alarms.view</c>.</summary>
-    private sealed class RightsViewerDirectory(Watchpoint.Rights.Contracts.IRightsEvaluator rights, Watchpoint.Rights.Contracts.IUserGroupService groups, TimeProvider time)
-        : IAlarmViewerDirectory
-    {
-        private static readonly Watchpoint.Kernel.Ids.PermissionCode _view = Watchpoint.Kernel.Ids.PermissionCode.FromTrusted(AlarmPermissions.View);
-
-        public AlarmViewer Viewer(Watchpoint.Kernel.Ids.UserId user)
-        {
-            var memberOf = groups.List().Where(g => g.Members.Contains(user)).Select(g => g.Id).ToHashSet();
-            var system = rights.Authorize(user, _view, new Watchpoint.Rights.Contracts.AuthorizationTarget.System(), time.GetUtcNow());
-            var range = system.EffectiveConstraints.Priorities;
-            return new AlarmViewer(memberOf, range?.Min ?? 1, range?.Max ?? 1000, system.Allowed);
-        }
-
-        public string? GroupName(Watchpoint.Kernel.Ids.UserGroupId group, string language) =>
-            groups.Get(group).TryGetValue(out var found, out _) ? found.Name.Resolve(language) : null;
     }
 
     private sealed class NoCalendars : ICalendarProbe

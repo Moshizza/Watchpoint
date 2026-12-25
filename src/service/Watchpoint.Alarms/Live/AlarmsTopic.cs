@@ -34,19 +34,19 @@ public sealed class AlarmsTopic : ILiveTopic
     private long _popupsRaised;
     private int _sendingPopups;
 
-    private readonly IAlarmViewerDirectory? _viewers;
+    private readonly IAlarmAuthorizer? _authorizer;
     private readonly IUserNames? _names;
     private readonly AlarmActionRights? _rights;
 
     internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices,
-        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null,
+        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmAuthorizer? authorizer = null, ILogger<AlarmsTopic>? logger = null,
         IUserNames? names = null, AlarmActionRights? rights = null)
     {
         _runtime = runtime;
         _query = query;
         _bands = bands;
         _notices = notices;
-        _viewers = viewers;
+        _authorizer = authorizer;
         _names = names;
         _rights = rights;
         _logger = logger;
@@ -69,7 +69,7 @@ public sealed class AlarmsTopic : ILiveTopic
     {
         await ReadScopesAsync().ConfigureAwait(false);
         var groups = popup.Audience.UserGroups;
-        return Notify(popup.Alarm, s => groups.Count == 0 || (_viewers is not null && _viewers.Viewer(s.User).Groups.Overlaps(groups)));
+        return Notify(popup.Alarm, s => groups.Count == 0 || _rights?.IsInOneOf(s.User, groups) == true);
     }
 
     /// <summary>One notice per session that sees the alarm, whatever the number of its subscriptions.</summary>
@@ -200,7 +200,7 @@ public sealed class AlarmsTopic : ILiveTopic
         a.Title.Args.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? string.Empty), a.RaisedAt, a.LastOccurrenceAt, a.Count, a.ConditionActive,
         a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.Owner?.User?.Value, a.Owner?.Group?.Value, a.ShelvedUntil, a.Procedure?.Value, a.EscalationLevel, removed, a.LouderSound,
         _names?.NameOf(a.AcknowledgedBy), _names?.NameOf(a.Owner?.User),
-        a.Owner?.Group is { } group ? _viewers?.GroupName(group, language) : null);
+        a.Owner?.Group is { } group ? _authorizer?.GroupName(group, language) : null);
 
     private static string Camel(AlarmState state) => char.ToLowerInvariant(state.ToString()[0]) + state.ToString()[1..];
 

@@ -109,6 +109,14 @@ internal sealed class FakeRights : IAlarmAuthorizer
 
     public List<ClientKind?> Clients { get; } = [];
 
+    public Dictionary<UserId, AlarmSight[]> Sights { get; } = [];
+
+    public Func<UserGroupId, string, string?> GroupNames { get; set; } = (_, _) => null;
+
+    public IReadOnlyList<AlarmSight> SightOf(UserId identity) => Sights.GetValueOrDefault(identity, []);
+
+    public string? GroupName(UserGroupId group, string language) => GroupNames(group, language);
+
     public Error? Unconfirmed { get; set; }
 
     public AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null)

@@ -31,7 +31,12 @@ public sealed class LiveTests : AlarmRig
     private readonly Internal.Actions.AlarmPopupChannel _popups = new();
     private readonly FakeUserNames _names = new();
 
-    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers(), names: _names, rights: _rights);
+    public LiveTests()
+    {
+        _granted.Groups[_operators] = [_member];
+        _granted.GroupNames = (group, language) => group == _operators ? $"Operators ({language})" : null;
+        _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, _granted, names: _names, rights: _rights);
+    }
 
     internal AlarmRuntime Runtime => _runtime;
 
@@ -58,13 +63,6 @@ public sealed class LiveTests : AlarmRig
 
             _sent.Enqueue((session, notice));
         }
-    }
-
-    private sealed class Viewers : IAlarmViewerDirectory
-    {
-        public AlarmViewer Viewer(UserId user) => new(user == _member ? new HashSet<UserGroupId> { _operators } : []);
-
-        public string? GroupName(UserGroupId group, string language) => group == _operators ? $"Operators ({language})" : null;
     }
 
     private sealed class User(SessionId session, IVisibleScope? scope = null, UserId? user = null, ChangingScope? changing = null) : ICurrentUser
@@ -176,7 +174,7 @@ public sealed class LiveTests : AlarmRig
 
         // A group, in the reader's language; an unknown one has no name.
         var unknown = UserGroupId.New();
-        _granted.Groups[_operators] = _granted.Groups[unknown] = [_member];
+        _granted.Groups[unknown] = [_member];
         (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, _operators), null, ct)).IsSuccess.ShouldBeTrue();
         await subscription.SettledAsync();
         (sink.Deltas[^1].OwnerGroup, sink.Deltas[^1].OwnerGroupName).ShouldBe((_operators.Value, "Operators (en)"));
