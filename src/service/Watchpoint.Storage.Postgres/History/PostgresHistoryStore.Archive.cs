@@ -17,6 +17,7 @@ internal sealed partial class PostgresHistoryStore
     /// <summary>Shared by the writers for the end of their transaction; the seal takes it once, to know that every writer has seen it.</summary>
     private const string SealLock = "hashtext('wp_history_archive_seal')";
 
+    private const string GenerationColumn = "generation";
     private const HistoryArchiveType AtTime = HistoryArchiveType.Time;
     private const HistoryArchiveType Id = HistoryArchiveType.Uuid;
     private const HistoryArchiveType Whole = HistoryArchiveType.Whole;
@@ -53,7 +54,7 @@ internal sealed partial class PostgresHistoryStore
                 ("priority_final", Whole, null), ("count", Whole, null), ("last_occurrence_at", AtTime, null), ("acknowledged_at", AtTime, null),
                 ("acknowledged_by", Id, null), ("resolved_at", AtTime, null), ("closed_at", AtTime, null), ("closed_by", Id, null),
                 ("report", Words, null), ("owner", Words, "\"owner\""), ("escalation_level", Whole, null), ("procedure_id", Id, null),
-                ("procedure_version", Whole, null), ("false_alarm", HistoryArchiveType.Boolean, null),
+                ("procedure_version", Whole, null), ("false_alarm", HistoryArchiveType.Boolean, null), ("generation", Whole, null),
             ]),
         new(
             "alarm_timeline",
@@ -77,7 +78,7 @@ internal sealed partial class PostgresHistoryStore
                 ("issuer", Words, null), ("issuer_user", Id, null), ("reason", Words, null), ("risk", Whole, null), ("priority", Whole, null),
                 ("state", Whole, null), ("failure", Words, null), ("queued_at", AtTime, null), ("dispatched_at", AtTime, null),
                 ("completed_at", AtTime, null), ("verified_at", AtTime, null), ("attempt", Whole, null), ("approval", Words, null),
-                ("correlation", Words, null),
+                ("correlation", Words, null), ("generation", Whole, null),
             ]),
         new(
             "property_changes",
@@ -246,7 +247,11 @@ internal sealed partial class PostgresHistoryStore
     private sealed record ArchiveSource(
         string Name, string Stored, string Conflict, string Key, string? Version, (string Name, HistoryArchiveType Type, string? Sql)[] Columns)
     {
-        public HistoryArchiveTable Table { get; } = new(Name, [.. Columns.Select(c => new HistoryArchiveColumn(c.Name, c.Type))], Key, Version);
+        public HistoryArchiveTable Table { get; } =
+            new(Name, [.. Columns.Select(c => new HistoryArchiveColumn(c.Name, c.Type) { Added = c.Name == GenerationColumn })], Key, Version)
+            {
+                Generation = Columns.Any(c => c.Name == GenerationColumn) ? GenerationColumn : null,
+            };
 
         /// <summary>The columns in the types of <see cref="HistoryArchiveRows"/>.</summary>
         public string Select { get; } = string.Join(", ", Columns.Select(c => c.Type switch

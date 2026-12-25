@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Watchpoint.Synoptics.Internal.Storage;
 
 /// <summary>A document as published.</summary>
-internal sealed record StoredDocument(string Type, Guid Id, long Version, string Content, string? Summary = null);
+internal sealed record StoredDocument(string Type, Guid Id, long Version, string Content, string? Summary = null)
+{
+    /// <summary>Gets the small picture of the background, written with the document; not read back with it.</summary>
+    public byte[]? Thumbnail { get; init; }
+}
 
 /// <summary>A published plan without its document.</summary>
 internal sealed record StoredSummary(Guid Id, long Version, string Summary);
@@ -25,6 +29,8 @@ internal interface ISynopticStore
 
     /// <summary>Which publish of each plan is stored, without summaries or documents.</summary>
     Task<IReadOnlyList<StoredStamp>> StampsAsync(CancellationToken ct);
+
+    Task<byte[]?> ThumbnailAsync(Guid id, CancellationToken ct);
 
     Task WriteAsync(IReadOnlyList<StoredDocument> upserts, IReadOnlyList<(string Type, Guid Id)> deletes, DbConnection connection, DbTransaction transaction,
         CancellationToken ct);
@@ -70,6 +76,12 @@ internal sealed class SynopticStore(IDbContextFactory<SynopticsDbContext> factor
             .Select(d => new StoredStamp(d.Id, d.Version, d.UpdatedAt)).ToListAsync(ct).ConfigureAwait(false);
     }
 
+    public async Task<byte[]?> ThumbnailAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Documents.AsNoTracking().Where(d => d.Type == SynopticTypes.Document && d.Id == id).Select(d => d.Thumbnail).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task WriteAsync(IReadOnlyList<StoredDocument> upserts, IReadOnlyList<(string Type, Guid Id)> deletes, DbConnection connection,
         DbTransaction transaction, CancellationToken ct)
     {
@@ -82,7 +94,7 @@ internal sealed class SynopticStore(IDbContextFactory<SynopticsDbContext> factor
         }
 
         var now = time.GetUtcNow();
-        db.Documents.AddRange(upserts.Select(u => new DocumentRow { Type = u.Type, Id = u.Id, Version = u.Version, Content = u.Content, Summary = u.Summary, UpdatedAt = now }));
+        db.Documents.AddRange(upserts.Select(u => new DocumentRow { Type = u.Type, Id = u.Id, Version = u.Version, Content = u.Content, Summary = u.Summary, Thumbnail = u.Thumbnail, UpdatedAt = now }));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 }

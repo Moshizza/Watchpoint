@@ -20,4 +20,7 @@ internal sealed class DeviceEnrichmentCache
 
     /// <summary>Removes a cached enrichment so the next access recomputes it.</summary>
     public void Remove(DeviceId id) => _cache.TryRemove(id, out _);
+
+    /// <summary>Removes everything: a place, a tag or a type of many devices changed.</summary>
+    public void Clear() => _cache.Clear();
 }

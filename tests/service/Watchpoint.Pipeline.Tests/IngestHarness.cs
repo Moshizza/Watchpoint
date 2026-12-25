@@ -11,9 +11,9 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
-using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Pipeline.Internal.SideEffects;
 using Watchpoint.Pipeline.Tests.Fakes;
@@ -558,6 +558,9 @@ internal sealed class SwitchableIdentity(IEventLogIdentity inner) : IEventLogIde
 
     public IReadOnlyList<LogReplacement> Unacknowledged => inner.Unacknowledged;
 
+    /// <summary>A look at the log that finds nothing out: the database or the server does not answer it.</summary>
+    public bool Blind { get; set; }
+
     public void Replaced(int generation, long resumeFrom) => _replaced = Tuple.Create(generation, resumeFrom);
 
     public int Generation(LogStream stream) => _replaced?.Item1 ?? inner.Generation(stream);
@@ -572,7 +575,8 @@ internal sealed class SwitchableIdentity(IEventLogIdentity inner) : IEventLogIde
 
     public Task StopWatchingAsync() => inner.StopWatchingAsync();
 
-    public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => inner.CheckAsync(stream, seen, ct);
+    public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) =>
+        Blind ? new(Generation(stream)) : inner.CheckAsync(stream, seen, ct);
 
     public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => inner.AcknowledgeAsync(stream, generation, by, ct);
 }

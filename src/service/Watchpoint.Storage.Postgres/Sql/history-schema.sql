@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS wp_history.alarms (
   procedure_id       uuid        NULL,
   procedure_version  bigint      NULL,
   false_alarm        boolean     NULL,
+  generation         int         NOT NULL DEFAULT 0,
   UNIQUE (id, time)
 ) /*PARTITION*/;
 CREATE INDEX IF NOT EXISTS alarms_time_id ON wp_history.alarms (time DESC, id DESC);
@@ -109,6 +110,7 @@ CREATE TABLE IF NOT EXISTS wp_history.commands (
   attempt       int         NOT NULL,
   approval      jsonb       NULL,
   correlation   jsonb       NULL,
+  generation         int         NOT NULL DEFAULT 0,
   UNIQUE (id, time)
 ) /*PARTITION*/;
 CREATE INDEX IF NOT EXISTS commands_time_id ON wp_history.commands (time DESC, id DESC);
@@ -210,3 +212,16 @@ CREATE TABLE IF NOT EXISTS wp_history.waiting_alarms (LIKE wp_history.alarms INC
 CREATE TABLE IF NOT EXISTS wp_history.waiting_alarm_timeline (LIKE wp_history.alarm_timeline INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (record_id, time));
 CREATE TABLE IF NOT EXISTS wp_history.waiting_commands (LIKE wp_history.commands INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (id, time));
 CREATE TABLE IF NOT EXISTS wp_history.waiting_property_changes (LIKE wp_history.property_changes INCLUDING DEFAULTS, archive_state smallint NOT NULL DEFAULT 0, UNIQUE (record_id, time));
+
+-- Which generation of the event log a row's newest record is of (#511, PIP §5.6). Added only where it is missing: a column with a constant
+-- default is added without rewriting a row or a compressed chunk, and looking first takes no lock on a table that has it.
+DO $$
+DECLARE missing text;
+BEGIN
+  FOREACH missing IN ARRAY ARRAY['alarms', 'commands', 'waiting_alarms', 'waiting_commands'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'wp_history' AND table_name = missing AND column_name = 'generation') THEN
+      EXECUTE format('ALTER TABLE wp_history.%I ADD COLUMN generation int NOT NULL DEFAULT 0', missing);
+    END IF;
+  END LOOP;
+END $$;
