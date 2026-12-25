@@ -283,7 +283,7 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public void ALM_U_202_A_later_record_alone_tells_the_title_of_an_alarm()
+    public void ALM_U_224_A_later_record_alone_tells_the_title_of_an_alarm()
     {
         var rule = Rule() with { Display = new AlarmDisplay(TitleKey: "alarms.door", TitleArgs: ["holderName"]) };
         var args = new Dictionary<string, string> { ["holderName"] = "Ann" };
