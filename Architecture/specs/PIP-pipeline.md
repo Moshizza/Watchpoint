@@ -951,9 +951,13 @@ contracts return values, not `Result`.
 | 1673 | Warning | Observations of another node could not be answered; that node asks again |
 | 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
+| 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): records between {NewestHad} and {NewestNow} may be missing; readers start again |
+
+Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
+with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.
 
 Metrics (`Watchpoint.Pipeline`):
 

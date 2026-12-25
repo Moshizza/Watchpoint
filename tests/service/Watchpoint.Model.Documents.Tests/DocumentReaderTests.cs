@@ -664,6 +664,44 @@ public sealed class DocumentReaderTests
     }
 
     [Fact]
+    public void SCM_U_045_Manifest_declares_settings_migrations()
+    {
+        Result<ManifestDocument> Read(string? migrations) => _reader.ReadManifest(Encoding.UTF8.GetBytes("""
+            {"$schema":"https://schemas.watchpoint.dev/manifest/1.json","id":"acme.integration.demo","version":"2.0.0","vendor":"Acme","category":"generic","contract":"^1.0",
+             "minWatchpointVersion":"1.0.0","platforms":["linux-x64"],"nativeCode":false,"isolation":"inProcessAllowed","licence":{"class":"included"},
+             "connectors":[{"class":"A::A.C","serverType":"demo.server","supportedVendorVersions":"*","features":[],"settingsSchema":{"type":"object","properties":{}},
+               "secretsSchema":{"fields":[]}__MIGRATIONS__}],
+             "types":[],"capabilities":[],"ruleTemplates":[],"files":[{"path":"lib/A.dll","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}
+            """.Replace("__MIGRATIONS__", migrations is null ? string.Empty : ",\"settingsMigrations\":" + migrations, StringComparison.Ordinal)), "manifest.json");
+        string[] Paths(string migrations) => [.. Read(migrations).Error.FieldErrors.Select(e => e.Path)];
+
+        Read(null).Value.Connectors.Single().SettingsMigrations.ShouldBeEmpty();
+        var read = Read("""
+            [{"from":"^1.0","to":"1.2.0","patch":[{"op":"move","from":"/url","path":"/endpoint/url"}]},
+             {"from":"^1.0","to":"2.0.0","patch":[{"op":"add","path":"/tls","value":null}]}]
+            """).Value.Connectors.Single().SettingsMigrations;
+        read.Select(m => m.To.ToString()).ShouldBe(["1.2.0", "2.0.0"]);
+        read[0].Patch.Single().ShouldBe(new SettingsPatchDoc("move", "/endpoint/url", "/url"));
+        read[1].Patch.Single().Value!.Value.ValueKind.ShouldBe(JsonValueKind.Null);
+
+        // Refused by the schema: an unknown operation, the whole document as target, a pointer without slash, no operation, no target version.
+        foreach (var patch in new[] { """[{"op":"merge","path":"/a"}]""", """[{"op":"remove","path":""}]""", """[{"op":"remove","path":"a"}]""", "[]" })
+        {
+            Read($$"""[{"from":"^1.0","to":"2.0.0","patch":{{patch}}}]""").IsSuccess.ShouldBeFalse(patch);
+        }
+
+        Read("""[{"from":"^1.0","patch":[{"op":"remove","path":"/a"}]}]""").IsSuccess.ShouldBeFalse();
+
+        const string Root = "/connectors/0/settingsMigrations";
+        Paths("""[{"from":"1.x.y","to":"2.0","patch":[{"op":"remove","path":"/a"}]}]""").ShouldBe([Root + "/0/from", Root + "/0/to"], ignoreOrder: true);
+        Paths("""[{"from":"^1.0","to":"2.1.0","patch":[{"op":"remove","path":"/a"}]}]""").ShouldBe([Root + "/0/to"]);
+        Paths("""[{"from":"^1.0","to":"2.0.0","patch":[{"op":"remove","path":"/a"}]},{"from":"^1.0","to":"1.5.0","patch":[{"op":"remove","path":"/a"}]}]""")
+            .ShouldBe([Root + "/1/to"]);
+        Paths("""[{"from":"^1.0","to":"2.0.0","patch":[{"op":"replace","path":"/a"},{"op":"copy","path":"/a"},{"op":"move","from":"/a","path":"/a/b"}]}]""")
+            .ShouldBe([Root + "/0/patch/0/value", Root + "/0/patch/1/from", Root + "/0/patch/2/path"]);
+    }
+
+    [Fact]
     public void SCM_U_041_Manifest_declares_diagnostic_actions()
     {
         static string Manifest(string features, string actions) => """

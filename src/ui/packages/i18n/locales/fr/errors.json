@@ -127,6 +127,10 @@
     },
     "store": {
       "limit": "La limite de stockage du connecteur est atteinte ({limit} : {max} au plus)."
+    },
+    "upgrade": {
+      "migration_failed": "Les paramètres ne peuvent pas être convertis vers la version {to} (opération {operation}, {op}).",
+      "same_version": "La connexion utilise déjà la version {version}."
     }
   },
   "commands": {
@@ -138,6 +142,8 @@
     "not_supported": "Cet équipement ne prend pas en charge la commande {path}.",
     "key_reused": "Cette clé de requête a déjà servi à une autre commande ; renvoyez la commande avec une nouvelle clé.",
     "outside_schedule": "Vous ne pouvez pas exécuter cette commande en ce moment.",
+    "requester_right_lost": "La commande n'a pas été envoyée : la personne qui l'a demandée n'en a plus le droit.",
+    "approver_right_lost": "La commande n'a pas été envoyée : la personne qui l'a approuvée n'a plus le droit de l'approuver.",
     "client_kind_not_allowed": "Cette commande ne peut pas être exécutée depuis ce client ({clientKind}).",
     "reason": {
       "required": "Un motif est obligatoire pour cette commande."
@@ -381,6 +387,9 @@
       "limit_reached": "Vous avez atteint le maximum de {max} sessions ouvertes ; fermez-en une d'abord.",
       "not_found": "La session {sessionId} est introuvable."
     },
+    "sessions": {
+      "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que votre session est toujours valide. Vous pouvez consulter, mais rien modifier."
+    },
     "signin": {
       "client_not_allowed": "Ce compte ne peut pas se connecter depuis cette application.",
       "disabled": "Ce compte est désactivé.",
@@ -573,6 +582,7 @@
       "bulk_not_supported": "Cette action ne peut pas être appliquée à tout un groupe ({action})."
     },
     "outside_schedule": "Vous ne pouvez pas faire cela à ce moment.",
+    "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que vos droits sont toujours les mêmes. Vous pouvez consulter, mais rien modifier.",
     "permission": {
       "unknown": "La permission {permission} n'existe pas."
     },
@@ -911,6 +921,71 @@
     },
     "scanner": {
       "unavailable": "Le fichier ne peut pas être analysé pour le moment ; réessayez plus tard."
+    },
+    "upload": {
+      "not_found": "L'envoi est introuvable ou a expiré.",
+      "range_invalid": "Cette partie ne correspond pas à l'envoi.",
+      "incomplete": "L'envoi n'est pas encore terminé.",
+      "hash_mismatch": "Le fichier reçu diffère du fichier envoyé ; envoyez-le de nouveau.",
+      "too_many": "Vous avez trop d'envois inachevés ({max} au plus).",
+      "completing": "L'envoi est en cours de finalisation ; réessayez dans un instant."
+    },
+    "url": {
+      "invalid_signature": "Ce lien de téléchargement n'est pas valide.",
+      "expired": "Ce lien de téléchargement a expiré."
+    }
+  },
+  "aut": {
+    "key": {
+      "duplicate": "Une autre automatisation a déjà la clé {key}."
+    },
+    "block": {
+      "not_available": "« {type} » n'est pas encore disponible dans cette version. Retirez-le pour publier l'automatisation."
+    },
+    "engine": {
+      "not_available": "Cette version enregistre les automatisations mais ne les exécute pas encore."
+    },
+    "trigger": {
+      "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
+      "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation."
+    },
+    "flow": {
+      "empty": "L'automatisation n'a aucune étape.",
+      "start_unclear": "La première étape n'est pas claire : {steps}. Reliez toutes les étapes à un seul début.",
+      "cycle": "Ces étapes reviennent sur elles-mêmes : {steps}.",
+      "step_unknown": "L'étape {step} n'existe pas.",
+      "branch_twice": "L'étape {step} a deux étapes suivantes pour le même résultat.",
+      "branch_unknown": "L'étape {step} n'a pas ce résultat."
+    },
+    "expression": {
+      "invalid": "L'expression n'est pas valide à la position {start}.",
+      "type": "Cette valeur est de type {actual}, mais {expected} est attendu."
+    },
+    "placeholder": {
+      "unknown": "{name} n'existe pas à cet endroit de l'automatisation."
+    },
+    "calendar": {
+      "unknown": "Le calendrier {calendar} n'existe pas."
+    },
+    "variable": {
+      "unknown": "L'automatisation n'a pas de variable {name}."
+    },
+    "command": {
+      "unsupported": "Les équipements choisis ne connaissent pas tous la commande {command}.",
+      "approval_required": "La commande {command} exige l'approbation d'une deuxième personne. Une automatisation ne peut pas l'envoyer."
+    },
+    "target": {
+      "empty": "Aucun équipement ne correspond à ce choix pour le moment.",
+      "not_published": "Cet équipement n'est pas encore publié. Publiez-le d'abord, puis l'automatisation."
+    },
+    "identity": {
+      "unusable": "{reason, select, not_script {L'automatisation ne peut agir que comme utilisateur de script, pas comme une personne.} disabled {L'utilisateur de script de l'automatisation est désactivé ou n'est pas valide actuellement.} other {L'utilisateur de script de l'automatisation n'existe pas.}}",
+      "missing_rights": "{identity} n'a pas le droit de faire cela sur {count, plural, one {# équipement} other {# équipements}} : le droit {permission} manque.",
+      "rights_by_calendar": "{identity} ne peut faire cela qu'à certaines heures sur {count, plural, one {# équipement} other {# équipements}}. En dehors, l'étape échoue.",
+      "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
+    },
+    "safety": {
+      "not_allowed": "Il vous faut le droit {permission} pour marquer une automatisation comme sécurité des personnes."
     }
   }
 }

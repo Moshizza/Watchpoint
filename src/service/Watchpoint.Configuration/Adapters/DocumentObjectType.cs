@@ -44,6 +44,9 @@ public sealed record ObjectTypeDefinition(string Type, string Module, ObjectType
 
     /// <summary>Gets the rule of the module on all its entries together, or <see langword="null"/>.</summary>
     public Func<IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>>? DraftRule { get; init; }
+
+    /// <summary>Gets whether publishing an entry needs a step-up proof, or <see langword="null"/> when it never does.</summary>
+    public Func<DraftEntry, IDraftView, CancellationToken, ValueTask<bool>>? StepUp { get; init; }
 }
 
 /// <summary>
@@ -110,6 +113,10 @@ public sealed class DocumentObjectType : IConfigurableObjectType
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<Problem>> ValidateDraftAsync(IDraftView draft, CancellationToken ct) =>
         _definition.DraftRule is { } rule ? rule(draft, ct) : ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+
+    /// <inheritdoc />
+    public ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) =>
+        _definition.StepUp is { } needed ? needed(entry, draft, ct) : ValueTask.FromResult(false);
 
     /// <inheritdoc />
     public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content)

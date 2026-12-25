@@ -51,9 +51,14 @@ public static class EventsModule
         services.AddSingleton<IPartitionSubscriber, LiveEventSubscriber>();
         services.AddHostedService<SystemStreamFeeder>();
         services.AddSingleton<EventExporter>();
+        services.AddSingleton(sp => new ExportFiles(exportDirectory, sp.GetRequiredService<TimeProvider>()));
+        services.AddHostedService(sp => sp.GetRequiredService<ExportFiles>());
         services.AddSingleton(sp => new EventExportService(
             sp.GetRequiredService<EventExporter>(), sp.GetRequiredService<IJobRegistry>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), exportDirectory));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), sp.GetRequiredService<ExportFiles>()));
+        services.AddSingleton<Internal.Privacy.SubjectRequests>();
+        services.TryAddSingleton(sp => new Internal.Privacy.ErasureProof(
+            (token, session) => sp.GetRequiredService<Watchpoint.Identity.Contracts.IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 }

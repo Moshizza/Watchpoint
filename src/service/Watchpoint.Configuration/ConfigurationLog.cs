@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Watchpoint.Configuration.Contracts;
 
 namespace Watchpoint.Configuration;
 
@@ -30,8 +29,8 @@ internal static partial class ConfigurationLog
     [LoggerMessage(EventId = 1308, Level = LogLevel.Warning, Message = "The secrets of draft {DraftId}, published as version {Version}, could not be deleted from the vault")]
     public static partial void DraftSecretsKept(ILogger logger, Exception exception, Guid draftId, long version);
 
-    [LoggerMessage(EventId = 1309, Level = LogLevel.Error, Message = "Could not audit {Step} of draft {DraftId}")]
-    public static partial void ApprovalAuditFailed(ILogger logger, Exception exception, ConfigAuditStep step, Guid draftId);
+    [LoggerMessage(EventId = 1309, Level = LogLevel.Error, Message = "Could not audit {Action} of {Id}")]
+    public static partial void AuditFailed(ILogger logger, Exception exception, string action, Guid id);
 
     [LoggerMessage(EventId = 1310, Level = LogLevel.Information, Message = "Rollback draft {DraftId} created from version {Version}")]
     public static partial void RollbackCreated(ILogger logger, Guid draftId, long version);

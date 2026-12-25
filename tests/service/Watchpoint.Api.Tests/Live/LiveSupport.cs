@@ -94,13 +94,15 @@ internal sealed class RecordingClient : ILiveHubClient
 }
 
 /// <summary>A scriptable topic; its subscriptions keep the sink so tests can push messages.</summary>
-internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode? permission = null, int? maxPerConnection = null) : ILiveTopic
+internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode? permission = null, int? maxPerConnection = null, bool operationRead = false) : ILiveTopic
 {
     public List<ScriptSubscription> Subscriptions { get; } = [];
 
     public string Name => name;
 
     public PermissionCode? Permission => permission;
+
+    public bool OperationRead => operationRead;
 
     public bool Coalescable => coalescable;
 
@@ -211,7 +213,8 @@ internal sealed class LiveHarness : IAsyncDisposable
         var claims = new AccessTokenClaims(user ?? UserId.New(), session ?? SessionId.New(), ClientKind.Desktop, null, admin, "en", "urn:test", "watchpoint", Time.GetUtcNow(), Time.GetUtcNow().AddMinutes(10), "jti");
         User = CurrentUser.Of(new FallbackPermissionEvaluator(), claims);
         Client = new RecordingClient();
-        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, logger ?? NullLogger.Instance, metrics, epoch);
+        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, logger ?? NullLogger.Instance, metrics, epoch,
+            [new UnconfirmedSessionsGate(Sessions)]);
         Connection = new LiveConnection("c1", User, tokenExpiresAt ?? claims.ExpiresAt, Client, () => Interlocked.Exchange(ref _aborted, 1), deps);
         Connection.Start();
     }

@@ -36,6 +36,40 @@ internal sealed class FakePrivacyStore : IHistoryPrivacyStore
         return Task.FromResult<IReadOnlyDictionary<string, long>>(new Dictionary<string, long> { ["events"] = Days.Values.Sum(d => d.Rows) });
     }
 
+    /// <summary>The days of the person, in the order to erase them.</summary>
+    public List<HistoryPurgeDay> PersonDays { get; } = [];
+
+    /// <summary>Called before a day is erased.</summary>
+    public Action<HistoryPurgeDay>? Erasing { get; set; }
+
+    public List<(HistoryPurgeDay Day, string Pseudonym)> Erased { get; } = [];
+
+    public int DroppedForgotten { get; private set; }
+
+    public Task<HistorySubject> FindSubjectAsync(string person, IReadOnlyCollection<HistoryPersonalField> fields, int sample, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public IAsyncEnumerable<HistorySubjectRow> ReadSubjectAsync(string person, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IHistoryEraseSession> BeginEraseAsync(string person, IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct) =>
+        Task.FromResult<IHistoryEraseSession>(new EraseSession(this, person));
+
+    private sealed class EraseSession(FakePrivacyStore store, string person) : IHistoryEraseSession
+    {
+        public IReadOnlyList<HistoryPurgeDay> Days { get; } = [.. store.PersonDays];
+
+        public async Task<long> EraseDayAsync(
+            HistoryPurgeDay day, Func<IReadOnlyList<string>, CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>> pseudonyms, CancellationToken ct)
+        {
+            store.Erasing?.Invoke(day);
+            store.Erased.Add((day, (await pseudonyms([person], ct))[person]));
+            store.PersonDays.Remove(day);
+            return 2;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class Session(FakePrivacyStore store) : IHistoryPurgeSession
     {
         public Task AddPersonalFieldsAsync(IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct)
@@ -65,6 +99,12 @@ internal sealed class FakePrivacyStore : IHistoryPrivacyStore
             store.Days.Remove(day.Day);
             store.Purged.Add(day.Day);
             return rows;
+        }
+
+        public Task ForgetDroppedDaysAsync(CancellationToken ct)
+        {
+            store.DroppedForgotten++;
+            return Task.CompletedTask;
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -101,6 +141,12 @@ internal sealed class FakeVault : ISecretVault
     public Task<Result<SecretMetadata>> GetMetadataAsync(SecretId id, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<Result<int>> RewrapAllAsync(CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>A failure of the database that passes.</summary>
+internal sealed class PassingDbException : System.Data.Common.DbException
+{
+    public override bool IsTransient => true;
 }
 
 internal sealed class RecordingAudit : IAuditSink

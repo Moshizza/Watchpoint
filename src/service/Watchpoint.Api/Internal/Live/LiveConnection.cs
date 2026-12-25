@@ -16,7 +16,8 @@ internal sealed record LiveDependencies(
     ISessionRegistry Sessions,
     ILogger Logger,
     LiveMetrics Metrics,
-    string FeedEpoch);
+    string FeedEpoch,
+    IReadOnlyList<IApiWriteGate>? Gates = null);
 
 /// <summary>
 /// The state of one live connection (spec API §8): its subscriptions, its outbound queue and send loop (rate limit,
@@ -110,6 +111,11 @@ internal sealed class LiveConnection : IAsyncDisposable
         if (!_deps.Topics.TryGetValue(request.Topic ?? string.Empty, out var topic))
         {
             return Failed(id, ApiErrors.LiveTopicUnknown(request.Topic ?? string.Empty));
+        }
+
+        if (Unconfirmed(topic) is { } unconfirmed)
+        {
+            return Failed(id, unconfirmed);
         }
 
         if (topic.Permission is { } permission && !await User.HasPermissionAsync(permission, ct).ConfigureAwait(false))
@@ -208,6 +214,11 @@ internal sealed class LiveConnection : IAsyncDisposable
         if (entry is null)
         {
             return Failed(subscriptionId, ApiErrors.LiveSubscriptionUnknown(subscriptionId));
+        }
+
+        if (Unconfirmed(entry.TopicInfo) is { } unconfirmed)
+        {
+            return Failed(subscriptionId, unconfirmed);
         }
 
         if (!TryParseFilter(request.Filter, out var filter, out var filterError))
@@ -360,6 +371,10 @@ internal sealed class LiveConnection : IAsyncDisposable
 
         _stop.Dispose();
     }
+
+    // What is open goes on until the token ends; nothing new beyond the operation side (API §4, IDN §6.2).
+    private Error? Unconfirmed(ILiveTopic topic) =>
+        topic.OperationRead ? null : _deps.Gates?.Where(g => g.OperationReadsOnly).Select(g => g.Refusal).FirstOrDefault(e => e is not null);
 
     /// <summary>
     /// Whether <paramref name="ex"/> only says that the connection ended, or that the node stops, while a hub method ran:

@@ -1,7 +1,10 @@
 using Shouldly;
+using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Versions;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Xunit;
 using static Watchpoint.Configuration.Tests.ConfigHarness;
@@ -232,8 +235,74 @@ public sealed class PublishTests : IDisposable
         var later = await _h.DraftAsync((LocationType, 2, EntryOperation.Create, LocationJson("Wing"), null));
         (await _h.Publisher.PublishDraftAsync(later.Id, Alice, later.Version, null, at, Ct)).ShouldBeSuccess();
         _h.Scheduler.Pending.Clear();
-        await _h.Publisher.ResumeSchedulesAsync(Ct);
+        using var restarted = _h.NewPublisher(_h.Scheduler);
+        await restarted.ResumeSchedulesAsync(Ct);
         _h.Scheduler.Pending.Keys.ShouldBe(["draft:" + later.Id.Value.ToString("D")]);
+    }
+
+    [Fact]
+    public async Task CFG_U_110_An_object_that_asks_for_it_is_published_only_with_a_step_up_proof()
+    {
+        var critical = new ObjectTypeDefinition("test.critical", "Registry", Permissions("config.registry"),
+            """{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":{"type":"string"}}}""", [])
+        {
+            StepUp = (entry, _, _) => ValueTask.FromResult(entry.Content?.ToString().Contains("Critical", StringComparison.Ordinal) == true),
+        };
+        using var h = new PublishHarness(null, new DocumentObjectType(critical, new FakeSource()));
+        var draft = await h.DraftAsync(("test.critical", 1, EntryOperation.Create, """{"name":"Critical"}""", null));
+        var session = SessionId.New();
+        Task<Result<PublishOutcome>> Publish(PublishProof? proof, DateTimeOffset? at = null) => h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, at, proof, Ct);
+
+        (await Publish(null)).ShouldFailWith("identity.stepup.required");
+        (await Publish(null, h.Time.GetUtcNow().AddHours(1))).ShouldFailWith("identity.stepup.required"); // nobody is there when its time comes
+        (await Publish(new PublishProof("old", session))).ShouldFailWith("identity.stepup.invalid");
+        (await h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
+
+        // A quick edit has no way to give a proof.
+        (await h.Config.Quick.ApplyAsync([new EntryRequest(ConfigHarness.Ref("test.critical", 2), EntryOperation.Create, null,
+            ConfigHarness.Doc("""{"name":"Critical"}"""))], Alice, null, Ct)).ShouldFailWith("identity.stepup.required");
+
+        (await Publish(new PublishProof("fresh", session))).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Published);
+
+        var harmless = await h.DraftAsync(("test.critical", 3, EntryOperation.Create, """{"name":"Harmless"}""", null));
+        (await h.Publisher.PublishDraftAsync(harmless.Id, Alice, harmless.Version, null, null, Ct)).ShouldBeSuccess();
+
+        // Refused for want of a proof, nothing was asked of an approver: neither the draft nor the audit says so.
+        using var approved = new PublishHarness(new ConfigurationSettings { ApprovalRequiredFor = ["test.critical"] }, new DocumentObjectType(critical, new FakeSource()));
+        var waiting = await approved.DraftAsync(("test.critical", 1, EntryOperation.Create, """{"name":"Critical"}""", null));
+        (await approved.Publisher.PublishDraftAsync(waiting.Id, Alice, waiting.Version, null, null, null, Ct)).ShouldFailWith("identity.stepup.required");
+        (await approved.Config.Quick.ApplyAsync([new EntryRequest(ConfigHarness.Ref("test.critical", 2), EntryOperation.Create, null,
+            ConfigHarness.Doc("""{"name":"Critical"}"""))], Alice, null, Ct)).ShouldFailWith("identity.stepup.required");
+        (await approved.ReloadAsync(waiting)).Status.ShouldBe(DraftStatus.Open);
+        approved.Audit.Steps.ShouldBeEmpty();
+        approved.Config.Audit.Steps.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CFG_U_109_A_scheduled_draft_that_comes_due_twice_is_published_once_and_a_cut_off_one_stays_scheduled()
+    {
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
+        var at = _h.Time.GetUtcNow().AddHours(2);
+        (await _h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "night change", at, Ct)).ShouldBeSuccess();
+        var key = "draft:" + draft.Id.Value.ToString("D");
+        var (_, publish) = _h.Scheduler.Pending[key];
+
+        // Asked again every minute: an armed schedule stays as it is.
+        await _h.Publisher.ResumeSchedulesAsync(Ct);
+        _h.Scheduler.Pending[key].Callback.ShouldBeSameAs(publish);
+
+        // The node stops firing before it began: the draft waits for the next one.
+        await Should.ThrowAsync<OperationCanceledException>(async () => await publish(new CancellationToken(canceled: true)));
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Scheduled);
+
+        // Two nodes at the same moment.
+        var elsewhere = new FakeScheduler();
+        using var other = _h.NewPublisher(elsewhere);
+        await other.ResumeSchedulesAsync(Ct);
+        await Task.WhenAll(publish(Ct).AsTask(), elsewhere.FireAsync(key));
+
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Published);
+        _h.Store.Versions.Count.ShouldBe(1);
     }
 
     [Fact]

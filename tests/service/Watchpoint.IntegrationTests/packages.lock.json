@@ -672,6 +672,23 @@
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
+      "watchpoint.automations": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "Watchpoint.Commands": "[1.0.0, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
+          "Watchpoint.Expressions": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Model.Documents": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )",
+          "Watchpoint.Scheduling": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
+        }
+      },
       "watchpoint.cluster": {
         "type": "Project",
         "dependencies": {
@@ -740,8 +757,11 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Secrets": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
@@ -791,6 +811,7 @@
           "Watchpoint.Alarms": "[1.0.0, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit": "[1.0.0, )",
+          "Watchpoint.Automations": "[1.0.0, )",
           "Watchpoint.Cluster": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",

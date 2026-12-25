@@ -9,6 +9,20 @@ namespace Watchpoint.Configuration.Contracts;
 /// <param name="Version">The configuration version, when published.</param>
 public sealed record PublishOutcome(DraftStatus Status, long? Version);
 
+/// <summary>A step-up proof given with a publish (spec CFG §7.1, IDN §5).</summary>
+/// <param name="StepUpToken">The proof.</param>
+/// <param name="Session">The session it belongs to.</param>
+public sealed record PublishProof(string StepUpToken, SessionId Session);
+
+/// <summary>Checks step-up proofs for a publish; identity implements it.</summary>
+public interface IPublishStepUp
+{
+    /// <summary>Checks a proof.</summary>
+    /// <param name="proof">The proof.</param>
+    /// <returns>Success, or <c>identity.stepup.invalid</c>.</returns>
+    Result Validate(PublishProof proof);
+}
+
 /// <summary>One change listed in the <c>config.published</c> record (spec CFG §7.1 step 6) for one changed object.</summary>
 /// <param name="Type">The object type.</param>
 /// <param name="Id">The object id.</param>
@@ -50,7 +64,23 @@ public interface IDraftPublisher
     /// <param name="publishAt">When to publish, if later.</param>
     /// <param name="ct">Cancels the wait.</param>
     /// <returns>The outcome, or the reason (<c>config.publish.invalid</c>, <c>config.publish.conflict</c>…).</returns>
-    Task<Result<PublishOutcome>> PublishDraftAsync(DraftId draft, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct);
+    Task<Result<PublishOutcome>> PublishDraftAsync(DraftId draft, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct) =>
+        PublishDraftAsync(draft, actor, expectedVersion, comment, publishAt, null, ct);
+
+    /// <summary>
+    /// The same with a step-up proof of the actor's session, needed when an entry asks for one
+    /// (<see cref="IConfigurableObjectType.RequiresStepUpAsync"/>), also when the publish then waits for approval or for its time.
+    /// </summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="actor">Who publishes.</param>
+    /// <param name="expectedVersion">The draft version the actor read.</param>
+    /// <param name="comment">The version comment.</param>
+    /// <param name="publishAt">When to publish, if later.</param>
+    /// <param name="proof">The proof, if any.</param>
+    /// <param name="ct">Cancels the wait.</param>
+    /// <returns>The outcome, or the reason (<c>identity.stepup.required</c>…).</returns>
+    Task<Result<PublishOutcome>> PublishDraftAsync(DraftId draft, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, PublishProof? proof,
+        CancellationToken ct);
 
     /// <summary>Approves a draft waiting for approval (not by who requested it) and publishes it (or schedules it).</summary>
     /// <param name="draft">The draft.</param>
@@ -103,10 +133,11 @@ public interface IConfigAudit
     /// <summary>Records a publish.</summary>
     /// <param name="version">The version.</param>
     /// <param name="approval">Who asked for it and who approved it, when it was approved or scheduled before.</param>
+    /// <param name="rollback">What it undid, when a rollback draft was published: recorded on its own too.</param>
     /// <param name="entries">What was applied.</param>
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
-    ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, IReadOnlyList<AppliedEntry> entries, CancellationToken ct);
+    ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, DraftRollback? rollback, IReadOnlyList<AppliedEntry> entries, CancellationToken ct);
 
     /// <summary>Records a step of the approval.</summary>
     /// <param name="auditStep">What happened.</param>
@@ -116,6 +147,39 @@ public interface IConfigAudit
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
     ValueTask ApprovalAsync(ConfigAuditStep auditStep, Draft draft, UserId actor, string? reason, CancellationToken ct);
+
+    /// <summary>Records that somebody broke the lock of another user.</summary>
+    /// <param name="broken">The lock.</param>
+    /// <param name="actor">Who broke it.</param>
+    /// <param name="reason">Why.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask LockBrokenAsync(SoftLock broken, UserId actor, string reason, CancellationToken ct);
+
+    /// <summary>Records an import into a draft.</summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="actor">Who imported.</param>
+    /// <param name="format"><c>bundle</c>, <c>csv</c> or <c>xlsx</c>.</param>
+    /// <param name="objects">The objects the draft creates or changes.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
+
+    /// <summary>Records an export.</summary>
+    /// <param name="actor">Who exported.</param>
+    /// <param name="format"><c>bundle</c>, <c>csv</c> or <c>xlsx</c>.</param>
+    /// <param name="objects">The objects in the file.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
+
+    /// <summary>Records a change of the live configuration that makes no version (a registry batch).</summary>
+    /// <param name="actor">Who changed it.</param>
+    /// <param name="objects">The objects.</param>
+    /// <param name="comment">The comment.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct);
 }
 
 /// <summary>Announces a publish: <c>config.published</c> on <c>WP_CFG</c> (the pipeline's writer in the host).</summary>

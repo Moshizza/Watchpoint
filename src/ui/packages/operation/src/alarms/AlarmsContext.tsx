@@ -16,7 +16,10 @@ interface AlarmsContextValue {
   me: string | undefined;
   /** The alarm whose details are open. */
   openId: string | undefined;
-  open(id: string): void;
+  /** When the open alarm was raised, for one opened from the history. */
+  openRaisedAt: string | undefined;
+  /** `raisedAt` finds the details of an alarm that closed long ago (HIS §7.1). */
+  open(id: string, raisedAt?: string): void;
   close(): void;
   /** The site's time zone and whether it differs from the user's (UIO §7: marker on times). */
   siteZone: string | undefined;
@@ -29,16 +32,25 @@ const AlarmsContext = createContext<AlarmsContextValue | undefined>(undefined);
 export function AlarmsProvider(props: { children: ReactNode }) {
   const session = useSession();
   const live = useLiveAlarms({});
-  const [openId, setOpenId] = useState<string>();
+  const [opened, setOpened] = useState<{ id: string; raisedAt: string | undefined }>();
   const site = useApiQuery<{ defaultTimezone?: string }>('/api/v1/site', undefined, { staleTime: 300_000 });
   const me = session?.user?.id;
   const userZone =
     (session?.user?.['timeZone'] as string | null | undefined) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const open = useCallback((id: string) => setOpenId(id), []);
-  const close = useCallback(() => setOpenId(undefined), []);
+  const open = useCallback((id: string, raisedAt?: string) => setOpened({ id, raisedAt }), []);
+  const close = useCallback(() => setOpened(undefined), []);
   const value = useMemo(
-    () => ({ live, me, openId, open, close, siteZone: site.data?.defaultTimezone, userZone }),
-    [live, me, openId, open, close, site.data?.defaultTimezone, userZone],
+    () => ({
+      live,
+      me,
+      openId: opened?.id,
+      openRaisedAt: opened?.raisedAt,
+      open,
+      close,
+      siteZone: site.data?.defaultTimezone,
+      userZone,
+    }),
+    [live, me, opened, open, close, site.data?.defaultTimezone, userZone],
   );
   return (
     <AlarmsContext.Provider value={value}>

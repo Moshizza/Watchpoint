@@ -19,6 +19,9 @@ namespace Watchpoint.Commands.Internal.Dispatch;
 /// </summary>
 internal sealed class ConnectionDispatcher : IAsyncDisposable
 {
+    /// <summary>How often a queue whose commands wait for the rights looks again.</summary>
+    private static readonly TimeSpan _rightsRetry = TimeSpan.FromSeconds(2);
+
     private readonly DispatchServices _s;
     private readonly Lock _gate = new();
     private readonly PriorityCommandQueue _queue = new();
@@ -195,8 +198,9 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             }
             else
             {
-                Start(now, starts, ct);
-                wake = NextNotBefore(now);
+                var unconfirmed = _s.Rights.Unconfirmed; // once: what waits now is looked at again
+                Start(now, unconfirmed, starts, ct);
+                wake = NextWake(now, unconfirmed);
             }
         }
 
@@ -209,9 +213,10 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         return wake;
     }
 
-    private void Start(DateTimeOffset now, List<Func<Task>> starts, CancellationToken ct)
+    private void Start(DateTimeOffset now, bool unconfirmed, List<Func<Task>> starts, CancellationToken ct)
     {
-        bool Ready(Command c) => !_locks.IsLocked(c.Target) && (c.NotBefore is not { } notBefore || notBefore <= now);
+        // One that waits for the rights still goes on when its time is over: then it expires (Begin).
+        bool Ready(Command c) => !_locks.IsLocked(c.Target) && (c.NotBefore is not { } notBefore || notBefore <= now) && (!unconfirmed || c.ExpiresAt <= now || !CommandRights.OfAPerson(c));
         while (_inFlight < _s.Options.MaxInFlightPerConnection && _queue.TakeFirst(Ready) is { } next)
         {
             _locks.TryLock(next.Target);
@@ -240,7 +245,8 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         }
     }
 
-    private DateTimeOffset? NextNotBefore(DateTimeOffset now)
+    /// <summary>When something in the queue may start that nothing signals: its <c>NotBefore</c>, or the rights that could not be read.</summary>
+    private DateTimeOffset? NextWake(DateTimeOffset now, bool unconfirmed)
     {
         DateTimeOffset? wake = null;
         foreach (var waiting in _queue.ToList())
@@ -248,6 +254,10 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             if (waiting.NotBefore is { } notBefore && notBefore > now)
             {
                 wake = Earliest(wake, notBefore);
+            }
+            else if (unconfirmed && CommandRights.OfAPerson(waiting))
+            {
+                wake = Earliest(wake, now + _rightsRetry); // nothing signals when the rights are read again
             }
         }
 
@@ -389,7 +399,14 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         var partition = Partitioning.Of(queued.Target);
         try
         {
-            return await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter), ct).ConfigureAwait(false);
+            Error? refusal = null;
+            var begun = await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter, out refusal), ct).ConfigureAwait(false);
+            if (refusal is not null)
+            {
+                await _s.Rights.AuditAsync(queued, refusal).ConfigureAwait(false);
+            }
+
+            return begun;
         }
         catch (PipelineException ex) when (IsHandedOver(ex))
         {
@@ -490,8 +507,9 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         (CommandRecordKinds.Failed, new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.InternalError, CommandErrors.ConnectorFailed())));
 
     /// <summary>On the partition: re-reads the command, then expires it, fails it (target gone) or appends <c>command.dispatched</c>.</summary>
-    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter)
+    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter, out Error? refusal)
     {
+        refusal = null;
         if (_s.Processor.Find(partition, id) is not { State: CommandState.Queued } command)
         {
             return null; // cancelled, expired or already dispatched meanwhile
@@ -508,6 +526,13 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         {
             var failure = DispatchServices.Failure(FailureCategory.InvalidState, CommandErrors.TargetNotFound(command.Target));
             emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Failed, command, new CommandFailedBody(command.Id, failure), now));
+            return null;
+        }
+
+        refusal = _s.Rights.RefusalOf(command);
+        if (refusal is not null)
+        {
+            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(command.Id, CommandRecordCodec.ToRecord(refusal)), now));
             return null;
         }
 
@@ -585,12 +610,15 @@ internal sealed class DispatchServices(
     CommandsOptions options,
     TimeProvider time,
     ILogger<CommandDispatch> logger,
+    CommandRights rights,
     IWorkOwnership? ownership = null)
 {
     /// <summary>Gets the ownership: dispatch carries the connection's lease token (spec CLU §5; none on a single node).</summary>
     public IWorkOwnership Ownership { get; } = ownership ?? new SingleNodeWorkOwnership();
 
     public CommandProcessor Processor => processor;
+
+    public CommandRights Rights => rights;
 
     public ICommandPartitions Partitions => partitions;
 

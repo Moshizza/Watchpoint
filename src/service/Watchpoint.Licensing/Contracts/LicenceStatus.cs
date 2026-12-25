@@ -19,6 +19,9 @@ public enum LicenceState
 
     /// <summary>No licence and no (or expired) trial.</summary>
     Unlicensed,
+
+    /// <summary>Not evaluated yet and nothing stored from before: nothing is restricted.</summary>
+    Unknown,
 }
 
 /// <summary>The kind of a <see cref="LicenceIssue"/> (spec LIC §10).</summary>

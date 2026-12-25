@@ -91,7 +91,8 @@ public enum AlarmHistoryState
 /// <param name="Session">The session.</param>
 /// <param name="ClientKind">The client kind as a number.</param>
 /// <param name="Workstation">The id of the workstation of the session, when it has one.</param>
-public sealed record AlarmActor(Guid? User, Guid? Session, short? ClientKind, string? Workstation = null);
+/// <param name="WorkstationName">The name the client gave its workstation, not verified.</param>
+public sealed record AlarmActor(Guid? User, Guid? Session, short? ClientKind, string? Workstation = null, string? WorkstationName = null);
 
 /// <summary>
 /// Body of every <c>alarm.*</c> record: the alarm as it is after the transition, plus who caused it (ALM §7.2). History

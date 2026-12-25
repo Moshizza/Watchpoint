@@ -69,7 +69,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
 | 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
-| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner) |
+| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2; `rights.unconfirmed`, RGT §11.1) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh and what is open to all but answers to a right of its own (`.CarriesOwnRight()`: file contents, FIL §6.1) |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
 
 ### 4.1 Limits
@@ -115,6 +115,7 @@ g.MapPatch("/{id}", PatchDevice).RequirePermission(Permissions.RegistryEdit).Con
 | `.Idempotent()` | Honours `Idempotency-Key` (§5.5) |
 | `.WithPaging(defaultLimit = 100)` | Binds `limit`, `cursor`, `sort` |
 | `.Heavy()` | Applies the `heavy` rate limit policy |
+| `.OperationRead()` | A read of the operation side: goes on when the node cannot confirm the sessions (IDN §6.2). Everything not marked is refused then, so a new endpoint is refused by default; never for configuration, administration or exports. With `?view=configuration` (REG §11) a marked endpoint is refused too. The list is fixed by IDN-U-169. Live topics have `ILiveTopic.OperationRead` |
 
 An architecture test (API-U-030) asserts every endpoint has exactly one of
 `RequirePermission`/`RequireAuthentication`/`AllowAnonymous`, and a unique operation id (`WithName`); the host runs
@@ -129,6 +130,7 @@ public interface ICurrentUser
     SessionId SessionId { get; }
     ClientKind ClientKind { get; }
     string? WorkstationId { get; }          // of the session (claim wks), null when it has none
+    string? WorkstationName { get; }        // what the client calls it, not verified (claim wkn): to show only
     bool IsAdministrator { get; }
     string Language { get; }
     ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct);
@@ -404,7 +406,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
   `rights.changed` (also published when a schedule begins or ends, RGT §6) and, as a safety net, every second. The client drops its state,
   shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
   topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
-- **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
+- **Session revoked** (on another node: seen within about 2 s, IDN §6.2) → `Closing("sessionRevoked")` then close.
 - **Closing** (every reason): the message goes ahead of everything else, and the connection is cut 250 ms after the decision to
   close it. Cut at once, a loaded node loses the reason now and then (T3.17: about 2 of 1,000 under load, none with the delay), and the client reconnects instead of
   showing why. The cut waits for nothing else: a client that does not read holds up every send, the closing message included, and is

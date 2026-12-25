@@ -97,6 +97,8 @@ public static class ConnectionEndpoints
         operate.MapPost("{id:guid}/restart", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
             Status(manager, id, await manager.RestartAsync(ConnectionId.From(id), ct).ConfigureAwait(false))).WithName("Connections_RestartConnection");
         edit.MapPost("test", TestAsync).WithName("Connections_TestConnection").WithSummary("Test unsaved settings");
+        edit.MapPost("{id:guid}/upgrade/check", CheckUpgradeAsync)
+            .WithName("Connections_CheckUpgrade").WithSummary("Check an upgrade to another package version without changing anything");
         edit.MapPost("{id:guid}/discover", (Guid id, HttpContext http, IConnectionManager manager, IJobRegistry jobs) =>
         {
             var connection = ConnectionId.From(id);
@@ -258,6 +260,33 @@ public static class ConnectionEndpoints
         };
         var updated = await manager.UpdateAsync(connectionId, update, expected, Context(), ct).ConfigureAwait(false);
         return Status(manager, id, updated);
+    }
+
+    private static async Task<IResult> CheckUpgradeAsync(Guid id, HttpRequest request, IConnectionUpgrades upgrades, CancellationToken ct)
+    {
+        using var body = await ReadAsync(request, ct).ConfigureAwait(false);
+        if (body is null)
+        {
+            return InvalidBody();
+        }
+
+        var root = body.RootElement;
+        if (!SemVersion.TryParse(String(root, "toVersion"), out var version))
+        {
+            return EndpointResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/toVersion", "semver")]));
+        }
+
+        return upgrades.Check(ConnectionId.From(id), version, Secrets(root)).TryGetValue(out var preview, out var error)
+            ? EndpointResults.Json(StatusCodes.Status200OK, writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("fromVersion", preview.FromVersion.ToString());
+                writer.WriteString("toVersion", preview.ToVersion.ToString());
+                writer.WritePropertyName("settings");
+                preview.Settings.WriteTo(writer);
+                writer.WriteEndObject();
+            })
+            : EndpointResults.Problem(error);
     }
 
     private static async Task<IResult> TestAsync(HttpRequest request, IConnectionManager manager, CancellationToken ct)
@@ -530,6 +559,7 @@ public static class ConnectionEndpoints
         writer.WriteEndObject();
         writer.WriteString("packageId", connection.PackageId.Value);
         writer.WriteString("packageVersion", connection.PackageVersion.ToString());
+        writer.WriteString("updateAvailable", status.UpdateAvailable?.ToString());
         writer.WriteString("serverType", connection.ServerType);
         writer.WritePropertyName("settings");
         connection.Settings.WriteTo(writer);

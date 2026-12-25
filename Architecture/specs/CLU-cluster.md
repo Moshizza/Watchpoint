@@ -24,6 +24,9 @@ Make one site run on **several nodes** as one system:
 
 Not in scope: multi-site links (FED).
 
+**Not to be used yet:** until T9.02m (published configuration and the settings of the modules) and T9.02n (registry) are done, a
+node does not learn of these changes made on another node before it restarts (#386).
+
 ## 2. Dependencies
 
 | Uses | Used by |
@@ -115,7 +118,8 @@ public interface IClusterMembership
   to the `QuorumMonitor`. As built: isolation drops every held lease (their work stops), the readiness check
   `cluster` turns Degraded (reason `noQuorum`), and the API refuses mutating requests with `cluster.no_quorum`
   (503) through `IApiWriteGate` (API §4); every response then carries `Wp-Read-Only: cluster.no_quorum`, which
-  clients show as the banner. Reads and sign-in stay up.
+  clients show as the banner. Reads and sign-in stay up, also the reads of the operation side that are sent with POST
+  (`.OperationRead()`, API §5.1). A node that cannot reach the database has its own rule (IDN §6.2).
 - **Start of a node** (T9.02e, CLU-U-085…088): a node that had no acknowledged write yet has no quorum after
   `QuorumLossTimeout` either (same health, same refusals, state still `Joining`), but it lost nothing: it logs 3507 once
   instead of 3502, and its first quorum is not logged as regained (3503).
@@ -399,6 +403,7 @@ Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_fou
 | 3521 | Warning | Stale fencing token {Token} rejected for {Key} |
 | 3530 | Information | Rebalance moved {Key} from {From} to {To} |
 | 3540 | Error | Cluster loop {Loop} failed; restarting |
+| 3541 | Warning | The NATS connection of the cluster did not close cleanly: {Reason} |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`
