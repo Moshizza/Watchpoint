@@ -168,6 +168,8 @@ connection upgrades follow IRT §11 canary/rollback).
 
 ## 9. Backups and restore (T11.05)
 
+Installed user packages are in the database (IRT §4.6): the database backups grow by their size.
+
 | Item | PostgreSQL | SQL Server |
 |---|---|---|
 | Full backup | `pg_dump -Fc` per database (small/medium) or **pgBackRest** full/diff (large, PITR optional) | `BACKUP DATABASE … WITH COMPRESSION, CHECKSUM` (customer DBA may manage instead — Watchpoint then only backs up files/secrets/settings) |

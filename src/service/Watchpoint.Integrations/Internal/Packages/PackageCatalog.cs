@@ -451,7 +451,7 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
 
                 if (known.RemovedAt is null && known.ManifestSha256 is not null && known.ManifestSha256 != verification.ManifestSha256)
                 {
-                    return await PublishInvalidAsync(source, manifest, [Conflict(manifest, "")], verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
+                    return await PublishInvalidAsync(source, manifest, [Conflict(manifest, Path.Combine(_options.PackagesPath, $"{manifest.Id.Value}-{manifest.Version}{PackageExtension}"))], verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
                 }
             }
 
@@ -496,7 +496,7 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
             {
                 // Two nodes installed this version with different content at once: the other one was first.
                 DeleteCache(cacheDir);
-                return await PublishInvalidAsync(source, manifest, [Conflict(manifest, "")], verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
+                return await PublishInvalidAsync(source, manifest, [Conflict(manifest, Path.Combine(_options.PackagesPath, $"{manifest.Id.Value}-{manifest.Version}{PackageExtension}"))], verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
             }
 
             await PublishAsync(entry, current?.Info.State, ct).ConfigureAwait(false);
