@@ -10,7 +10,7 @@ namespace Watchpoint.Storage.Postgres.History;
 /// partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
 /// per batch, in one transaction.
 /// </summary>
-internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IHistoryStore, IHistoryPrivacyStore
+internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
 {
     private const string EventColumns =
         "time, id, seq, kind, category, severity, source_time, entity_id, entity_kind, server_id, location_id, location_ids, type_id, tag_keys, " +
@@ -20,6 +20,8 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
         "time, id, seq, rule_id, rule_key, rule_version, source_id, source_kind, source_name, location_id, location_ids, type_id, tag_keys, state, " +
         "priority_initial, priority_final, count, last_occurrence_at, acknowledged_at, acknowledged_by, resolved_at, closed_at, closed_by, report, " +
         "\"owner\", escalation_level, procedure_id, procedure_version, false_alarm";
+
+    private const string TimelineColumns = "time, alarm_id, record_id, kind, actor_user, actor_session, client_kind, body";
 
     private const string CommandColumns =
         "time, id, seq, group_id, device_id, device_name, location_ids, path, arguments, issuer, issuer_user, reason, risk, priority, state, failure, " +
@@ -124,12 +126,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                     await writer.CompleteAsync(ct).ConfigureAwait(false);
                 }
 
-                await MarkLateDaysAsync(connection, transaction, "events", "tmp_events", ct).ConfigureAwait(false);
-                return await ExecuteAsync(
-                    connection,
-                    transaction,
-                    $"INSERT INTO wp_history.events ({EventColumns}) SELECT {EventColumns} FROM tmp_events ON CONFLICT (id, time) DO NOTHING",
-                    ct).ConfigureAwait(false);
+                return await StoreBatchAsync(connection, transaction, "events", "tmp_events", ct).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -187,14 +184,13 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                         await writer.CompleteAsync(ct).ConfigureAwait(false);
                     }
 
-                    written += await ExecuteAsync(connection, transaction, AlarmUpsertSql, ct).ConfigureAwait(false);
+                    written += await StoreBatchAsync(connection, transaction, "alarms", "tmp_alarms", ct).ConfigureAwait(false);
                 }
 
                 if (timeline.Count > 0)
                 {
                     await CreateTempAsync(connection, transaction, "wp_history.alarm_timeline", "tmp_timeline", ct).ConfigureAwait(false);
-                    const string columns = "time, alarm_id, record_id, kind, actor_user, actor_session, client_kind, body";
-                    await using (var writer = await connection.BeginBinaryImportAsync($"COPY tmp_timeline ({columns}) FROM STDIN (FORMAT BINARY)", ct).ConfigureAwait(false))
+                    await using (var writer = await connection.BeginBinaryImportAsync($"COPY tmp_timeline ({TimelineColumns}) FROM STDIN (FORMAT BINARY)", ct).ConfigureAwait(false))
                     {
                         foreach (var r in timeline)
                         {
@@ -212,12 +208,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                         await writer.CompleteAsync(ct).ConfigureAwait(false);
                     }
 
-                    await MarkLateDaysAsync(connection, transaction, "alarm_timeline", "tmp_timeline", ct).ConfigureAwait(false);
-                    written += await ExecuteAsync(
-                        connection,
-                        transaction,
-                        $"INSERT INTO wp_history.alarm_timeline ({columns}) SELECT {columns} FROM tmp_timeline ON CONFLICT (record_id, time) DO NOTHING",
-                        ct).ConfigureAwait(false);
+                    written += await StoreBatchAsync(connection, transaction, "alarm_timeline", "tmp_timeline", ct).ConfigureAwait(false);
                 }
 
                 return written;
@@ -269,7 +260,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                     await writer.CompleteAsync(ct).ConfigureAwait(false);
                 }
 
-                return await ExecuteAsync(connection, transaction, CommandUpsertSql, ct).ConfigureAwait(false);
+                return await StoreBatchAsync(connection, transaction, "commands", "tmp_commands", ct).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -313,12 +304,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                     await writer.CompleteAsync(ct).ConfigureAwait(false);
                 }
 
-                await MarkLateDaysAsync(connection, transaction, "property_changes", "tmp_props", ct).ConfigureAwait(false);
-                return await ExecuteAsync(
-                    connection,
-                    transaction,
-                    $"INSERT INTO wp_history.property_changes ({PropertyColumns}) SELECT {PropertyColumns} FROM tmp_props ON CONFLICT (record_id, time) DO NOTHING",
-                    ct).ConfigureAwait(false);
+                return await StoreBatchAsync(connection, transaction, "property_changes", "tmp_props", ct).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
@@ -434,8 +420,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
         await ExecuteAsync(connection, transaction, $"CREATE TABLE IF NOT EXISTS wp_history.{table}_default PARTITION OF wp_history.{table} DEFAULT", ct).ConfigureAwait(false);
     }
 
-    private const string AlarmUpsertSql = $"""
-        INSERT INTO wp_history.alarms ({AlarmColumns}) SELECT {AlarmColumns} FROM tmp_alarms
+    private const string AlarmConflict = """
         ON CONFLICT (id, time) DO UPDATE SET
           seq = GREATEST(alarms.seq, EXCLUDED.seq),
           state = CASE WHEN EXCLUDED.seq > alarms.seq THEN EXCLUDED.state ELSE alarms.state END,
@@ -456,8 +441,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
         """;
 
     // A row built from a record other than the request has path '' and risk/priority -1: the request wins its own fields whenever it arrives.
-    private const string CommandUpsertSql = $"""
-        INSERT INTO wp_history.commands ({CommandColumns}) SELECT {CommandColumns} FROM tmp_commands
+    private const string CommandConflict = """
         ON CONFLICT (id, time) DO UPDATE SET
           seq = GREATEST(commands.seq, EXCLUDED.seq),
           state = CASE WHEN EXCLUDED.seq > commands.seq THEN EXCLUDED.state ELSE commands.state END,

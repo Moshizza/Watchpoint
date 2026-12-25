@@ -25,6 +25,7 @@ internal static class HealthMetrics
     public const string HistoryJobFailures = "history.jobFailures";
     public const string HistoryJobMissedRuns = "history.jobMissedRuns";
     public const string HistoryJobHoursSinceSuccess = "history.jobHoursSinceSuccess";
+    public const string HistorySize = "history.sizeBytes";
     public const string LogStorage = "log.storage";
     public const string LogMembersUp = "log.membersUp";
     public const string LogConsumerLag = "log.consumerLag";

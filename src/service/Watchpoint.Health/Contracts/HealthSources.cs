@@ -353,17 +353,22 @@ public enum HistoryJobGroup
 
     /// <summary>Removal of personal data; always a pass of the node.</summary>
     Privacy,
+
+    /// <summary>Moving old rows to the archive; always a pass of the node.</summary>
+    Archive,
 }
 
 /// <summary>One history job.</summary>
 /// <param name="Group">What it does.</param>
 /// <param name="Table">The table of a database policy job; null for a pass of the node.</param>
-/// <param name="Scheduled">False when the job was switched off.</param>
+/// <param name="Scheduled">False when the job was switched off, or when this node has no archive while another node has one.</param>
 /// <param name="Interval">The job's schedule, or null.</param>
 /// <param name="SinceSuccess">The time since the last success (or since the first failure without one), or null.</param>
 /// <param name="ConsecutiveFailures">The failures since the last success.</param>
 /// <param name="Error">The code of the last failure, never a message, or null.</param>
 /// <param name="Late">How long the job has been behind its schedule, or null when it has not been due yet.</param>
+/// <param name="WaitingDays">The days of history that wait for the archive; null for other jobs.</param>
+/// <param name="HistoryBytes">The size of the whole history in the database, with the archive; null for other jobs.</param>
 public sealed record HistoryJobSample(
     HistoryJobGroup Group,
     string? Table,
@@ -372,7 +377,9 @@ public sealed record HistoryJobSample(
     TimeSpan? SinceSuccess,
     int ConsecutiveFailures,
     string? Error,
-    TimeSpan? Late);
+    TimeSpan? Late,
+    int? WaitingDays = null,
+    long? HistoryBytes = null);
 
 /// <summary>The history jobs now.</summary>
 /// <param name="DatabaseJobs">True when the database runs policy jobs, false without them, null when they cannot be read.</param>

@@ -25,6 +25,32 @@ internal interface IAlarmRequestSink
     {
     }
 
+    /// <summary>Another node wrote an <c>alarm.*</c> record: the alarm is set to the state it records and shown.</summary>
+    /// <param name="context">The partition context.</param>
+    /// <param name="record">The record.</param>
+    void Follow(PartitionContext context, LogRecord record)
+    {
+    }
+
+    /// <summary>An <c>alarm.*</c> record this node made is in the log.</summary>
+    /// <param name="context">The partition context.</param>
+    /// <param name="record">The record.</param>
+    void Written(PartitionContext context, LogRecord record)
+    {
+    }
+
+    /// <summary>A partition another node runs is shown up to the present end of the log.</summary>
+    /// <param name="partition">The partition.</param>
+    void Following(int partition)
+    {
+    }
+
+    /// <summary>Time passed on a partition another node runs.</summary>
+    /// <param name="context">The partition context.</param>
+    void FollowedTick(PartitionContext context)
+    {
+    }
+
     /// <summary>A recovery is complete: the alarms of its partitions changed without a transition.</summary>
     void Recovered()
     {
@@ -104,9 +130,15 @@ internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
 /// <param name="evaluators">The evaluators of the partitions.</param>
 /// <param name="registry">The record body registry.</param>
 /// <param name="sink">The lifecycle.</param>
-internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionSubscriber
+internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionFollower
 {
     private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = Dropped(evaluators, new());
+
+    /// <summary>Followed partition → the last record its alarms reflect. Its evaluation state stays where this node stopped to evaluate.</summary>
+    private readonly ConcurrentDictionary<int, long> _shown = Forgotten(evaluators, new());
+
+    /// <summary>Alarms of followed partitions were set without telling the live lists.</summary>
+    private volatile bool _restored;
 
     /// <inheritdoc />
     public int Order => 300;
@@ -124,6 +156,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
             ApplyLost(context);
         }
 
+        _shown.TryRemove(context.Partition, out _);
         var evaluator = For(context.Partition);
         var requests = new List<AlarmRequest>();
         foreach (var record in records)
@@ -138,6 +171,12 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
             if (context.IsRecovering && record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
             {
                 Recorded(context, record);
+                continue;
+            }
+
+            if (record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
+            {
+                sink.Written(context, record);
                 continue;
             }
 
@@ -163,8 +202,59 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         }
     }
 
+    /// <summary>
+    /// The records of a partition that another node runs (spec ALM §9.1): its <c>alarm.*</c> records only. The rules are evaluated there. The
+    /// position of the evaluation is not raised: a node that gains the partition replays from there, or from the stored snapshot.
+    /// </summary>
+    public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(records);
+        _replayed.TryRemove(context.Partition, out _);
+        foreach (var record in records)
+        {
+            _shown[context.Partition] = record.Sequence;
+            if (!record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) || record.Envelope.Kind == History.Contracts.HistoryRecordKinds.AlarmNotificationStatus)
+            {
+                continue;
+            }
+
+            if (context.IsRecovering)
+            {
+                sink.Replay(context, record);
+                _restored = true;
+            }
+            else
+            {
+                sink.Follow(context, record);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnFollowing(IReadOnlyCollection<int> partitions)
+    {
+        ArgumentNullException.ThrowIfNull(partitions);
+        foreach (var partition in partitions)
+        {
+            sink.Following(partition);
+        }
+
+        if (_restored)
+        {
+            _restored = false;
+            sink.Recovered();
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnFollowedTick(PartitionContext context) => sink.FollowedTick(context);
+
     /// <inheritdoc />
     public long? GetRecoveryCheckpoint(int partition) => evaluators.Sequence(partition);
+
+    /// <inheritdoc />
+    public long? GetFollowedPosition(int partition) => _shown.TryGetValue(partition, out var shown) ? shown : evaluators.Sequence(partition);
 
     /// <inheritdoc />
     public void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) => sink.Recovered();
@@ -189,6 +279,12 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     {
         evaluators.Restored += partition => replayed.TryRemove(partition, out _);
         return replayed;
+    }
+
+    private static ConcurrentDictionary<int, long> Forgotten(AlarmEvaluators evaluators, ConcurrentDictionary<int, long> shown)
+    {
+        evaluators.Restored += partition => shown.TryRemove(partition, out _);
+        return shown;
     }
 
     private RuleEvaluator For(int partition) => evaluators.For(partition);

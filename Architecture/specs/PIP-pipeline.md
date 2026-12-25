@@ -772,20 +772,24 @@ public interface IPartitionFollower : IPartitionSubscriber
 {
     void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records);   // in order, each record once
     void OnFollowing(IReadOnlyCollection<int> partitions);                         // they are up to date and followed from here
+    long? GetFollowedPosition(int partition);                                      // default: GetRecoveryCheckpoint
+    void OnFollowedTick(PartitionContext context);                                 // every Ingest:TickInterval, only to forget what is too old
 }
 ```
 
 - **Showing only.** Follow-up records and side effects of a follower are ignored: the node that runs the partition does the work.
 - **One writer.** One loop serves all followed partitions, in turn with the work posted by `PostLocalAsync`. A partition is either in this
   loop or at its worker, never both. While it changes over, `PostLocalAsync` waits; after the stop it fails.
-- **Start.** A follower with a checkpoint (`GetRecoveryCheckpoint`) gets the records after it. Those older than the start of the node have
+- **Two positions.** `GetFollowedPosition` is the last record that what the subscriber shows reflects. `GetRecoveryCheckpoint` can be older,
+  when a part of its state is not kept while it follows (the evaluation of the alarm rules, ALM §9.1): a recovery starts there.
+- **Start.** A follower with a position (`GetFollowedPosition`) gets the records after it. Those older than the start of the node have
   `IsRecovering = true`. A follower without a checkpoint gets only what comes after the start.
 - **A partition is gained.** The loop first hands out what the log has of it, then lets it go; then its recovery begins (§7.4). A live view
   misses nothing of the time between.
 - **A partition is lost.** It is followed from the last record its worker handed out.
 - **The log does not answer.** Log 1675, again after 1 s, on from the same position: late, never with a gap.
 
-Followed today: the state of the devices (STA §8.5) and the live events (EVT §8). Measured with 10,000 devices, three NATS servers and up to
+Followed today: the state of the devices (STA §8.5), the live events (EVT §8), the alarms (ALM §9.1) and the commands (CMD §8.1). Measured with 10,000 devices, three NATS servers and up to
 2,000 records/s: 1 to 5 % of one core and 2 MB more per node; from the owner's time stamp to the state on the other node p50 55 ms, p95 84 ms.
 
 ## 8. Back-pressure, quotas, coalescing
