@@ -385,6 +385,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         }
 
         var owned = new HashSet<int>(Enumerable.Range(0, _workers.Length).Where(_ownership.OwnsPartition));
+        TakeGenerations(owned);
         await RecoverPartitionsAsync(owned, ct).ConfigureAwait(false);
         _recoveredAtStart = owned;
         _recovered = true;
@@ -436,6 +437,15 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         }
     }
 
+    /// <summary>Before any position of these partitions is read: what the log is replaced by from here on is told to them (spec PIP §5.6).</summary>
+    private void TakeGenerations(IReadOnlyCollection<int> partitions)
+    {
+        foreach (var p in partitions)
+        {
+            _workers[p].TakeGeneration();
+        }
+    }
+
     /// <summary>The recovery handshake for some partitions: at start, or when a cluster node gains partitions.</summary>
     private async Task RecoverPartitionsAsync(HashSet<int> recovering, CancellationToken ct)
     {
@@ -448,11 +458,6 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         var subscribers = _services.Subscribers;
 
         // 1–2. Subscribers restore their snapshots and report their checkpoints.
-        foreach (var p in recovering)
-        {
-            _workers[p].TakeGeneration();
-        }
-
         var last = await _services.Reader.GetLastSequenceAsync(ct).ConfigureAwait(false);
         var checkpoints = new long?[_workers.Length][];
         var starts = new long[_workers.Length];
@@ -623,6 +628,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
             try
             {
+                TakeGenerations(gaining);
                 await LoadGainedAsync(gaining).ConfigureAwait(false);
                 await RecoverPartitionsAsync(gaining, CancellationToken.None).ConfigureAwait(false);
             }

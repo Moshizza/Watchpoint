@@ -88,8 +88,8 @@ internal sealed class PartitionWorker : IAsyncDisposable
     // ---- Recovery (spec PIP §7.4): called by the router before the worker starts, one call at a time. ----
 
     /// <summary>
-    /// Takes the generation of the log as it is when a recovery of this partition begins, before the end of the stream is read: what was
-    /// replaced until then is in what the recovery reads, what is replaced from now on is told to the subscribers.
+    /// Takes the generation of the log as it is before the positions of this partition are read: what was replaced until then is in what
+    /// is read, what is replaced from now on is told to the subscribers.
     /// </summary>
     public void TakeGeneration() => _generation = _services.Identity?.Generation(LogStream.Log) ?? 0;
 

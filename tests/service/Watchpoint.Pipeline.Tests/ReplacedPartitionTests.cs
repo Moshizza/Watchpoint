@@ -67,6 +67,22 @@ public sealed class ReplacedPartitionTests
         subscriber.Replaced.Select(r => r.Partition).ShouldBe([4]);
     }
 
+    [Fact]
+    public async Task PIP_U_114_A_replacement_while_a_gained_partition_is_loaded_is_told()
+    {
+        var subscriber = new Watching();
+        var ownership = new TestWorkOwnership();
+        await using var node = new IngestHarness(null, null, false, ownership, subscriber);
+        await node.StartAsync();
+        subscriber.Loading = () => node.Identity.Replaced(1, 5); // after the positions were read
+
+        ownership.Gain(3, 1);
+        await node.Router.OwnershipChangesApplied();
+        await TickAsync(node, subscriber, 1);
+
+        subscriber.Replaced.ShouldBe([(3, 4L)]);
+    }
+
     private static async Task TickAsync(IngestHarness node, Watching subscriber, int running = Partitioning.PartitionCount)
     {
         var ticks = subscriber.Ticks;
@@ -90,6 +106,14 @@ public sealed class ReplacedPartitionTests
         public int Order => 100;
 
         public string Name => "watching";
+
+        public Action? Loading { get; set; }
+
+        public ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
+        {
+            Loading?.Invoke();
+            return default;
+        }
 
         public long? GetRecoveryCheckpoint(int partition) => Position;
 
