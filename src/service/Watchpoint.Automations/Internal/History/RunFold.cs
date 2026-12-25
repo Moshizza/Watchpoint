@@ -80,6 +80,26 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
                 }
 
                 break;
+            case AutomationRecords.RunHeld when record.BodyAs<RunHeldBody>(registry) is var body:
+                if (Unfinished(body.Run) is { } held)
+                {
+                    held.HeldAt = held.Status == RunStage.Held ? held.HeldAt : e.Ts;
+                    held.Status = RunStage.Held;
+                    (held.HeldBy, held.InMaintenance) = body.By is { } by ? (by.Value, held.InMaintenance) : (held.HeldBy, true);
+                }
+
+                break;
+            case AutomationRecords.RunResumed when record.BodyAs<RunResumedBody>(registry) is var body:
+                if (Unfinished(body.Run) is { Status: RunStage.Held } resumed)
+                {
+                    (resumed.HeldBy, resumed.InMaintenance) = body.By is null ? (resumed.HeldBy, false) : (null, resumed.InMaintenance);
+                    if (resumed is { HeldBy: null, InMaintenance: false })
+                    {
+                        (resumed.Status, resumed.HeldAt) = (RunStage.Running, null);
+                    }
+                }
+
+                break;
             case AutomationRecords.CommandSent when record.BodyAs<CommandSentBody>(registry) is var body:
                 if (_steps.GetValueOrDefault((body.Run.Value, body.Number)) is { CompletedAt: null } sent)
                 {
@@ -91,7 +111,21 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
                 if (Unfinished(body.Run) is not null && Step(body.Run, body.Number, body.Step, e.Ts) is { CompletedAt: null } done)
                 {
                     (done.CompletedAt, done.Branch, done.Error) = (e.Ts, body.Branch, body.Error);
-                    (done.Succeeded, done.Failed) = (Count(body.Results, "succeeded"), Count(body.Results, "failed"));
+                    // The counts of a step that failed inside of a try are those of that step.
+                    var counted = body.Cause is null ? done : null;
+                    foreach (var stopped in body.Stopped ?? [])
+                    {
+                        if (_steps.GetValueOrDefault((body.Run.Value, stopped.Number)) is { CompletedAt: null } step)
+                        {
+                            (step.CompletedAt, step.Error) = (e.Ts, stopped.Error);
+                            counted ??= step.Step == body.Cause ? step : null;
+                        }
+                    }
+
+                    if (counted is not null)
+                    {
+                        (counted.Succeeded, counted.Failed) = (Count(body.Results, "succeeded"), Count(body.Results, "failed"));
+                    }
                 }
 
                 break;

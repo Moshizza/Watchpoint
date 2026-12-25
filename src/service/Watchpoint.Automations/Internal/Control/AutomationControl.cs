@@ -155,7 +155,66 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
     /// <param name="caller">Who ends it.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Success: the run ends a moment later.</returns>
-    public async Task<Result> CancelAsync(AutomationRunId run, Caller caller, CancellationToken ct)
+    public Task<Result> CancelAsync(AutomationRunId run, Caller caller, CancellationToken ct) => ChangeAsync(run, caller, "automations.cancelled", async (id, token) =>
+    {
+        if (runs.IsCancelled(run))
+        {
+            return false;
+        }
+
+        await journal.AppendAsync(AutomationRecords.CancelRequested, new CancelRequestedBody(run, caller.User), id, run, token).ConfigureAwait(false);
+        return true;
+    }, ct);
+
+    /// <summary>Holds a run: the steps under way come to their end, no other begins.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="caller">Who holds it.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Success, also when somebody holds it already.</returns>
+    public Task<Result> HoldAsync(AutomationRunId run, Caller caller, CancellationToken ct) => ChangeAsync(run, caller, "automations.held", async (id, token) =>
+    {
+        if (runs.Find(run) is not { } open)
+        {
+            return Error.Conflict(AutomationErrors.RunNotRunning);
+        }
+
+        if (open.Holds?.Any(h => h.By is not null) == true)
+        {
+            return false;
+        }
+
+        await journal.AppendAsync(AutomationRecords.RunHeld, new RunHeldBody(run, caller.User), id, run, token).ConfigureAwait(false);
+        return true;
+    }, ct);
+
+    /// <summary>Lets a run go on that somebody held. Maintenance that holds it as well still does.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="caller">Who resumes it.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Success, also when nobody holds it.</returns>
+    public Task<Result> ResumeAsync(AutomationRunId run, Caller caller, CancellationToken ct) => ChangeAsync(run, caller, "automations.resumed", async (id, token) =>
+    {
+        if (runs.Find(run) is not { } open)
+        {
+            return Error.Conflict(AutomationErrors.RunNotRunning);
+        }
+
+        if (open.Holds?.Any(h => h.By is not null) != true)
+        {
+            return false;
+        }
+
+        await journal.AppendAsync(AutomationRecords.RunResumed, new RunResumedBody(run, caller.User), id, run, token).ConfigureAwait(false);
+        return true;
+    }, ct);
+
+    /// <summary>Changes a run that has not ended, for somebody who may control it.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="caller">Who.</param>
+    /// <param name="action">What the audit calls it.</param>
+    /// <param name="change">Writes the change; false: it is so already.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<Result> ChangeAsync(AutomationRunId run, Caller caller, string action, Func<AutomationId, CancellationToken, Task<Result<bool>>> change, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(caller);
         var done = await WithinAsync<bool>(async token =>
@@ -180,13 +239,13 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
                 return Error.Conflict(AutomationErrors.RunNotRunning);
             }
 
-            if (!runs.IsCancelled(run))
+            var changed = await change(id, token).ConfigureAwait(false);
+            if (changed.TryGetValue(out var written, out _) && written)
             {
-                await journal.AppendAsync(AutomationRecords.CancelRequested, new CancelRequestedBody(run, caller.User), id, run, token).ConfigureAwait(false);
-                await AuditAsync("automations.cancelled", id, run, caller, ct).ConfigureAwait(false);
+                await AuditAsync(action, id, run, caller, ct).ConfigureAwait(false);
             }
 
-            return true;
+            return changed;
         }, ct).ConfigureAwait(false);
         return done.TryGetValue(out _, out var error) ? Result.Success() : error;
     }

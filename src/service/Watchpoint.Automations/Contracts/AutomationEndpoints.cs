@@ -48,7 +48,12 @@ public static class AutomationEndpoints
         var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
         runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
         runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
-        runs.MapPost("/{id:guid}/cancel", CancelAsync).RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Cancel").WithSummary("End a run or a start that waits");
+        runs.MapPost("/{id:guid}/cancel", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.CancelAsync(AutomationRunId.From(id), CallerOf(http), ct)))
+            .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Cancel").WithSummary("End a run or a start that waits");
+        runs.MapPost("/{id:guid}/pause", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.HoldAsync(AutomationRunId.From(id), CallerOf(http), ct)))
+            .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Pause").WithSummary("Hold a run: steps under way come to their end, no other begins");
+        runs.MapPost("/{id:guid}/resume", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.ResumeAsync(AutomationRunId.From(id), CallerOf(http), ct)))
+            .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Resume").WithSummary("Let a run go on that somebody held");
         return endpoints;
     }
 
@@ -100,9 +105,13 @@ public static class AutomationEndpoints
     /// <param name="Count">How many starts the entry stands for.</param>
     /// <param name="CancelledBy">Who ended it.</param>
     /// <param name="CancelledByName">Their name.</param>
+    /// <param name="HeldAt">Since when it is held.</param>
+    /// <param name="HeldBy">Who holds it.</param>
+    /// <param name="HeldByName">Their name.</param>
+    /// <param name="InMaintenance">Whether maintenance holds it.</param>
     internal sealed record RunDto(Guid Id, Guid AutomationId, LocalizedName AutomationName, long? Version, RunStage Status, string? Trigger, Guid? DeviceId, Guid? AlarmId, Guid? CommandId,
         Guid? StartedBy, string? StartedByName, DateTimeOffset RequestedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Error, string? Message, bool MessageLeftOut,
-        string? Step, int Count, Guid? CancelledBy, string? CancelledByName);
+        string? Step, int Count, Guid? CancelledBy, string? CancelledByName, DateTimeOffset? HeldAt, Guid? HeldBy, string? HeldByName, bool InMaintenance);
 
     /// <summary>A step of a run.</summary>
     /// <param name="Number">Its number in the run.</param>
@@ -119,7 +128,10 @@ public static class AutomationEndpoints
         int? Succeeded, int? Failed);
 
     /// <summary>A run with its steps in their order.</summary>
-    internal sealed record RunDetailDto(RunDto Run, IReadOnlyList<StepDto> Steps);
+    /// <param name="Run">The run.</param>
+    /// <param name="Steps">The steps begun so far.</param>
+    /// <param name="At">The steps it is at now, or that come next when it is held; empty when it has ended.</param>
+    internal sealed record RunDetailDto(RunDto Run, IReadOnlyList<StepDto> Steps, IReadOnlyList<string> At);
 
     private static Caller CallerOf(HttpContext http)
     {
@@ -150,8 +162,7 @@ public static class AutomationEndpoints
         return HttpResults.From(started, run => Results.Json(new StartedDto(run.Value), ApiJson.Options, statusCode: StatusCodes.Status202Accepted));
     }
 
-    private static async Task<IResult> CancelAsync(Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) =>
-        HttpResults.From(await control.CancelAsync(AutomationRunId.From(id), CallerOf(http), ct).ConfigureAwait(false), () => Results.NoContent());
+    private static async Task<IResult> DoneAsync(Task<Result> change) => HttpResults.From(await change.ConfigureAwait(false), () => Results.NoContent());
 
     private static async Task<IResult> ListRunsAsync(HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
         [FromServices] IRunHistoryStore history, [FromServices] IUserNames names, CancellationToken ct)
@@ -186,7 +197,8 @@ public static class AutomationEndpoints
         var run = known?.Run ?? Fresh(runs, id);
         return run is not null && control.May(http.CurrentUser().UserId, AutomationPermissions.View, catalog.All.GetValueOrDefault(AutomationId.From(run.AutomationId)))
             ? ApiResults.Ok(new RunDetailDto(ToDto(run, catalog, names), [.. (known?.Steps ?? []).Select(s =>
-                new StepDto(s.Number, s.Step, s.Branch, s.Error, s.StartedAt, s.CompletedAt, s.CommandId, s.CommandGroup, s.Succeeded, s.Failed))]))
+                new StepDto(s.Number, s.Step, s.Branch, s.Error, s.StartedAt, s.CompletedAt, s.CommandId, s.CommandGroup, s.Succeeded, s.Failed))],
+                runs.Find(AutomationRunId.From(id))?.Places ?? []))
             : HttpResults.Problem(Error.NotFound(AutomationErrors.RunNotFound, ("id", id)));
     }
 
@@ -208,7 +220,8 @@ public static class AutomationEndpoints
 
     private static RunDto ToDto(RunRow r, AutomationCatalog catalog, IUserNames names) => new(r.Id, r.AutomationId,
         catalog.All.GetValueOrDefault(AutomationId.From(r.AutomationId))?.Automation?.Name ?? LocalizedName.Of(r.Name), r.Version, r.Status, r.Kind, r.DeviceId, r.AlarmId, r.CommandId,
-        r.StartedBy, Name(names, r.StartedBy), r.RequestedAt, r.StartedAt, r.FinishedAt, r.Error, r.Message, r.MessageLeftOut, r.Step, r.Count, r.CancelledBy, Name(names, r.CancelledBy));
+        r.StartedBy, Name(names, r.StartedBy), r.RequestedAt, r.StartedAt, r.FinishedAt, r.Error, r.Message, r.MessageLeftOut, r.Step, r.Count, r.CancelledBy, Name(names, r.CancelledBy),
+        r.HeldAt, r.HeldBy, Name(names, r.HeldBy), r.InMaintenance);
 
     private static string? Name(IUserNames names, Guid? user) => names.NameOf(user is { } id ? UserId.From(id) : null);
 }

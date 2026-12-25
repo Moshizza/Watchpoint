@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Xml;
 using System.Text.Json.Nodes;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
@@ -110,6 +111,12 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 switch (step)
                 {
                     case Step.If s:
+                        Expression(s.Expression, s.Path + "/condition", names, ExpectedType.Bool);
+                        break;
+                    case Step.Wait s when s.Duration >= _automation.Limits.MaxDuration:
+                        Problem(CommonErrorCodes.ValueOutOfRange.Value, s.Path + "/duration", ("min", "PT1S"), ("max", XmlConvert.ToString(_automation.Limits.MaxDuration)));
+                        break;
+                    case Step.WaitUntil s:
                         Expression(s.Expression, s.Path + "/condition", names, ExpectedType.Bool);
                         break;
                     case Step.Switch s:

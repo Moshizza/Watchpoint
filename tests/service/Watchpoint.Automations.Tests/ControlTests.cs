@@ -377,8 +377,8 @@ public sealed class ControlTests : IDisposable
 
         var run = new RunState(AutomationRunId.New(), compiled.Automation.Id, 1, [], DateTimeOffset.UnixEpoch,
             new Dictionary<string, WpValue> { ["device"] = WpValue.String("d"), ["payload.holder"] = WpValue.String("Jo") },
-            new Dictionary<string, WpValue> { ["note"] = WpValue.String("Jo") }, new Dictionary<string, WpValue>(), "end");
+            new Dictionary<string, WpValue> { ["note"] = WpValue.String("Jo") }, new Dictionary<string, WpValue>(), RunState.At("end"));
         var context = new FlowContext(DateTimeOffset.UnixEpoch, SiteTimeZone.FromIana("UTC").Value, RunLogic.Objects(run), (_, _) => false);
-        ((RunEvent.Finished)((RunMove.Happens)RunLogic.Next(compiled, run, context)).Event).Personal.ShouldBe(personal);
+        ((RunEvent.Finished)((RunMove.Happens)RunLogic.Next(compiled, run, context).Single()).Event).Personal.ShouldBe(personal);
     }
 }
