@@ -160,7 +160,7 @@ internal sealed class Browser(HttpMessageHandler server) : IDisposable
 
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null, bool csrf = true)
     {
-        using var request = new HttpRequestMessage(method, path.StartsWith("https:", StringComparison.Ordinal) ? path : path.StartsWith("/health", StringComparison.Ordinal) ? path : "/api/v1/" + path);
+        using var request = new HttpRequestMessage(method, path.StartsWith("http", StringComparison.Ordinal) || path.StartsWith('/') ? path : "/api/v1/" + path);
         if (method != HttpMethod.Get && csrf)
         {
             request.Headers.Add("X-Csrf-Token", (await JsonAsync(HttpMethod.Get, "session")).GetProperty("csrfToken").GetString());

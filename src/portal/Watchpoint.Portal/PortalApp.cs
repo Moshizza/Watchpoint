@@ -157,9 +157,10 @@ internal static class PortalApp
         app.UseHsts();
         app.Use(async (context, next) =>
         {
-            // Links and cookies are for this host only, so another name in the request is a mistake or worse.
+            // Links and cookies are for this host and https only, so anything else is a mistake or worse. Behind a proxy that ends
+            // TLS, https is known from its header, which counts when Portal:KnownProxies names the proxy.
             if (!context.Request.Path.StartsWithSegments("/health", StringComparison.Ordinal)
-                && !string.Equals(context.Request.Host.Host, address.Host, StringComparison.OrdinalIgnoreCase))
+                && (!context.Request.IsHttps || !string.Equals(context.Request.Host.Host, address.Host, StringComparison.OrdinalIgnoreCase)))
             {
                 context.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
                 return;
@@ -170,7 +171,8 @@ internal static class PortalApp
             headers.XContentTypeOptions = "nosniff";
             headers["Referrer-Policy"] = "no-referrer";
             headers["Cross-Origin-Opener-Policy"] = "same-origin";
-            headers.CacheControl = "no-store";
+            headers.CacheControl = "no-cache, no-store";
+            headers.Pragma = "no-cache";
             await next();
         });
         app.UseRouting();

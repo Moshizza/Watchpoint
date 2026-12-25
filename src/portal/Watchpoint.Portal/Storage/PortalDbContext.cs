@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.SignIn;
@@ -25,7 +26,10 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     /// <summary>The settings that the portal, the migrations and the tests share.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString) => options
         .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("migrations", Schema))
-        .UseSnakeCaseNamingConvention();
+        .UseSnakeCaseNamingConvention()
+
+        // The tables of Identity that the portal has no use for are left out on purpose.
+        .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.MappedEntityTypeIgnoredWarning));
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

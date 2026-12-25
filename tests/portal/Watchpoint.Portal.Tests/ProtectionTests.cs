@@ -116,6 +116,7 @@ public sealed class ProtectionTests(PortalDatabase database)
         response.Headers.GetValues("Set-Cookie").ShouldAllBe(c => c.StartsWith("__Host-", StringComparison.Ordinal) && c.Contains("httponly") && c.Contains("secure"));
 
         (await browser.StatusAsync(HttpMethod.Get, "https://other.example.com/api/v1/session")).ShouldBe(HttpStatusCode.MisdirectedRequest);
+        (await browser.StatusAsync(HttpMethod.Get, "http://licensing.example.com/api/v1/session")).ShouldBe(HttpStatusCode.MisdirectedRequest);
         (await browser.StatusAsync(HttpMethod.Get, "/health/live")).ShouldBe(HttpStatusCode.OK);
         (await browser.StatusAsync(HttpMethod.Get, "/health/ready")).ShouldBe(HttpStatusCode.OK);
     }

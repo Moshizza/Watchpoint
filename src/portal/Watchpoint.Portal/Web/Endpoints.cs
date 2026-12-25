@@ -47,7 +47,6 @@ internal static class Endpoints
             var me = current?.Actor is { } actor
                 ? new MeView(actor.UserId, actor.DisplayName, actor.OrganisationId, actor.Roles.Order(StringComparer.Ordinal), Enum.GetValues<Permission>().Where(actor.May))
                 : null;
-            context.Response.Headers.CacheControl = "no-store";
             var stage = current is null ? "none" : System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(current.Stage.ToString());
             return new SessionView(stage, antiforgery.GetAndStoreTokens(context).RequestToken!, me);
         });
