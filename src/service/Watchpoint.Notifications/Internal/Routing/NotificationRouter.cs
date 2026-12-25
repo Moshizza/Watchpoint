@@ -285,13 +285,13 @@ internal sealed partial class NotificationRouter(
         return null;
     }
 
+    private static Error Invalid(string pointer) =>
+        Error.Validation(NotificationErrors.RequestInvalid, [FieldError.Create(pointer, ErrorCode.FromTrusted(NotificationErrors.RequestInvalid))]);
+
     /// <summary>
     /// The maintenance policy (spec NOT §4 step 2): <c>Suppress</c> lets only <c>maintenance.*</c> and <c>system.*</c> through;
     /// <c>CriticalOnly</c> lets alarm kinds through only when Critical.
     /// </summary>
-    private static Error Invalid(string pointer) =>
-        Error.Validation(NotificationErrors.RequestInvalid, [FieldError.Create(pointer, ErrorCode.FromTrusted(NotificationErrors.RequestInvalid))]);
-
     internal static bool Blocked(NotificationRequest request, MaintenanceNotificationMode mode) => mode switch
     {
         MaintenanceNotificationMode.Suppress => !request.Kind.PassesMaintenance,
