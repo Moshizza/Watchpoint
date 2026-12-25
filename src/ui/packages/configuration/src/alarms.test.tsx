@@ -21,6 +21,11 @@ const save = () =>
     'button',
     { name: 'Save' },
   );
+/** The fields of the editor around `element` are open: the document is in the form. */
+const formOpen = (element: HTMLElement) =>
+  waitFor(() => {
+    expect(element.closest('fieldset')?.disabled).toBe(false);
+  });
 const lastEntry = (h: Harness) => h.stored.at(-1) as StoredEntry & { content: Record<string, unknown> };
 const previews = (h: Harness) =>
   h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname === '/api/v1/alarm-rules/scope-preview');
@@ -135,6 +140,7 @@ describe('alarm rule editor', () => {
   it('UIF-U-074 scope builder shows the live device count and a sample', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
     const scope = await screen.findByTestId('rule-scope');
+    await formOpen(scope);
     const count = within(scope).getByTestId('scope-count');
     await waitFor(() => {
       expect(plain(count.textContent)).toBe('3 matching devices');
@@ -260,6 +266,7 @@ describe('alarm rule editor', () => {
     await waitFor(() => {
       expect(h.monaco.editors.some((editor) => editor.textarea === code)).toBe(true);
     });
+    await formOpen(code);
     fireEvent.input(code, { target: { value: 'device.lock.locked == 3' } });
     const problems = within(extra).getByTestId('cel-problems');
     await waitFor(() => {

@@ -54,7 +54,11 @@ public sealed record Location(
     string? Address,
     string? Notes,
     int SortOrder,
-    long Version);
+    long Version)
+{
+    /// <summary>Gets the custom field values by definition; <see langword="null"/> in an <see cref="RegistryChange.UpsertLocation"/> leaves the location's as they are, a location read from the registry always has them.</summary>
+    public IReadOnlyDictionary<CustomFieldId, WpValue>? CustomFields { get; init; }
+}
 
 /// <summary>
 /// Tag cardinality rule.
