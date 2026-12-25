@@ -1,0 +1,197 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { json, type Handler } from '@watchpoint/operation/testing';
+import { expectNoUntranslatedText } from '@watchpoint/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ar from '../../i18n/locales/ar/app.json' with { type: 'json' };
+import en from '../../i18n/locales/en/app.json' with { type: 'json' };
+import fr from '../../i18n/locales/fr/app.json' with { type: 'json' };
+import { draftOf, entry, renderConfig } from './test-support/fixtures.tsx';
+
+const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const status = {
+  state: 'grace',
+  issues: [{ kind: 'termExpired', since: '2026-12-10T00:00:00Z', graceUntil: '2027-01-09T00:00:00Z' }],
+  evaluatedAt: '2026-12-25T00:00:00Z',
+  licence: {
+    licenceId: 'LIC-7',
+    version: 2,
+    edition: 'professional',
+    modelKind: 'subscription',
+    validUntil: '2026-12-10T00:00:00Z',
+    nodeMatches: [{ nodeId: 'node-1', matchedCount: 4 }],
+  },
+  usage: {
+    deviceUnits: 491,
+    desktopSeats: 2,
+    webSeats: 1,
+    mobileUsers: 0,
+    nodes: 1,
+    remoteHosts: 0,
+    features: ['sso'],
+  },
+  quotas: { deviceUnits: 500, desktopSeats: 5, webSeats: null, mobileUsers: 0, nodes: 1, remoteHosts: 0 },
+};
+
+const prepared = {
+  id: 'r1',
+  kind: 'activation',
+  document: '{"format":"watchpoint-licence-request/1","message":"Hello"}',
+  sha256: 'abc123',
+  status: 'prepared',
+  createdAt: '2026-12-25T09:00:00Z',
+};
+
+const licenceRoutes = (extra: Record<string, Handler> = {}, online = true): Record<string, Handler> => ({
+  'GET /api/v1/licensing/status': () => status,
+  'GET /api/v1/licensing/requests': () => ({ items: [], online }),
+  'GET /api/v1/licensing/forecast': () => ({ current: 491, added: 12.4, projected: 503.4, limit: 500 }),
+  'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof-1', expiresAt: '2026-12-25T20:00:00Z' }),
+  ...extra,
+});
+
+const open = (extra: Record<string, Handler> = {}, online = true) =>
+  renderConfig({
+    permissions: ['config.licence', 'config.registry.edit'],
+    initialEntries: ['/config/licence'],
+    draft: draftOf({ entries: [entry('l1')] }),
+    routes: licenceRoutes(extra, online),
+  });
+
+const verify = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(await screen.findByTestId('step-up-secret'), 'secret');
+  await user.click(screen.getByRole('button', { name: 'Verify' }));
+};
+
+describe('licence panel', () => {
+  it('LIC-U-078 state, grace days, nodes match, use against quotas and the draft forecast', async () => {
+    await open();
+
+    const card = await screen.findByTestId('licence-status');
+    expect(plain(card.textContent)).toContain('Grace period');
+    expect(plain(card.textContent)).toContain('15 days left');
+    expect(plain(card.textContent)).toContain('LIC-7, version 2');
+    expect(plain(screen.getByTestId('licence-nodes').textContent)).toContain('4 of 5 hardware parts match');
+    expect(plain(screen.getByTestId('licence-usage-deviceUnits').textContent)).toContain('491 of 500');
+    expect(plain(screen.getByTestId('licence-usage-webSeats').textContent)).toContain('1 of no limit');
+    expect(plain((await screen.findByTestId('licence-forecast')).textContent)).toBe(
+      'Publishing the current draft adds 12.4 units → 503.4 of 500.',
+    );
+    expectNoUntranslatedText(screen.getByTestId('licence-usage'));
+    expectNoUntranslatedText(card);
+  });
+
+  it('LIC-U-079 the request shows everything that leaves, then is saved as a file or sent with a step-up', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const saved: string[] = [];
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    await open({
+      'POST /api/v1/licensing/requests': ({ body }) => {
+        sent.push(body);
+        return prepared;
+      },
+      'POST /api/v1/licensing/requests/{id}/file': () =>
+        new Response('{}', { headers: { 'Content-Disposition': 'attachment; filename="watchpoint-r1.wprq"' } }),
+      'POST /api/v1/licensing/requests/{id}/submit': ({ body }) => {
+        sent.push(body);
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    await user.type(await screen.findByLabelText('Activation code'), 'ORDER-1');
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByTestId('request-preview');
+    expect(preview.textContent).toContain('"message": "Hello"');
+    expect(plain(preview.textContent)).toContain('abc123');
+    expect(sent).toEqual([{ kind: 'activation', activationCode: 'ORDER-1', message: '', country: '' }]);
+    await user.click(within(preview).getByRole('button', { name: 'Save request file' }));
+    await waitFor(() => expect(saved).toEqual(['watchpoint-r1.wprq']));
+    await user.click(within(preview).getByRole('button', { name: 'Send online' }));
+    await verify(user);
+
+    await waitFor(() => expect(sent[1]).toEqual({ sha256: 'abc123', stepUpToken: 'proof-1' }));
+  });
+
+  it('LIC-U-079 without a portal there is nothing to send; a waiting request can be given up', async () => {
+    const user = userEvent.setup();
+    const closed: string[] = [];
+    await open(
+      {
+        'GET /api/v1/licensing/requests': () => ({
+          items: [{ ...prepared, id: 'r9', status: 'submitted', message: '<b>Please wait</b>' }],
+          online: false,
+        }),
+        'POST /api/v1/licensing/requests': () => prepared,
+        'POST /api/v1/licensing/requests/{id}/close': ({ params }) => {
+          closed.push(params['id'] ?? '');
+          return new Response(null, { status: 204 });
+        },
+      },
+      false,
+    );
+
+    const row = await screen.findByTestId('request-r9');
+    // What the portal wrote is text, never markup.
+    expect(row.textContent).toContain('<b>Please wait</b>');
+    await user.click(within(row).getByRole('button', { name: 'Stop waiting' }));
+    await waitFor(() => expect(closed).toEqual(['r9']));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByTestId('request-preview');
+    expect(within(preview).queryByRole('button', { name: 'Send online' })).toBeNull();
+  });
+
+  it('LIC-U-079 a licence file is imported after a step-up, and a refusal is shown', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    await open({
+      'POST /api/v1/licensing/licence': ({ body }) => {
+        bodies.push(body);
+        return json({}, 200);
+      },
+    });
+    const input = await screen.findByTestId('licence-file');
+
+    fireEvent.change(input, { target: { files: [new File(['{"signed":1}'], 'site.wplic')] } });
+    expect(bodies).toEqual([]);
+    await verify(user);
+
+    await waitFor(() => expect(bodies).toEqual([{ licence: '{"signed":1}', stepUpToken: 'proof-1' }]));
+    expect(await screen.findByText('The licence was imported.')).toBeTruthy();
+    fireEvent.change(input, { target: { files: [new File(['x'.repeat(300_000)], 'big.wplic')] } });
+    expect(await screen.findByText('The licence file is too large.')).toBeTruthy();
+    expect(screen.queryByTestId('step-up-secret')).toBeNull();
+  });
+
+  it('LIC-U-080 every licence text exists in English, French and Arabic', () => {
+    const keys = (node: unknown, path: string): string[] =>
+      typeof node === 'object' && node !== null
+        ? Object.entries(node).flatMap(([key, value]) => keys(value, `${path}.${key}`))
+        : [path];
+    const texts = (bundle: typeof en) => keys({ page: bundle.config.licence, banner: bundle.shell.licence }, '');
+
+    expect(texts(fr)).toEqual(texts(en));
+    expect(texts(ar)).toEqual(texts(en));
+    expect(texts(en).length).toBeGreaterThan(50);
+  });
+
+  it('LIC-U-142 the licence banner of the system topic shows and leaves; a licensed site shows none', async () => {
+    const h = await open();
+    await waitFor(() => expect(h.live.subscriptions.get('system')).toBeDefined());
+    const state = (code: string | null) => [['n1', 'node-1', '1.0.0', false, code]];
+
+    act(() => h.live.emitSnapshot('system', state('restricted'), 1));
+
+    expect((await screen.findByTestId('licence-banner')).textContent).toContain('supervision continues');
+    act(() => h.live.emitDelta('system', state(null)[0] as never, 2));
+    await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
+  });
+});

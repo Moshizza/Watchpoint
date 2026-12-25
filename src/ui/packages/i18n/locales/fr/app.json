@@ -835,7 +835,14 @@
       "reconnecting": "Reconnexion…",
       "disconnected": "Déconnecté"
     },
-    "noSelection": "Sélectionnez un équipement pour voir son résumé"
+    "noSelection": "Sélectionnez un équipement pour voir son résumé",
+    "licence": {
+      "trial": "Licence d’essai.",
+      "trialEnding": "L’essai se termine bientôt. Importez une licence.",
+      "grace": "La licence demande votre attention. Le site continue de fonctionner.",
+      "restricted": "Le site est restreint : la supervision continue, la nouvelle configuration est refusée.",
+      "unlicensed": "Le site n’a pas de licence : la supervision continue, la nouvelle configuration est refusée."
+    }
   },
   "search": {
     "label": "Recherche globale",
@@ -1321,7 +1328,8 @@
       "versions": "Versions",
       "workstations": "Postes de travail",
       "health": "État du système",
-      "reportTemplates": "Modèles de rapport"
+      "reportTemplates": "Modèles de rapport",
+      "licence": "Licence"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -3114,6 +3122,102 @@
       "noPreview": "Le droit de créer des rapports est nécessaire pour voir un aperçu.",
       "emptyPreview": "Ajoutez un élément pour voir un aperçu.",
       "making": "Création de l’aperçu…"
+    },
+    "licence": {
+      "id": "Licence",
+      "idVersion": "{id}, version {version}",
+      "edition": "Édition",
+      "model": "Modèle",
+      "validUntil": "Valable jusqu’au",
+      "daysLeft": "{count, plural, one {# jour restant} other {# jours restants}}",
+      "usage": "Utilisation et quotas",
+      "of": "{used} sur {limit}",
+      "unlimited": "sans limite",
+      "forecast": "Publier le brouillon actif ajoute {added} unités → {projected} sur {limit}.",
+      "nodes": "Nœuds",
+      "match": "{matched} composants matériels sur 5 correspondent",
+      "features": "Fonctionnalités",
+      "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "states": {
+        "trial": "Essai",
+        "licensed": "Sous licence",
+        "grace": "Période de grâce",
+        "restricted": "Restreint",
+        "unlicensed": "Sans licence",
+        "unknown": "Pas encore évalué"
+      },
+      "issues": {
+        "quotaExceeded": "Un quota est dépassé",
+        "temporaryOveruse": "L’utilisation dépasse un quota",
+        "supportExpired": "Le support est terminé",
+        "termExpired": "La durée de la licence est terminée",
+        "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
+        "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
+        "nodeNotLicensed": "Un nœud n’est pas sous licence",
+        "missing": "Il n’y a pas de licence",
+        "tampered": "Des données de licence ont été modifiées",
+        "clockRollback": "L’horloge a reculé",
+        "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
+        "trialEnding": "L’essai se termine bientôt",
+        "unverifiable": "Cette version ne peut pas vérifier la licence"
+      },
+      "models": {
+        "perpetual": "Perpétuelle",
+        "subscription": "Abonnement",
+        "trial": "Essai",
+        "demo": "Démonstration"
+      },
+      "quota": {
+        "deviceUnits": "Unités d’appareils",
+        "desktopSeats": "Postes de bureau",
+        "webSeats": "Postes web",
+        "mobileUsers": "Utilisateurs mobiles",
+        "nodes": "Nœuds",
+        "remoteHosts": "Hôtes distants"
+      },
+      "request": {
+        "title": "Demander une licence",
+        "kind": "Demande",
+        "code": "Code d’activation",
+        "country": "Pays (deux lettres)",
+        "message": "Message à l’équipe des licences",
+        "preview": "Aperçu",
+        "leaves": "Voici tout ce qui quitte le site.",
+        "fingerprint": "Empreinte : {hash}",
+        "save": "Enregistrer le fichier de demande",
+        "send": "Envoyer en ligne",
+        "stepUp": "Confirmez votre identité pour envoyer la demande."
+      },
+      "kinds": {
+        "activation": "Activation",
+        "modification": "Modification",
+        "rehost": "Transfert de matériel",
+        "renewal": "Renouvellement"
+      },
+      "history": {
+        "date": "Date",
+        "status": "État",
+        "actions": "Actions",
+        "open": "Ouvrir",
+        "stop": "Ne plus attendre"
+      },
+      "statuses": {
+        "prepared": "Préparée, non envoyée",
+        "saved": "Enregistrée ou envoi non confirmé",
+        "submitted": "Envoyée, en attente de réponse",
+        "issued": "Licence reçue",
+        "rejected": "Refusée",
+        "needsCorrection": "À corriger",
+        "importRefused": "La licence reçue n’a pas été acceptée",
+        "abandoned": "Attente abandonnée"
+      },
+      "import": {
+        "title": "Importer une licence",
+        "drop": "Déposez un fichier de licence (.wplic) ici, ou choisissez-le",
+        "tooLarge": "Le fichier de licence est trop volumineux.",
+        "stepUp": "Confirmez votre identité pour importer {file}.",
+        "done": "La licence a été importée."
+      }
     }
   },
   "jobs": {

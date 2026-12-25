@@ -210,7 +210,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   replaced) is made again at the next save, audited (`licence.installationKeyReplaced`); any other failure of the vault is
   `licensing.request.key_unavailable` and keeps the key. Downloaded from the UI; uploaded by a person to
   the portal.
-- Request history stored (`requests` table) with status (`prepared`, `saved`, `submitted`, `issued`, `rejected`, `needsCorrection`, `importRefused`); audit `licence.requested` each time a request leaves (file saved or
+- Request history stored (`requests` table) with status (`prepared`, `saved`, `submitted`, `issued`, `rejected`, `needsCorrection`, `importRefused`, `abandoned`); audit `licence.requested` each time a request leaves (file saved or
   submitted).
 
 ## 9. Import, activation, check-in (T7.02)
@@ -316,12 +316,12 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 `unlicensed`.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
-  edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (units by
-  class and by category, seats in use by kind, mobile users, remote hosts) with a draft forecast
+  edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (device units, seats by
+  kind, mobile users, nodes, remote hosts; units by class and category are not shown yet) with a draft forecast
   line ("publishing the current draft adds 12.4 units → 503.4 / 500").
 - Actions: request activation/modification/rehost/renewal (form: kind, activation code,
-  message) → online submit or "save request file"; import licence file (drag-and-drop); request
-  history with statuses.
+  message) → preview of the whole document → "save request file" or "send online" (step-up); import licence
+  file (drag-and-drop, step-up); request history with statuses; "stop waiting" for one that is never answered.
 - Banners in both sides of the desktop client and web client via live `system` topic
   (`licence { state, issues }`).
 
@@ -333,6 +333,8 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 | `GET /api/v1/licensing/requests/{id}` | `config.licence` | One request with its document |
 | `POST /api/v1/licensing/requests/{id}/file` | `config.licence` | The signed `.wprq` |
 | `POST /api/v1/licensing/requests/{id}/submit` | `config.licence` | Send it to the portal (SHA-256, step-up) |
+| `POST /api/v1/licensing/requests/{id}/close` | `config.licence` | Stop waiting for its answer (`abandoned`) |
+| `GET /api/v1/licensing/forecast?draft={id}` | `config.licence` | Device units after publishing the draft |
 | `GET /api/v1/licensing/requests` | `config.licence` | History |
 | `POST /api/v1/licensing/licence` | `config.licence` | Import `.wplic` |
 | `GET /api/v1/licensing/licences` | `config.licence` | Licence history |

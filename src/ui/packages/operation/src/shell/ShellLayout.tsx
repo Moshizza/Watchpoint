@@ -16,6 +16,7 @@ import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
 import { TabView, TabsProvider, operationSide, useTabs, type TabSide } from './tabs.tsx';
 import { UserMenu } from './UserMenu.tsx';
+import { LicenceBanner } from './LicenceBanner.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
 
 function Header() {
@@ -112,7 +113,12 @@ function SideFrame() {
       header={<Header />}
       navigator={navigator ?? <Navigator />}
       contextPanel={<ContextPanel />}
-      banner={<ExtensionBanners />}
+      banner={
+        <>
+          <LicenceBanner />
+          <ExtensionBanners />
+        </>
+      }
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
       <Banner />
