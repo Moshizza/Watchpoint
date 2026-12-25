@@ -178,7 +178,7 @@ public sealed class UpgradeBatchTests
         h.Audit.Records.Single(r => r.Action.Value == "config.rejected").Reason.ShouldBe("not today");
 
         var late = (await h.Manager.CreateBatchAsync(_next, [ids[2]], null, key, _alice, Ct)).Value;
-        h.Clock.Advance(TimeSpan.FromHours(24));
+        await h.AdvanceAsync(TimeSpan.FromHours(24));
         (await h.Manager.ApproveBatchAsync(late.Id, _bob, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeBatchNotOpen);
         await EndsAsync(h, late.Id, UpgradeBatchStatus.Expired);
         await Eventually.UntilAsync(() => h.Vault.Count == 4, TestTimeouts.Default, "the secret is deleted", TimeSpan.FromMilliseconds(5), Ct);
@@ -271,7 +271,7 @@ public sealed class UpgradeBatchTests
         var first = await CreateAsync(h, [ids[1], ids[2]]);
 
         // The older batch leads: on a standing clock both would be requested at the same moment, and their random ids would decide.
-        h.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        await h.AdvanceAsync(TimeSpan.FromMilliseconds(1));
         var second = await CreateAsync(h, [ids[3]]);
         await EndsAsync(h, first.Id, UpgradeBatchStatus.Completed);
         h.Repository.Batch(second.Id)!.Items[0].Status.ShouldNotBe(UpgradeItemStatus.Upgraded, "the younger batch waits for the older one");
@@ -294,13 +294,43 @@ public sealed class UpgradeBatchTests
         policy.Allows = (_, _, _) => throw new InvalidOperationException("rights are away");
 
         // The running batch throws at its next turn; the request behind it still expires.
-        h.Clock.Advance(TimeSpan.FromHours(24));
+        await h.AdvanceAsync(TimeSpan.FromHours(24));
 
         await EndsAsync(h, waiting.Id, UpgradeBatchStatus.Expired);
         h.Logs.WithEventId(1887).ShouldNotBeEmpty();
     }
 
-    private sealed class Policy : IUpgradePolicy
+    [Fact]
+    public async Task IRT_U_129_The_changes_of_a_request_are_shown_as_checked_now_and_never_a_secret()
+    {
+        var policy = new Policy { RequiresApproval = true };
+        await using var h = Harness(policy);
+        var ids = await ConnectionsAsync(h, "A", "B");
+        var schema = new ConnectionSettingsSchema(ConnectionHarness.ServerType, FakePackages.Schema.Settings,
+            [new SecretFieldSchema("password", "password", true), new SecretFieldSchema("apiKey", "apiKey", true)], null);
+        Offer(h, schema: schema);
+        var key = new Dictionary<string, string> { ["apiKey"] = "Requested-Key!" };
+        var request = (await h.Manager.CreateBatchAsync(_next, [ids[0]], null, key, _alice, Ct)).Value;
+
+        var shown = (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldHaveSingleItem();
+        shown.Connection.ShouldBe(ids[0]);
+        shown.NewSecrets.ShouldBe(["apiKey"]);
+        shown.Next!.Value.GetRawText().ShouldNotContain("Requested-Key");
+        shown.ChangedSinceRequest.ShouldBeFalse();
+
+        // Edited while the request waits: what is shown is what would be set now.
+        var current = h.Manager.Get(ids[0]).Value;
+        (await h.Manager.UpdateAsync(ids[0], new ConnectionUpdate(Settings: ConnectionHarness.Json("""{ "host": "moved.local", "port": 443 }""")), current.Version,
+            ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+        shown = (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldHaveSingleItem();
+        shown.Next!.Value.GetProperty("host").GetString().ShouldBe("moved.local");
+        shown.ChangedSinceRequest.ShouldBeTrue();
+
+        policy.Allows = (_, _, right) => right == UpgradeRight.Start;
+        (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldBeEmpty("neither to view nor to approve");
+    }
+
+    internal sealed class Policy : IUpgradePolicy
     {
         public bool RequiresApproval { get; set; }
 

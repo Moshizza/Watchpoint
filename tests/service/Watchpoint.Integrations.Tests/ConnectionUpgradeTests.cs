@@ -4,6 +4,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
 using Watchpoint.Testing.Async;
 
@@ -59,6 +60,27 @@ public sealed class ConnectionUpgradeTests
         (await h.Manager.StartUpgradeAsync(id, _next, _apiKey, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
 
     [Fact]
+    public async Task LIC_U_119_An_upgrade_of_an_existing_connection_never_asks_the_licence()
+    {
+        var admission = new OnceAdmission();
+        await using var h = new ConnectionHarness { Admission = admission };
+        var offered = Offer(h);
+        var id = await h.StartedAsync();
+        admission.Refuse = true;
+
+        await StartAsync(h, id);
+        await offered;
+    }
+
+    private sealed class OnceAdmission : IConnectionAdmission
+    {
+        public bool Refuse { get; set; }
+
+        public Result Admit(PackageInfo package, string serverType) =>
+            Refuse ? Error.Create(ErrorKind.Unprocessable, "licensing.restricted.connection") : Result.Success();
+    }
+
+    [Fact]
     public async Task IRT_U_062_Upgrade_rolls_back_when_not_connected_within_window()
     {
         await using var h = new ConnectionHarness();
@@ -109,6 +131,29 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
+    public async Task IRT_U_125_A_host_restarted_for_another_connection_is_not_the_new_versions_fault()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        FakeConnector? trial = null;
+        _ = Offer(h, c => trial = c);
+        await StartAsync(h, id);
+        await h.WaitForAsync(id, ConnectionState.Connected, 2);
+        await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the trial is under way", TimeSpan.FromMilliseconds(5), Ct);
+
+        await Eventually.UntilAsync(() => h.Manager.TrialHealthy(id), TestTimeouts.Default, "the trial is up with its inventory", TimeSpan.FromMilliseconds(5), Ct);
+
+        // The node lets the host restart itself to end an instance of another connection.
+        trial!.RaiseHostRestartExpected(TimeSpan.FromMinutes(1));
+        trial.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        trial.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+
+        await h.AdvanceUntilAsync(() => Latest(h, id)!.FinishedAt is not null, TimeSpan.FromSeconds(5), "the trial ends");
+        Latest(h, id)!.Phase.ShouldBe(UpgradePhase.Upgraded);
+    }
+
+    [Fact]
     public async Task IRT_U_101_A_version_that_connected_keeps_its_cursors_and_is_rolled_back_when_it_drops()
     {
         await using var h = new ConnectionHarness();
@@ -144,7 +189,7 @@ public sealed class ConnectionUpgradeTests
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
         await trialStarted;
         await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the connect is recorded", TimeSpan.FromMilliseconds(5), Ct);
-        await Eventually.UntilAsync(() => h.Manager.TrialSeenHealthy(id), TestTimeouts.Default, "the trial is seen connected and described", TimeSpan.FromMilliseconds(5), Ct);
+        await Eventually.UntilAsync(() => h.Manager.TrialHealthy(id), TestTimeouts.Default, "the inventory is reconciled", TimeSpan.FromMilliseconds(5), Ct);
         trial!.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
 
@@ -198,7 +243,7 @@ public sealed class ConnectionUpgradeTests
 
         await StartAsync(h, id);
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
-        await Eventually.UntilAsync(() => h.Manager.TrialSeenHealthy(id), TestTimeouts.Default, "the trial is seen connected and described", TimeSpan.FromMilliseconds(5), Ct);
+        await Eventually.UntilAsync(() => h.Manager.TrialHealthy(id), TestTimeouts.Default, "the trial is seen connected and described", TimeSpan.FromMilliseconds(5), Ct);
 
         // The instance is gone and the state is not Faulted yet: the runtime asks for the jitter of the restart in between, and is held there.
         using var held = new ManualResetEventSlim();
@@ -211,7 +256,7 @@ public sealed class ConnectionUpgradeTests
         };
         fail.SetResult();
         await Eventually.UntilAsync(() => held.IsSet, TestTimeouts.Default, "the fault is being handled", TimeSpan.FromMilliseconds(5), Ct);
-        h.Clock.Advance(h.Options.UpgradeHealthWindow);
+        h.Clock.Advance(h.Options.UpgradeHealthWindow); // not AdvanceAsync: the test itself holds the runtime
         await Eventually.UntilAsync(() => Phase(h, id) == UpgradePhase.RollingBack, TestTimeouts.Default, "the trial is judged", TimeSpan.FromMilliseconds(5), Ct);
         judged.Set();
         await EndsAsync(h, id, UpgradePhase.RolledBack);

@@ -87,8 +87,9 @@ public sealed class QueryTests
             fixture.Registry.CreateDevice(TestEntities.Door());
         }
 
-        var query = new StateQuery(new DeviceQuery(), Where: new PropertyCondition(TestTypes.Position, WpValue.Enum("closed")));
+        var query = new StateQuery(new DeviceQuery(), Where: new PropertyCondition(TestTypes.Position, WpValue.Enum("open")));
 
+        // No device is open: the query looks at each of them.
         // The query is measured, not the first call of its path nor a collection left over from creating 50,000 entities.
         _ = fixture.Store.Query(query, new PageRequest()).Value;
         GC.Collect();
@@ -101,7 +102,7 @@ public sealed class QueryTests
         TestContext.Current.TestOutputHelper!.WriteLine($"STA-U-031: {allocated} bytes, {stopwatch.Elapsed.TotalMilliseconds:F1} ms");
 
         // The memory a query takes is the same on every machine (83 bytes for each entity, mostly its id); its time is not (TST §4.7).
-        page.Items.Count.ShouldBe(PageRequest.DefaultLimit);
+        page.Items.ShouldBeEmpty();
         allocated.ShouldBeLessThan(50_000 * 128L, "bytes allocated by the query");
         if (Environment.GetEnvironmentVariable(TimingLimits.StrictVariable) == "1")
         {

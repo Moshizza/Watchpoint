@@ -266,7 +266,7 @@ public enum UpgradePhase { Requested, Switching, Canary, RollingBack, Upgraded, 
 public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromVersion, SemVersion ToVersion, UpgradePhase Phase, Message? Reason,
     UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
 { public DateTimeOffset? EventsMissingSince { get; init; } }
-public enum UpgradeRight { Start, Approve }
+public enum UpgradeRight { Start, Approve, View }
 public interface IUpgradePolicy     // implemented by CFG
 {
     bool RequiresApproval { get; }
@@ -362,9 +362,11 @@ Implementation rules (T1.16):
   - *In process*: it cannot be ended. A new instance starts beside it, and it records nothing (above).
   - *Isolated host*: its process is killed, and the successor starts only once that process has ended (IHO §6.2). The wait
     has no limit; after 30 s it is logged (1818) and the connection's reason says so (`irt.connection.oldInstanceStillEnding`).
-  - *Remote host*: the host is asked to dispose it, which the node cannot verify: the old instance may still run beside
-    the new one, and the connection's reason says so (`irt.connection.oldInstanceMayRun`, log 1974) until its settings
-    change or the node restarts (issue #558).
+  - *Remote host*: the host is asked to end it, restarting itself if it has to and can (IHO §9, "Ending an abandoned
+    instance"). The successor starts once the instance is gone. Where that is not known (an older host, a host that
+    cannot restart, no answer in 60 s), it starts and the connection's reason says that the old instance may still run
+    (`irt.connection.oldInstanceMayRun`, log 1974) until the host says it is gone, the settings change or the node
+    restarts. A host that still runs one says so again when the connection next starts there, also after a node restart.
 - The instance accepts calls (commands, reconciliation) before `Connected` or `Degraded` is visible, and stops
   accepting them before another state is: whoever reads the status can act on it (T4.05k).
 - `Starting` + connector reports `Connecting` stays `Starting`; `Starting` + `Disconnected` → `Reconnecting` (the
@@ -400,7 +402,7 @@ connector never delays the others:
 |---|---|---|
 | Hung command | A command call exceeded its deadline + 30 s (the caller already got `Timeout` at the deadline; the call stays tracked until it really ends) | Log 1860; restart connection |
 | Hung start | `StartAsync` not returned after 5 s (detected by the start's own timer, §7.2) | Log 1861; Faulted, restart with back-off |
-| Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: may still run, and says so |
+| Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: the host is asked to end it (IHO §9); where that fails, says that it may still run |
 | Silent connector | Connected, no health report and no observation for `Connections:SilenceTimeout` (default 30 min; the per connector type override is the manifest's `connectors[].limits.silenceTimeout`, an ISO 8601 duration > 0, which replaces the node setting for connections of that type) | Log 1862 (warning) once per silence |
 | Describe interval | Connected or Degraded and `DescribeInterval` elapsed since the last describe | Describe and reconcile |
 | Timeline retention | Once a day | `connection_events` older than 30 days deleted |
@@ -580,7 +582,8 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `POST /api/v1/connections/upgrades` | `config.integrations.edit` and `config.publish` | Bulk upgrade or request (§11) → `202` |
 | `POST /api/v1/connections/upgrades/{id}/cancel` | same | → `204` |
 | `POST /api/v1/connections/upgrades/{id}/approve` / `reject` `{ reason? }` | `config.approve` | Second person |
-| `GET /api/v1/connections/upgrades?status=` / `{id}` | `config.integrations.view` | |
+| `GET /api/v1/connections/upgrades?status=` | `config.integrations.view` or `config.approve` | With `config.approve` only: the waiting requests that hold a connection the caller may approve |
+| `GET /api/v1/connections/upgrades/{id}` | `config.integrations.view` or `config.approve` | With `changes` (§11), each with the connection's `name`, `packageId` and `serverType` |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
 | `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
@@ -637,7 +640,8 @@ Live stream topic `connections` (API §8): status changes.
   as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted; it goes before `connectionLost`),
   `connectionLost`, `cancelled` or `startedTooOften`: a third start of the trial that no orderly stop accounts for (the
   version takes the node down). A restart of the node or a failover goes on from the phase, with a fresh window; a start cut
-  short by an orderly stop (or an orderly loss of the lease) does not count.
+  short by an orderly stop (or an orderly loss of the lease) does not count. While a remote host may
+  be restarting to end another connection's instance (IHO §9) the trial is not judged, and its window starts again after.
 - **Kept**: replaced secrets are deleted. At the end of every upgrade the record drops the old settings and store; the ids
   of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
 - **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
@@ -677,6 +681,9 @@ Live stream topic `connections` (API §8): status changes.
   approval of a draft (`config.approvalRequested`, `config.approved`, `config.rejected`). Secrets given are stored at the
   request and deleted when it is rejected, expires or stops before they are used. A batch is not a CFG draft: the package
   of a connection is not part of its document.
+- **What it would change**: `GET …/upgrades/{id}` (view or `config.approve`) adds `changes` for the connections not yet
+  upgraded that the caller may view or approve: `current` and `next` settings as checked **now**, `problem` (the code of a
+  refusal), `newSecrets` (field names a new value is given for, never more) and `changedSinceRequest`.
 - Old package versions become `Removed` when no connection references them and the file is
   gone; their types stay resolvable (MOD §5.2).
 

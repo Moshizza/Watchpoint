@@ -12,7 +12,8 @@ namespace Watchpoint.Alarms.Internal.Actions;
 /// <param name="Rule">The rule.</param>
 /// <param name="Action">The action.</param>
 /// <param name="Index">The index of the action in <see cref="AlarmRule.Actions"/>.</param>
-internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index);
+/// <param name="At">When the transition happened.</param>
+internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index, DateTimeOffset At);
 
 /// <summary>Runs the actions of one kind (spec ALM §14). Kinds without a handler (their module is not there yet) are ignored with a warning.</summary>
 internal interface IAlarmActionHandler
@@ -171,7 +172,7 @@ internal sealed class AlarmActionRunner
                 continue;
             }
 
-            var request = new AlarmActionRequest(transition.Alarm, rule, action, i);
+            var request = new AlarmActionRequest(transition.Alarm, rule, action, i, transition.At);
             var partition = context.Partition;
             context.EnqueueSideEffect(new SideEffect(EffectId(transition, i), SideEffectClass.AlarmAction, "alarm." + AlarmMetrics.Camel(action.Kind.ToString()),
                 ct => RunAsync(handler, request, partition, recorder, ct), Timeout + TimeSpan.FromSeconds(5)));

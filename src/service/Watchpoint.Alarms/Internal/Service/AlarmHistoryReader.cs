@@ -7,25 +7,45 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <inheritdoc cref="IAlarmHistoryReader"/>
-internal sealed class AlarmHistoryReader(IHistoryQueries history, AlarmRuleService rules, AudienceResolver audience, PriorityBands bands) : IAlarmHistoryReader
+internal sealed class AlarmHistoryReader(IHistoryQueries history, AlarmRuleService rules, AudienceResolver audience, PriorityBands bands, IHistoryWindow? window = null) : IAlarmHistoryReader
 {
     public IReadOnlyList<(string Name, int From)> Bands => [.. bands.Bands.Select(b => (b.Name, b.Min))];
 
     public LocalizedName? RuleName(string ruleKey) => rules.List().FirstOrDefault(r => string.Equals(r.Key, ruleKey, StringComparison.Ordinal))?.Name;
 
-    public async Task<Result<Page<AlarmHistoryRow>>> QueryAsync(ICurrentUser reader, AlarmHistoryQuery query, PageRequest page, CancellationToken ct) =>
-        await VisibleAsync(reader, query, ct).ConfigureAwait(false) is { } visible
+    public async Task<Result<Page<AlarmHistoryRow>>> QueryAsync(ICurrentUser reader, AlarmHistoryQuery query, PageRequest page, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var refused = window.Refuse(query.From);
+
+        // One alarm asked for by id is shown while it is open, however old it is.
+        if (refused is not null && query.Id is null)
+        {
+            return refused;
+        }
+
+        var result = await VisibleAsync(reader, query, ct).ConfigureAwait(false) is { } visible
             ? await history.QueryAlarmsAsync(visible, page, ct).ConfigureAwait(false)
             : new Page<AlarmHistoryRow>([], null);
+        return refused is not null && result.TryGetValue(out var found, out _) && found.Items.Any(a => a.ClosedAt is not null)
+            ? refused
+            : result;
+    }
 
     public async Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> StatsAsync(ICurrentUser reader, AlarmStatsQuery query, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (window.Refuse(query.Alarms.From) is { } refused)
+        {
+            return refused;
+        }
+
         return await VisibleAsync(reader, query.Alarms, ct).ConfigureAwait(false) is { } visible
             ? await history.QueryAlarmStatsAsync(query with { Alarms = visible }, ct).ConfigureAwait(false)
             : Array.Empty<HistoryAlarmStatsRow>();

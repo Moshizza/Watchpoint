@@ -59,6 +59,26 @@ internal sealed class PriorityBands
         }
     }
 
+    /// <summary>Reads the stored bands and their version; without any, those in force stay.</summary>
+    /// <param name="store">The store.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public async Task LoadAsync(Contracts.IAlarmRuleStore store, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        var json = await store.GetSettingAsync(SettingKey, ct).ConfigureAwait(false);
+        var version = await store.GetSettingAsync(VersionKey, ct).ConfigureAwait(false);
+        if (json is not null)
+        {
+            TryLoad(json);
+        }
+
+        if (long.TryParse(version, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+        {
+            SetVersion(number);
+        }
+    }
+
     /// <summary>Gets the bands as the JSON that is stored.</summary>
     /// <returns>The JSON array.</returns>
     public string ToJson() => System.Text.Json.JsonSerializer.Serialize(_bands.ToList(), Lifecycle.AlarmJson.Info<List<PriorityBand>>());

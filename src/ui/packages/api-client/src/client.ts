@@ -75,8 +75,18 @@ export function fileNameOf(disposition: string | null): string | undefined {
 
 const tokenExpired = 'identity.token.expired';
 
+/** The service does not know whether the request was carried out; with the same key it is not carried out twice (spec API §5.5). */
+const notConfirmed = 'pipeline.operation.not_confirmed';
+/** How long the service recognises a repeat (spec PIP §8.3). */
+const repeatable = 10 * 60 * 1000;
+
 async function isTokenExpired(response: Response): Promise<boolean> {
   return (await apiErrorFromResponse(response.clone())).code === tokenExpired;
+}
+
+/** What a request asks for: the same for the same action again. */
+async function fingerprint(request: Request): Promise<string> {
+  return `${request.method} ${request.url} ${await request.clone().text()}`;
 }
 
 /** `url` without the slashes at its end. */
@@ -134,12 +144,37 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return response;
   };
 
-  const client = createClient<paths>({ baseUrl, fetch: run });
+  // The keys of requests without a sure outcome: the user who asks for the same again gets it once.
+  const unconfirmed = new Map<string, { key: string; until: number }>();
+  const runKeyed = async (request: Request): Promise<Response> => {
+    const key = request.headers.get('Idempotency-Key');
+    if (key === null) {
+      return run(request);
+    }
+    const asked = await fingerprint(request);
+    const until = Date.now() + repeatable;
+    try {
+      const response = await run(request);
+      unconfirmed.delete(asked);
+      return response;
+    } catch (error) {
+      const known = unconfirmed.get(asked);
+      if (!(error instanceof NetworkError || (error instanceof ApiError && error.code === notConfirmed))) {
+        unconfirmed.delete(asked);
+      } else if (known?.key !== key) {
+        unconfirmed.set(asked, { key, until });
+      }
+      throw error;
+    }
+  };
+
+  const client = createClient<paths>({ baseUrl, fetch: runKeyed });
   client.use({
-    onRequest({ request, schemaPath }) {
-      const key = `${request.method.toUpperCase()} ${schemaPath}`;
-      if (idempotent.has(key) && !request.headers.has('Idempotency-Key')) {
-        request.headers.set('Idempotency-Key', newKey());
+    async onRequest({ request, schemaPath }) {
+      const operation = `${request.method.toUpperCase()} ${schemaPath}`;
+      if (idempotent.has(operation) && !request.headers.has('Idempotency-Key')) {
+        const known = unconfirmed.get(await fingerprint(request));
+        request.headers.set('Idempotency-Key', known !== undefined && known.until > Date.now() ? known.key : newKey());
       }
       return request;
     },

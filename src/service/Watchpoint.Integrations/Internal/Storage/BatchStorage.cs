@@ -18,6 +18,9 @@ internal sealed record BatchItem(Guid Connection, UpgradeItemStatus Status)
 
     public bool WasConnected { get; init; }
 
+    /// <summary>Gets the settings the upgrade would have set when it was requested (never a secret).</summary>
+    public string? Requested { get; init; }
+
     /// <summary>Gets the ids of the secrets stored with a request, until they are handed to the upgrade or deleted.</summary>
     public Dictionary<string, Guid> Secrets { get; init; } = [];
 }

@@ -4,11 +4,20 @@ namespace Watchpoint.Notifications.Contracts;
 /// <param name="Value">The name, e.g. <c>alarm.raised</c>.</param>
 public readonly record struct NotificationKind(string Value)
 {
-    /// <summary>An alarm was raised (or a <c>Notify</c> action ran).</summary>
+    /// <summary>An alarm was raised.</summary>
     public static NotificationKind AlarmRaised { get; } = new("alarm.raised");
 
-    /// <summary>An alarm escalation step notified its groups.</summary>
+    /// <summary>An alarm was escalated: a step notified its groups, or a <c>Notify</c> action ran.</summary>
     public static NotificationKind AlarmEscalated { get; } = new("alarm.escalated");
+
+    /// <summary>An alarm was acknowledged.</summary>
+    public static NotificationKind AlarmAcknowledged { get; } = new("alarm.acknowledged");
+
+    /// <summary>The condition of an alarm is gone.</summary>
+    public static NotificationKind AlarmResolved { get; } = new("alarm.resolved");
+
+    /// <summary>An alarm was closed.</summary>
+    public static NotificationKind AlarmClosed { get; } = new("alarm.closed");
 
     /// <summary>A reminder about an alarm still open.</summary>
     public static NotificationKind AlarmReminder { get; } = new("alarm.reminder");
@@ -25,6 +34,12 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>A scheduled report is ready.</summary>
     public static NotificationKind ReportReady { get; } = new("report.ready");
 
+    /// <summary>A schedule did not make its report, or not for everybody: for its owner.</summary>
+    public static NotificationKind ReportFailed { get; } = new("report.failed");
+
+    /// <summary>A schedule of reports stopped.</summary>
+    public static NotificationKind ReportStopped { get; } = new("report.stopped");
+
     /// <summary>A system event (health, quota, modem…).</summary>
     public static NotificationKind SystemEvent { get; } = new("system.event");
 
@@ -36,7 +51,10 @@ public readonly record struct NotificationKind(string Value)
 
     /// <summary>Gets every built-in kind (default templates exist for each).</summary>
     public static IReadOnlyList<NotificationKind> All { get; } =
-        [AlarmRaised, AlarmEscalated, AlarmReminder, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, SystemEvent, Custom, ContactVerification];
+    [
+        AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
+        SystemEvent, Custom, ContactVerification,
+    ];
 
     /// <summary>Gets a value indicating whether the kind is about an alarm (visibility check and alarm timeline apply).</summary>
     public bool IsAlarm => Value?.StartsWith("alarm.", StringComparison.Ordinal) == true;
@@ -44,6 +62,9 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>Gets a value indicating whether maintenance suppression lets the kind through (<c>maintenance.*</c>, <c>system.*</c>, verification codes).</summary>
     public bool PassesMaintenance => Value is not null && (Value.StartsWith("maintenance.", StringComparison.Ordinal) || Value.StartsWith("system.", StringComparison.Ordinal)
         || Value == "contact.verification");
+
+    /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, verification codes).</summary>
+    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value == "contact.verification");
 
     /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (report kinds).</summary>
     public bool DelayedByDefault => Value?.StartsWith("report.", StringComparison.Ordinal) == true;

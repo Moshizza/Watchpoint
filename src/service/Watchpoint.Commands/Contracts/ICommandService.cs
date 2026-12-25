@@ -22,24 +22,27 @@ public interface ICommandService
     /// <param name="id">The command.</param>
     /// <param name="actor">Who cancels.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="operation">The id of a request that may be repeated: the same id again does nothing twice, on any node.</param>
     /// <returns>Success, <c>commands.command.not_found</c> or <c>commands.cancel.too_late</c>.</returns>
-    Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct);
+    Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct, Guid? operation = null);
 
     /// <summary>Approves a command awaiting approval (<c>command.approved</c>): it is queued.</summary>
     /// <param name="id">The command.</param>
     /// <param name="approver">The approver (not the requester).</param>
     /// <param name="session">The approver's session.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="operation">The id of a request that may be repeated: the same id again does nothing twice, on any node.</param>
     /// <returns>Success, or <c>commands.command.not_found</c>, <c>commands.approval.not_pending</c>, <c>commands.approval.expired</c>, <c>commands.approval.self_forbidden</c>, <c>common.forbidden</c>.</returns>
-    Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct);
+    Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct, Guid? operation = null);
 
     /// <summary>Refuses a command awaiting approval (<c>command.approvalRejected</c>): it is rejected with the reason.</summary>
     /// <param name="id">The command.</param>
     /// <param name="approver">The approver (not the requester).</param>
     /// <param name="reason">Why (at most 500 characters).</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="operation">The id of a request that may be repeated: the same id again does nothing twice, on any node.</param>
     /// <returns>Success, or the errors of <see cref="ApproveAsync"/>.</returns>
-    Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct);
+    Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct, Guid? operation = null);
 
     /// <summary>Gets an active command, or a finished one for 24 h.</summary>
     /// <param name="id">The command.</param>

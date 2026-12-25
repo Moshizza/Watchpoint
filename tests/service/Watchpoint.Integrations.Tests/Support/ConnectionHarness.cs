@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Integrations.Loading;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
@@ -12,6 +11,7 @@ using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -23,6 +23,7 @@ using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.Testing;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Time;
@@ -85,6 +86,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     /// <summary>Gets what the manager reads and writes the connections with (default: <see cref="Repository"/>).</summary>
     public IConnectionRepository? Database { get; init; }
+
+    public IConnectionAdmission? Admission { get; init; }
 
     public RecordingAuditSink Audit { get; } = new();
 
@@ -169,11 +172,71 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         return done.Task.WaitAsync(TestTimeouts.Default, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time).</summary>
+    /// <summary>
+    /// Waits (bounded, real time) until every connection has done what it can do without the clock: its mailbox is empty, no
+    /// start, stop or inventory is under way, and its upgrade has judged the newest state. A clock that moves before that
+    /// ends calls that have not had their turn yet, and gives a busy machine other results than an idle one. A connection
+    /// whose connector does not return from a call only has its mailbox emptied: that is what the test holds.
+    /// </summary>
+    public async Task SettledAsync()
+    {
+        string? busy = null;
+        try
+        {
+            await Eventually.UntilAsync(async () => (busy = await BusyAsync()) is null, TestTimeouts.Default, null, TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+        }
+        catch (TestAssertionException ex)
+        {
+            throw new TestAssertionException($"The clock cannot move on: {busy}. A connector that blocks its thread on purpose sets {nameof(FakeConnector.Holding)}.", ex);
+        }
+    }
+
+    private async Task<string?> BusyAsync()
+    {
+        foreach (var id in Manager.List().Select(c => c.Id))
+        {
+            if (Manager.Runtime(id) is not { } runtime)
+            {
+                continue;
+            }
+
+            // In this order: what ends has posted its result to the mailbox by then, and what the mailbox starts is seen after it.
+            var working = runtime.Working;
+            await RecordedAsync(id);
+            if (!Host.Created.Any(c => c.Connection == id && c.Holding) && (working || runtime.Working || Manager.UpgradeWorking(id)))
+            {
+                return working || runtime.Working ? $"connection {id} is starting, stopping or reading its inventory" : $"the upgrade of connection {id} has not judged the newest state";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Moves the clock by <paramref name="by"/> once everything before is done (<see cref="SettledAsync"/>).</summary>
+    public async Task AdvanceAsync(TimeSpan by)
+    {
+        await SettledAsync();
+        Clock.Advance(by);
+    }
+
+    /// <summary>Moves the clock to <paramref name="utc"/> once everything before is done (<see cref="SettledAsync"/>).</summary>
+    public async Task AdvanceToAsync(DateTimeOffset utc)
+    {
+        await SettledAsync();
+        Clock.AdvanceTo(utc);
+    }
+
+    /// <summary>Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time); each step waits for the work of the one before.</summary>
     public async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan step, string because)
     {
-        await Eventually.UntilAsync(() =>
+        await Eventually.UntilAsync(async () =>
         {
+            if (condition())
+            {
+                return true;
+            }
+
+            await SettledAsync();
             if (condition())
             {
                 return true;
@@ -206,7 +269,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     private ConnectionManager Build()
     {
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
-        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
+        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
             _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository);
         manager.StatusChanged += (_, e) =>
@@ -243,6 +306,16 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     /// <summary>Plays the host of an isolated instance reporting that it cannot run it (crash loop).</summary>
     public void RaiseHostFaulted(string code) => HostFaulted?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostFaultedEventArgs(code));
 
+    public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs>? PredecessorChecked;
+
+    public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.HostRestartExpectedEventArgs>? HostRestartExpected;
+
+    /// <summary>Plays the node letting the remote host restart itself (<see cref="TimeSpan.Zero"/>: it will not after all).</summary>
+    public void RaiseHostRestartExpected(TimeSpan within) => HostRestartExpected?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostRestartExpectedEventArgs(within));
+
+    /// <summary>Plays the remote host saying what became of an earlier instance of the connection.</summary>
+    public void RaisePredecessorChecked(bool mayRun) => PredecessorChecked?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs(mayRun));
+
     /// <summary>Gets what the runtime told the instance's host about the protocol trace, in order.</summary>
     public ConcurrentQueue<DateTimeOffset?> Traces { get; } = new();
 
@@ -256,10 +329,50 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     public Task<bool> AbandonAsync()
     {
         Interlocked.Increment(ref AbandonCalls);
-        return OnAbandon(this);
+        return Observed(OnAbandon(this));
     }
 
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
+
+    /// <summary>Gets or sets the connection this instance was created for.</summary>
+    public ConnectionId? Connection { get; set; }
+
+    private readonly ConcurrentQueue<Task> _calls = new();
+    private volatile bool _holding;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the test holds this instance in a call: the call has returned a task that is not
+    /// complete. A test whose connector blocks the thread instead sets it.
+    /// </summary>
+    public bool Holding
+    {
+        get => _holding || _calls.Any(c => !c.IsCompleted);
+        set => _holding = value;
+    }
+
+    private Task<T> Observed<T>(Task<T> call)
+    {
+        _calls.Enqueue(call);
+        return call;
+    }
+
+    private ValueTask Observed(ValueTask call)
+    {
+        if (call.IsCompleted)
+        {
+            return call;
+        }
+
+        return new(Observed(Finished(call)));
+
+        static async Task<bool> Finished(ValueTask call)
+        {
+            await call;
+            return true;
+        }
+    }
+
+    private ValueTask<T> Observed<T>(ValueTask<T> call) => call.IsCompleted ? call : new(Observed(call.AsTask()));
 
     public int Number { get; }
 
@@ -294,26 +407,26 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     public ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
     {
         Context = context;
-        return OnInitialize(this);
+        return Observed(OnInitialize(this));
     }
 
     public ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) => ValueTask.FromResult(ConnectionTestResult.Succeeded());
 
-    public ValueTask StartAsync(CancellationToken ct) => OnStart(this, ct);
+    public ValueTask StartAsync(CancellationToken ct) => Observed(OnStart(this, ct));
 
     public ValueTask StopAsync(CancellationToken ct)
     {
         Interlocked.Increment(ref StopCalls);
-        return OnStop(this, ct);
+        return Observed(OnStop(this, ct));
     }
 
     public ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct)
     {
         Interlocked.Increment(ref DescribeCalls);
-        return OnDescribe(this, ct);
+        return Observed(OnDescribe(this, ct));
     }
 
-    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectorCommand command, CancellationToken ct) => OnExecute(command, ct);
+    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectorCommand command, CancellationToken ct) => Observed(OnExecute(command, ct));
 
     public ValueTask DisposeAsync()
     {
@@ -400,6 +513,7 @@ internal sealed class FakeHost : IConnectionHost
         }
 
         var connector = Factory();
+        connector.Connection = connection.Id;
         Configure(connector);
         ConfigureFor(connector, connection);
         lock (_created)

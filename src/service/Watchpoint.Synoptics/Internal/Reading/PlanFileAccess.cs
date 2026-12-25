@@ -14,7 +14,8 @@ internal sealed class PlanFileAccess(ISynopticStore store, PlanOpening opening)
 {
     public async ValueTask<bool> MayReadAsync(FileInfo file, IReadOnlyList<FileRef> used, UserId user, ISight sight, CancellationToken ct)
     {
-        if (file.CreatedBy == user || sight.Configures(null, change: false))
+        // Symbols are drawings of the library: whoever looks at plans may see them.
+        if (file.CreatedBy == user || sight.Configures(null, change: false) || (file.Category.Code == SynopticTypes.SymbolCategory && sight.Browses()))
         {
             return true;
         }
@@ -46,8 +47,9 @@ internal sealed class PlanFilePolicy(string category, PlanFileAccess access, ISi
 
     public string Category => category;
 
+    /// <summary>Whoever changes plans; nobody uploads tile archives, they are made here.</summary>
     public async ValueTask<bool> CanUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) =>
-        await user.HasPermissionAsync(_edit, ct).ConfigureAwait(false);
+        category != SynopticTypes.TilesCategory && await user.HasPermissionAsync(_edit, ct).ConfigureAwait(false);
 
     public ValueTask<bool> CanReadAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) =>
         access.MayReadAsync(file, references, user.UserId, sights.Of(user.UserId, user.ClientKind, user.IsAdministrator), ct);

@@ -170,6 +170,20 @@ public sealed class HistoryWriterTests : IDisposable
     }
 
     [Fact]
+    public void HIS_U_071_Records_of_a_newer_generation_win_over_higher_numbers_of_an_older_one()
+    {
+        var old = _h.Record(100, "alarm.raised", Alarm(AlarmHistoryState.Active, 1)) with { Generation = 0 };
+        var closed = _h.Record(5, "alarm.closed", Alarm(AlarmHistoryState.Closed, 1, closed: _raised.AddMinutes(5), report: "done")) with { Generation = 1 };
+
+        var row = _h.AlarmFolder().Fold([old, closed]).Alarms.ShouldHaveSingleItem();
+        (row.State, row.Seq, row.Generation).ShouldBe(((short)AlarmHistoryState.Closed, 5L, 1));
+
+        // The same when a late writer of the old stream comes after.
+        var late = AlarmFolder.Merge(row, _h.AlarmFolder().Fold([old]).Alarms.Single());
+        (late.State, late.Seq, late.Generation, late.Report).ShouldBe(((short)AlarmHistoryState.Closed, 5L, 1, "done"));
+    }
+
+    [Fact]
     public void HIS_U_004_Out_of_order_redelivery_does_not_regress_alarm_state()
     {
         var closed = _h.Record(15, "alarm.closed", Alarm(AlarmHistoryState.Closed, 3, priority: 5, closed: _raised.AddMinutes(5), report: "done", by: Watchpoint.Testing.Ids.TestIds.Uuid(61)));

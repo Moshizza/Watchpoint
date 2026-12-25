@@ -90,6 +90,12 @@ public sealed class TestClock : FakeTimeProvider
 }
 ```
 
+Move the clock only when the code under test has done everything it can do without it. A call bounded by a timeout on
+this clock may not have had its turn yet on a busy machine; the timeout then ends it, and the test sees another result.
+A harness for code with background work offers that wait once, for all its tests (`ConnectionHarness.AdvanceAsync` and
+`AdvanceUntilAsync` in `Watchpoint.Integrations.Tests`: no mailbox item, start, stop or inventory under way, and every
+upgrade has judged the newest state).
+
 ### 4.2 `TestIds`
 
 `TestIds.Device(1)` → `DeviceId` with value `00000000-0000-7000-8000-000000000001`; one

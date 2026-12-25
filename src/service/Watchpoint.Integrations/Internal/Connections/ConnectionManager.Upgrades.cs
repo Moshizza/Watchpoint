@@ -46,12 +46,6 @@ internal sealed partial class ConnectionManager
             return refused;
         }
 
-        var admitted = _admission.Admit(target, current.ServerType);
-        if (!admitted.IsSuccess)
-        {
-            return admitted.Error;
-        }
-
         if (!_packages.GetSettingsMigrations(target.Id, toVersion, current.ServerType).TryGetValue(out var migrations, out error)
             || !SettingsMigrator.Migrate(migrations, current.Settings, current.PackageVersion, toVersion).TryGetValue(out var settings, out error))
         {
@@ -101,8 +95,8 @@ internal sealed partial class ConnectionManager
         /// <summary>Gets or sets a value indicating whether this node counted its start of the trial.</summary>
         public bool Counted { get; set; }
 
-        /// <summary>Whether the trial was seen connected and described: losing the connection ends it from then on.</summary>
-        public volatile bool SeenHealthy;
+        /// <summary>What the driver waits for next, set just before it waits: the runtime, a cancel or the clock; the newest state is judged by then.</summary>
+        public volatile Task[]? Awaited;
 
         public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -434,7 +428,9 @@ internal sealed partial class ConnectionManager
             catch (Exception ex)
             {
                 IntegrationLog.UpgradeStalled(_logger, ex, id.Value);
-                await Task.Delay(_upgradeRetry, _time, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                var retry = Task.Delay(_upgradeRetry, _time, ct);
+                active.Awaited = [retry];
+                await retry.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
     }
@@ -506,6 +502,16 @@ internal sealed partial class ConnectionManager
         }
     }
 
+    /// <summary>Whether the version on trial of <paramref name="id"/> was up with its inventory reconciled (for tests).</summary>
+    internal bool TrialHealthy(ConnectionId id) => _runtimes.TryGetValue(id, out var runtime) && runtime.TrialHealthy;
+
+    /// <summary>
+    /// Gets a value indicating whether this node has something to do for the connection's upgrade before the clock or the
+    /// runtime moves on (tests: their clock stands still until then).
+    /// </summary>
+    internal bool UpgradeWorking(ConnectionId id) =>
+        _active.TryGetValue(id, out var active) && !active.Driver.IsCompleted && (active.Awaited is not { } awaited || awaited.Any(t => t.IsCompleted));
+
     /// <summary>Runs the new version until it has proved itself or failed to.</summary>
     private async Task TryOutAsync(UpgradeRun run, ActiveUpgrade active, ConnectionRuntime runtime, CancellationToken ct)
     {
@@ -539,6 +545,8 @@ internal sealed partial class ConnectionManager
         {
             ct.ThrowIfCancellationRequested();
             var moved = runtime.Moved;
+            // Read before the state: set after it, it would make a version that has just become healthy look lost.
+            var wasHealthy = runtime.TrialHealthy;
             var state = runtime.Status.State;
             var now = _time.GetUtcNow();
             var up = state == ConnectionState.Connected || (run.OldDegraded && state == ConnectionState.Degraded);
@@ -549,10 +557,19 @@ internal sealed partial class ConnectionManager
                 run = (await _upgrades!.GetLatestAsync(run.Connection, ct).ConfigureAwait(false))!;
             }
 
+            var excused = runtime.HostRestartExpected;
+            if (excused)
+            {
+                // The host restarts for another connection: the new version's window starts again after it.
+                // What was seen just before the restart was announced says nothing about the version either.
+                (healthySince, window) = (null, now + _options.UpgradeHealthWindow);
+                (healthy, wasHealthy) = (false, false);
+            }
+
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
                 : runtime.TrialFaulted ? "faulted"
-                : healthySince is not null && !healthy ? "connectionLost"
-                : healthySince is null && !healthy && now >= window ? "notConnected"
+                : !healthy && (healthySince is not null || wasHealthy) ? "connectionLost"
+                : !healthy && now >= window ? "notConnected"
                 : null;
             if (failure is not null)
             {
@@ -564,7 +581,6 @@ internal sealed partial class ConnectionManager
             if (healthy)
             {
                 healthySince ??= now;
-                active.SeenHealthy = true;
                 if (now - healthySince >= _options.UpgradeStability)
                 {
                     break;
@@ -574,7 +590,8 @@ internal sealed partial class ConnectionManager
             var until = healthySince is { } since ? since + _options.UpgradeStability : window;
             using var wake = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var timer = Task.Delay(until > now ? until - now : TimeSpan.Zero, _time, wake.Token);
-            await Task.WhenAny(moved, active.Cancelled.Task, timer).ConfigureAwait(false);
+            active.Awaited = [moved, active.Cancelled.Task, timer];
+            await Task.WhenAny(active.Awaited).ConfigureAwait(false);
             await wake.CancelAsync().ConfigureAwait(false);
         }
 

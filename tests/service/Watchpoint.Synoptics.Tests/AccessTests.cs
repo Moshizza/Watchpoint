@@ -25,11 +25,21 @@ public sealed class AccessTests
         app.MapSynopticsEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).Cast<RouteEndpoint>().ToList();
 
-        endpoints.Count.ShouldBe(4);
+        endpoints.Count.ShouldBe(9);
+
+        // Reading never writes; the one write makes a background and is for those who change plans, from the configuration side.
+        var job = endpoints.Single(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("POST"));
+        job.Metadata.GetOrderedMetadata<PermissionRequirement>().Select(p => p.Permission.Value).ShouldBe(["config.synoptics.edit"]);
+        job.Metadata.GetMetadata<OperationReadMarker>().ShouldBeNull();
+        endpoints.Remove(job);
         foreach (var endpoint in endpoints)
         {
             endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ShouldBe(["GET"]);
-            endpoint.Metadata.GetOrderedMetadata<PermissionRequirement>().Select(p => p.Permission.Value).ShouldBe(["operate.devices.view"], endpoint.DisplayName);
+            endpoint.Metadata.GetMetadata<OperationReadMarker>().ShouldNotBeNull();
+
+            // Plans need the right to view devices; tiles and symbols answer by the file's own rule, for editors too.
+            var shared = endpoint.RoutePattern.RawText!.Contains("/tiles/", StringComparison.Ordinal) || endpoint.RoutePattern.RawText!.EndsWith("/symbols", StringComparison.Ordinal);
+            endpoint.Metadata.GetOrderedMetadata<PermissionRequirement>().Select(p => p.Permission.Value).ShouldBe(shared ? [] : ["operate.devices.view"], endpoint.DisplayName);
         }
     }
 

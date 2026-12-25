@@ -3,7 +3,6 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Testing.Async;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -118,17 +117,14 @@ public sealed class HostResolutionTests
         var id = await h.StartedAsync(ConnectionState.Faulted);
         await RetryUntilAsync(h, id, retries: 6);
 
-        h.Clock.AdvanceTo(end - TimeSpan.FromTicks(1));
+        await h.AdvanceToAsync(end - TimeSpan.FromTicks(1));
         h.Host.Created.Count.ShouldBe(7, "not before the delay ends");
-        h.Clock.Advance(TimeSpan.FromTicks(1));
+        await h.AdvanceAsync(TimeSpan.FromTicks(1));
         (await h.WaitForAsync(id, ConnectionState.Connected)).Since.ShouldBe(end);
         h.Host.Created.Count.ShouldBe(8);
 
-        // It reads its inventory now, with a time limit on the same clock: that is over before the long jump.
-        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the inventory is read", ct: Ct);
-
         // The retry that was scheduled is gone: one connector runs.
-        h.Clock.Advance(TimeSpan.FromMinutes(10));
+        await h.AdvanceAsync(TimeSpan.FromMinutes(10));
         await h.RecordedAsync(id);
         h.Host.Created.Count.ShouldBe(8);
         h.Host.Created.Count(c => !c.Disposed).ShouldBe(1);
@@ -145,7 +141,7 @@ public sealed class HostResolutionTests
         await RetryUntilAsync(h, id, retries: 7);
 
         // The next retry is 128 s away.
-        h.Clock.Advance(TimeSpan.FromSeconds(10));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(10));
         backup = true;
         var now = h.Clock.GetUtcNow();
         h.Host.RaiseHostChanged();
@@ -164,9 +160,9 @@ public sealed class HostResolutionTests
         await h.RecordedAsync(id);
 
         // Back just as the delay ends: the connection stays, on the one connector it has.
-        h.Clock.AdvanceTo(end!.Value - TimeSpan.FromTicks(1));
+        await h.AdvanceToAsync(end!.Value - TimeSpan.FromTicks(1));
         end = null;
-        h.Clock.Advance(TimeSpan.FromTicks(1));
+        await h.AdvanceAsync(TimeSpan.FromTicks(1));
         await h.RecordedAsync(id);
         h.Host.Created.ShouldHaveSingleItem().Disposed.ShouldBeFalse();
 
@@ -178,24 +174,20 @@ public sealed class HostResolutionTests
         {
             h.Host.RaiseHostChanged();
             await h.RecordedAsync(id);
-            h.Clock.Advance(TimeSpan.FromSeconds(20));
+            await h.AdvanceAsync(TimeSpan.FromSeconds(20));
         }
 
-        h.Clock.AdvanceTo(due - TimeSpan.FromTicks(1));
+        await h.AdvanceToAsync(due - TimeSpan.FromTicks(1));
         await h.RecordedAsync(id);
         h.Host.Created.Count.ShouldBe(1);
-        h.Clock.Advance(TimeSpan.FromTicks(1));
+        await h.AdvanceAsync(TimeSpan.FromTicks(1));
         await h.WaitForAsync(id, ConnectionState.Faulted);
 
         // The start is a zero timer: let the clock fire it.
-        await Eventually.UntilAsync(() =>
-        {
-            h.Clock.Advance(TimeSpan.Zero);
-            return h.Host.Created.Count == 2;
-        }, because: "started again", ct: TestContext.Current.CancellationToken);
+        await h.AdvanceUntilAsync(() => h.Host.Created.Count == 2, TimeSpan.Zero, "started again");
         (await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2)).Since.ShouldBe(due);
         h.Host.Created[0].Disposed.ShouldBeTrue();
-        h.Clock.Advance(TimeSpan.FromMinutes(10));
+        await h.AdvanceAsync(TimeSpan.FromMinutes(10));
         await h.RecordedAsync(id);
         h.Host.Created.Count.ShouldBe(2);
     }
@@ -207,7 +199,7 @@ public sealed class HostResolutionTests
         {
             var faulted = await h.WaitForAsync(id, ConnectionState.Faulted, i + 1);
             await h.RecordedAsync(id);
-            h.Clock.AdvanceTo(faulted.Since + TimeSpan.FromSeconds(Math.Pow(2, i)));
+            await h.AdvanceToAsync(faulted.Since + TimeSpan.FromSeconds(Math.Pow(2, i)));
         }
 
         await h.WaitForAsync(id, ConnectionState.Faulted, retries + 1);

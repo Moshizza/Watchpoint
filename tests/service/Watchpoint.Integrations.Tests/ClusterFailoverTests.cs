@@ -85,7 +85,7 @@ public sealed class ClusterFailoverTests
         // Long after any restart backoff: still stopped here, no new session that would kick the new owner back.
         for (var i = 0; i < 10; i++)
         {
-            h.Clock.Advance(TimeSpan.FromMinutes(1));
+            await h.AdvanceAsync(TimeSpan.FromMinutes(1));
             await Task.Yield();
         }
 

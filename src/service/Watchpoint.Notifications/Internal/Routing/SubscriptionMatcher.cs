@@ -6,7 +6,7 @@ namespace Watchpoint.Notifications.Internal.Routing;
 
 /// <summary>
 /// Matches subscriptions against a request (spec NOT §4.1): enabled, kind listed, priority at least the minimum, location within one of the
-/// subtrees, category and device type listed (empty lists match all). Rights are intersected by the router's visibility check.
+/// subtrees, category and device type listed (empty lists match all). None for the kinds that are for their recipients alone. Rights are intersected by the router's visibility check.
 /// </summary>
 /// <param name="ancestors">The ancestors of a location, itself first (registry).</param>
 internal sealed class SubscriptionMatcher(Func<LocationId, IEnumerable<LocationId>> ancestors)
@@ -15,6 +15,11 @@ internal sealed class SubscriptionMatcher(Func<LocationId, IEnumerable<LocationI
     {
         ArgumentNullException.ThrowIfNull(subscriptions);
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Kind.RecipientsOnly)
+        {
+            yield break;
+        }
+
         foreach (var s in subscriptions)
         {
             if (s.Enabled && s.Kinds.Contains(request.Kind) && Matches(s.Filter, request))

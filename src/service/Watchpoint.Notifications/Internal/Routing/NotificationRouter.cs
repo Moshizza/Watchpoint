@@ -33,6 +33,7 @@ internal sealed partial class NotificationRouter(
     IOptions<NotificationsOptions> options,
     TimeProvider time,
     ILogger<NotificationRouter> logger,
+    UnreachedReport unreached,
     IMaintenanceStatus? maintenance = null) : INotificationService
 {
     public const string EditPermission = "config.notifications.edit";
@@ -46,9 +47,14 @@ internal sealed partial class NotificationRouter(
         }
 
         var now = time.GetUtcNow();
-        var requestId = Guid.CreateVersion7();
+        var requestId = request.Id ?? Guid.CreateVersion7();
 
         // 1. Deduplicate.
+        if (request.Id is not null && await outbox.HasRequestAsync(requestId, ct).ConfigureAwait(false))
+        {
+            return new NotificationTicket(requestId, 0, Duplicate: true);
+        }
+
         if (request.DeduplicationKey is { } key && await outbox.SeenAsync(key, now - options.Value.DedupWindow, ct).ConfigureAwait(false))
         {
             return new NotificationTicket(requestId, 0, Duplicate: true);
@@ -74,8 +80,9 @@ internal sealed partial class NotificationRouter(
                 NotificationsLog.SuppressedByMaintenance(logger, requestId, request.Kind.Value, mode);
             }
 
-            await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false);
-            return new NotificationTicket(requestId, 0, Suppressed: 1);
+            return await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false)
+                ? new NotificationTicket(requestId, 0, Suppressed: 1)
+                : new NotificationTicket(requestId, 0, Duplicate: true);
         }
 
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
@@ -195,11 +202,26 @@ internal sealed partial class NotificationRouter(
             }
         }
 
-        // 6. Enqueue (one transaction), wake the workers.
-        await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false);
+        // 6. Enqueue (one transaction), wake the workers. Quiet hours are the recipient's own choice: they do not count as reaching nobody.
+        if (request.Kind.IsAlarm && !rows.Exists(r => r.Status == (short)MessageStatus.Queued)
+            && (rows.Count == 0 || rows.Exists(r => r.Status == (short)MessageStatus.Failed)))
+        {
+            record.Unreached = resolved.Count == 0 ? UnreachedReport.NoRecipient : rows.Count == 0 ? UnreachedReport.NoAddress : UnreachedReport.NoChannel;
+        }
+
+        if (!await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false))
+        {
+            return new NotificationTicket(requestId, 0, Duplicate: true);
+        }
+
         foreach (var instance in rows.Where(r => r.Status == (short)MessageStatus.Queued).Select(r => r.ChannelInstance!).Distinct(StringComparer.Ordinal))
         {
             signal.Notify(instance);
+        }
+
+        if (record.Unreached is { } reason && request.Context.AlarmId is { } alarm)
+        {
+            await unreached.PostAsync(alarm, request.Context.DeviceId, reason, ct).ConfigureAwait(false);
         }
 
         var queued = rows.Count(r => r.Status == (short)MessageStatus.Queued);
@@ -245,7 +267,8 @@ internal sealed partial class NotificationRouter(
                 ChannelKind.Webhook => address.Value.Length is > 0 and <= 64,
                 _ => false,
             };
-            if (!valid)
+            // One wrong address in an alarm rule must not keep the message from the other recipients: its own message fails, visibly.
+            if (!valid && !(request.Kind.IsAlarm && request.Context.Issuer.Configured))
             {
                 return Error.Validation(NotificationErrors.AddressInvalid,
                     [FieldError.Create($"/recipients/{i}/value", ErrorCode.FromTrusted(NotificationErrors.AddressInvalid))]);
