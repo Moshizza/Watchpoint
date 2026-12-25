@@ -260,6 +260,48 @@ public sealed partial class ConnectionApiTests
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
     }
 
+    [Fact]
+    public async Task IRT_U_099_Upgrades_are_started_read_and_cancelled_over_REST()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        using var web = api.Client(admin: true, ClientKind.Web);
+        var id = await h.StartedAsync();
+        var path = $"/api/v1/connections/{id.Value:D}/upgrade";
+        SemVersion next = new(1, 5, 0);
+        h.Packages.Others[next] = new OtherVersion();
+        h.Host.ConfigureFor = (connector, connection) =>
+        {
+            if (connection.PackageVersion == next)
+            {
+                connector.OnStart = (_, _) => ValueTask.CompletedTask;
+            }
+        };
+
+        (await admin.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await CodeAsync(await admin.PostAsJsonAsync(path + "/cancel", new { }, Ct))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.UpgradeNotInProgress));
+        (await CodeAsync(await user.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await web.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "api.client_kind.not_allowed"));
+
+        using (var started = await admin.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))
+        {
+            started.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            (await started.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("toVersion").GetString().ShouldBe("1.5.0");
+        }
+
+        (await CodeAsync(await admin.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeInProgress));
+        (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/connections/{id.Value:D}", Ct)).GetProperty("upgrading").GetBoolean().ShouldBeTrue();
+        (await admin.PostAsJsonAsync(path + "/cancel", new { }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await h.AdvanceUntilAsync(() => ConnectionUpgradeTests.Phase(h, id) == UpgradePhase.RolledBack, TimeSpan.FromSeconds(1), "the cancel rolls back");
+
+        var latest = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
+        latest.GetProperty("phase").GetString().ShouldBe("rolledBack");
+        latest.GetProperty("reason").GetProperty("key").GetString().ShouldBe("irt.upgrade.cancelled");
+        h.Manager.Get(id).Value.PackageVersion.ShouldBe(ConnectionHarness.Version);
+    }
+
     private static SemVersionRange Range(string text) => SemVersionRange.Parse(text).Value;
 
     private static async Task<Api> ApiAsync(ConnectionHarness h)

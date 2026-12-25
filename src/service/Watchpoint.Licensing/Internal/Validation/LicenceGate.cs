@@ -37,7 +37,8 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     public bool IsAllowed(string feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
-        return Status.State == LicenceState.Unknown || validator.CachedFeatures.Contains(feature);
+        // Without known limits nothing is refused, unless there is no licence at all or its grace is over.
+        return (validator.CachedQuotas is null && !Closed) || validator.CachedFeatures.Contains(feature);
     }
 
     /// <inheritdoc />
@@ -66,6 +67,8 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
         return new LicenceStatus(LicenceState.Unknown, [], null, Usage.Empty(now), now);
     }
 
+    private bool Closed => Status.State is LicenceState.Unlicensed or LicenceState.Restricted;
+
     private decimal QuotaUsed(QuotaName quota)
     {
         var usage = Status.Usage;
@@ -86,8 +89,8 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
         var quotas = validator.CachedQuotas;
         if (quotas is null)
         {
-            // Without a licence nothing may grow; while the state is unknown nothing is refused.
-            return Status.State == LicenceState.Unknown ? null : 0m;
+            // Without a licence nothing may grow; while the state is unknown or in grace nothing is refused.
+            return Closed ? 0m : null;
         }
 
         return quota switch

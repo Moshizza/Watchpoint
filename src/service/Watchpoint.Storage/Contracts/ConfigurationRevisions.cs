@@ -36,6 +36,9 @@ public static class ConfigurationParts
     /// <summary>Maintenance periods.</summary>
     public const string Maintenance = "Maintenance";
 
+    /// <summary>Report templates.</summary>
+    public const string Reports = "Reports";
+
     /// <summary>The user accounts.</summary>
     public const string Identity = "Identity";
 
@@ -59,6 +62,7 @@ public static class ConfigurationParts
         new(History, "HistoryConfig", "policy_overrides", []),
         new(History, "HistoryConfig", "settings", []),
         new(Health, "Health", "settings", []),
+        new(Reports, "Reports", "templates", []),
 
         // When a reminder was sent.
         new(Maintenance, "Maintenance", "periods", ["last_notice_at"]),

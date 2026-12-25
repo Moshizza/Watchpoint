@@ -20,6 +20,7 @@ internal static class CommandStateMachine
         [(CommandState.Queued, CommandRecordKinds.Dispatched)] = CommandState.Dispatched,
         [(CommandState.Queued, CommandRecordKinds.Expired)] = CommandState.Expired,
         [(CommandState.Queued, CommandRecordKinds.Cancelled)] = CommandState.Cancelled,
+        [(CommandState.Queued, CommandRecordKinds.Rejected)] = CommandState.Rejected,       // a right lost while it waited (CMD §7.1)
         [(CommandState.Queued, CommandRecordKinds.Failed)] = CommandState.Failed,           // fail fast when disconnected (CMD §7 step 3)
         [(CommandState.Dispatched, CommandRecordKinds.Succeeded)] = CommandState.Succeeded,
         [(CommandState.Dispatched, CommandRecordKinds.Failed)] = CommandState.Failed,

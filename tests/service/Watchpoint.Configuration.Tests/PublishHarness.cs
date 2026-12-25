@@ -39,6 +39,7 @@ internal sealed class PublishHarness : IDisposable
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit, revisions: Revisions)
         { Node = Node };
         Publisher = NewPublisher(Scheduler);
+        Recovery = new PublishRecovery(Config.Stored, Config.Drafts, Store, Orchestrator, Publisher, Time, _loggers.CreateLogger<PublishRecovery>());
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
@@ -72,6 +73,8 @@ internal sealed class PublishHarness : IDisposable
     public PublishOrchestrator Orchestrator { get; }
 
     public DraftPublisher Publisher { get; }
+
+    public PublishRecovery Recovery { get; }
 
     public VersionService Versions { get; }
 
@@ -305,6 +308,9 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
     public int Rollbacks { get; private set; }
 
+    /// <summary>New transactions under a lock that was never given back.</summary>
+    public int Restarts { get; private set; }
+
     /// <summary>The most publish transactions open at the same time (must stay 1).</summary>
     public int MaxConcurrent { get; private set; }
 
@@ -325,6 +331,23 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         MaxConcurrent = Math.Max(MaxConcurrent, Interlocked.Increment(ref _inside));
         return new FakeTransaction(this);
     }
+
+    public async Task<IPublishTransaction?> TryBeginAsync(CancellationToken ct)
+    {
+        if (!await _lock.WaitAsync(0, ct))
+        {
+            return null;
+        }
+
+        Interlocked.Increment(ref _inside);
+        return new FakeTransaction(this);
+    }
+
+    /// <summary>Drafts whose version cannot be read.</summary>
+    public HashSet<DraftId> Unreadable { get; } = [];
+
+    public Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct) => Unreadable.Contains(draft)
+        ? throw new InvalidOperationException("planned read failure") : Task.FromResult(Versions.FirstOrDefault(v => v.Version.Draft == draft));
 
     public Task<VersionRecord?> GetAsync(long version, CancellationToken ct) => Task.FromResult(Versions.FirstOrDefault(v => v.Version.Version == version));
 
@@ -371,6 +394,15 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
             store.Commits++;
             _done = true;
+            return Task.CompletedTask;
+        }
+
+        public Task RollbackAsync() => Task.CompletedTask;
+
+        public Task BeginAgainAsync(CancellationToken ct)
+        {
+            store.Restarts++;
+            _pending = null;
             return Task.CompletedTask;
         }
 

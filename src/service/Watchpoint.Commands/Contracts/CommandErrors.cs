@@ -76,6 +76,14 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error ApprovalExpired() => Error.Conflict("commands.approval.expired");
 
+    /// <summary><c>commands.requester_right_lost</c>: the requester lost the right to this command while it waited.</summary>
+    /// <returns>The error.</returns>
+    public static Error RequesterRightLost() => Error.Conflict("commands.requester_right_lost");
+
+    /// <summary><c>commands.approver_right_lost</c>: the approver lost the right to approve this command before it was sent.</summary>
+    /// <returns>The error.</returns>
+    public static Error ApproverRightLost() => Error.Conflict("commands.approver_right_lost");
+
     /// <summary><c>commands.approval.not_pending</c>: the command is not awaiting approval.</summary>
     /// <param name="state">Its state.</param>
     /// <returns>The error.</returns>
@@ -97,6 +105,10 @@ public static class CommandErrors
     /// <param name="state">The connection state.</param>
     /// <returns>The error.</returns>
     public static Error ConnectionDown(string state) => Error.Unprocessable("commands.connection.down", ("state", state));
+
+    /// <summary><c>commands.connection.upgrading</c>: the connection is down because its package is being upgraded (fail fast, CMD §7 step 3).</summary>
+    /// <returns>The error.</returns>
+    public static Error ConnectionUpgrading() => Error.Unprocessable("commands.connection.upgrading");
 
     /// <summary><c>commands.connector.failed</c>: the connector threw instead of returning a result (CMD §7 step 5).</summary>
     /// <returns>The error.</returns>

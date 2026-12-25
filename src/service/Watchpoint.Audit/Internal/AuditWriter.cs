@@ -23,6 +23,9 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _loop = Task.CompletedTask;
     private AuditChainHead? _head;
+    private long _writingSince;
+    private int _writing;
+    private int _inFiles;
     private int _disposed;
 
     public AuditWriter(IAuditStore store, AuditSettings settings, TimeProvider clock, ILogger<AuditWriter> logger, AuditMetrics metrics)
@@ -44,6 +47,17 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
 
     /// <summary>Completes when the schema exists, the head is loaded and the fallback files are ingested.</summary>
     public Task Started => _started.Task;
+
+    /// <summary>What was taken and is not in the trail yet.</summary>
+    public AuditBacklog Backlog
+    {
+        get
+        {
+            var waiting = _channel.Reader.Count + Volatile.Read(ref _writing);
+            var since = Interlocked.Read(ref _writingSince);
+            return new AuditBacklog(waiting, waiting == 0 || since == 0 ? null : new DateTimeOffset(since, TimeSpan.Zero), Volatile.Read(ref _inFiles));
+        }
+    }
 
     public async ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
@@ -160,6 +174,7 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     private void AppendFallback(PreparedRecord record)
     {
         _fallback.Append(record);
+        Interlocked.Increment(ref _inFiles);
         _metrics.Fallback();
         AuditLog.FallbackUsed(_logger);
     }
@@ -167,15 +182,21 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     private async Task RunAsync(CancellationToken abort)
     {
         List<Pending> batch = [];
+        Interlocked.Exchange(ref _writingSince, _clock.GetUtcNow().UtcTicks);
         try
         {
             await InitialiseAsync(abort).ConfigureAwait(false);
+            Interlocked.Exchange(ref _writingSince, 0);
             _started.TrySetResult();
             while (await _channel.Reader.WaitToReadAsync(abort).ConfigureAwait(false))
             {
                 // Collected into the loop's own list: records read from the channel when the abort comes go to the fallback below.
                 await CollectAsync(batch, abort).ConfigureAwait(false);
+                Interlocked.Exchange(ref _writingSince, _clock.GetUtcNow().UtcTicks);
+                Volatile.Write(ref _writing, batch.Count);
                 await WriteBatchAsync(batch, abort).ConfigureAwait(false);
+                Volatile.Write(ref _writing, 0);
+                Interlocked.Exchange(ref _writingSince, 0);
                 batch = [];
             }
         }
@@ -275,9 +296,16 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
         while (true)
         {
             var recordedAt = HashChain.Truncate(_clock.GetUtcNow());
-            var rows = Seal(batch, recordedAt);
+            List<AuditRow> rows = [];
             try
             {
+                batch = await UnwrittenAsync(batch, ct).ConfigureAwait(false);
+                if (batch.Count == 0)
+                {
+                    return;
+                }
+
+                rows = Seal(batch, recordedAt);
                 await _store.AppendAsync(rows, ct).ConfigureAwait(false);
                 _head = new AuditChainHead(rows[^1].Sequence, rows[^1].Hash);
                 break;
@@ -287,7 +315,7 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
                 AuditLog.BatchFailed(_logger, ex.GetType().Name);
                 await Task.Delay(delay, _clock, ct).ConfigureAwait(false);
                 delay = TimeSpan.FromSeconds(Math.Min(30, delay.TotalSeconds * 2));
-                if (await CommittedAsync(rows, ct).ConfigureAwait(false))
+                if (rows.Count > 0 && await CommittedAsync(rows, ct).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -302,6 +330,34 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
 
         var elapsedMs = (long)_clock.GetElapsedTime(started).TotalMilliseconds;
         AuditLog.BatchWritten(_logger, batch.Count, elapsedMs);
+    }
+
+    /// <summary>
+    /// The batch without the records that are stored already, or twice in it: those with an id can be written again after a stop
+    /// or by another node. Another node that stores one of them after this look fails the append, and the next try looks again.
+    /// </summary>
+    private async Task<List<Pending>> UnwrittenAsync(List<Pending> batch, CancellationToken ct)
+    {
+        var ids = batch.Select(p => p.Record.RecordId).OfType<Guid>().ToHashSet();
+        if (ids.Count == 0)
+        {
+            return batch;
+        }
+
+        ids.ExceptWith(await _store.FindRecordIdsAsync(ids, ct).ConfigureAwait(false));
+        List<Pending> unwritten = new(batch.Count);
+        foreach (var pending in batch)
+        {
+            if (pending.Record.RecordId is { } id && !ids.Remove(id))
+            {
+                pending.Done?.TrySetResult();
+                continue;
+            }
+
+            unwritten.Add(pending);
+        }
+
+        return unwritten;
     }
 
     /// <summary>
@@ -335,7 +391,7 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
             var r = pending.Record;
             var row = new AuditRow(
                 0, _settings.ChainId, ++sequence, r.OccurredAt, recordedAt, r.Action, r.Outcome, r.Severity, r.ActorJson, r.ActorId,
-                r.ObjectsJson, r.ObjectIds, r.Reason, r.DetailsJson, r.CorrelationId, prev, prev);
+                r.ObjectsJson, r.ObjectIds, r.Reason, r.DetailsJson, r.CorrelationId, prev, prev, r.RecordId);
             row = HashChain.Seal(row, prev);
             rows.Add(row);
             prev = row.Hash;

@@ -38,6 +38,12 @@ internal static partial class HistoryLog
     [LoggerMessage(EventId = 3213, Level = LogLevel.Warning, Message = "History retention setting {Category} '{Value}' is invalid ({Reason}); using the default")]
     public static partial void RetentionSettingInvalid(ILogger logger, string category, int value, string reason);
 
+    [LoggerMessage(EventId = 3220, Level = LogLevel.Information, Message = "Archived {Rows} rows of {Table} for {Day}")]
+    public static partial void Archived(ILogger logger, long rows, string table, DateOnly day);
+
+    [LoggerMessage(EventId = 3221, Level = LogLevel.Warning, Message = "History archive failed ({Error}); the rows stay in the database; retrying")]
+    public static partial void ArchiveFailed(ILogger logger, string error);
+
     [LoggerMessage(EventId = 3230, Level = LogLevel.Information, Message = "Privacy purge removed the personal data of {Rows} rows in {Days} days of history")]
     public static partial void PrivacyPurged(ILogger logger, long rows, int days);
 

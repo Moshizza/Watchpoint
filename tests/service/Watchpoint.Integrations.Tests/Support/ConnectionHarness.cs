@@ -85,6 +85,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public RecordingAuditSink Audit { get; } = new();
 
+    public IUpgradeApproval? Approval { get; init; }
+
     public InboundRouter Router { get; }
 
     public ConnectorMeter Meter { get; }
@@ -120,6 +122,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var created = await Manager.CreateAsync(NewConnection(name, startNow: startNow, autoImport: autoImport), Ctx, TestContext.Current.CancellationToken);
         return created.Value;
     }
+
+    public async Task<ConnectionId> CreateIsolatedAsync() =>
+        (await Manager.CreateAsync(NewConnection() with { HostMode = HostMode.Isolated }, Ctx, TestContext.Current.CancellationToken)).Value;
 
     /// <summary>Creates a connection and activates the manager; waits for <paramref name="state"/>.</summary>
     public async Task<ConnectionId> StartedAsync(ConnectionState state = ConnectionState.Connected, string name = "Acme")
@@ -200,7 +205,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit);
+            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit, Approval, Repository);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -239,6 +244,17 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     public ConcurrentQueue<DateTimeOffset?> Traces { get; } = new();
 
     public void SetProtocolTrace(DateTimeOffset? until) => Traces.Enqueue(until);
+
+    /// <summary>Gets or sets what ending the instance by force answers (default: it is gone).</summary>
+    public Func<FakeConnector, Task<bool>> OnAbandon { get; set; } = _ => Task.FromResult(true);
+
+    public int AbandonCalls;
+
+    public Task<bool> AbandonAsync()
+    {
+        Interlocked.Increment(ref AbandonCalls);
+        return OnAbandon(this);
+    }
 
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
 
@@ -312,6 +328,9 @@ internal sealed class FakeHost : IConnectionHost
 
     public Func<FakeConnector> Factory { get; set; } = () => new FakeConnector();
 
+    /// <summary>Gets or sets what sets up a new instance by the connection it is for (after <see cref="Configure"/>).</summary>
+    public Action<FakeConnector, Connection> ConfigureFor { get; set; } = (_, _) => { };
+
     public IReadOnlySet<string> Permissions { get; set; } = new HashSet<string>();
 
     public Watchpoint.Model.Documents.ConnectorLimitsDoc? Limits { get; set; }
@@ -324,6 +343,15 @@ internal sealed class FakeHost : IConnectionHost
     public bool Supports(HostMode mode) => Modes.Contains(mode);
 
     public int Released;
+
+    /// <summary>Gets, for each instance created, whether it was asked to run in a process of its own.</summary>
+    public ConcurrentQueue<bool> OwnProcess { get; } = new();
+
+    public Result<HostedConnector> Create(Connection connection, bool ownProcess)
+    {
+        OwnProcess.Enqueue(ownProcess);
+        return Create(connection);
+    }
 
     public IReadOnlyList<FakeConnector> Created
     {
@@ -370,6 +398,7 @@ internal sealed class FakeHost : IConnectionHost
 
         var connector = Factory();
         Configure(connector);
+        ConfigureFor(connector, connection);
         lock (_created)
         {
             _created.Add(connector);
@@ -605,7 +634,7 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     public Task<IReadOnlyList<DiscoveredItem>> GetDiscoveredAsync(ConnectionId connection, DiscoveredStatus? status = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<Result> ImportAsync(ConnectionId connection, ImportRequest request, ChangeContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<Result> ImportAsync(ConnectionId connection, ImportRequest request, ChangeContext ctx, IRegistryQuickEditRouter? publish, CancellationToken ct = default) => throw new NotSupportedException();
 
     public Task<Result> SetIgnoredAsync(ConnectionId connection, IReadOnlyList<string> nativeIds, bool ignored, CancellationToken ct = default) =>
         throw new NotSupportedException();
@@ -642,6 +671,9 @@ internal sealed class FakeVault : ISecretVault
 
     public int Count => _secrets.Count;
 
+    /// <summary>Gets or sets a value indicating whether deleting a secret fails.</summary>
+    public bool FailDeletes { get; set; }
+
     public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
     {
         var id = SecretId.New();
@@ -661,6 +693,11 @@ internal sealed class FakeVault : ISecretVault
     public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
     {
         Calls.Enqueue(("delete", id, caller, null));
+        if (FailDeletes)
+        {
+            throw new InvalidOperationException("The vault is away.");
+        }
+
         _secrets.TryRemove(id, out _);
         return Task.FromResult(Result.Success());
     }

@@ -145,6 +145,7 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmService, AlarmService>();
         services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
+        services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
             sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),

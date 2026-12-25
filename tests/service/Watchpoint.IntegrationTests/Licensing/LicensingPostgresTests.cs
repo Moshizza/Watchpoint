@@ -1,0 +1,141 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Shouldly;
+using Watchpoint.Licensing;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Storage.Contracts;
+using Watchpoint.Storage.Postgres;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Licensing;
+
+[Trait("layer", "I")]
+[Trait("spec", "LIC")]
+public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task LIC_I_007_A_check_that_read_before_a_reset_cannot_write_after_it_and_one_row_is_current()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var now = TimeProvider.System.GetUtcNow();
+        using var ahead = new ClockGuard(factory, Path.Combine(folder, "ahead.json"), new FixedTime(now.AddDays(400)));
+        using var here = new ClockGuard(factory, Path.Combine(folder, "here.json"), new FixedTime(now));
+        using var other = new ClockGuard(factory, Path.Combine(folder, "other.json"), new FixedTime(now));
+        await ahead.CheckAsync(Ct);
+        other.BeforeWrite = async () =>
+        {
+            other.BeforeWrite = null;
+            (await here.ResetAsync(Ct)).ShouldBeTrue();
+        };
+
+        (await other.CheckAsync(Ct)).RolledBack.ShouldBeFalse();
+        (await here.CheckAsync(Ct)).RolledBack.ShouldBeFalse();
+
+        await using var db = await factory.CreateDbContextAsync(Ct);
+        db.Licences.Add(Row(now));
+        await db.SaveChangesAsync(Ct);
+        db.Licences.Add(Row(now));
+        var second = await Should.ThrowAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
+        second.InnerException.ShouldBeOfType<PostgresException>().SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+    }
+
+    [Fact]
+    public async Task LIC_I_008_Findings_and_the_trial_are_read_back_as_they_were_written()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var started = new FixedTime(TimeProvider.System.GetUtcNow().AddTicks(3));
+        var trial = new TrialService(factory, Path.Combine(folder, "trial.json"), started);
+        var first = await trial.EnsureAsync("site", everLicensed: false, Ct);
+        File.Delete(Path.Combine(folder, "trial.json"));
+
+        var again = await trial.EnsureAsync("site", everLicensed: false, Ct);
+
+        again.ShouldBe(new TrialState(first.StartedAt, Tampered: false));
+
+        await using var db = await factory.CreateDbContextAsync(Ct);
+        var raised = new LicenceIssue(LicenceIssueKind.Tampered, first.StartedAt!.Value, null, new Dictionary<string, object?>());
+        await Findings.ReconcileAsync(factory, "node-a", [raised], raised.Since, Ct);
+        (await Findings.OpenAsync(db, "node-b", Ct))[LicenceIssueKind.Tampered].Since.ShouldBe(raised.Since);
+        await Findings.ClearTamperedAsync(db, raised.Since, Ct);
+        (await Findings.OpenAsync(db, "node-a", Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_I_009_Two_nodes_that_find_or_start_the_same_thing_at_once_both_go_on()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var now = TimeProvider.System.GetUtcNow();
+        var first = new TrialService(factory, Path.Combine(folder, "a.json"), new FixedTime(now));
+        var second = new TrialService(factory, Path.Combine(folder, "b.json"), new FixedTime(now.AddSeconds(1)));
+        TrialState? won = null;
+        first.BeforeStore = async () =>
+        {
+            first.BeforeStore = null;
+            won = await second.EnsureAsync("site", everLicensed: false, Ct);
+        };
+
+        (await first.EnsureAsync("site", everLicensed: false, Ct)).ShouldBe(won);
+
+        var raised = new LicenceIssue(LicenceIssueKind.Missing, won!.StartedAt!.Value, null, new Dictionary<string, object?>());
+        var later = raised with { Since = raised.Since.AddMinutes(1) };
+        var interfered = false;
+        var since = await Findings.ReconcileAsync(factory, "node-a", [later], later.Since, Ct, async () =>
+        {
+            if (!interfered)
+            {
+                interfered = true;
+                await Findings.ReconcileAsync(factory, "node-b", [raised], raised.Since, Ct);
+            }
+        });
+
+        since[LicenceIssueKind.Missing].ShouldBe(raised.Since);
+    }
+
+    private static LicenceRecord Row(DateTimeOffset at) =>
+        new() { Id = Guid.CreateVersion7(), LicenceId = "LIC-1", Version = 1, Document = "{}", ImportedAt = at, Current = true };
+
+    private static async Task<ServiceProvider> ServicesAsync(PostgresDatabase database)
+    {
+        var cs = new NpgsqlConnectionStringBuilder(database.ConnectionString);
+        var settings = new Dictionary<string, string?>
+        {
+            ["Database:Databases:default:Host"] = cs.Host,
+            ["Database:Databases:default:Port"] = cs.Port.ToString(CultureInfo.InvariantCulture),
+            ["Database:Databases:default:Name"] = cs.Database,
+            ["Database:Databases:default:Username"] = cs.Username,
+            ["Database:Databases:default:PasswordDev"] = cs.Password,
+            ["Database:Databases:default:Tls"] = "Disable",
+            ["Database:AllowInsecureRemote"] = "true",
+        };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWatchpointStorage(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), isDevelopment: true);
+        services.AddPostgresStorage();
+        services.AddWatchpointLicensing();
+        var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        return provider;
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

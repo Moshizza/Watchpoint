@@ -95,6 +95,18 @@ internal sealed class PrivacyPurger(
     private async Task<TimeSpan> LimitAsync(CancellationToken ct) =>
         HistoryRetentionSettings.Resolve(await store.GetRetentionOverridesAsync(ct).ConfigureAwait(false), logger).PersonalFields;
 
+    /// <summary>With an archive, rows that leave before the personal data limit are purged when they leave.</summary>
+    private async Task<IReadOnlyDictionary<string, DateOnly>> ArchiveDueAsync(CancellationToken ct)
+    {
+        if (settings.ArchivePath is null)
+        {
+            return new Dictionary<string, DateOnly>(StringComparer.Ordinal);
+        }
+
+        var retention = HistoryRetentionSettings.Resolve(await store.GetRetentionOverridesAsync(ct).ConfigureAwait(false), logger).ToTableRetention();
+        return retention.ToDictionary(r => r.Key, r => DateOnly.FromDateTime((time.GetUtcNow() - r.Value).UtcDateTime), StringComparer.Ordinal);
+    }
+
     private async Task PurgeAsync(Purged purged, CancellationToken ct)
     {
         var session = await store.Privacy.TryBeginPurgeAsync(ct).ConfigureAwait(false);
@@ -109,7 +121,8 @@ internal sealed class PrivacyPurger(
             await session.AddPersonalFieldsAsync(fields.All(), ct).ConfigureAwait(false);
             var limit = await LimitAsync(ct).ConfigureAwait(false);
             purged.Before = DateOnly.FromDateTime((time.GetUtcNow() - limit).UtcDateTime);
-            var plan = await session.PlanAsync(purged.Before, ct).ConfigureAwait(false);
+            var sooner = await ArchiveDueAsync(ct).ConfigureAwait(false);
+            var plan = await session.PlanAsync(purged.Before, sooner, ct).ConfigureAwait(false);
             var firstPurge = plan.FirstPurge ?? time.GetUtcNow();
             for (var i = 0; i < plan.Days.Count; i++)
             {
@@ -126,7 +139,7 @@ internal sealed class PrivacyPurger(
             }
 
             // Asked again: rows can have come for a day of a month that is otherwise done.
-            var left = await session.PlanAsync(purged.Before, ct).ConfigureAwait(false);
+            var left = await session.PlanAsync(purged.Before, sooner, ct).ConfigureAwait(false);
             await keys.DestroyAsync(purged.Before, left.Days.Select(d => Month(d.Day)).ToHashSet(), ct).ConfigureAwait(false);
             await session.ForgetDroppedDaysAsync(ct).ConfigureAwait(false);
             passes.Behind(HistoryJobKind.Privacy, TimeSpan.Zero);

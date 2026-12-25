@@ -55,6 +55,13 @@ internal static class HashChain
             b.Append("null");
         }
 
+        // Only where there is one, so the hashes of older records stay as they are.
+        if (row.RecordId is { } id)
+        {
+            b.Append(",\"recordId\":");
+            CanonicalJson.WriteString(b, id.ToString("D", CultureInfo.InvariantCulture));
+        }
+
         b.Append('}');
         return Encoding.UTF8.GetBytes(b.ToString());
     }

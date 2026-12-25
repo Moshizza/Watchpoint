@@ -218,7 +218,7 @@ internal sealed class DraftService(
             return error;
         }
 
-        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct).ConfigureAwait(false);
+        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct, draft.Rollback is not null).ConfigureAwait(false);
         return await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false)
             ? draft with { Problems = problems }
             : await ConflictAsync(id, draft.Version, ct).ConfigureAwait(false);
@@ -244,19 +244,19 @@ internal sealed class DraftService(
     }
 
     /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
-    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct)
+    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, bool scheduled = false)
     {
         if (!(await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
             return error;
         }
 
-        if (draft.Status != DraftStatus.Open)
+        if (draft.Status != (scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
         {
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct).ConfigureAwait(false);
+        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct, draft.Rollback is not null).ConfigureAwait(false);
         await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false);
         var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
         if (errors > 0)
@@ -269,7 +269,7 @@ internal sealed class DraftService(
         int Rank(DraftEntry e) => order.GetValueOrDefault(e.Ref.Type, int.MaxValue);
         var upserts = draft.Entries.Where(e => e.Operation != EntryOperation.Delete).OrderBy(Rank).ThenBy(e => e.Ref.Id);
         var deletes = draft.Entries.Where(e => e.Operation == EntryOperation.Delete).OrderByDescending(Rank).ThenBy(e => e.Ref.Id);
-        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]);
+        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = scheduled };
     }
 
     /// <summary>
@@ -293,7 +293,7 @@ internal sealed class DraftService(
         }
 
         // As the draft will be with all the requests: an object may refer to a location that comes later in the list.
-        var requested = new DraftView(types, [.. requests.Reverse().Select(AsEntry).Concat(draft.Entries).DistinctBy(e => e.Ref)], actor);
+        var requested = new DraftView(types, [.. requests.Reverse().Select(AsEntry).Concat(draft.Entries).DistinctBy(e => e.Ref)], actor, draft.Rollback is not null);
         List<DraftSecretRef> created = [];
         var touched = new HashSet<ConfigObjectRef>();
         var now = time.GetUtcNow();
@@ -336,7 +336,7 @@ internal sealed class DraftService(
 
         List<DraftEntry> entries = [.. slots.OfType<DraftEntry>()];
         IReadOnlyList<Problem> problems = validate && entries.Count <= settings.ValidationChunkSize
-            ? await ValidateAllAsync(entries, actor, null, ct).ConfigureAwait(false)
+            ? await ValidateAllAsync(entries, actor, null, ct, draft.Rollback is not null).ConfigureAwait(false)
             : [.. draft.Problems.Where(p => p.Object is { } o && !touched.Contains(o))];
         var oldSecrets = await repository.GetSecretsAsync(id, ct).ConfigureAwait(false);
         var keptIds = entries.Where(e => e.Content is not null).SelectMany(e => DraftSecrets.ReferencesIn(e.Content!.Value)).ToHashSet();
@@ -382,9 +382,9 @@ internal sealed class DraftService(
     }
 
     /// <summary>Validates all entries for <paramref name="actor"/> (editor or publisher), plus what only the whole draft decides, reporting how many entries are done.</summary>
-    public async Task<IReadOnlyList<Problem>> ValidateAllAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Action<int>? progress, CancellationToken ct)
+    public async Task<IReadOnlyList<Problem>> ValidateAllAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Action<int>? progress, CancellationToken ct, bool rollback = false)
     {
-        var view = new DraftView(types, entries, actor);
+        var view = new DraftView(types, entries, actor, rollback);
         List<Problem> problems = [];
         var done = 0;
         foreach (var chunk in entries.Chunk(Math.Max(1, settings.ValidationChunkSize)))
@@ -405,10 +405,10 @@ internal sealed class DraftService(
             : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
 
     /// <summary>Marks a draft as waiting for approval (quick edit of a type that needs it).</summary>
-    public async Task<Result<Draft>> RequestApprovalAsync(Draft draft, UserId actor, CancellationToken ct)
+    public async Task<Result<Draft>> RequestApprovalAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var next = draft with { Status = DraftStatus.AwaitingApproval, Approval = new ApprovalInfo(actor, now), UpdatedAt = now, Version = draft.Version + 1 };
+        var next = draft with { Status = DraftStatus.AwaitingApproval, Approval = new ApprovalInfo(actor, now) { Comment = comment }, UpdatedAt = now, Version = draft.Version + 1 };
         return await repository.TryReplaceAsync(next, draft.Version, null, ct).ConfigureAwait(false) ? next : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
     }
 
@@ -508,14 +508,15 @@ internal sealed class DraftService(
         }
 
         // The changed entry and the entries that refer to it are checked again; the problems of the others stay.
-        var view = new DraftView(types, entries, actor);
+        var view = new DraftView(types, entries, actor, draft.Rollback is not null);
         HashSet<ConfigObjectRef> recheck = [changed];
 
         // What a delete entry is blocked by depends on every other entry, so deletes are always checked again.
         recheck.UnionWith(entries.Where(e => e.Operation == EntryOperation.Delete).Select(e => e.Ref));
         foreach (var other in entries)
         {
-            if (other.Content is { } content && types.Find(other.Ref.Type)?.GetReferences(content).Contains(changed) == true)
+            if (other.Content is { } content && types.Find(other.Ref.Type) is { } otherType
+                && (otherType.GetReferences(content).Contains(changed) || otherType.GetSoftReferences(content).Contains(changed)))
             {
                 recheck.Add(other.Ref);
             }

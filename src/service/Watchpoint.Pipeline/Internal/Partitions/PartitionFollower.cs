@@ -34,6 +34,8 @@ internal sealed class PartitionFollower : IAsyncDisposable
     private Task _loop = Task.CompletedTask;
     private Task _reader = Task.CompletedTask;
     private long? _position;
+    private ITimer? _timer;
+    private int _ticking;
     private int _disposed;
 
     public PartitionFollower(PartitionServices services, ILogConsumerFactory consumers, TimeSpan? pollInterval = null)
@@ -54,6 +56,7 @@ internal sealed class PartitionFollower : IAsyncDisposable
             return Task.CompletedTask;
         });
         _reader = Task.Run(ReadAsync);
+        _timer = _services.Time.CreateTimer(_ => Tick(), null, _services.Options.TickInterval, _services.Options.TickInterval);
     }
 
     /// <summary>Follows partitions that stopped running here.</summary>
@@ -141,6 +144,11 @@ internal sealed class PartitionFollower : IAsyncDisposable
             await _stop.CancelAsync().ConfigureAwait(false);
         }
 
+        if (_timer is not null)
+        {
+            await _timer.DisposeAsync().ConfigureAwait(false);
+        }
+
         _work.Writer.TryComplete();
         await _reader.ConfigureAwait(false);
         await _loop.ConfigureAwait(false);
@@ -157,6 +165,35 @@ internal sealed class PartitionFollower : IAsyncDisposable
 
     /// <summary>Waits until everything asked so far is done (tests).</summary>
     internal Task IdleAsync() => Enqueue(() => Task.CompletedTask);
+
+    /// <summary>One tick for all followed partitions; ticks that pass while one waits are left out.</summary>
+    private void Tick()
+    {
+        if (Interlocked.Exchange(ref _ticking, 1) == 1)
+        {
+            return;
+        }
+
+        Enqueue(() =>
+        {
+            Volatile.Write(ref _ticking, 0);
+            for (var p = 0; p < Partitioning.PartitionCount; p++)
+            {
+                if (_following[p] && !_behind.Contains(p))
+                {
+                    var context = Prepare(p, false);
+                    foreach (var follower in _followers)
+                    {
+                        Guard(follower, Guid.Empty, () => follower.OnFollowedTick(context));
+                    }
+
+                    context.TakeFollowUps();
+                }
+            }
+
+            return Task.CompletedTask;
+        });
+    }
 
     private void Take(IEnumerable<int> partitions)
     {
@@ -277,7 +314,7 @@ internal sealed class PartitionFollower : IAsyncDisposable
         }
 
         var starting = partitions.Where(p => _delivered[p] is null).ToHashSet();
-        var from = partitions.Min(p => _followers.Min(f => f.GetRecoveryCheckpoint(p)) is { } checkpoint
+        var from = partitions.Min(p => _followers.Min(f => f.GetFollowedPosition(p)) is { } checkpoint
             ? Math.Min(checkpoint, _delivered[p] ?? end)
             : _delivered[p] ?? end) + 1;
         foreach (var p in starting)
@@ -331,7 +368,7 @@ internal sealed class PartitionFollower : IAsyncDisposable
         context.CurrentSequence = records[^1].Sequence;
         foreach (var follower in _followers)
         {
-            var after = follower.GetRecoveryCheckpoint(partition) ?? delivered;
+            var after = follower.GetFollowedPosition(partition) ?? delivered;
             var fresh = records[0].Sequence > after ? records : [.. records.Where(r => r.Sequence > after)];
             if (fresh.Count > 0)
             {

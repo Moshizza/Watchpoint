@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Licensing.Internal.Validation;
 
@@ -11,7 +12,8 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <param name="MaxSeenUtc">The maximum UTC time observed.</param>
 /// <param name="Signature">The HMAC-SHA256 signature (base64), over <paramref name="MaxSeenUtc"/> with <paramref name="SigningKey"/>.</param>
 /// <param name="SigningKey">The signing key (base64).</param>
-internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Signature, string SigningKey);
+/// <param name="Resets">How often the guard was reset; a record of an earlier count no longer counts.</param>
+internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Signature, string SigningKey, int Resets = 0);
 
 /// <summary>The outcome of a clock guard check (spec LIC §7.6).</summary>
 /// <param name="MaxSeenUtc">The maximum UTC time observed across all checks (including this one).</param>
@@ -28,20 +30,62 @@ internal sealed record ClockGuardResult(DateTimeOffset MaxSeenUtc, bool RolledBa
 /// <param name="dbFactory">Factory for the licensing database context.</param>
 /// <param name="filePath">The local file path (see <see cref="LicensingOptions.ClockGuardFilePath"/>).</param>
 /// <param name="time">Time provider.</param>
-internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time)
+internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time) : IDisposable
 {
     /// <summary>The rollback tolerance (spec LIC §7.6).</summary>
     public static readonly TimeSpan RollbackTolerance = TimeSpan.FromHours(24);
 
     private const int RowId = 1;
+    private const int Attempts = 3;
+
+    // One check or reset at a time on this node; the other nodes are kept apart by the row's count of resets.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Called between the read and the write of the row, for tests of what another node does meanwhile.</summary>
+    public Func<Task>? BeforeWrite { get; set; }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
 
     /// <summary>Loads the current state, reconciles it with the current time, and persists the result.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The check result.</returns>
-    public async Task<ClockGuardResult> CheckAsync(CancellationToken ct)
+    public Task<ClockGuardResult> CheckAsync(CancellationToken ct) => RunAsync(() => CheckOnceAsync(ct), ct);
+
+    private async Task<T> RunAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await action().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (attempt < Attempts && ex is DbUpdateException or StorageException)
+                {
+                    // Another node created the row or reset it since it was read: read it again.
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // PostgreSQL keeps microseconds: what is signed must be what will be read back.
+    private DateTimeOffset Now()
+    {
+        var now = time.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
+    private async Task<ClockGuardResult> CheckOnceAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var now = time.GetUtcNow();
+        var now = Now();
         var dbRecord = await db.ClockGuard.AsTracking().FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
         var fileRecord = ReadFile();
 
@@ -50,11 +94,12 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         // tampering, so the largest value that verifies counts. Only a record that does not verify was edited.
         byte[]? key = null;
         DateTimeOffset? seen = null;
+        var resets = 0;
         var tampered = false;
-        foreach (var (signingKey, max, signature) in new[]
+        foreach (var (signingKey, max, signature, count) in new[]
         {
-            dbRecord is null ? default : (dbRecord.SigningKey, dbRecord.MaxSeenUtc, dbRecord.Signature),
-            fileRecord is null ? default : (fileRecord.SigningKey, fileRecord.MaxSeenUtc, fileRecord.Signature),
+            dbRecord is null ? default : (dbRecord.SigningKey, dbRecord.MaxSeenUtc, dbRecord.Signature, dbRecord.Resets),
+            fileRecord is null ? default : (fileRecord.SigningKey, fileRecord.MaxSeenUtc, fileRecord.Signature, fileRecord.Resets),
         })
         {
             if (signingKey is null)
@@ -62,14 +107,17 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
                 continue;
             }
 
-            if (!TryVerify(signingKey, max, signature, out var verifiedKey))
+            if (!TryVerify(signingKey, max, count, signature, out var verifiedKey))
             {
                 tampered = true;
                 continue;
             }
 
             key ??= verifiedKey;
-            seen = seen is { } other && other > max ? other : max;
+            if (seen is null || count > resets || (count == resets && max > seen))
+            {
+                (seen, resets) = (max, count);
+            }
         }
 
         key ??= RandomNumberGenerator.GetBytes(32);
@@ -77,35 +125,59 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
 
         var rolledBack = now < maxSeen - RollbackTolerance;
         var newMax = now > maxSeen ? now : maxSeen;
-        await PersistAsync(db, dbRecord, key, newMax, ct).ConfigureAwait(false);
+        await PersistAsync(db, dbRecord, key, newMax, resets, ct).ConfigureAwait(false);
         return new ClockGuardResult(newMax, rolledBack, tampered);
     }
 
-    private async Task PersistAsync(LicensingDbContext db, ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, CancellationToken ct)
+    /// <summary>
+    /// Starts again from the current time (spec LIC §9): the clock was ahead and has been corrected. The count of resets
+    /// makes the older records of the other nodes worthless.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="true"/> when a later time than now had been seen.</returns>
+    public Task<bool> ResetAsync(CancellationToken ct) => RunAsync(
+        async () =>
+        {
+            var current = await CheckOnceAsync(ct).ConfigureAwait(false);
+            var now = Now();
+            if (current.MaxSeenUtc <= now)
+            {
+                return false;
+            }
+
+            await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var row = await db.ClockGuard.AsTracking().FirstAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
+            await PersistAsync(db, row, Convert.FromBase64String(row.SigningKey), now, row.Resets + 1, ct).ConfigureAwait(false);
+            return true;
+        },
+        ct);
+
+    private async Task PersistAsync(LicensingDbContext db, ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, int resets, CancellationToken ct)
     {
-        var signature = Sign(key, maxSeen);
+        var signature = Sign(key, maxSeen, resets);
         var keyBase64 = Convert.ToBase64String(key);
         if (existing is null)
         {
-            db.ClockGuard.Add(new ClockGuardRecord { Id = RowId, MaxSeenUtc = maxSeen, Signature = signature, SigningKey = keyBase64 });
+            db.ClockGuard.Add(new ClockGuardRecord { Id = RowId, MaxSeenUtc = maxSeen, Signature = signature, SigningKey = keyBase64, Resets = resets });
         }
         else
         {
             existing.MaxSeenUtc = maxSeen;
             existing.Signature = signature;
             existing.SigningKey = keyBase64;
+            existing.Resets = resets;
+
+            // Written even when nothing changed: the write is what finds out that another node reset the row since it was read.
+            db.Entry(existing).Property(r => r.Resets).IsModified = true;
         }
 
-        try
+        if (BeforeWrite is { } pause)
         {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateException) when (existing is null)
-        {
-            // Another node created the row first; the next check reads it.
+            await pause().ConfigureAwait(false);
         }
 
-        WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64, resets));
     }
 
     private ClockGuardFileRecord? ReadFile()
@@ -136,18 +208,31 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         AtomicFile.Write(filePath, JsonSerializer.Serialize(record, LicensingJsonContext.Default.ClockGuardFileRecord));
     }
 
-    private static string Sign(byte[] key, DateTimeOffset maxSeen)
+    // A record that was never reset is signed as before, so that the records of older versions still verify.
+    private static string Sign(byte[] key, DateTimeOffset maxSeen, int resets)
     {
-        var bytes = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(maxSeen.ToString("O", CultureInfo.InvariantCulture)));
+        var text = maxSeen.ToString("O", CultureInfo.InvariantCulture);
+        var bytes = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(resets == 0 ? text : string.Create(CultureInfo.InvariantCulture, $"{resets}|{text}")));
         return Convert.ToBase64String(bytes);
     }
 
-    private static bool TryVerify(string signingKey, DateTimeOffset maxSeen, string signature, out byte[] key)
+    private static bool TryVerify(string signingKey, DateTimeOffset maxSeen, int resets, string signature, out byte[] key)
     {
         try
         {
             key = Convert.FromBase64String(signingKey);
-            return CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen)), Convert.FromBase64String(signature));
+            var expected = Convert.FromBase64String(signature);
+
+            // Older versions signed every tick, and the database kept one in ten: the value signed is within that microsecond.
+            for (var lost = 0; lost < TimeSpan.TicksPerMicrosecond; lost++)
+            {
+                if (CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen.AddTicks(lost), resets)), expected))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
         catch (FormatException)
         {

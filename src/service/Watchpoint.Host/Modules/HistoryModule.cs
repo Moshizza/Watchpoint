@@ -24,7 +24,7 @@ public sealed class HistoryModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
         try
         {
-            services.AddWatchpointHistory(context.Configuration);
+            services.AddWatchpointHistory(context.Configuration, context.Node.Node.Id);
         }
         catch (InvalidOperationException ex)
         {
@@ -53,13 +53,14 @@ public sealed class HistoryModule : IWatchpointModule
         }
 
         private static HistoryJobSample Sample(HistoryJob j) =>
-            new(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late);
+            new(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late, j.WaitingDays, j.HistoryBytes);
 
         private static HistoryJobGroup Map(HistoryJobKind kind) => kind switch
         {
             HistoryJobKind.Retention => HistoryJobGroup.Retention,
             HistoryJobKind.Compression => HistoryJobGroup.Compression,
             HistoryJobKind.Privacy => HistoryJobGroup.Privacy,
+            HistoryJobKind.Archive => HistoryJobGroup.Archive,
             _ => HistoryJobGroup.Aggregates,
         };
     }

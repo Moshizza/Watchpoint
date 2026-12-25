@@ -84,6 +84,9 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
 {
     /// <summary>Gets the newest active package version above the connection's that serves its server type; <see langword="null"/> when there is none (IRT §11).</summary>
     public SemVersion? UpdateAvailable { get; init; }
+
+    /// <summary>Gets a value indicating whether a package upgrade of the connection is under way (IRT §11): a pause is not a fault.</summary>
+    public bool Upgrading { get; init; }
 }
 
 /// <summary>The counters of a connection since the node started.</summary>

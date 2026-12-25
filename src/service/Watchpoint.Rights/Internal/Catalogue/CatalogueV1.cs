@@ -35,11 +35,24 @@ internal static class CatalogueV1
 
         yield return Def("commands.priority.critical", "operation.commands", "commands", PermissionScopeKind.None, sensitive: true);
 
+        foreach (var code in new[] { "automations.view", "automations.run", "automations.control" })
+        {
+            yield return Def(code, "operation.automations", "automations", PermissionScopeKind.Locations);
+        }
+
+        yield return Def("automations.answer", "operation.automations", "automations", PermissionScopeKind.None);
+        yield return Def("automations.testReal", "operation.automations", "automations", PermissionScopeKind.None, sensitive: true);
+
         yield return Def("operate.workspaces.save", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.workspaces.publish", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.duringMaintenance", "operation.workspace", "maintenance", PermissionScopeKind.None, sensitive: true);
 
-        foreach (var code in new[] { "config.registry.view", "config.registry.edit", "config.alarms.view", "config.alarms.edit" })
+        foreach (var code in new[] { "reports.run", "reports.operators", "config.reports.view", "config.reports.edit" })
+        {
+            yield return Def(code, "reports", "reports", PermissionScopeKind.None, sensitive: code == "reports.operators");
+        }
+
+        foreach (var code in new[] { "config.registry.view", "config.registry.edit", "config.alarms.view", "config.alarms.edit", "config.automations.view", "config.automations.edit", "config.synoptics.view", "config.synoptics.edit" })
         {
             yield return Def(code, "configuration", "configuration", PermissionScopeKind.Locations);
         }
@@ -49,9 +62,10 @@ internal static class CatalogueV1
             "config.integrations.view", "config.integrations.edit", "config.integrations.install", "config.integrations.operate",
             "config.calendars.view", "config.calendars.edit", "config.history.view", "config.history.edit", "config.users.view", "config.users.edit", "config.rights.view", "config.rights.edit",
             "config.publish", "config.approve", "config.locks.break", "config.maintenance", "config.notifications.view", "config.notifications.edit", "config.system.health",
+            "config.licence",
         })
         {
-            yield return Def(code, "configuration", "configuration", PermissionScopeKind.None, sensitive: code is "config.rights.edit" or "config.users.edit" or "config.history.edit");
+            yield return Def(code, "configuration", "configuration", PermissionScopeKind.None, sensitive: code is "config.rights.edit" or "config.users.edit" or "config.history.edit" or "config.licence");
         }
 
         foreach (var code in new[] { "admin.audit.view", "admin.sessions.view", "admin.sessions.manage", "admin.workstations.view", "admin.workstations.manage", "admin.health.view", "admin.diagnostics.export", "admin.privacy" })

@@ -18,7 +18,8 @@ internal sealed class ConsumerRunner(
     TimeProvider time,
     HistoryMetrics metrics,
     LagMonitor lag,
-    ILogger<ConsumerRunner> logger)
+    ILogger<ConsumerRunner> logger,
+    IEventLogIdentity? identity = null)
 {
     /// <summary>Runs the consumer until cancelled; a consumer that ends or fails is started again after a delay.</summary>
     /// <param name="definition">The consumer.</param>
@@ -88,7 +89,14 @@ internal sealed class ConsumerRunner(
 
         var started = time.GetTimestamp();
         var retry = settings.RetryDelayMin;
-        await lag.ObserveAsync(definition.Name, batch.Records[0].Envelope.Ts, ct).ConfigureAwait(false);
+        // What was written before the log was replaced is read a second time (PIP §5.6): its age says nothing about a lag, and a lag
+        // warning is a system event that rules act on.
+        var again = identity?.ReplacedAt(definition.Stream) > batch.Records[0].Envelope.Ts;
+        if (!again)
+        {
+            await lag.ObserveAsync(definition.Name, batch.Records[0].Envelope.Ts, ct).ConfigureAwait(false);
+        }
+
         while (true)
         {
             try
@@ -106,7 +114,11 @@ internal sealed class ConsumerRunner(
 #pragma warning restore CA1031
             {
                 HistoryLog.WriteFailed(logger, definition.Name, ex.GetType().Name);
-                await lag.ObserveAsync(definition.Name, batch.Records[0].Envelope.Ts, ct).ConfigureAwait(false);
+                if (!again)
+                {
+                    await lag.ObserveAsync(definition.Name, batch.Records[0].Envelope.Ts, ct).ConfigureAwait(false);
+                }
+
                 await Task.Delay(retry, time, ct).ConfigureAwait(false);
                 retry = Next(retry);
             }
