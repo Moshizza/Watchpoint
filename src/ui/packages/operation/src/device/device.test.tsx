@@ -13,7 +13,7 @@ const detail = {
     label: { k: 'obj', v: { default: 'Main entrance', translations: { fr: 'Entrée principale' } } },
     channels: { k: 'int', v: 12 },
   },
-  customFields: { owner: { k: 'str', v: 'Facilities' } },
+  customFields: { owner: { k: 'str', v: 'Facilities' }, gone: { k: 'int', v: 7 } },
 };
 const typesBundle = {
   types: { door: { sensor: { name: 'Door sensor' } } },
@@ -57,6 +57,10 @@ const routes = {
   }),
   'GET /api/v1/devices/{id}': ({ url }: { url: URL }) =>
     url.pathname.endsWith('/d2') ? device('d2', 'Lobby camera') : detail,
+  'GET /api/v1/custom-fields': () => ({
+    items: [{ id: 'cf1', key: 'owner', label: { default: 'Responsible team', translations: {} }, kind: 'string' }],
+    nextCursor: null,
+  }),
   'GET /api/v1/devices/{id}/state': () => ({
     lastEvents: { 'door.forced': { time: '2026-01-02T10:00:00Z', severity: 'alarm' } },
   }),
@@ -218,7 +222,11 @@ describe('device page', () => {
     expect(within(attributes).getByText('Main entrance')).not.toBeNull();
     expect(within(attributes).getByText('12')).not.toBeNull();
     expect(within(attributes).getByText(/1\s*h/i)).not.toBeNull();
-    expect(within(screen.getByRole('region', { name: 'Custom fields' })).getByText('Facilities')).not.toBeNull();
+    const custom = within(screen.getByRole('region', { name: 'Custom fields' }));
+    expect(custom.getByText('Facilities')).not.toBeNull();
+    // By the name of the field; by its key when the site does not know it (any more).
+    expect(await custom.findByText('Responsible team')).not.toBeNull();
+    expect(custom.getByText('gone')).not.toBeNull();
   });
 
   it('UIO-U-029 unknown device id shows the not found view', async () => {
@@ -365,7 +373,8 @@ describe('device page', () => {
       'label',
       'Main entrance',
       'pollInterval',
-      'owner',
+      'gone',
+      'Responsible team',
       'Front door',
       'Child sensor',
       'Campus',
