@@ -78,7 +78,7 @@ public abstract record RecipientRef
     public sealed record User(UserId Id) : RecipientRef;
     public sealed record Group(UserGroupId Id) : RecipientRef;
     public sealed record Contact(ContactId Id) : RecipientRef;
-    public sealed record Roster(RosterId Id) : RecipientRef;
+    public sealed record Roster(RosterId Id, TimeSpan? Step = null) : RecipientRef;   // Step: one after the other (§10)
     public sealed record Address(ChannelKind Channel, string Value) : RecipientRef;   // ad-hoc (webhook URL id, e-mail) — permission-limited
 }
 public enum ChannelKind { Email, Sms, Webhook, Push /* M10 */ }
@@ -96,7 +96,7 @@ Router algorithm:
 2. **Maintenance policy** (MNT; the mode recorded with the alarm when the request has one): `Suppress` → only kinds `maintenance.*`, `system.*` and
    `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
-3. Expand recipients: groups → members; rosters → on-duty entries at `now` (§10); users →
+3. Expand recipients: groups → members; rosters → who is on duty now, or the fallback (§10); users →
    only enabled, non-template users; add **subscriptions** matching the request (§4.1).
 4. **Visibility check** for alarm kinds: a user receives an alarm notification only if RGT
    `alarms.view` allows the alarm source and priority (same rule as the console — notifications
@@ -114,7 +114,7 @@ instance id of a configured endpoint (§12 security). Malformed requests →
 `notifications.request.invalid`. Request kinds outside the built-in list use the `custom` templates.
 
 ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template": "key",
-"recipients": [{ "user": id } | { "group": id } | { "contact": id } | { "roster": id } |
+"recipients": [{ "user": id } | { "group": id } | { "contact": id } | { "roster": id, "step": "00:05:00" } |
 { "address": { "channel": "email", "value": "…" } }] }`. Escalation steps notify their groups
 (kind `alarm.escalated`, model `escalation.level`).
 An action is a request of the kind of the transition that ran it (`alarm.raised`, `acknowledged`, `resolved`, `closed`, `escalated`; model
@@ -313,20 +313,32 @@ validated (libphonenumber-csharp, Apache-2.0).
 
 ## 10. On-call rosters (T5.05)
 
-```csharp
-public sealed record OnCallRoster(RosterId Id, LocalizedName Name, string TimeZone,
-    IReadOnlyList<RosterEntry> Entries, IReadOnlyList<RecipientRef> Fallback, long Version);
-public sealed record RosterEntry(string? Calendar /* SCH key */, IReadOnlyList<WeeklyRange>? Ranges, DateOnly? From, DateOnly? To,
-    IReadOnlyList<RecipientRef> Recipients /* users or contacts, ordered: escalation order */, int Order);
-```
+A roster says who is told of an alarm at a given time, and who when nobody of them can be reached. Document `notifications.roster` (CFG, and quick edits):
 
-- On duty at instant t = entries whose calendar/ranges/dates include t (union); if none →
-  `Fallback`. Overrides (one-off swaps) are entries with dates and lower `Order` value.
-- **Escalation within a roster** (optional per request, used by ALM escalation steps): notify the
-  first recipient; if the alarm is not acknowledged after `step` (default 5 min), the next, then
-  fallback — implemented as scheduled follow-up requests cancelled on acknowledgement (NOT
-  listens to `alarm.acknowledged` records on WP_LOG via a lightweight subscriber, Order 500).
-- API `GET /api/v1/rosters/{id}/on-duty?at=` for UI.
+| Field | Meaning |
+|---|---|
+| `name`, `timeZone` | The zone of ranges and dates; none = the site's |
+| `entries[]` | `order`, `recipients` (users and contacts, in the order of calling) and when: `calendar` (SCH key), `ranges` (`days`, `start`, `end`), `from`, `to`. What is given must hold together |
+| `fallback` | Recipients as in a `Notify` action, no roster. **Required, and at least one must have an address that can be used** (verified, with a channel for it) when the roster is saved |
+
+- **On duty** are the people of all entries in force, in their order. A range whose end is not after its start ends on the next day and belongs to the day on which
+  it **begins**: a night from Friday to Saturday is one of Friday, for `days` and for `from`/`to`. Times are local, also when the clock changes.
+- **Swap**: an entry with a date in force replaces the entries of a higher `order`. An entry without dates only adds people.
+- **Told**: everybody on duty at once. When none of them can be reached (nobody on duty, no usable address, no channel, no right to see the alarm, disabled), the
+  fallback, at once. When that reaches nobody either, it is said (§7, nobody reached). Quiet hours do not hold for somebody who is told through a roster.
+- **One after the other**: with `"step": "00:05:00"` at the roster in the action (`true` = 5 min; 1 min to 4 h), for `alarm.raised` and `alarm.escalated`: the first
+  person now, the next one after each step as long as nobody acknowledged the alarm, the fallback last. Who cannot be reached costs no step. An alarm
+  that is acknowledged, shelved or closed when the next call is due ends the calls.
+- **The next call is a row** (`roster_calls`), stored in the transaction of the messages of the call before. Every node looks for calls that are due (every 10 s) and
+  asks ALM for the alarm; the id of the row is the id of the request, so a call is made once, also when a node dies between two steps. A node that does not know
+  the alarm waits 5 min, then the call is made: once too often rather than never. A call that fails is tried for an hour, then it counts as nobody reached.
+- The people of the later calls are those on duty when the alarm was raised. Subscribers (§4.1) are told with the first call only. What maintenance does was decided
+  then as well.
+- **A contact of a roster cannot be deleted** (`notifications.contact.in_use`, 409), but erased for privacy (§5). Health names the rosters whose fallback reaches nobody
+  any more (HLT §5 `notifications.rosters`): a user disabled, an address changed, a contact erased.
+- The calendars of a roster are reported to SCH (§7.1): a calendar in use is not deleted.
+- `GET /api/v1/rosters/{id}/on-duty?at=`: `onDuty` and `fallback` with `kind`, `id`, `name`, `reachable`, and `usesFallback`.
+- The audit has the ids of users, groups and contacts, never an ad-hoc address.
 
 ## 11. Flood summariser and quotas (T5.05)
 
@@ -346,7 +358,8 @@ Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `ti
 `text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`),
 `requests` (id, kind, template_key, model, priority, context, dedup_key, created_at, unreached), `channels`,
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
-expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windows` (transient),
+expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
+`roster_calls` (id, request_id, alarm_id, due_at, step_seconds, channels, turns), `flood_windows` (transient),
 `quota_counters` (channel, window start, count), `inbound_sms` (T5.05).
 
 | Method and path | Permission | Description |
@@ -356,6 +369,8 @@ expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windo
 | `POST /api/v1/notifications/test` `{ channelInstance, address }` | `config.notifications.edit` | Test message |
 | `GET/POST/PATCH/DELETE /api/v1/notification-channels…`, `…/templates…`, `…/contacts…`, `/api/v1/rosters…` | `config.notifications.view/edit` | CFG-backed CRUD (quick edit or drafts) |
 | `POST /api/v1/notification-templates/preview` | `config.notifications.edit` | §6.3 |
+| `GET /api/v1/rosters/{id}/on-duty?at=` | `config.notifications.view` | Who is on duty (§10) |
+| `GET/POST/PUT/DELETE /api/v1/users/{id}/subscriptions…` | `config.notifications.edit` | Subscriptions of a user |
 | `GET/POST/PATCH/DELETE /api/v1/me/subscriptions…` | `operate.notifications.subscribe` | Own subscriptions |
 | `POST /api/v1/me/contact-verification` `{ channel }` / `…/confirm { code }` | authenticated | Verify own e-mail/phone |
 | `POST /api/v1/notifications/callbacks/{provider}` | provider signature | Delivery status callbacks |
@@ -364,7 +379,7 @@ expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windo
 T5.04 implements the channel, template and contact CRUD as quick edits (`/notification-channels`,
 `PUT/DELETE /notification-templates/{id}`, `/notification-contacts`) next to the CFG object types
 `notifications.channel`, `notifications.template`, `notifications.contact` (applier in the publish
-transaction); `/rosters` and subscriptions of other users come with T5.05.
+transaction). T5.05 adds `/rosters` (`GET/POST/PUT/DELETE`, `If-Match`), `notifications.roster` and the subscriptions of other users.
 
 ## 13. Settings, errors, security
 
@@ -387,7 +402,8 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.modem.not_ready`, `notifications.request.invalid`, `notifications.address.forbidden`,
 `notifications.channel.invalid` (args reason), `notifications.template.not_found`,
 `notifications.message.not_found`, `notifications.message.not_dead_letter`,
-`notifications.contact.not_found`, `notifications.contact.invalid`,
+`notifications.contact.not_found`, `notifications.contact.invalid`, `notifications.contact.in_use`,
+`notifications.roster.not_found`, `notifications.roster.invalid` (args reason),
 `notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
 `notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.

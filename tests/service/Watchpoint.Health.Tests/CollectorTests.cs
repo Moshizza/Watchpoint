@@ -281,11 +281,23 @@ public sealed class CollectorTests
     {
         var source = new FakeNotifications();
         (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"].Status.ShouldBe(HealthStatus.Ok);
-        source.Sample = new NotificationSample(3, At(0).AddHours(-2), ["Night"]);
+        source.Sample = new NotificationSample(3, At(0).AddHours(-2), []);
         var item = (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"];
         item.Status.ShouldBe(HealthStatus.Warning);
         item.Message!.Key.ShouldBe("health.messages.notificationsUnreached");
         item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["count"] = 3, ["latest"] = At(0).AddHours(-2) }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task HLT_U_099_A_roster_whose_fallback_reaches_nobody()
+    {
+        var source = new FakeNotifications();
+        (await RunAsync(new NotificationsCollector(source)))["notifications.rosters"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new NotificationSample(0, null, ["Guards", "Night"]);
+        var item = (await RunAsync(new NotificationsCollector(source)))["notifications.rosters"];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.rosterWithoutFallback");
+        item.Message.Args["rosters"].ShouldBe("Guards, Night");
     }
 
     [Fact]
@@ -412,7 +424,7 @@ public sealed class CollectorTests
 
     private sealed class FakeNotifications : INotificationHealthSource
     {
-        public NotificationSample Sample { get; set; } = new(0, null);
+        public NotificationSample Sample { get; set; } = new(0, null, []);
 
         public ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct) => ValueTask.FromResult(Sample);
     }

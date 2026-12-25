@@ -8,7 +8,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Time;
@@ -226,6 +228,41 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
         clock.Advance(TimeSpan.FromDays(22));
         await node.Outbox.PurgeAsync(clock.GetUtcNow().AddDays(-7), clock.GetUtcNow().AddDays(-31), Ct);
         (await node.Outbox.GetRequestAsync(request.Id, Ct)).ShouldBeNull("the probe left nothing either");
+    }
+
+    [Fact]
+    public async Task NOT_I_010_The_next_call_of_a_roster_is_made_once_by_any_of_two_nodes()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var db = await DatabaseAsync(nameof(NOT_I_010_The_next_call_of_a_roster_is_made_once_by_any_of_two_nodes));
+        var one = await Own(await NotificationsNode.StartAsync(db, clock, Ct));
+        await one.AddWebhookAsync("any", new Uri("http://127.0.0.1:9/"), null, Ct);
+        await one.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("email-default", ChannelKind.Email, Email: new EmailSettings("127.0.0.1", "wp@watchpoint.test")), Ct);
+        List<RecipientDocument> people = [];
+        foreach (var name in new[] { "first", "second", "fallback" })
+        {
+            people.Add(new RecipientDocument(Contact: (await one.AddContactAsync(name, name + "@site.test", "en", Ct)).Value));
+        }
+
+        var roster = RosterId.New();
+        await one.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, people[..2])], people[2..]), 0, Ct);
+        var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct));
+        for (var i = 0; i < 20; i++)
+        {
+            (await one.Notifications.SendAsync(Alarm([new RecipientRef.Roster(roster, TimeSpan.FromMinutes(5))], AlarmId.New()), Ct)).Value.Messages.ShouldBe(1);
+        }
+
+        // Nobody knows these alarms, so each call is made five minutes after it was due.
+        foreach (var expected in new[] { 40, 60, 60 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(11));
+            await Task.WhenAll(new[] { one, two }.Select(n => Task.Run(() => n.Provider.GetRequiredService<RosterCalls>().RunOnceAsync(Ct), Ct)));
+            (await RowsAsync(two)).Count.ShouldBe(expected);
+        }
+
+        (await RowsAsync(two)).GroupBy(m => m.RecipientLabel).ToDictionary(g => g.Key!, g => g.Count()).ShouldBe(
+            new Dictionary<string, int> { ["first"] = 20, ["second"] = 20, ["fallback"] = 20 }, ignoreOrder: true);
+        (await one.Outbox.DueCallsAsync(DateTimeOffset.MaxValue, 100, Ct)).ShouldBeEmpty();
     }
 
     [Fact]

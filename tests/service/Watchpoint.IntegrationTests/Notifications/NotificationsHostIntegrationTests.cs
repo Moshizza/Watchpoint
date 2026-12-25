@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -114,6 +115,61 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         var messages = JsonNode.Parse(await admin.GetStringAsync($"api/v1/notifications/messages?alarmId={alarm!.Id}", Ct))!["items"]!.AsArray();
         messages.Single()!["status"]!.GetValue<string>().ShouldBe("sent");
     }
+
+    [Fact]
+    public async Task NOT_I_011_Rosters_and_the_subscriptions_of_others_through_the_API()
+    {
+        using var admin = node.Client(await node.SignInAsync("desktop", Ct));
+        async Task<(HttpStatusCode Status, JsonNode? Body)> Send(HttpMethod method, string path, string? json = null, int? version = null)
+        {
+            using var request = new HttpRequestMessage(method, "api/v1/" + path) { Content = json is null ? null : new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+            if (version is { } v)
+            {
+                request.Headers.TryAddWithoutValidation("If-Match", $"\"{v}\"");
+            }
+
+            using var response = await admin.SendAsync(request, Ct);
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            return (response.StatusCode, body.Length == 0 ? null : JsonNode.Parse(body));
+        }
+
+        static string Roster(string fallback) => $$"""
+            {"name":"Guards","timeZone":"Europe/Paris","entries":[{"order":1,"ranges":[{"days":["thursday"],"start":"20:00:00","end":"08:00:00"}],"from":"2026-12-01","recipients":[{{fallback}}]}],"fallback":[{{fallback}}]}
+            """;
+        var (status, contact) = await Send(HttpMethod.Post, "notification-contacts", """{"name":"Guard","email":"guard@site.test"}""");
+        status.ShouldBe(HttpStatusCode.Created, contact?.ToJsonString());
+        var guard = $$"""{"contact":"{{contact!["id"]!.GetValue<Guid>()}}"}""";
+
+        (await Send(HttpMethod.Post, "rosters", Roster($$"""{"contact":"{{Guid.NewGuid()}}"}"""))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (status, var roster) = await Send(HttpMethod.Post, "rosters", Roster(guard));
+        status.ShouldBe(HttpStatusCode.Created, roster?.ToJsonString());
+        var path = "rosters/" + roster!["id"]!.GetValue<Guid>();
+        (await Send(HttpMethod.Get, "rosters")).Body!["items"]!.AsArray().Count.ShouldBe(1);
+        (await Send(HttpMethod.Get, path)).Body!["entries"]![0]!["ranges"]![0]!["days"]![0]!.GetValue<string>().ShouldBe("thursday");
+
+        // Friday 03:00 in Paris belongs to the shift of Thursday.
+        var night = (await Send(HttpMethod.Get, path + "/on-duty?at=2026-12-18T02:00:00Z")).Body!;
+        (night["onDuty"]![0]!["name"]!.GetValue<string>(), night["usesFallback"]!.GetValue<bool>()).ShouldBe(("Guard", false));
+        (await Send(HttpMethod.Get, path + "/on-duty?at=2026-12-18T12:00:00Z")).Body!["usesFallback"]!.GetValue<bool>().ShouldBeTrue();
+
+        (await Send(HttpMethod.Put, path, Roster(guard), 7)).Status.ShouldBe(HttpStatusCode.PreconditionFailed);
+        (await Send(HttpMethod.Put, path, Roster(guard), 1)).Status.ShouldBe(HttpStatusCode.OK);
+        (await Send(HttpMethod.Delete, "notification-contacts/" + contact["id"]!.GetValue<Guid>())).Status.ShouldBe(HttpStatusCode.Conflict);
+        (await Send(HttpMethod.Delete, path)).Status.ShouldBe(HttpStatusCode.NoContent);
+        (await Send(HttpMethod.Delete, "notification-contacts/" + contact["id"]!.GetValue<Guid>())).Status.ShouldBe(HttpStatusCode.NoContent);
+
+        (status, var user) = await Send(HttpMethod.Post, "users", """{"login":"roster-ann","displayName":"Ann","password":"Gr4nted-Only-Devices!"}""");
+        status.ShouldBe(HttpStatusCode.Created, user?.ToJsonString());
+        var subscriptions = $"users/{user!["id"]!.GetValue<Guid>()}/subscriptions";
+        (status, var made) = await Send(HttpMethod.Post, subscriptions, """{"kinds":["alarm.raised"]}""");
+        status.ShouldBe(HttpStatusCode.Created, made?.ToJsonString());
+        (await Send(HttpMethod.Get, subscriptions)).Body!["items"]!.AsArray().Count.ShouldBe(1);
+        var one = $"{subscriptions}/{made!["id"]!.GetValue<Guid>()}";
+        (await Send(HttpMethod.Put, one, """{"kinds":["alarm.closed"]}""")).Body!["kinds"]![0]!.GetValue<string>().ShouldBe("alarm.closed");
+        (await Send(HttpMethod.Delete, one)).Status.ShouldBe(HttpStatusCode.NoContent);
+        (await Send(HttpMethod.Get, "me/subscriptions")).Body!["items"]!.AsArray().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task NOT_I_008_An_alarm_raised_while_the_messages_cannot_be_stored_is_sent_after_the_node_was_killed()
     {
