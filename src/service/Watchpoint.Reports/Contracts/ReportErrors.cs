@@ -10,9 +10,21 @@ public static class ReportErrors
 
     /// <summary>The template has problems.</summary>
     /// <param name="path">Where the first one is.</param>
-    /// <param name="reason">What it is.</param>
+    /// <param name="reason">What it is; what it is about may follow a colon, and is the argument <c>name</c>.</param>
     /// <returns>The error.</returns>
-    public static Error TemplateInvalid(string path, string reason) => Error.Create(ErrorKind.Unprocessable, TemplateInvalidCode, ("path", path), ("reason", reason));
+    public static Error TemplateInvalid(string path, string reason)
+    {
+        var (word, name) = Split(reason);
+        return Error.Create(ErrorKind.Unprocessable, TemplateInvalidCode, ("path", path), ("reason", word), ("name", name));
+    }
+
+    /// <summary>The word for a reason, by which a text is chosen, and what it is about.</summary>
+    internal static (string Reason, string Name) Split(string reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        var at = reason.IndexOf(':', StringComparison.Ordinal);
+        return at < 0 ? (reason, string.Empty) : (reason[..at], reason[(at + 1)..]);
+    }
 
     /// <summary>There is no such template, or the reader may not run it.</summary>
     /// <param name="template">The key.</param>
@@ -33,6 +45,69 @@ public static class ReportErrors
     /// <summary>The reader already has a report in progress.</summary>
     /// <returns>The error.</returns>
     public static Error Busy() => Error.Create(ErrorKind.TooManyRequests, "reports.busy");
+
+    /// <summary>The code of a run that ended because the node stopped.</summary>
+    public const string InterruptedCode = "reports.interrupted";
+
+    /// <summary>There is no PDF on this node.</summary>
+    /// <param name="reason"><c>not_installed</c>, <c>sandbox</c> or <c>not_started</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error PdfUnavailable(string reason) => Error.Create(ErrorKind.Unavailable, "reports.pdf.unavailable", ("reason", reason));
+
+    /// <summary>The PDF could not be made.</summary>
+    /// <param name="reason"><c>time</c>, <c>memory</c> or <c>browser</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error RenderFailed(string reason) => Error.Create(ErrorKind.Unavailable, "reports.render.failed", ("reason", reason));
+
+    /// <summary>The queue of the node is full.</summary>
+    /// <param name="waiting">How many wait.</param>
+    /// <returns>The error.</returns>
+    public static Error QueueFull(int waiting) => Error.Create(ErrorKind.TooManyRequests, "reports.queue_full", ("waiting", waiting));
+
+    /// <summary>The run ended because the node stopped.</summary>
+    /// <returns>The error.</returns>
+    public static Error Interrupted() => Error.Create(ErrorKind.Unavailable, InterruptedCode);
+
+    /// <summary>There is no such run, or it is somebody else's.</summary>
+    /// <param name="id">The run.</param>
+    /// <returns>The error.</returns>
+    public static Error RunNotFound(Guid id) => Error.NotFound("reports.run.not_found", ("id", id));
+
+    /// <summary>There is no such schedule, or it is somebody else's.</summary>
+    /// <param name="id">The schedule.</param>
+    /// <returns>The error.</returns>
+    public static Error ScheduleNotFound(Guid id) => Error.NotFound("reports.schedule.not_found", ("id", id));
+
+    /// <summary>The time of a schedule is wrong.</summary>
+    /// <param name="reason"><c>cron</c>, <c>never</c> or <c>too_often</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error ScheduleInvalid(string reason) => Error.Create(ErrorKind.Validation, "reports.schedule.invalid", ("reason", reason));
+
+    /// <summary>The person has too many schedules.</summary>
+    /// <param name="max">The most.</param>
+    /// <returns>The error.</returns>
+    public static Error TooManySchedules(int max) => Error.Conflict("reports.schedule.too_many", ("max", max));
+
+    /// <summary>The code of a schedule that names a calendar that does not exist.</summary>
+    public const string CalendarUnknownCode = "reports.schedule.calendar_unknown";
+
+    /// <summary>The owner of a schedule does not have the rights for it; it is off.</summary>
+    /// <returns>The error.</returns>
+    public static Error OwnerRights() => Error.Create(ErrorKind.Forbidden, "reports.schedule.owner_rights");
+
+    /// <summary>The report shows sensitive data or is about persons: it does not leave the application.</summary>
+    /// <returns>The error.</returns>
+    public static Error PersonalDataExternal() => Error.Create(ErrorKind.Validation, "reports.delivery.personal_data_external");
+
+    /// <summary>The code of a report whose files are too large for an e-mail to an external contact.</summary>
+    public const string TooLargeCode = "reports.delivery.too_large";
+
+    /// <summary>The code of a report that could not be sent to an external contact.</summary>
+    public const string NotSentCode = "reports.delivery.not_sent";
+
+    /// <summary>The licence pauses the schedules.</summary>
+    /// <returns>The error.</returns>
+    public static Error SchedulesPaused() => Error.Create(ErrorKind.Unavailable, "reports.schedule.paused");
 
     /// <summary>The report took too long.</summary>
     /// <param name="seconds">The limit.</param>

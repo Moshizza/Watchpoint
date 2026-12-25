@@ -30,6 +30,27 @@ public static class LicensingErrors
     /// <summary>A later version of the same licence was accepted before (args: <c>version</c>).</summary>
     public const string Superseded = "licensing.licence.superseded";
 
+    /// <summary>The site is restricted: nothing new until a valid licence is imported.</summary>
+    public const string Restricted = "licensing.restricted.connection";
+
+    /// <summary>The licence does not include the feature (args: <c>feature</c>).</summary>
+    public const string FeatureMissing = "licensing.feature.missing";
+
+    /// <summary>Every seat of the client kind is taken (args: <c>kind</c>, <c>since</c>).</summary>
+    public const string SeatsExhausted = "licensing.seats.exhausted";
+
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";
+
+    /// <summary>A field of a licence request is too long or not of its form (arg <c>field</c>).</summary>
+    public const string RequestInvalid = "licensing.request.invalid";
+
+    /// <summary>There is no such licence request.</summary>
+    public const string RequestNotFound = "licensing.request.not_found";
+
+    /// <summary>A member of the cluster has not said what its hardware is yet (arg <c>nodes</c>).</summary>
+    public const string RequestNodeUnknown = "licensing.request.node_unknown";
+
+    /// <summary>The secrets vault does not give the installation key.</summary>
+    public const string RequestKeyUnavailable = "licensing.request.key_unavailable";
 }

@@ -62,8 +62,8 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2647, Level = LogLevel.Error, Message = "The rules limited to places could not be compiled again after a device change")]
     public static partial void PlacesRecompileFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = 2648, Level = LogLevel.Warning, Message = "The notifications of alarm {AlarmId} could not be stored; they wait and are tried again")]
-    public static partial void NotificationWaits(ILogger logger, Guid alarmId, Exception exception);
+    [LoggerMessage(EventId = 2648, Level = LogLevel.Warning, Message = "Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems}")]
+    public static partial void RuleGoesOn(ILogger logger, Guid ruleId, string problems);
 
     [LoggerMessage(EventId = 2649, Level = LogLevel.Error, Message = "The notification of alarm {AlarmId} was refused (attempt {Attempt}); after the third one it is given up and counts as having reached nobody")]
     public static partial void NotificationRefused(ILogger logger, Guid alarmId, int attempt, Exception exception);
@@ -76,4 +76,7 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2652, Level = LogLevel.Warning, Message = "The timeline of alarm {AlarmId} does not say what became of a notification ({Outcome})")]
     public static partial void NoteLost(ILogger logger, Guid alarmId, string outcome, Exception exception);
+
+    [LoggerMessage(EventId = 2653, Level = LogLevel.Warning, Message = "The notifications of alarm {AlarmId} could not be stored; they wait and are tried again")]
+    public static partial void NotificationWaits(ILogger logger, Guid alarmId, Exception exception);
 }

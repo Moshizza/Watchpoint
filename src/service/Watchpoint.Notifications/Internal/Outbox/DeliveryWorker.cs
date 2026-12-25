@@ -103,6 +103,7 @@ internal sealed class DeliveryWorker(
         }
 
         if (decision.Status is MessageStatus.Failed or MessageStatus.DeadLetter && message.AlarmId is { } alarm && new NotificationKind(message.Kind).IsAlarm
+            && !await outbox.CallNextAsync(message.RequestId, now, ct).ConfigureAwait(false)
             && await outbox.MarkUnreachedAsync(message.RequestId, UnreachedReport.NotDelivered, ct).ConfigureAwait(false))
         {
             await unreached.PostAsync(AlarmId.From(alarm), message.DeviceId is { } d ? DeviceId.From(d) : null, UnreachedReport.NotDelivered, ct).ConfigureAwait(false);

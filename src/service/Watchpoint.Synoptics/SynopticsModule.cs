@@ -1,9 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Synoptics.Contracts;
 using Watchpoint.Synoptics.Internal;
+using Watchpoint.Synoptics.Internal.Backgrounds;
+using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Synoptics.Internal.Storage;
 
 namespace Watchpoint.Synoptics;
@@ -31,7 +34,34 @@ public static class SynopticsModule
         services.TryAddSingleton<SynopticObjectType>();
         services.TryAddSingleton<SmartSymbolObjectType>();
         services.AddSingleton<IConfigApplier, SynopticConfigApplier>();
+        services.TryAddSingleton<ISights, RightsSights>();
+        services.TryAddSingleton<PlanOpening>();
+        services.TryAddSingleton<PlanFileAccess>();
+        services.TryAddSingleton<PlanIndex>();
+        services.TryAddSingleton<SynopticReader>();
+        services.TryAddSingleton<BackgroundService>();
+        services.TryAddSingleton<ThumbnailBuilder>();
+        services.TryAddSingleton<TileReader>();
+        services.TryAddSingleton<SymbolLibrary>();
+        foreach (var category in (string[])[SynopticTypes.PlanCategory, SynopticTypes.SymbolCategory, SynopticTypes.TilesCategory])
+        {
+            services.AddSingleton<IFileAccessPolicy>(sp => new PlanFilePolicy(category, sp.GetRequiredService<PlanFileAccess>(), sp.GetRequiredService<ISights>()));
+        }
         return services;
+    }
+
+    /// <summary>Registers the file categories of synoptics (FIL §4).</summary>
+    /// <param name="services">The service provider.</param>
+    public static void RegisterFileCategories(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var categories = services.GetRequiredService<IFileCategories>();
+        categories.Register(new FileCategory(SynopticTypes.PlanCategory, SynopticConfigApplier.OwnerModule, 50L * 1024 * 1024,
+            new HashSet<string>(StringComparer.Ordinal) { "image/png", "image/jpeg", "image/svg+xml", "application/pdf" }));
+        categories.Register(new FileCategory(SynopticTypes.SymbolCategory, SynopticConfigApplier.OwnerModule, 1024 * 1024,
+            new HashSet<string>(StringComparer.Ordinal) { "image/svg+xml", "image/png" }));
+        categories.Register(new FileCategory(SynopticTypes.TilesCategory, SynopticConfigApplier.OwnerModule, 1024L * 1024 * 1024,
+            new HashSet<string>(StringComparer.Ordinal) { TileArchive.ContentType }));
     }
 
     /// <summary>Makes plans and smart symbols configuration objects.</summary>

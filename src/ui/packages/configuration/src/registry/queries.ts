@@ -72,12 +72,18 @@ export function useTagFamilies() {
   return useQuery({ queryKey: registryKeys.tagFamilies, queryFn: async () => (await registry.tagFamilies()).items });
 }
 
-/** The custom fields of devices (REG §4), ordered by key. */
-export function useCustomFields() {
+/** What can carry the values of a custom field today (nothing carries those of server fields yet). */
+export const customFieldTargets = ['device', 'location'] as const;
+export type CustomFieldTarget = (typeof customFieldTargets)[number];
+
+/** The custom fields of devices and locations (REG §4), or of one of them, ordered by target and key. */
+export function useCustomFields(target?: CustomFieldTarget) {
   const registry = useRegistryApi();
   return useQuery({
     queryKey: registryKeys.customFields,
     queryFn: async () => (await registry.customFields()).items,
+    select: (fields) =>
+      fields.filter((field) => (target === undefined ? field.target !== 'server' : field.target === target)),
   });
 }
 

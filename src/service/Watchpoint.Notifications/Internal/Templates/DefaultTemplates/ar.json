@@ -117,6 +117,22 @@
       ],
       "sms": "التقرير جاهز: {{report.name}}"
     },
+    "report.failed": {
+      "subject": "لم يُنشأ التقرير: {{report.name}}",
+      "lines": [
+        "لم يُنشأ التقرير {{report.name}}، أو تعذّر إرساله إلى الجميع.",
+        "تجد السبب في قائمة عمليات إنشائه."
+      ],
+      "sms": "لم يُنشأ التقرير: {{report.name}}"
+    },
+    "report.stopped": {
+      "subject": "توقفت جدولة التقرير: {{report.name}}",
+      "lines": [
+        "تم إيقاف الجدولة {{report.name}}: لم يعد مالكها يملك الصلاحيات اللازمة.",
+        "ستعمل من جديد عندما يعيد تشغيلها شخص مخوّل."
+      ],
+      "sms": "توقفت جدولة التقرير: {{report.name}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [

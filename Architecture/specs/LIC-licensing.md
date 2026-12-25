@@ -25,7 +25,7 @@ Not in scope: the company's portal and issuance (LPT).
 
 | Uses | Used by |
 |---|---|
-| K, STO (`wp_licensing`), SEC (node identity key for signing request files; installation id), REG (device counts), MOD (licence class per type), IDN (sessions, mobile named users), IRT (packages feature keys, hosts count), CLU (node list, M9), AUD, NOT (notifications to configurators), API (system topic banners), NSec (Ed25519, MIT), System.Management (MIT, Windows WMI) | CFG (publish quota check), IDN (`ISessionAdmission` seats), IRT (connection creation for unlicensed packages), HIS (restricted mode history limit), SCR/FED/RPT (option checks), UIF (licence panel), LPT (shares `Licensing.Format`) |
+| K, STO (`wp_licensing`), SEC (the vault holds the installation key that signs request files; installation id), REG (device counts), MOD (licence class per type), IDN (sessions, mobile named users), IRT (packages feature keys, hosts count), CLU (node list, M9), AUD, NOT (notifications to configurators), API (system topic banners), NSec (Ed25519, MIT), System.Management (MIT, Windows WMI) | CFG (publish quota check), IDN (`ISessionAdmission` seats), IRT (connection creation for unlicensed packages), HIS (restricted mode history limit), SCR/FED/RPT (option checks), UIF (licence panel), LPT (shares `Licensing.Format`) |
 
 ## 3. Layout
 
@@ -180,23 +180,35 @@ and the next one tries again.
 ```csharp
 public enum RequestKind { Activation, Modification, Rehost, Renewal }
 public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence-request/1" */, Guid RequestId, RequestKind Kind,
-    string? ActivationCode /* order */, string? CurrentLicenceId, SiteInfo Site /* name, installationId, timezone, country */,
-    IReadOnlyList<NodeFootprint> Nodes, UsageSnapshot Usage, string WatchpointVersion, DateTimeOffset CreatedAt,
-    string? Message /* free text to the licensing team */);
+    string? ActivationCode /* order */, string? CurrentLicenceId, RequestSite Site /* name, installationId, timezone, country */,
+    IReadOnlyList<NodeFootprint> Nodes, RequestUsage Usage /* device units, desktop and web seats, mobile users, nodes, remote hosts,
+    feature keys */, string WatchpointVersion, DateTimeOffset CreatedAt, string? Message /* free text to the licensing team */);
 ```
 
-- Built from all nodes' footprints (single node before M9; in M9 collected from every member via
-  the cluster control channel). No personal data (customer contacts come from the portal
+- The types are in `Licensing.Format`. No field is added to the document without being named here (LIC-U-046 lists them).
+  The country is what the user typed (two letters, optional): the product holds none.
+- The **preview** (`POST …/requests`) makes the canonical JSON (RFC 8785) once and stores it; what is saved or sent are
+  these very bytes, whose SHA-256 the preview shows. An activation code has at most 100 characters, a message 2,000. A preview
+  that was neither saved nor sent is replaced by the next one of the same person.
+- Built from all nodes' footprints: each node writes its own hashed footprint into `node_footprints` at its start and
+  when it changes; the request names every member of the cluster (CLU) and is refused while one has written none
+  (`licensing.request.node_unknown`, args nodes). No personal data (customer contacts come from the portal
   account, not the site).
 - **Online**: `POST {Licensing:PortalUrl}/api/v1/requests` over HTTPS (system trust store, pinned
   portal public key hash as extra check), body = request document; response `{ requestId,
   status }`. The node polls `GET …/requests/{id}` every 15 min (and on check-in) until `issued`
   (licence downloaded → §9), `rejected` (message shown, configurators notified) or
   `needsCorrection`.
-- **Offline**: file `.wprq` = `{ request, signature }` signed with the node identity key (SEC) so
-  the portal can verify integrity and link the request to the installation's public key
-  (included). Downloaded from the UI; uploaded by a person to the portal.
-- Request history stored (`requests` table) with status; audit `licence.requested`.
+- **Offline**: file `.wprq` = `{ format: "watchpoint-licence-request-file/1", publicKey, request, signature }`, the
+  Ed25519 signature over the canonical JSON of `request`, so the portal can verify integrity
+  (`LicenceRequestFile.Verify`) and link the request to the installation's public key. The **installation key** is one per
+  cluster, made at the first use; the private key is only in the secrets vault (never in a log, an export or a support
+  bundle), the database holds the public key and which secret is the one. A key the vault no longer has (restored or
+  replaced) is made again at the next save, audited (`licence.installationKeyReplaced`); any other failure of the vault is
+  `licensing.request.key_unavailable` and keeps the key. Downloaded from the UI; uploaded by a person to
+  the portal.
+- Request history stored (`requests` table) with status (`prepared`, `saved`); audit `licence.requested` each time a request leaves (file saved or
+  submitted).
 
 ## 9. Import, activation, check-in (T7.02)
 
@@ -221,7 +233,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
   check-in, then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
-  features, 50 units, 2 integrations, 30 days; watermark banner. Its start is kept in the database and in a file of each
+  features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the database and in a file of each
   node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
   second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
@@ -264,22 +276,40 @@ closed by itself): update the product or import a current licence. A database th
 row or file that cannot be read for a moment, two records that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
 
-**Restricted mode** (`ILicenceGate.Status.State == Restricted`): supervision continues (connections,
-events, states, alarms, notifications, commands, live video); **blocked**: CFG publish (except
-the licence object and maintenance/system essentials: `config.licence`, users' password resets),
-history queries older than 7 days (HIS gate → `licensing.restricted.history`), report schedules
-(paused), new connections; permanent banner. Exiting restricted mode is immediate on a valid
-licence import.
+**Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
+alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
+secure, legal, reachable and recoverable (users, rights, passwords and factors, certificates, personal data, backup,
+maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
+known** before its first evaluation and while the last one failed (database away): then nothing is refused.
 
-Gates are implemented as hooks registered in other modules' extension points: CFG publish
-validator (`IPublishValidator`), IDN `ISessionAdmission` (seats: over seat count → new session of
-that kind refused `licensing.seats.exhausted` with the list of sessions to sign out — **never**
-closes existing sessions; administrators may sign in over quota with one extra "emergency" seat
-per kind), IRT `IConnectionAdmission` (feature keys), HIS `IQueryWindowPolicy`.
+**Gates** (hooks in other modules; nothing else asks the licence):
+
+- **Publish** (`ILicenceProjection`, CFG §5): asked again inside the publish transaction, so it compares with what is
+  live then; drafts, quick edits, imports, schedules (a refused schedule opens the draft again). Restricted refuses an
+  entry (`config.licence.restricted`) unless it deletes, only switches off, changes only `enabled` or `maintenance` of an
+  existing device or alarm rule (either way), concerns `identity.*`, `rights.*`,
+  `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
+  notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
+  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
+- **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted.connection`) or without
+  the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
+  upgrades never ask.
+- **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
+  refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
+  each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
+- **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
+- **History older than 7 days** (`IHistoryWindow`): in Restricted a read that starts before is refused
+  (`licensing.restricted.history`, arg `from`: the oldest time shown; an hour of slack for client clocks): event queries,
+  one event, the export, alarm and command history and their statistics, and so report previews; the live backfill of the
+  `events` topic is cut there. One alarm asked by id is shown while it is open, however old. Audit, personal data
+  requests, health and backups are not cut, and nothing is deleted.
 
 ## 11. UI panel and API (T7.02)
 
 UIF page *Configuration → System → Licence* (`config.licence`):
+
+The page shows the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `grace`, `restricted`,
+`unlicensed`.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (units by
@@ -295,7 +325,9 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 |---|---|---|
 | `GET /api/v1/licensing/status` | authenticated (summary) / `config.licence` on the desktop client (details) | Status, usage |
 | `GET /api/v1/licensing/footprints` | `config.licence` | Hashed footprints per node + match |
-| `POST /api/v1/licensing/requests` | `config.licence` | Create request; `submit: online|file` → JSON status or `.wprq` download |
+| `POST /api/v1/licensing/requests` | `config.licence` | Prepare a request: the document, its SHA-256; nothing is sent |
+| `GET /api/v1/licensing/requests/{id}` | `config.licence` | One request with its document |
+| `POST /api/v1/licensing/requests/{id}/file` | `config.licence` | The signed `.wprq` |
 | `GET /api/v1/licensing/requests` | `config.licence` | History |
 | `POST /api/v1/licensing/licence` | `config.licence` | Import `.wplic` |
 | `GET /api/v1/licensing/licences` | `config.licence` | Licence history |
@@ -305,14 +337,14 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 ## 12. Data, settings, errors, observability
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
-imported_by, current bool, accepted_installation_id), `requests` (id, kind, document jsonb, status, portal_request_id,
-submitted_at, updated_at, message), `trial` (installation_id, started_at, signature, signing_key),
+imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by),
+`installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, seen_at), `trial` (installation_id, started_at, signature, signing_key),
 `licence_findings` (kind, node, since, cleared_at; one open per kind and node),
 `clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
 
 | Key | Default |
 |---|---|
-| `Licensing:PortalUrl` | `https://licensing.watchpoint.example` (placeholder until the company domain exists) |
+| `Licensing:PortalUrl` | empty: no portal, nothing is ever called; `https` only |
 | `Licensing:PortalKeyPin` | SHA-256 of the portal TLS public key (shipped) |
 | `Licensing:ValidationInterval` | 10 min |
 | `Licensing:CurrentLicenceCheckInterval` | 15 s |
@@ -323,9 +355,10 @@ Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
-`licensing.feature.missing` (args feature), `licensing.restricted.history`,
+`licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
-`licensing.portal.unreachable`, `licensing.request.rejected`.
+`licensing.portal.unreachable`, `licensing.request.rejected`, `licensing.request.invalid` (args field),
+`licensing.request.not_found`, `licensing.request.node_unknown` (args nodes), `licensing.request.key_unavailable`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -384,8 +417,8 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-080 | Translations coverage en/fr/ar |
 | LIC-U-081 | A failed usage recompute is logged (3422) and the next change computes again (T1.10c) |
 | LIC-U-082 | One usage computation runs at a time (T1.10c) |
-| LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs) |
-| LIC-I-002 | Footprint in Docker with mounted host-id |
+| LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs); Linux only so far |
+| LIC-I-002 | Footprint in Docker with mounted host-id; not automated yet |
 | LIC-I-003 | Online activation round-trip against the LPT test portal (docker compose): request → approve in portal API → licence auto-imported |
 | LIC-I-004 | Offline round-trip with files |
 | LIC-I-005 | Restricted mode end-to-end: alarms still raised/acknowledged, configuration publish refused, history > 7 days refused |

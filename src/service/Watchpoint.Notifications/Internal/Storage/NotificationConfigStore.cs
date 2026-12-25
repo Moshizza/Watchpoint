@@ -18,7 +18,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Snapshot? _snapshot;
 
-    /// <summary>Raised after a change was written (cache refreshed).</summary>
+    /// <summary>Raised after a change was written, here or by another node (cache refreshed).</summary>
     public event Action? Changed;
 
     public void Dispose() => _gate.Dispose();
@@ -52,6 +52,15 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Loads what was written by a publish or by another node, and tells it.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public async Task ReloadAsync(CancellationToken ct)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        Changed?.Invoke();
     }
 
     public async Task SaveChannelAsync(Guid id, ChannelDocument document, CancellationToken ct)
@@ -223,8 +232,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
-        await LoadAsync(ct).ConfigureAwait(false);
-        Changed?.Invoke();
+        await ReloadAsync(ct).ConfigureAwait(false);
     }
 
     private static StoredTemplate ToTemplate(TemplateRecord r) =>

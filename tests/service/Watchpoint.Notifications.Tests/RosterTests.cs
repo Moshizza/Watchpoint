@@ -4,6 +4,7 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Adapters;
 using Watchpoint.Notifications.Internal.Configuration;
@@ -337,6 +338,114 @@ public sealed class RosterTests : IDisposable
         // The erasure of a person is not held up; health says that the roster has no fallback any more.
         await _h.Contacts.EraseAsync(new ContactId(contact), _actor, Ct);
         (await _h.Rosters.WithoutFallbackAsync(Ct)).ShouldBe(["Guards"]);
+    }
+
+    [Fact]
+    public async Task NOT_U_099_Every_message_to_the_people_on_duty_fails_for_good_then_the_fallback_is_told()
+    {
+        await _h.AddChannelsAsync();
+        var (ada, bob, eve, zoe) = (await _h.VerifiedUserAsync("Ada"), await _h.VerifiedUserAsync("Bob"), await _h.VerifiedUserAsync("Eve"), await _h.VerifiedUserAsync("Zoe"));
+        var roster = await RosterAsync([ada, bob], eve);
+        HashSet<string> broken = ["Ada"];
+        _h.Outcome = (_, m) => broken.Contains(m.RecipientLabel) ? DeliveryResult.Permanent("no such mailbox") : DeliveryResult.Sent("p");
+        async Task<string[]> SendAsync(AlarmNotification asked)
+        {
+            await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
+            {
+                db.Messages.RemoveRange(db.Messages);
+                await db.SaveChangesAsync(Ct);
+            }
+
+            _h.Alarms.Add(asked.Alarm);
+            (await Hook().NotifyAsync(asked, Ct)).ShouldBeTrue();
+            await _h.Worker.RunOnceAsync("email-default", Ct);
+            await _h.Calls.RunOnceAsync(Ct);
+            await _h.Worker.RunOnceAsync("email-default", Ct);
+            return [.. (await _h.MessagesAsync()).Where(m => m.Status == (short)MessageStatus.Sent).Select(m => m.RecipientLabel!).Order(StringComparer.Ordinal)];
+        }
+
+        // One of the two on duty heard of it. The call for the other case goes.
+        (await SendAsync(Asked(Alarm(50), roster))).ShouldBe(["Bob"]);
+        (await _h.CallsAsync()).ShouldHaveSingleItem().DueAt.ShouldBeNull();
+        _h.Clock.Advance(TimeSpan.FromMinutes(2));
+        await _h.Calls.RunOnceAsync(Ct);
+        (await _h.CallsAsync()).ShouldBeEmpty();
+        _h.Events.Kinds.ShouldBeEmpty();
+
+        // None of them: the fallback, although somebody who is not on duty got the message. Nobody says "nobody reached": Eve was.
+        broken.Add("Bob");
+        (await SendAsync(Asked(Alarm(50), roster))).ShouldBe(["Eve"]);
+        var both = Asked(Alarm(50), roster) with { Parameters = JsonOf($$"""{"recipients":[{"user":"{{zoe.Value}}"},{"roster":"{{roster.Value}}"}]}""") };
+        (await SendAsync(both)).ShouldBe(["Eve", "Zoe"]);
+        (await _h.CallsAsync()).ShouldBeEmpty();
+        _h.Events.Kinds.ShouldBeEmpty();
+
+        // With a step nobody waits for its end: Ada and Bob fail, Eve is next.
+        (await SendAsync(Asked(Alarm(50), roster, "04:00:00"))).ShouldBeEmpty();
+        await _h.Calls.RunOnceAsync(Ct);
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        (await _h.MessagesAsync()).Single(m => m.Status == (short)MessageStatus.Sent).RecipientLabel.ShouldBe("Eve");
+
+        // The fallback fails too: that is said, once.
+        broken.Add("Eve");
+        (await SendAsync(Asked(Alarm(50), roster))).ShouldBeEmpty();
+        _h.Events.Kinds.ShouldBe(["notifications.nobodyReached"]);
+        (await _h.Outbox.UnreachedAsync(_h.Clock.GetUtcNow().AddHours(-1), Ct)).Count.ShouldBe(1);
+
+        // Somebody acknowledged it meanwhile: the fallback is left alone.
+        var alarm = Alarm(50);
+        (await Hook().NotifyAsync(Asked(alarm, roster), Ct)).ShouldBeTrue();
+        _h.Alarms.Add(alarm with { State = AlarmState.Acknowledged });
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        (await _h.CallsAsync()).ShouldHaveSingleItem().DueAt.ShouldNotBeNull();
+        await _h.Calls.RunOnceAsync(Ct);
+        (await _h.CallsAsync()).ShouldBeEmpty();
+        (await _h.MessagesAsync()).ShouldNotContain(m => m.AlarmId == alarm.Id.Value && m.RecipientLabel == "Eve");
+    }
+
+    [Fact]
+    public async Task NOT_U_100_A_node_that_dies_after_the_last_failure_does_not_keep_the_fallback_from_being_told()
+    {
+        await _h.AddChannelsAsync();
+        var (ada, eve) = (await _h.VerifiedUserAsync("Ada"), await _h.VerifiedUserAsync("Eve"));
+        var alarm = Alarm(50);
+        _h.Alarms.Add(alarm);
+        await Hook().NotifyAsync(Asked(alarm, await RosterAsync([ada], eve)), Ct);
+
+        // Still waiting to be sent, however long: no fallback.
+        _h.Clock.Advance(TimeSpan.FromHours(1));
+        await _h.Calls.RunOnceAsync(Ct);
+        (await ToldAsync()).ShouldBe(["Ada"]);
+
+        var claimed = (await _h.Outbox.ClaimAsync("email-default", _h.Clock.GetUtcNow(), 10, TimeSpan.FromMinutes(1), Ct)).ShouldHaveSingleItem();
+        await _h.Outbox.CompleteAsync(claimed.Id, claimed.ClaimedUntil, MessageStatus.DeadLetter, 1, null, null, "no such mailbox", _h.Clock.GetUtcNow(), Ct);
+        await _h.Calls.RunOnceAsync(Ct);
+        (await ToldAsync()).ShouldBeEmpty("a message on another channel may follow");
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Calls.RunOnceAsync(Ct);
+        (await ToldAsync()).ShouldBe(["Eve"]);
+    }
+
+    [Fact]
+    public async Task NOT_U_101_A_roster_that_an_alarm_rule_names_is_not_deleted()
+    {
+        await _h.AddChannelsAsync();
+        var roster = await RosterAsync([], await _h.VerifiedUserAsync("Eve"));
+        AlarmNotifyAction Action(string name, RosterId id) => new(AlarmRuleId.New(), name, JsonOf($$"""{"recipients":[{"roster":"{{id.Value}}"}]}"""));
+        _h.NotifyActions.Live = [Action("Fire", roster), Action("Door", roster), Action("Door", roster), Action("Pump", RosterId.New())];
+        var refused = (await _h.Rosters.DeleteAsync(roster, _actor, Ct)).Error;
+        (refused.Code.Value, refused.Kind, refused.Args["reason"]).ShouldBe((NotificationErrors.RosterInUse, Watchpoint.Kernel.Results.ErrorKind.Conflict, (object?)"Door, Fire"));
+
+        // In a draft its own entries count: the rule that lets the roster go is published with it.
+        var type = new RosterObjectType(_h.Config, _h.Rosters);
+        var remove = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(type.Type, roster.Value), EntryOperation.Delete, null, null, _h.Clock.GetUtcNow());
+        var problem = (await type.ValidateAsync(remove, new Draft(remove), Ct)).ShouldHaveSingleItem();
+        (problem.Code, problem.Args["reason"]).ShouldBe((NotificationErrors.RosterInUse, (object?)"Door, Fire"));
+        _h.NotifyActions.WithDraft = [];
+        (await type.ValidateAsync(remove, new Draft(remove), Ct)).ShouldBeEmpty();
+
+        _h.NotifyActions.Live = [];
+        (await _h.Rosters.DeleteAsync(roster, _actor, Ct)).IsSuccess.ShouldBeTrue();
     }
 
     private static RecipientDocument User() => Of(UserId.New());

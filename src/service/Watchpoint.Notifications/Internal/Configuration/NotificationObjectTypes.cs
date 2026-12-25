@@ -272,6 +272,11 @@ internal sealed class RosterObjectType(NotificationConfigStore store, RosterServ
 
     protected override Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct) =>
         rosters.ValidateAsync(NotificationsJson.Deserialize<RosterDocument>(content), draft?.Entries ?? [], ct);
+
+    protected override Task<IReadOnlyList<DocumentProblem>> CheckDeleteAsync(Guid id, IDraftView draft, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<DocumentProblem>>(rosters.RulesNaming(new RosterId(id), draft?.Entries ?? []) is { Count: > 0 } rules
+            ? [new DocumentProblem(string.Empty, NotificationErrors.RosterInUse, string.Join(", ", rules))]
+            : []);
 }
 
 /// <summary>Applies published <c>notifications.*</c> entries in the publish transaction; the cache reloads after the commit.</summary>
@@ -341,7 +346,7 @@ internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectTy
     {
         try
         {
-            await store.LoadAsync(ct).ConfigureAwait(false);
+            await store.ReloadAsync(ct).ConfigureAwait(false);
         }
         finally
         {
@@ -356,7 +361,7 @@ internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectTy
     }
 
     public async ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) =>
-        await store.LoadAsync(ct).ConfigureAwait(false);
+        await store.ReloadAsync(ct).ConfigureAwait(false);
 
     private void Release(ConfigApplyContext context)
     {

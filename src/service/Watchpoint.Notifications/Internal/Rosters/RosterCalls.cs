@@ -19,7 +19,7 @@ internal sealed record RosterPlan(IReadOnlyList<IReadOnlyList<RecipientRef>> Tur
 /// <summary>
 /// The later calls of a roster (spec NOT §10). The next call is a row, stored with the messages of the one before, so no node has to stay up for it.
 /// Every node looks for calls that are due; the id of the row is the id of the request, so a call is made once. An alarm that somebody
-/// acknowledged, closed or shelved meanwhile needs no further call.
+/// acknowledged, closed or shelved meanwhile needs no further call. A call is made before its time when every message of the one before failed for good.
 /// </summary>
 internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router, UnreachedReport unreached, TimeProvider time, ILogger<RosterCalls> logger, IAlarmQuery? alarms = null, NotificationsReady? ready = null)
     : BackgroundService
@@ -40,14 +40,16 @@ internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router,
     /// <summary>How long a call that fails is tried again before it is said that nobody was reached.</summary>
     private static readonly TimeSpan _tryFor = TimeSpan.FromHours(1);
 
-    /// <summary>The row of the next call.</summary>
-    public static RosterCallRecord Next(Guid origin, AlarmId alarm, DateTimeOffset now, TimeSpan step, IReadOnlyList<ChannelKind>? channels, IReadOnlyList<IReadOnlyList<RecipientRef>> turns) => new()
+    /// <summary>The row of the next call; without a step it is only made when nobody of this one is reached.</summary>
+    public static RosterCallRecord Next(Guid origin, Guid after, AlarmId alarm, DateTimeOffset now, TimeSpan? step, IReadOnlyList<ChannelKind>? channels, IReadOnlyList<string> people, IReadOnlyList<IReadOnlyList<RecipientRef>> turns) => new()
     {
         Id = Guid.CreateVersion7(),
         RequestId = origin,
+        AfterId = after,
         AlarmId = alarm.Value,
         DueAt = now + step,
-        StepSeconds = (int)step.TotalSeconds,
+        StepSeconds = (int)(step?.TotalSeconds ?? 0),
+        People = NotificationsJson.Serialize(people.ToList()),
         Channels = channels is null ? null : NotificationsJson.Serialize(channels.ToList()),
         Turns = NotificationsJson.Serialize(turns.Select(t => t.Select(RecipientDocument.Of).ToList()).ToList()),
     };
@@ -57,6 +59,7 @@ internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router,
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        await outbox.SettleCallsAsync(now, Batch, ct).ConfigureAwait(false);
         var due = await outbox.DueCallsAsync(now, Batch, ct).ConfigureAwait(false);
         foreach (var call in due)
         {
@@ -134,7 +137,7 @@ internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router,
         var request = new NotificationRequest(new NotificationKind(origin.Kind), [], call.Channels is null ? null : NotificationsJson.Deserialize<List<ChannelKind>>(call.Channels),
             origin.TemplateKey, model.RootElement.Clone(), (NotificationPriority)origin.Priority, NotificationsJson.Deserialize<NotificationContext>(origin.Context)!,
             Id: call.Id, Maintenance: new MaintenanceAtCause(null));
-        var sent = await router.SendAsync(request, new RosterPlan(turns, TimeSpan.FromSeconds(call.StepSeconds), call.RequestId), ct).ConfigureAwait(false);
+        var sent = await router.SendAsync(request, new RosterPlan(turns, call.StepSeconds > 0 ? TimeSpan.FromSeconds(call.StepSeconds) : null, call.RequestId), ct).ConfigureAwait(false);
         if (!sent.TryGetValue(out _, out var error))
         {
             throw new InvalidOperationException(error.Code.Value);

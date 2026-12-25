@@ -117,6 +117,22 @@
       ],
       "sms": "Rapport disponible : {{report.name}}"
     },
+    "report.failed": {
+      "subject": "Rapport non créé : {{report.name}}",
+      "lines": [
+        "Le rapport {{report.name}} n’a pas été créé, ou n’a pas pu être envoyé à tout le monde.",
+        "La liste de ses exécutions en donne la raison."
+      ],
+      "sms": "Rapport non créé : {{report.name}}"
+    },
+    "report.stopped": {
+      "subject": "Planification de rapport arrêtée : {{report.name}}",
+      "lines": [
+        "La planification {{report.name}} est désactivée : son propriétaire n’a plus les droits nécessaires.",
+        "Elle reprendra lorsqu’une personne autorisée la réactivera."
+      ],
+      "sms": "Planification de rapport arrêtée : {{report.name}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [

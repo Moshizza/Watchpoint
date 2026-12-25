@@ -15,6 +15,10 @@ internal sealed class DocumentRow
 
     public string Content { get; set; } = string.Empty;
 
+    public string? Summary { get; set; }
+
+    public byte[]? Thumbnail { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -36,9 +40,12 @@ internal class SynopticsDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Version).HasColumnName("version");
             b.Property(e => e.Content).HasColumnName("content").IsRequired();
             b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            b.Property(e => e.Summary).HasColumnName("summary");
+            b.Property(e => e.Thumbnail).HasColumnName("thumbnail");
             if (postgres)
             {
                 b.Property(e => e.Content).HasColumnType("jsonb");
+                b.Property(e => e.Summary).HasColumnType("jsonb");
             }
         });
     }
@@ -70,4 +77,24 @@ internal sealed class InitialSynopticsMigration : Migration
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "documents", schema: Schema);
+}
+
+[DbContext(typeof(SynopticsPostgresDbContext))]
+[Migration("20261225000000_PlanSummaries")]
+internal sealed class PlanSummariesMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<string>(name: "summary", schema: "wp_synoptics", table: "documents", type: "jsonb", nullable: true);
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "summary", schema: "wp_synoptics", table: "documents");
+}
+
+[DbContext(typeof(SynopticsPostgresDbContext))]
+[Migration("20261225010000_PlanThumbnails")]
+internal sealed class PlanThumbnailsMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<byte[]>(name: "thumbnail", schema: "wp_synoptics", table: "documents", type: "bytea", nullable: true);
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "thumbnail", schema: "wp_synoptics", table: "documents");
 }

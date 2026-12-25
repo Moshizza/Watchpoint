@@ -466,6 +466,8 @@ public sealed class NotifierTests : IAsyncDisposable
 
         public long ResumeFrom(LogStream stream) => 1;
 
+        public long? Stream(LogStream stream) => null;
+
         public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => ValueTask.FromResult(Generation(stream));
 
         public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => Task.FromResult(false);

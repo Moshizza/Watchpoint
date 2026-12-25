@@ -61,6 +61,7 @@ export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link' | 'c
       kind: { type: 'string', enum: [...locationKinds], 'x-wp-ui': { custom: true } },
       timeZone: { type: 'string', maxLength: 64, 'x-wp-ui': { custom: true } },
       address: { type: 'string', maxLength: 500, 'x-wp-ui': { custom: true } },
+      customFields: { type: 'object', 'x-wp-ui': { custom: true } },
     },
   },
   tag: {
@@ -145,6 +146,8 @@ export function locationDocument(location: LocationRecord): Record<string, unkno
     ...(location.parentId === null ? {} : { parentId: location.parentId }),
     ...(location.tz === null ? {} : { timeZone: location.tz }),
     ...(location.address === null ? {} : { address: location.address }),
+    // A document without the member leaves the values as they are.
+    ...(location.customFields === undefined ? {} : { customFields: location.customFields }),
   };
 }
 

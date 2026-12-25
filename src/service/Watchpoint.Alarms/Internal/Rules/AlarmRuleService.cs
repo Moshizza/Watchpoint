@@ -44,11 +44,12 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     // The calendars each stored rule names, and the rules that do not run because one of theirs does not exist.
     private volatile IReadOnlyList<(AlarmRule Rule, IReadOnlyList<string> Calendars)> _calendars = [];
     private volatile HashSet<AlarmRuleId> _withoutCalendar = [];
+    private volatile HashSet<AlarmRuleId> _goingOn = [];
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
 
-    /// <summary>Loads every stored rule and override into the engine (start-up).</summary>
+    /// <summary>Loads every stored rule and override into the engine (start-up, and when another node changed them).</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The rules that did not compile (they stay stored, but do not run).</returns>
     public async Task<IReadOnlyList<(AlarmRuleId Rule, IReadOnlyList<AlarmRuleProblem> Problems)>> LoadAsync(CancellationToken ct)
@@ -56,8 +57,10 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _all = (await store.ListRulesAsync(ct).ConfigureAwait(false)).ToImmutableDictionary(r => r.Id);
+            // Both read before either is in force: a read that fails changes nothing.
+            var stored = (await store.ListRulesAsync(ct).ConfigureAwait(false)).ToImmutableDictionary(r => r.Id);
             _overrides = [.. await store.ListOverridesAsync(ct).ConfigureAwait(false)];
+            _all = stored;
             return Rebuild();
         }
         finally
@@ -145,6 +148,11 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <summary>Gets the stored rules that do not run, or run without some types.</summary>
     /// <returns>The rules with their problems.</returns>
     public IReadOnlyList<AlarmRuleFault> Faults() => _faults;
+
+    /// <summary>Whether a rule with a problem goes on as it was before, until what it names is there (spec ALM §4.2).</summary>
+    /// <param name="rule">The rule.</param>
+    /// <returns><see langword="true"/> when an earlier version of it runs.</returns>
+    public bool GoesOnAsBefore(AlarmRuleId rule) => _goingOn.Contains(rule);
 
     private static List<AlarmRuleFault> Faults(IEnumerable<(AlarmRuleId Rule, IReadOnlyList<AlarmRuleProblem> Problems)> failed) =>
         [.. failed.Select(f => new AlarmRuleFault(f.Rule, f.Problems))];
@@ -367,6 +375,8 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         var calendars = new List<(AlarmRule, IReadOnlyList<string>)>();
         var withoutCalendar = new HashSet<AlarmRuleId>();
         var placeTypes = new Dictionary<AlarmRuleId, string>();
+        var running = rules.Index.Rules.ToDictionary(r => r.Rule.Id);
+        var goingOn = new HashSet<AlarmRuleId>();
 
         // By key: the map has no order, and the order of the rules is the order in which one record raises their alarms.
         foreach (var rule in List())
@@ -399,9 +409,19 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
             else
             {
                 failed.Add((rule.Id, [.. result.Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args))]));
+
+                // What it names may come a moment later: a node reads calendars, procedures and rules one after the other (STO §7.4). A rule that
+                // left the index meanwhile would miss events and lose its delays, counts and sequences.
+                if (rule.Enabled && result.Problems.All(p => p.Code is AlarmErrors.RuleCalendarUnknown or AlarmErrors.RuleProcedureUnknown)
+                    && running.TryGetValue(rule.Id, out var before))
+                {
+                    compiled.Add(before);
+                    goingOn.Add(rule.Id);
+                }
             }
         }
 
+        _goingOn = goingOn;
         _calendars = calendars;
         _withoutCalendar = withoutCalendar;
         _placeTypes = placeTypes;

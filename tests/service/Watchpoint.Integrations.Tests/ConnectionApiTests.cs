@@ -16,6 +16,7 @@ using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Tests.Support;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
@@ -302,9 +303,74 @@ public sealed partial class ConnectionApiTests
         h.Manager.Get(id).Value.PackageVersion.ShouldBe(ConnectionHarness.Version);
     }
 
+    [Fact]
+    public async Task IRT_U_120_Bulk_upgrades_and_requests_over_REST()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        var id = await h.StartedAsync();
+        h.Packages.Others[new SemVersion(1, 5, 0)] = new OtherVersion();
+        const string Path = "/api/v1/connections/upgrades";
+        var body = new { toVersion = "1.5.0", connectionIds = new[] { id.Value.ToString("D") } };
+
+        (await CodeAsync(await user.PostAsJsonAsync(Path, body, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await admin.PostAsJsonAsync(Path, new { toVersion = "1.5.0", connectionIds = "x" }, Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var created = await admin.PostAsJsonAsync(Path, body, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var batch = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
+        await h.AdvanceUntilAsync(() => h.Repository.Batch(Guid.Parse(batch!))!.FinishedAt is not null, TimeSpan.FromMilliseconds(500), "the batch ends");
+
+        var read = await admin.GetFromJsonAsync<JsonElement>($"{Path}/{batch}", Ct);
+        read.GetProperty("status").GetString().ShouldBe("completed");
+        read.GetProperty("items").EnumerateArray().Single().GetProperty("status").GetString().ShouldBe("upgraded");
+        (await admin.GetFromJsonAsync<JsonElement>(Path + "?status=completed", Ct)).GetProperty("items").GetArrayLength().ShouldBe(1);
+        (await admin.GetFromJsonAsync<JsonElement>(Path + "?status=running", Ct)).GetProperty("items").GetArrayLength().ShouldBe(0);
+        (await CodeAsync(await admin.GetAsync(Path + "?status=nope", Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await CodeAsync(await admin.GetAsync($"{Path}/{Guid.CreateVersion7():D}", Ct))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.UpgradeBatchNotFound));
+        (await CodeAsync(await admin.PostAsJsonAsync($"{Path}/{batch}/approve", new { }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeBatchNotOpen));
+        (await CodeAsync(await user.PostAsJsonAsync($"{Path}/{batch}/approve", new { }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await admin.PostAsJsonAsync($"{Path}/{batch}/cancel", new { }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeBatchNotOpen));
+    }
+
+    [Fact]
+    public async Task IRT_U_128_Who_may_approve_but_not_view_sees_the_waiting_requests_that_are_theirs_to_answer()
+    {
+        var policy = new UpgradeBatchTests.Policy { RequiresApproval = true };
+        await using var h = new ConnectionHarness { Policy = policy };
+        var approver = UserId.New();
+        await using var api = await ApiAsync(h, approver);
+        using var admin = api.Client(admin: true);
+        using var approving = api.Client(admin: false, user: approver);
+        using var nobody = api.Client(admin: false);
+        var id = await h.StartedAsync();
+        h.Packages.Others[new SemVersion(1, 5, 0)] = new OtherVersion();
+        const string Path = "/api/v1/connections/upgrades";
+        using var created = await admin.PostAsJsonAsync(Path, new { toVersion = "1.5.0", connectionIds = new[] { id.Value.ToString("D") } }, Ct);
+        var batch = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
+
+        async Task<int> ListedAsync(HttpClient client, string query = "") =>
+            (await client.GetFromJsonAsync<JsonElement>(Path + query, Ct)).GetProperty("items").GetArrayLength();
+
+        (await ListedAsync(approving)).ShouldBe(1);
+        (await ListedAsync(approving, "?status=completed")).ShouldBe(0);
+        (await CodeAsync(await nobody.GetAsync(Path, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        var change = (await approving.GetFromJsonAsync<JsonElement>($"{Path}/{batch}", Ct)).GetProperty("changes").EnumerateArray().Single();
+        change.GetProperty("name").GetProperty("default").GetString().ShouldBe(h.Manager.Get(id).Value.Name.Default);
+        change.GetProperty("packageId").GetString().ShouldBe(h.Manager.Get(id).Value.PackageId.ToString());
+        change.GetProperty("serverType").GetString().ShouldBe(ConnectionHarness.ServerType);
+
+        // Not theirs for that connection: nothing to see.
+        policy.Allows = (user, _, right) => user != approver || right != UpgradeRight.Approve;
+        (await ListedAsync(approving)).ShouldBe(0);
+        (await ListedAsync(admin)).ShouldBe(1);
+    }
+
     private static SemVersionRange Range(string text) => SemVersionRange.Parse(text).Value;
 
-    private static async Task<Api> ApiAsync(ConnectionHarness h)
+    private static async Task<Api> ApiAsync(ConnectionHarness h, UserId? approver = null)
     {
         var tokens = new FakeTokens();
         var builder = WebApplication.CreateSlimBuilder();
@@ -315,7 +381,13 @@ public sealed partial class ConnectionApiTests
         builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
         builder.Services.AddSingleton<IConnectionManager>(h.Manager);
         builder.Services.AddSingleton<IConnectionUpgrades>(h.Manager);
+        builder.Services.AddSingleton<IUpgradeBatches>(h.Manager);
         builder.Services.AddSingleton(h.Router);
+        if (approver is { } only)
+        {
+            builder.Services.AddSingleton<IPermissionEvaluator>(new ApproveOnly(only));
+        }
+
         builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
         var app = builder.Build();
         app.UseWatchpointApi();
@@ -329,14 +401,24 @@ public sealed partial class ConnectionApiTests
     {
         public IJobRegistry Jobs => app.Services.GetRequiredService<IJobRegistry>();
 
-        public HttpClient Client(bool admin, ClientKind kind = ClientKind.Desktop)
+        public HttpClient Client(bool admin, ClientKind kind = ClientKind.Desktop, UserId? user = null)
         {
             var client = app.GetTestServer().CreateClient();
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Issue(admin, kind));
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Issue(admin, kind, user));
             return client;
         }
 
         public ValueTask DisposeAsync() => app.DisposeAsync();
+    }
+
+    /// <summary>An administrator may everything; <paramref name="approver"/> holds <c>config.approve</c> and nothing else.</summary>
+    private sealed class ApproveOnly(UserId approver) : IPermissionEvaluator
+    {
+        public ValueTask<bool> HasPermissionAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct) =>
+            ValueTask.FromResult(user.IsAdministrator || (user.UserId == approver && permission.Value == "config.approve"));
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct) =>
+            ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
     }
 
     /// <summary>A connector with an identity, diagnostics and a discovery that reports progress.</summary>

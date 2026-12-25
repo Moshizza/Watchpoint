@@ -155,6 +155,24 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         (await Send(HttpMethod.Put, path, Roster(guard), 7)).Status.ShouldBe(HttpStatusCode.PreconditionFailed);
         (await Send(HttpMethod.Put, path, Roster(guard), 1)).Status.ShouldBe(HttpStatusCode.OK);
         (await Send(HttpMethod.Delete, "notification-contacts/" + contact["id"]!.GetValue<Guid>())).Status.ShouldBe(HttpStatusCode.Conflict);
+
+        // An alarm rule that sends to it keeps it.
+        using var parameters = JsonDocument.Parse($$"""{"recipients":[{"roster":"{{roster["id"]!.GetValue<Guid>()}}"}]}""");
+        var rule = (await AlarmActionNodeFixture.CreateRuleAsync(admin, new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "roster.used",
+            Name = LocalizedName.Of("Calls the guards"),
+            Scope = new RuleScope { TypeKeys = ["ac.door"] },
+            Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
+            Priority = 50,
+            Enabled = false,
+            Lifecycle = new LifecyclePolicy(),
+            Actions = [new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Notify, parameters.RootElement.Clone())],
+        }, Ct)).Id.Value;
+        (status, var kept) = await Send(HttpMethod.Delete, path);
+        (status, kept!["code"]!.GetValue<string>()).ShouldBe((HttpStatusCode.Conflict, "notifications.roster.in_use"), kept.ToJsonString());
+        (await Send(HttpMethod.Delete, $"alarm-rules/{rule}")).Status.ShouldBe(HttpStatusCode.NoContent);
         (await Send(HttpMethod.Delete, path)).Status.ShouldBe(HttpStatusCode.NoContent);
         (await Send(HttpMethod.Delete, "notification-contacts/" + contact["id"]!.GetValue<Guid>())).Status.ShouldBe(HttpStatusCode.NoContent);
 

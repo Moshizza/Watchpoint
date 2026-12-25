@@ -93,6 +93,35 @@ public sealed class HistoryRunnerTests
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => KeyValuePair.Create<string, string?>(v.Key, v.Value))).Build();
 
     [Fact]
+    public async Task HIS_U_073_A_record_of_a_device_that_is_not_known_yet_is_written_with_its_source_once_the_registry_was_compared()
+    {
+        using var h = new HistoryHarness();
+        var source = h.Enrichment.Devices[HistoryHarness.Door];
+        h.Enrichment.Devices.Remove(HistoryHarness.Door);
+        h.RegistryCatchUp.HasOtherNodes = true;
+        var comparisons = 0;
+        h.RegistryCatchUp.Compare = () =>
+        {
+            // Twice the database does not answer: the records are tried again, and nothing is acknowledged.
+            if (++comparisons <= 2)
+            {
+                h.Consumers.Acked.ShouldBeEmpty();
+                return Task.FromException(new InvalidOperationException("no database"));
+            }
+
+            h.Enrichment.Devices[HistoryHarness.Door] = source;
+            return Task.CompletedTask;
+        };
+        h.Consumers.Enqueue(h.Property(1, "t.temp", WpValue.Int(1)));
+        h.Consumers.Enqueue(h.Property(2, "t.temp", WpValue.Int(2)));
+
+        await RunUntilAsync(h, Definition(h, "his-properties"), () => h.Consumers.Acked.Count == 2);
+        h.Store.PropertyWrites.Count.ShouldBe(2);
+        h.Store.PropertyWrites.ShouldAllBe(w => w.Count == 1);
+        comparisons.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task HIS_U_015_Nothing_is_acknowledged_before_the_commit_and_a_failing_write_backs_off_without_reading_on()
     {
         using var h = new HistoryHarness();
@@ -270,6 +299,8 @@ public sealed class HistoryRunnerTests
         public int Generation(LogStream stream) => 1;
 
         public long ResumeFrom(LogStream stream) => 1;
+
+        public long? Stream(LogStream stream) => null;
 
         public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => ValueTask.FromResult(1);
 

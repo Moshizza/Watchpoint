@@ -235,9 +235,10 @@ internal sealed partial class NotificationRouter(
 
                 if (called.Exists(p => queuedFor.Contains(p.Key)))
                 {
-                    if (plan.Step is { } step && turn + 1 < plan.Turns.Count && request.Context.AlarmId is { } alarmCalled)
+                    if (turn + 1 < plan.Turns.Count && request.Context.AlarmId is { } alarmCalled && WaitsForSomebody(request.Kind))
                     {
-                        next.Add(RosterCalls.Next(plan.Origin ?? requestId, alarmCalled, now, step, request.Channels, [.. plan.Turns.Skip(turn + 1)]));
+                        next.Add(RosterCalls.Next(plan.Origin ?? requestId, requestId, alarmCalled, now, plan.Step, request.Channels,
+                            [.. called.Select(p => p.Key).Where(queuedFor.Contains)], [.. plan.Turns.Skip(turn + 1)]));
                     }
 
                     break;
@@ -273,8 +274,13 @@ internal sealed partial class NotificationRouter(
         return new NotificationTicket(requestId, queued, Suppressed: rows.Count(r => r.Status == (short)MessageStatus.Suppressed));
     }
 
-    private static string RecipientKey(MessageRecord m) =>
-        m.RecipientId is { } id ? m.RecipientKind + ":" + id : ((ChannelKind)m.Channel).ToString().ToLowerInvariant() + ":" + m.Address;
+    private static string RecipientKey(MessageRecord m) => RecipientKey(m.RecipientKind, m.RecipientId, m.Channel, m.Address);
+
+    /// <summary>The key of the recipient of a message (<see cref="ResolvedRecipient.Key"/>).</summary>
+    internal static string RecipientKey(string kind, Guid? id, short channel, string address) =>
+        id is { } known ? kind + ":" + known : ((ChannelKind)channel).ToString().ToLowerInvariant() + ":" + address;
+
+    private static bool WaitsForSomebody(NotificationKind kind) => kind == NotificationKind.AlarmRaised || kind == NotificationKind.AlarmEscalated;
 
     /// <summary>Who the rosters of a request call. In turns only for an alarm that waits for somebody: a message that it is over goes to all of them at once.</summary>
     private async Task<IReadOnlyList<RosterPlan>> PlansAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
@@ -288,7 +294,7 @@ internal sealed partial class NotificationRouter(
                 continue;
             }
 
-            var step = request.Kind == NotificationKind.AlarmRaised || request.Kind == NotificationKind.AlarmEscalated ? roster.Step : null;
+            var step = WaitsForSomebody(request.Kind) ? roster.Step : null;
             IEnumerable<IReadOnlyList<RecipientRef>> turns = step is null ? [duty.OnDuty] : duty.OnDuty.Select(p => (IReadOnlyList<RecipientRef>)[p]);
             plans.Add(new RosterPlan([.. turns, duty.Fallback], step));
         }
