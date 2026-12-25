@@ -328,7 +328,7 @@ Route `/events`, also embedded in the device page.
 | Live mode | Live topic `events` with filters; newest on top; pause button (buffer while paused, counter of new events) |
 | History mode | Time range picker → `GET /events` (EVT) with cursor paging; same filters |
 | Filters | Time, type (event path), severity, location subtree, server, device, tag, person reference (with personal-data permission), operator |
-| Columns | Time (source time with received time on hover), severity icon, device, event title (translated with payload arguments), location, details |
+| Columns | Time (source time with received time on hover), severity icon, device, event title (translated with payload arguments; a name that is masked or erased is the reference of the person), location, details |
 | Personal data | Holder names shown only with permission; otherwise "Cardholder #ref" (server already masks; UI never un-masks) |
 | Export | CSV/XLSX/PDF of the current query (job, M5 for PDF) |
 | Operator notes | "Add note" with optional device and location; appears as an operator event |

@@ -129,8 +129,8 @@ test('E-044 a person is found, exported and erased', async () => {
   const search = await job(admin, '/api/v1/privacy/search', { personRef: person.ref });
   expect(search.result).toMatchObject({ rows: { events: 6 }, relatedReferences: [`card of ${person.ref}`] });
   expect(JSON.stringify(search.result)).not.toContain(person.name);
-  const { firstAt, lastAt } = search.result as { firstAt?: string; lastAt?: string };
-  expect(Date.parse(lastAt ?? '') - Date.parse(firstAt ?? '')).toBeGreaterThan(19 * day);
+  const { first, last } = search.result as { first?: string; last?: string };
+  expect(Date.parse(last ?? '') - Date.parse(first ?? '')).toBeGreaterThan(19 * day);
 
   // Step 2: the export holds the person and nobody else, for the one who asked.
   const exported = await job(admin, '/api/v1/privacy/export', { personRef: person.ref });
@@ -150,8 +150,7 @@ test('E-044 a person is found, exported and erased', async () => {
   await desktop.signIn(operatorLogin, operatorPassword);
   await expect(page.getByRole('tree')).toBeVisible({ timeout: 30_000 });
   const rows = await journalRows(page);
-  await rows.first().click();
-  await expect(page.getByTestId('event-journal')).toContainText('Personal data hidden');
+  await expect(rows.filter({ hasText: `Access granted to Cardholder #${person.ref}` }).first()).toBeVisible();
   await expect(page.getByTestId('event-journal')).not.toContainText(/Camille|Nadia/);
 
   // Step 3: erased with a reason and a proof; the passages stay, under one pseudonym a month.

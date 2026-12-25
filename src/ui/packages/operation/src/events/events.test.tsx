@@ -172,6 +172,27 @@ describe('event journal', () => {
     expect(titles.join()).not.toContain('⟦');
   });
 
+  it('UIO-U-128 a title names the person, or the reference when the name is masked or erased', async () => {
+    const view = await renderOperation(<EventJournal now={() => now} />, {
+      typesBundle: { capabilities: { openable: { events: { forced: { title: 'Opened by {holderName}' } } } } },
+    } as never);
+    const title = { key: 'capabilities.openable.events.forced.title', args: {} };
+    const holderRef = { k: 'str', v: 'H-7' };
+    act(() =>
+      view.live.emitSnapshot(
+        'events',
+        [
+          event({ title, payload: { holderRef, holderName: 'Ana' }, personalDataFields: ['holderName'] }),
+          event({ title, payload: { holderRef, holderName: '•••' }, personalDataFields: ['holderName'], masked: true }),
+          event({ title, payload: { holderRef: 'pseudonym:1' } }),
+        ],
+        1,
+      ),
+    );
+    const titles = screen.getAllByTestId('event-title').map((e) => plain(e.textContent));
+    expect(titles.sort()).toEqual(['Opened by Ana', 'Opened by Cardholder #H-7', 'Opened by Cardholder #pseudonym:1']);
+  });
+
   it('UIO-U-091 source time vs received time display', async () => {
     const view = await renderOperation(<EventJournal now={() => now} />, { culture: 'en' });
     const e = event({ sourceTime: '2026-12-09T10:59:58Z', receivedTime: '2026-12-09T11:00:03Z' });
