@@ -3532,7 +3532,8 @@
       "video": {
         "streams": "Flux",
         "webRtcFailuresPerHour": "Échecs WebRTC par heure",
-        "cpu": "Processeur de la passerelle"
+        "cpu": "Processeur de la passerelle",
+        "forcedRestarts": "Redémarrages pour terminer un flux"
       },
       "scripts": {
         "suspended": "Scripts suspendus",

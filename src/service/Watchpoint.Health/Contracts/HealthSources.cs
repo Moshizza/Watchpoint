@@ -228,7 +228,8 @@ public interface IIntegrationHealthSource
 /// <param name="Streams">Streams served.</param>
 /// <param name="WebRtcFailuresPerHour">WebRTC session failures over the last hour.</param>
 /// <param name="CpuPercent">CPU usage of the gateway, 0–100.</param>
-public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour, double CpuPercent = 0);
+/// <param name="ForcedRestarts">How often it was started again because a viewer did not end.</param>
+public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour, double CpuPercent = 0, int ForcedRestarts = 0);
 
 /// <summary>Lists the media gateways (VID).</summary>
 public interface IVideoHealthSource

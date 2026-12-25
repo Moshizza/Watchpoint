@@ -1003,6 +1003,20 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.video": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Hosting": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Integrations": "[1.0.0, )",
+          "Watchpoint.Integrations.Loading": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )"
+        }
+      },
       "ClosedXML": {
         "type": "CentralTransitive",
         "requested": "[0.105.1, )",

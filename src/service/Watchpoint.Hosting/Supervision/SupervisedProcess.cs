@@ -219,7 +219,7 @@ internal sealed class SupervisedProcess : ISupervisedProcessHandle
         }
 
         using var pump = new ChildOutputPump(
-            Name, _runtime.LoggerFactory.CreateLogger(_spec.LogCategory), _logger, _spec.StandardErrorLevel, _runtime.Options.OutputQueueCapacity);
+            Name, _runtime.LoggerFactory.CreateLogger(_spec.LogCategory), _logger, _spec.StandardErrorLevel, _runtime.Options.OutputQueueCapacity, _spec.OutputFilter);
         ChildExit? exit = null;
         try
         {
