@@ -234,7 +234,7 @@ public sealed class UpgradeBatchTests
     }
 
     [Fact]
-    public async Task IRT_U_121_Who_is_up_is_taken_when_an_approved_batch_starts()
+    public async Task IRT_U_124_Who_is_up_is_taken_when_an_approved_batch_starts()
     {
         var policy = new Policy { RequiresApproval = true };
         await using var h = Harness(policy);
