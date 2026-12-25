@@ -6,11 +6,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
@@ -62,12 +64,13 @@ internal sealed class NotificationsHarness : IDisposable
             id => Locations.GetValueOrDefault(id) ?? [], Rights, Defaults, Clock));
         Verified = new VerifiedAddresses(Factory);
         Resolver = new RecipientResolver(Users, Groups, Rosters, "Europe/Paris");
-        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
-            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Maintenance);
-        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
         Timeline = new AlarmTimeline(Log, LogRegistry, Clock, NullLogger<AlarmTimeline>.Instance);
+        Unreached = new UnreachedReport(Timeline, Events, Clock, NullLogger<UnreachedReport>.Instance);
+        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
+            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance);
+        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
-        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Timeline, Metrics, Options, Clock,
+        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Timeline, Unreached, Metrics, Options, Clock,
             NullLogger<DeliveryWorker>.Instance);
         Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Timeline, Audit, Clock, NullLogger<NotificationAdmin>.Instance, Vault);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
@@ -135,6 +138,10 @@ internal sealed class NotificationsHarness : IDisposable
 
     public AlarmTimeline Timeline { get; }
 
+    public UnreachedReport Unreached { get; }
+
+    public RecordingPublisher Events { get; } = new();
+
     public FallbackRouter Fallback { get; }
 
     public DeliveryWorker Worker { get; }
@@ -150,6 +157,9 @@ internal sealed class NotificationsHarness : IDisposable
 
     /// <summary>Every message the fake channels received, with the instance.</summary>
     public List<(string Instance, ChannelMessage Message)> Delivered { get; } = [];
+
+    /// <summary>What happens while a fake channel sends a message.</summary>
+    public Func<ChannelMessage, Task>? WhileSending { get; set; }
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -235,10 +245,15 @@ internal sealed class NotificationsHarness : IDisposable
 
         public string InstanceId => instance;
 
-        public ValueTask<DeliveryResult> SendAsync(ChannelMessage message, CancellationToken ct)
+        public async ValueTask<DeliveryResult> SendAsync(ChannelMessage message, CancellationToken ct)
         {
             harness.Delivered.Add((instance, message));
-            return ValueTask.FromResult(harness.Outcome(instance, message));
+            if (harness.WhileSending is { } meanwhile)
+            {
+                await meanwhile(message);
+            }
+
+            return harness.Outcome(instance, message);
         }
 
         public ValueTask<ChannelTestResult> TestAsync(string address, CancellationToken ct) => ValueTask.FromResult(new ChannelTestResult(true, "250 OK " + address));
@@ -514,4 +529,27 @@ internal sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMess
     }
 
     public static HttpResponseMessage Status(HttpStatusCode code, string body = "{}") => new(code) { Content = new StringContent(body) };
+}
+
+/// <summary>Records the system events published.</summary>
+internal sealed class RecordingPublisher : ISystemEventPublisher
+{
+    public List<string> Kinds { get; } = [];
+
+    public List<Guid> Ids { get; } = [];
+
+    public List<IReadOnlyDictionary<string, WpValue>> Payloads { get; } = [];
+
+    public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+    {
+        Ids.Add(eventId);
+        return PublishAsync(kind, payload, relatedEntity, origin, ct);
+    }
+
+    public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+    {
+        Kinds.Add(kind);
+        Payloads.Add(payload);
+        return ValueTask.CompletedTask;
+    }
 }

@@ -323,6 +323,45 @@ describe('alarm details', () => {
     await waitFor(() => expect(plain(screen.getAllByTestId('timeline-entry')[1]?.textContent)).toContain('by Sara'));
   });
 
+  it('UIO-U-125 the timeline says in words what became of the messages about the alarm, and what a transition holds', async () => {
+    const status = (n: number, body: object) => ({
+      time: `2026-12-09T10:00:0${n}Z`,
+      recordId: `n${n}`,
+      kind: 'alarm.notificationStatus',
+      actorUser: null,
+      body: { alarmId: 'al-1', recipientLabel: '', channel: '', ...body },
+    });
+    const nobody = (n: number, error: string) => status(n, { status: 'nobodyReached', error });
+    await openDetails({
+      timeline: [
+        entry(0, 'alarm.commented', 'active', { text: 'On my way', attachments: [] }),
+        status(1, { recipientLabel: 'Sara', channel: 'email', status: 'sent' }),
+        status(2, { recipientLabel: 'Sara', channel: 'sms', status: 'delivered' }),
+        status(3, { recipientLabel: 'Omar', channel: 'email', status: 'failed', error: 'http 400' }),
+        nobody(4, 'noRecipient'),
+        nobody(5, 'noAddress'),
+        nobody(6, 'noChannel'),
+        nobody(7, 'notDelivered'),
+        entry(8, 'alarm.escalated', 'active', { level: 2, step: 1, groups: [] }),
+      ],
+    });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(9));
+    const said = screen
+      .getAllByTestId('timeline-entry')
+      .map((e) => [...e.children].slice(1).map((c) => plain(c.textContent)));
+    expect(said).toEqual([
+      ['Comment', 'On my way'],
+      ['Message sent', 'Sara · E-mail'],
+      ['Message received', 'Sara · SMS'],
+      ['Message not delivered', 'Omar · E-mail'],
+      ['The message reached nobody', 'Nobody is named to receive it'],
+      ['The message reached nobody', 'Nobody named has an address for it'],
+      ['The message reached nobody', 'No sending channel is set up for it'],
+      ['The message reached nobody', 'Every attempt to send it failed'],
+      ['Escalated', 'Escalated to level 2'],
+    ]);
+  });
+
   it('UIO-U-117 the timeline names the actor and the workstation, an unknown user neutrally, never by id', async () => {
     const entry = { time: '2026-12-09T10:02:00Z', kind: 'alarm.commented', actorUser: 'u-2' };
     const { h } = await openDetails({

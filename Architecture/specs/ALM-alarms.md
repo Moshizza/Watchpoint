@@ -363,8 +363,16 @@ public interface IAlarmService
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
     Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct);
 }
-public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */);
+public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */)
+{
+    public Guid? Request { get; init; }   // the id of a request that may be repeated (API §5.5)
+}
 ```
+
+Each action checks the permission on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
+`AlarmActionHandler`), which checks the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
+batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done. The same request again
+(same `Idempotency-Key` and content) has the alarms it already acknowledged as done; those another request acknowledged are `alarms.already_acknowledged`.
 
 Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
 beyond 1 h and close without report): `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`,
@@ -478,6 +486,11 @@ partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4),
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
 replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
 
+**A lost or restored event log** (PIP §5.6). The alarms in memory stay as they are, open ones open, also those the new log knows nothing
+of. Every transition record carries the alarm (state, counts, times, who acknowledged, owner, escalation level) and its title arguments
+(`titleArg.*` in the detail), so a node that reads only the new log shows the alarm from its next change. What only earlier records told,
+the answers of a procedure, the steps already escalated and the end of a shelving, it takes from the snapshot when it gains the partition.
+
 ### 9.1 The alarms of other nodes (T9.02b)
 
 Every node shows every alarm, whichever node runs its partition (PIP §7.5, CLU §7). `AlarmSubscriber.OnFollowed` sets the alarm to the state
@@ -498,7 +511,7 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
-- Actions of an operator still need the node that runs the partition of the alarm (T9.02b, part 4).
+- Actions of an operator go to the node that runs the partition of the alarm (§7.3).
 
 ## 10. Delays and composite details (T2.11)
 
@@ -600,7 +613,7 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
 |---|---|---|
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
-| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, parameters passed as they are (NOT implements in M5; M2: logs) |
+| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, with the transition and its instant; parameters passed as they are (NOT implements in M5; M2: logs) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
 | Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |

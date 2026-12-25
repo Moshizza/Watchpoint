@@ -12,6 +12,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Notifications.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Secrets.Contracts;
@@ -36,6 +37,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
+        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
@@ -151,6 +153,16 @@ public sealed class HealthModule : IWatchpointModule
                 .Select(c => new QuotaUsageSample(Camel(c.Quota.ToString()), (long)Math.Ceiling(c.Used), (long)c.Limit!.Value))
                 .ToList();
             return new LicenceSample(state, graceUntil == default ? null : graceUntil, quotas);
+        }
+    }
+
+    /// <summary>The notifications (spec NOT §7) as their collector reads them.</summary>
+    internal sealed class NotificationSource(INotificationStatistics? statistics) : INotificationHealthSource
+    {
+        public async ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct)
+        {
+            var found = statistics is null ? new UnreachedNotifications(0, null) : await statistics.UnreachedAsync(since, ct).ConfigureAwait(false);
+            return new NotificationSample(found.Count, found.Latest);
         }
     }
 

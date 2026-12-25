@@ -9,7 +9,10 @@ namespace Watchpoint.Alarms.Contracts;
 /// <param name="UserGroups">The user groups to notify.</param>
 /// <param name="EscalationLevel">The escalation level reached, for <c>escalated</c>.</param>
 /// <param name="Parameters">The action parameters (channels, recipients, template), for <c>action</c>.</param>
-public sealed record AlarmNotification(Alarm Alarm, string Reason, IReadOnlyList<UserGroupId> UserGroups, int? EscalationLevel = null, JsonElement? Parameters = null);
+/// <param name="On">The transition that triggered the action, for <c>action</c>.</param>
+/// <param name="At">When the alarm changed, for <c>action</c>: tells two transitions of the same kind apart.</param>
+public sealed record AlarmNotification(Alarm Alarm, string Reason, IReadOnlyList<UserGroupId> UserGroups, int? EscalationLevel = null, JsonElement? Parameters = null,
+    AlarmActionOn? On = null, DateTimeOffset? At = null);
 
 /// <summary>
 /// The notification hook (spec ALM §11, §14): NOT implements it in M5; until then the default implementation logs. Called on the alarm's
