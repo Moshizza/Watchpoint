@@ -146,8 +146,6 @@
     "not_supported": "Cet équipement ne prend pas en charge la commande {path}.",
     "key_reused": "Cette clé de requête a déjà servi à une autre commande ; renvoyez la commande avec une nouvelle clé.",
     "outside_schedule": "Vous ne pouvez pas exécuter cette commande en ce moment.",
-    "requester_right_lost": "La commande n'a pas été envoyée : la personne qui l'a demandée n'en a plus le droit.",
-    "approver_right_lost": "La commande n'a pas été envoyée : la personne qui l'a approuvée n'a plus le droit de l'approuver.",
     "client_kind_not_allowed": "Cette commande ne peut pas être exécutée depuis ce client ({clientKind}).",
     "reason": {
       "required": "Un motif est obligatoire pour cette commande."
@@ -180,7 +178,9 @@
     "connector": {
       "failed": "Le système a refusé ou n'a pas pu exécuter la commande."
     },
-    "outcome_unknown": "La commande a été envoyée mais son résultat est inconnu ; vérifiez l'équipement avant de réessayer."
+    "outcome_unknown": "La commande a été envoyée mais son résultat est inconnu ; vérifiez l'équipement avant de réessayer.",
+    "requester_right_lost": "La commande n'a pas été envoyée : la personne qui l'a demandée n'en a plus le droit.",
+    "approver_right_lost": "La commande n'a pas été envoyée : la personne qui l'a approuvée n'a plus le droit de l'approuver."
   },
   "config": {
     "draft": {
@@ -201,6 +201,7 @@
       "conflict": "D'autres modifications ont été publiées depuis votre début ; résolvez d'abord les conflits.",
       "in_progress": "Une autre publication est en cours ; réessayez dans un instant.",
       "not_supported": "Les objets de type {type} ne peuvent pas encore être publiés.",
+      "interrupted": "La publication a été interrompue par l'arrêt du service. Rien n'a été modifié : publiez à nouveau.",
       "failed": "La publication a échoué et rien n'a été modifié ({reason})."
     },
     "approval": {
@@ -587,7 +588,6 @@
       "bulk_not_supported": "Cette action ne peut pas être appliquée à tout un groupe ({action})."
     },
     "outside_schedule": "Vous ne pouvez pas faire cela à ce moment.",
-    "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que vos droits sont toujours les mêmes. Vous pouvez consulter, mais rien modifier.",
     "permission": {
       "unknown": "La permission {permission} n'existe pas."
     },
@@ -617,7 +617,8 @@
         "untranslated": "Aucune correspondance pour {kind} {id} : il est conservé tel quel.",
         "location_kind_changed": "Un emplacement est associé à un emplacement d'un autre type ({from} → {to})."
       }
-    }
+    },
+    "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que vos droits sont toujours les mêmes. Vous pouvez consulter, mais rien modifier."
   },
   "events": {
     "query": {
@@ -946,6 +947,20 @@
       "invalid_signature": "Ce lien de téléchargement n'est pas valide.",
       "expired": "Ce lien de téléchargement a expiré."
     }
+  },
+  "reports": {
+    "template": {
+      "invalid": "Le modèle de rapport n'est pas valide ({path} : {reason}).",
+      "not_found": "Le rapport {template} n'existe pas."
+    },
+    "datasource": {
+      "forbidden": "Ce rapport utilise des données que vous ne pouvez pas voir ({source})."
+    },
+    "parameter": {
+      "invalid": "La valeur de {parameter} n'est pas valide ({reason})."
+    },
+    "timeout": "Le rapport a pris plus de {seconds} secondes ; choisissez une période plus courte ou moins d'emplacements.",
+    "busy": "Vous avez déjà un rapport en cours."
   },
   "aut": {
     "key": {

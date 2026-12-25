@@ -41,8 +41,12 @@ internal sealed class FakeAuthorizer : IConfigurationAuthorizer
 
     public HashSet<(string Permission, ConfigObjectRef Object)> DeniedObjects { get; } = [];
 
-    public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) =>
-        ValueTask.FromResult(!Denied.Contains((user, permission.Value)) && !(scope is { } s && DeniedObjects.Contains((permission.Value, s))));
+    /// <summary>Users whose rights cannot be read.</summary>
+    public HashSet<UserId> Unreadable { get; } = [];
+
+    public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) => Unreadable.Contains(user)
+        ? throw new InvalidOperationException("planned rights failure")
+        : ValueTask.FromResult(!Denied.Contains((user, permission.Value)) && !(scope is { } s && DeniedObjects.Contains((permission.Value, s))));
 }
 
 /// <summary>A vault in memory.</summary>

@@ -1,0 +1,224 @@
+{
+  "key": "std.shiftReport",
+  "name": {
+    "default": "Shift report",
+    "translations": {
+      "fr": "Rapport de quart",
+      "ar": "تقرير المناوبة"
+    }
+  },
+  "description": {
+    "default": "What happened in the last hours: alarms, notes of the operators and important events.",
+    "translations": {
+      "fr": "Ce qui s'est passé dans les dernières heures : alarmes, notes des opérateurs et événements importants.",
+      "ar": "ما حدث في الساعات الأخيرة: الإنذارات وملاحظات المشغلين والأحداث المهمة."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousHours:12"
+      },
+      "required": true
+    },
+    {
+      "name": "locations",
+      "kind": "scope",
+      "label": {
+        "default": "Locations",
+        "translations": {
+          "fr": "Emplacements",
+          "ar": "المواقع"
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "kpi",
+      "id": "figures",
+      "items": [
+        {
+          "label": {
+            "default": "Alarms",
+            "translations": {
+              "fr": "Alarmes",
+              "ar": "الإنذارات"
+            }
+          },
+          "data": {
+            "source": "alarms.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "raised",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Acknowledged",
+            "translations": {
+              "fr": "Acquittées",
+              "ar": "تم الإقرار بها"
+            }
+          },
+          "data": {
+            "source": "alarms.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "acknowledged"
+        },
+        {
+          "label": {
+            "default": "Closed",
+            "translations": {
+              "fr": "Closes",
+              "ar": "مغلقة"
+            }
+          },
+          "data": {
+            "source": "alarms.stats",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "closed"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "id": "notes",
+      "title": {
+        "default": "Notes of the operators",
+        "translations": {
+          "fr": "Notes des opérateurs",
+          "ar": "ملاحظات المشغلين"
+        }
+      },
+      "columns": [
+        {
+          "name": "time"
+        },
+        {
+          "name": "author"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "note"
+        }
+      ],
+      "data": {
+        "source": "notes.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "alarms",
+      "title": {
+        "default": "Alarms",
+        "translations": {
+          "fr": "Alarmes",
+          "ar": "الإنذارات"
+        }
+      },
+      "columns": [
+        {
+          "name": "raisedAt"
+        },
+        {
+          "name": "rule"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "band"
+        },
+        {
+          "name": "state"
+        },
+        {
+          "name": "acknowledgedBy"
+        },
+        {
+          "name": "report"
+        }
+      ],
+      "data": {
+        "source": "alarms.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "events",
+      "title": {
+        "default": "Events from warning up",
+        "translations": {
+          "fr": "Événements à partir d'avertissement",
+          "ar": "الأحداث من مستوى التحذير"
+        }
+      },
+      "columns": [
+        {
+          "name": "time"
+        },
+        {
+          "name": "severity"
+        },
+        {
+          "name": "kind"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        }
+      ],
+      "data": {
+        "source": "events.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}",
+          "minSeverity": "warning"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "landscape"
+  }
+}
