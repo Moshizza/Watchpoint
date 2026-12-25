@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 
@@ -159,6 +161,11 @@ public static class EventsEndpoints
         }
 
         var system = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), http.RequestAborted).ConfigureAwait(false);
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(e.ReceivedTime) is { } old)
+        {
+            return HttpResults.Problem(old);
+        }
+
         if (e.Source is null && !system)
         {
             return HttpResults.Problem(EventErrors.NotFound(id));
@@ -195,6 +202,11 @@ public static class EventsEndpoints
             qb.Category?.Select(c => Enum.Parse<EventCategory>(c, ignoreCase: true)).ToList(), qb.Kind,
             qb.MinSeverity is { } m && Enum.TryParse<Severity>(m, ignoreCase: true, out var sev) ? sev : null,
             Text: qb.Text, IncludeAlarmActivity: qb.Alarms, IncludeCommandActivity: qb.Commands);
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(query.From) is { } old)
+        {
+            return HttpResults.Problem(old);
+        }
+
         query = await reader.WithinAsync(user, query, http.RequestAborted).ConfigureAwait(false);
         var job = exports.Start(user.UserId, query, format, user.Language);
         return ApiResults.Accepted(job);

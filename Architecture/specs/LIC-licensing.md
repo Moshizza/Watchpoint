@@ -286,7 +286,11 @@ known** before its first evaluation and while the last one failed (database away
   refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
   each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
 - **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
-- **History older than 7 days** (HIS): hidden in Restricted, never deleted.
+- **History older than 7 days** (`IHistoryWindow`): in Restricted a read that starts before is refused
+  (`licensing.restricted.history`, arg `from`: the oldest time shown; an hour of slack for client clocks): event queries,
+  one event, the export, alarm and command history and their statistics, and so report previews; the live backfill of the
+  `events` topic is cut there. One alarm asked by id is shown while it is open, however old. Audit, personal data
+  requests, health and backups are not cut, and nothing is deleted.
 
 ## 11. UI panel and API (T7.02)
 
