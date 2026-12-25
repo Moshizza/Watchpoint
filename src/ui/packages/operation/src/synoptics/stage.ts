@@ -229,6 +229,9 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
             }),
           ),
         ];
+        unknown.forEach((part: Konva.Shape) => {
+          part.setAttr('placeholder', true);
+        });
         return shape.symbol === undefined
           ? unknown
           : [
@@ -245,12 +248,24 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     }
   };
 
+  /** Thousands of shapes: none needs the second canvas of a perfect draw, or a shadow for its outline. */
+  const lighten = (shape: Konva.Shape) => {
+    shape.perfectDrawEnabled(false);
+    shape.shadowForStrokeEnabled(false);
+    // Nothing is picked by its shape, so no second drawing for the pointer. The part that brings the click on a device
+    // (T6.02, interaction) turns picking on again for one invisible hit area per symbol.
+    shape.listening(false);
+  };
+
   const itemNode = (item: DrawItem) => {
     const { x, y, rotation, scale } = item.placement;
     const node = new Konva.Group({ id: item.id, x, y, rotation, scaleX: scale, scaleY: scale });
     let label: Konva.Node | undefined;
     try {
       node.add(...item.shapes.flatMap(shapeNodes));
+      node.getChildren().forEach((child) => {
+        lighten(child as Konva.Shape);
+      });
       if (item.labelShape !== undefined) {
         [label] = shapeNodes(item.labelShape);
         if (label !== undefined) {
@@ -327,6 +342,17 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     background.batchDraw();
   };
 
+  /** Within its zoom range and level of detail, and not hidden by its rules. */
+  const isShown = (item: DrawItem, look: LiveLook | undefined) => {
+    const scale = konva.scaleX();
+    return (
+      look?.visible !== false &&
+      scale >= item.minZoom &&
+      scale <= item.maxZoom &&
+      (item.type !== 'device' || scale >= (scene?.symbolsFrom ?? 0))
+    );
+  };
+
   /** Zoom ranges and levels of detail, and the tiles of what is now seen. */
   const viewed = () => {
     if (scene === undefined) {
@@ -334,11 +360,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     }
     const scale = konva.scaleX();
     for (const { item, node, label } of drawn) {
-      const symbol = item.type === 'device';
-      const hidden = looks.get(item.id)?.visible === false;
-      node.visible(
-        !hidden && scale >= item.minZoom && scale <= item.maxZoom && (!symbol || scale >= scene.symbolsFrom),
-      );
+      node.visible(isShown(item, looks.get(item.id)));
       label?.visible(scale >= scene.labelsFrom);
     }
     if (scene.background?.kind === 'tiles') {
@@ -436,6 +458,11 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const symbol = item.shapes.find((s) => s.draw === 'symbol');
     if (symbol !== undefined) {
       const half = symbol.size / 2;
+      // The placeholder is not drawn under a symbol, once the symbol's picture is there.
+      const placeholder = node.getChildren().filter((child: Konva.Node) => child.getAttr('placeholder') === true);
+      restores.push(() => {
+        placeholder.forEach((child) => child.visible(true));
+      });
       added.push(
         new Konva.Circle({
           radius: half + 3,
@@ -458,6 +485,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
         void picture.image.then((found) => {
           if (asked === generation && found !== undefined && image.getParent() !== null) {
             image.image(found);
+            placeholder.forEach((child) => child.visible(false));
             elements.batchDraw();
           }
         });
@@ -533,6 +561,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       added.push(new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text') })));
     }
     added.forEach((child) => {
+      lighten(child as Konva.Shape);
       node.add(child as Konva.Shape);
     });
     const restore = () => {
@@ -556,6 +585,9 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       clear(item.id);
       blinking.delete(node);
       node.opacity(1);
+      // Only what changed: the zoom range is unchanged, the look may hide or show the item.
+      // Only what changed: the view did not move, the look may hide or show the item.
+      node.visible(isShown(item, look));
       if (look !== undefined) {
         try {
           shown.set(item.id, { key, ...dress(item, node, look) });
@@ -574,7 +606,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       blink.stop();
     }
     if (changed > 0) {
-      viewed();
+      elements.batchDraw();
     }
     return changed;
   };

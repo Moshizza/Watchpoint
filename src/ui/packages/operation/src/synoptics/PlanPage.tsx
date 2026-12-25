@@ -11,7 +11,7 @@ import {
   type DeviceStateView,
 } from '@watchpoint/live';
 import { ErrorView, StateBadge } from '@watchpoint/ui';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useTabs } from '../shell/tabs.tsx';
 import { useErrorText } from '../shared/errors.ts';
@@ -24,6 +24,7 @@ import { pick, readPlan, type Plan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures } from './pictures.ts';
 import { createPlanStage, type Background, type PlanStage, type View } from './stage.ts';
+import { createDrawSchedule } from './drawRate.ts';
 import { createEvaluator } from './expressions.ts';
 import { looksOf, type LiveLook } from './looks.ts';
 import type { Pyramid } from './tiles.ts';
@@ -76,7 +77,10 @@ export function PlanPage() {
 /** The device states of a plan: asked for 200 ms after the view stops changing (spec SYN §7.2). */
 function PlanStates({ children }: { children: ReactNode }) {
   const live = useLiveClient();
-  const manager = useMemo(() => createDeviceStateManager({ client: live, debounceMs: 200 }), [live]);
+  const manager = useMemo(
+    () => createDeviceStateManager({ client: live, debounceMs: 200, requestFrame: createDrawSchedule() }),
+    [live],
+  );
   return <DeviceStateProvider manager={manager}>{children}</DeviceStateProvider>;
 }
 
@@ -395,40 +399,63 @@ function ElementList(props: {
   return (
     <nav aria-label={t('synoptics.elements')} className="w-56 shrink-0 overflow-auto border-s border-wp-border ps-2">
       <ul>
-        {listed.map((item) => {
-          const look = props.looks.get(item.id);
-          const name = item.label || props.devices.get(item.device ?? '')?.displayName || '';
-          const zone = item.location !== undefined || item.members.length > 0;
-          if (item.type !== 'device' || item.device === undefined) {
-            return (
-              <li key={item.id} className="flex items-center justify-between gap-1">
-                <span>
-                  {name}{' '}
-                  {item.value === undefined
-                    ? look?.text
-                    : look?.noReading === false
-                      ? look.text
-                      : t('synoptics.noReading')}
-                </span>
-                {zone ? <StateBadge state={toBadgeState(look?.state)} /> : null}
-              </li>
-            );
-          }
-          return (
-            <li key={item.id} className="flex items-center justify-between gap-1">
-              <TabLink to={`/devices/${item.device}`} className="text-wp-accent hover:underline">
-                {name || t('synoptics.device')}
-              </TabLink>
-              {/* A device that is not followed has no state to say: it may be in alarm. */}
-              {props.followed.has(item.device) ? (
-                <StateBadge state={toBadgeState(look?.state)} />
-              ) : (
-                <span className="text-wp-text-muted">{t('synoptics.notInView')}</span>
-              )}
-            </li>
-          );
-        })}
+        {listed.map((item) => (
+          <ElementRow
+            key={item.id}
+            item={item}
+            look={props.looks.get(item.id)}
+            deviceName={props.devices.get(item.device ?? '')?.displayName ?? undefined}
+            followed={item.device !== undefined && props.followed.has(item.device)}
+          />
+        ))}
       </ul>
     </nav>
   );
 }
+
+interface RowProps {
+  item: DrawItem;
+  look: LiveLook | undefined;
+  deviceName: string | undefined;
+  followed: boolean;
+}
+
+/** Drawn again only when what it says changes: a plan lists thousands, and states change many times a second. */
+const ElementRow = memo(
+  function ElementRow({ item, look, deviceName, followed }: RowProps) {
+    const t = useT('app');
+    const name = item.label || (deviceName ?? '');
+    const zone = item.location !== undefined || item.members.length > 0;
+    if (item.type !== 'device' || item.device === undefined) {
+      return (
+        <li className="flex items-center justify-between gap-1">
+          <span>
+            {name}{' '}
+            {item.value === undefined ? look?.text : look?.noReading === false ? look.text : t('synoptics.noReading')}
+          </span>
+          {zone ? <StateBadge state={toBadgeState(look?.state)} /> : null}
+        </li>
+      );
+    }
+    return (
+      <li className="flex items-center justify-between gap-1">
+        <TabLink to={`/devices/${item.device}`} className="text-wp-accent hover:underline">
+          {name || t('synoptics.device')}
+        </TabLink>
+        {/* A device that is not followed has no state to say: it may be in alarm. */}
+        {followed ? (
+          <StateBadge state={toBadgeState(look?.state)} />
+        ) : (
+          <span className="text-wp-text-muted">{t('synoptics.notInView')}</span>
+        )}
+      </li>
+    );
+  },
+  (was, is) =>
+    was.item === is.item &&
+    was.followed === is.followed &&
+    was.deviceName === is.deviceName &&
+    was.look?.state === is.look?.state &&
+    was.look?.text === is.look?.text &&
+    was.look?.noReading === is.look?.noReading,
+);

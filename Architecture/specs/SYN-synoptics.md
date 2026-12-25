@@ -229,8 +229,10 @@ the sender or an editor of the whole site.
 - **Level of detail**: below `lod.symbolsFrom` zoom only zones, links and aggregated counters
   (per zone: alarm/fault counts) are drawn; symbols appear above it; labels above
   `labelsFrom`. Layer `minZoom/maxZoom` respected.
-- State updates coalesced per animation frame (`requestAnimationFrame`): only changed
-  symbols re-drawn (Konva node attribute updates + `batchDraw`).
+- State updates are applied in an animation frame, at most every 100 ms: the first change after a quiet moment at once, so
+  that a new alarm is seen immediately, the following ones gathered. Only changed symbols are changed (Konva node attribute
+  updates + `batchDraw`), and the frames between stay free, since redrawing thousands of symbols costs tens of
+  milliseconds.
 - Blink via a single shared animation (opacity 1 ↔ 0.3 at 1 Hz, disabled with
   `prefers-reduced-motion`: replaced by a thick outline).
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed
@@ -433,9 +435,9 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-050 | Web page widget sandboxed iframe only for allow-listed URLs |
 | SYN-U-051 | Video tile widget placeholder when VID unavailable |
 | SYN-U-052 | Touch: pinch zoom and long-press |
-| SYN-U-053 | Performance: 1,000 symbols open < 1 s (benchmark in Playwright) |
-| SYN-U-054 | Performance: 200 updates/s smooth (frame time budget) |
-| SYN-U-055 | Memory: 5,000 symbols < 200 MB (desktop benchmark) |
+| SYN-U-053 | Performance: 1,000 symbols open < 1 s (benchmark in Playwright); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
+| SYN-U-054 | Performance: 200 updates/s smooth (frame time budget); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
+| SYN-U-055 | Memory: 5,000 symbols < 200 MB (desktop benchmark); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
 | SYN-U-056…065 | Editor tools: select/marquee, shapes, zone polygon, text, image, link, widget placement; transforms; snapping and guides; align/distribute; z-order; group/lock |
 | SYN-U-066…070 | Copy/paste across documents keeps bindings; duplicate; undo/redo; autosave to draft; soft lock read-only mode |
 | SYN-U-071…078 | Layers panel; devices panel placed ticks and unplaced filter; drag-and-drop creates bound device elements; multi-drag row; auto-place grid; CSV positions import; place from geo |
