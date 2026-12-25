@@ -209,7 +209,7 @@ versioned contract (`v1_` prefix; breaking changes create `v2_` views).
 ## 8. Schedules and delivery (T5.07)
 
 A schedule makes a report at set times for up to 20 users: `(Id, Owner, Name, Template, Parameters, Trigger, Formats, Culture?, TimeZone,
-Recipients, Enabled, Version)`. The trigger is one of:
+Recipients, Contacts, Attach, Enabled, Version)`. The trigger is one of:
 
 - `{ "type": "cron", "expression": "0 6 * * *" }`: 5 fields (Cronos) in the time zone of the schedule, at most one report per hour
   (`reports.schedule.invalid`: `cron`, `never`, `too_often`);
@@ -249,16 +249,25 @@ chosen for the report. Without a period that ended in the last 61 days there is 
   "Run now" goes on.
 - `problemCode` of a schedule says why there was no report the last time. A template that does not exist does not stop it.
 
-Delivery (to come, second part of T5.07):
+### 8.3 Delivery
 
-- Delivery: NOT request kind `report.ready` to recipients: attachments if total ≤ 10 MB, else a
-  link to the web client report-run page (recipients must sign in; external contacts only get
-  attachments and are refused for templates with personal data —
-  `reports.delivery.personal_data_external`).
-- Export folder (optional, admin-configured allow-list of base paths `Reports:ExportFolders`):
-  write `<template>/<yyyy>/<MM>/<name>_<from>_<to>.<ext>`; failures retried 3× then reported.
+The node that made a report hands the messages to NOT (kind `report.ready`), one request per person.
 
-### 8.3 UI (T5.07)
+- **Users** get a link to the page of their run (`/reports/runs/{id}`) by the channels they chose. With `attach` the files come by e-mail as well, up to
+  10 MB together, else only the link. An attachment stays in the mailbox when a right is taken away: the screen says so next to the choice.
+- **External contacts** (`contacts`, with the users at most 20) get the files of **the owner's report** by e-mail, without a link. They need
+  `reports.schedule.manage`, and the owner needs the rights at the time of the run and still when it is sent. Never for a template with a sensitive source or
+  about persons (`reports.delivery.personal_data_external`): this is asked when the schedule is saved, when it is due, and of the files before they leave. More than 10 MB is not sent
+  (`reports.delivery.too_large`). Each send is in the audit trail before it leaves (`reports.sentExternal`: owner, run, contact, names of the files).
+- **Once, and again rather than never.** `runs.delivered_at` is set when NOT has stored the messages. What a node did not finish is asked for again by the next one; the id of
+  a request follows from the run and the person, so NOT sends it once (NOT §4). A message that cannot be stored waits and keeps no other back;
+  a day after the report was made it is given up (`reports.delivery.not_sent`) and the owner is told.
+- **The owner is told** (`report.failed`), at most once a day per schedule, when a report was not made, not for everybody, or did not reach a contact. While the licence pauses the schedules nobody is told.
+- **Who holds `reports.schedule.manage` is told**, and the owner, when a schedule stops (`report.stopped`).
+
+An export folder is a task of its own.
+
+### 8.4 UI (T5.07)
 
 - Operation side: **Reports** page — template list (by permission), run dialog (parameters
   form generated from parameter kinds), HTML preview (sandboxed iframe, `srcdoc`, CSP no
@@ -273,9 +282,9 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules` (id, owner, document, enabled, armed_at, last_run_at, problem,
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules` (id, owner, document, enabled, armed_at, last_run_at, problem, notice,
 row_version), `runs` (id, template, template_version, reader, node, parameters, culture, time_zone, status, queued_at, started_at, finished_at,
-outputs, rows, error, schedule, scheduled_at, formats, attempt). The next time of a schedule is computed, not stored.
+outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). The next time of a schedule is computed, not stored.
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -286,7 +295,7 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt). The next time o
 | `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
 | `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
 | `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
-| `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
+| `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
@@ -298,7 +307,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 `reports.run.not_found`, `reports.interrupted`,
 `reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
 `reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
-`reports.export.folder_not_allowed`.
+`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -312,6 +321,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3272 | Warning | Schedule {Schedule} made no report for {ScheduledAt}: {Reason} |
 | 3273 | Error | The reports of the schedules could not be made; trying again |
 | 3274 | Warning | The time of a changed schedule counts only from the next minute on |
+| 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).
@@ -368,7 +378,7 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries |
 | RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable |
 | RPT-I-003 | BI role can read views, cannot read base tables or write |
-| RPT-I-004 | Scheduled daily shift report delivered by e-mail (Mailpit) with PDF attachment |
+| RPT-I-004 | A scheduled report through a real host reaches a user and an external contact by e-mail (Mailpit) with its files |
 | RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s |
 
 ## 12. Tasks

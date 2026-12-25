@@ -190,6 +190,9 @@ Five durable consumers (PIP `ILogConsumerFactory`), each with its own name and k
 | `his-commands` | WP_LOG: `command.*` | commands (upsert) | Same fold/upsert approach |
 | `his-properties` | WP_LOG: `property` | property_changes | History policy (§6) then COPY + ON CONFLICT DO NOTHING |
 
+In a cluster a batch with a device or server this node does not know has the registry compared first (`IRegistryCatchUp`, REG §7.1; T9.02n), so that the row
+gets its source; when that fails the batch is tried again like a failed write.
+
 (`his-events` and `his-events-sys`, and `his-alarms` and `his-alarms-sys`, are two consumers because a table is fed from two streams. `commandGroup.*` records
 of WP_SYS are not consumed: group rows are not stored, groups are derivable from `group_id`.)
 
