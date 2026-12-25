@@ -800,6 +800,9 @@
       },
       "quotaReached": {
         "title": "A sending quota is reached"
+      },
+      "modemFault": {
+        "title": "A GSM modem cannot send"
       }
     }
   },
@@ -3387,7 +3390,8 @@
       "notificationsUnreached": "Alarm messages that reached nobody",
       "notificationsAlarms": "Alarm records read for messages",
       "notificationsRosters": "Fallback of the on-call rosters",
-      "notificationsQuotas": "Sending quotas"
+      "notificationsQuotas": "Sending quotas",
+      "notificationsModem": "SMS modem"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -3439,7 +3443,9 @@
       "rosterWithoutFallback": "No alarm message can be delivered when nobody is on duty: the fallback of {rosters} has no usable address.",
       "notificationsQuotaRefused": "{count, plural, one {# critical message was} other {# critical messages were}} not sent in the last 24 hours: the quota of the day was used up. Raise the quota, or let critical messages go beyond it.",
       "notificationsQuotaExceeded": "More messages than the quota of the day were sent over {channels}, because critical messages may go beyond it.",
-      "notificationsQuotaWaiting": "{count, plural, one {# message waits} other {# messages wait}} for room in a sending quota."
+      "notificationsQuotaWaiting": "{count, plural, one {# message waits} other {# messages wait}} for room in a sending quota.",
+      "notificationsModem": "The SMS modem {channel} cannot send: {status, select, unreachable {its port or address cannot be opened} silent {it does not answer} noSim {it has no SIM card} pinMissing {the SIM card asks for its PIN} pinRefused {the PIN was not accepted; it is not tried again until a new one is entered} blocked {the SIM card is blocked} noNetwork {it finds no mobile network} nodeAway {the server it is connected to is away} other {{status}}}. Critical messages use another channel of the person.",
+      "notificationsModemWeak": "The SMS modem {channel} has a weak signal ({signal} %)."
     },
     "recommendations": {
       "pipeline": {
