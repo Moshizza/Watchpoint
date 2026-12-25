@@ -423,7 +423,7 @@ There is one mechanism for all of them, in the configuration database.
 | Tables | Why |
 |---|---|
 | `wp_rights` | A revision of its own, raised in the same transaction, with a stricter rule when it is unread (RGT §11.1) |
-| `wp_registry` | A revision of its own with a journal of changes; the other nodes follow it with T9.02n |
+| `wp_registry` | A revision of its own with a journal of changes; the other nodes follow it (REG §7.1) |
 | `wp_integrations` | Connections, hosts and their settings are compared every 2 s by the runtime itself (IRT §7.6) |
 | `wp_identity`, the others | Sessions have their own comparison (IDN §6.2). Identity providers, lockouts, second factors, passwords used before, workstations and external identities are read from the database when they are needed |
 | `wp_licensing` | Every node checks the licence again every 10 min |

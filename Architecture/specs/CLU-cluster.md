@@ -24,7 +24,7 @@ Make one site run on **several nodes** as one system:
 
 Not in scope: multi-site links (FED).
 
-**Not to be used yet:** until T9.02n (registry) and T9.02s (types and packages) are done, a node does not learn of registry changes and installed packages of another node before it restarts (#386).
+**Not to be used yet:** until T9.02s (types and packages) is done, a node does not learn of installed packages of another node before it restarts (#386).
 
 ## 2. Dependencies
 

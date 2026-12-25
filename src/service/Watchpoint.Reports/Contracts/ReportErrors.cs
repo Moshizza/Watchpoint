@@ -83,6 +83,16 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error OwnerRights() => Error.Create(ErrorKind.Forbidden, "reports.schedule.owner_rights");
 
+    /// <summary>The report shows sensitive data or is about persons: it does not leave the application.</summary>
+    /// <returns>The error.</returns>
+    public static Error PersonalDataExternal() => Error.Create(ErrorKind.Validation, "reports.delivery.personal_data_external");
+
+    /// <summary>The code of a report whose files are too large for an e-mail to an external contact.</summary>
+    public const string TooLargeCode = "reports.delivery.too_large";
+
+    /// <summary>The code of a report that could not be sent to an external contact.</summary>
+    public const string NotSentCode = "reports.delivery.not_sent";
+
     /// <summary>The licence pauses the schedules.</summary>
     /// <returns>The error.</returns>
     public static Error SchedulesPaused() => Error.Create(ErrorKind.Unavailable, "reports.schedule.paused");

@@ -70,7 +70,7 @@ packages/configuration/src/
 | Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
-| Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit` |
+| Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit`; Drafts also `config.approve` |
 
 - `usePermission(code, target?)` hook: uses `/me/permissions` for "anywhere" checks; editors
   that depend on scope ask the API (`/users/{myId}/effective`, RGT §12) lazily, and server errors remain the
@@ -248,6 +248,21 @@ Name, location, auto-import, interval, host mode and settings are edited like an
 type `integrations.connection`), with the same settings form and test. A connection on a remote host stays
 there: the document does not name the host. **Secrets** are never part of a draft: they are replaced one by one
 and saved on their own (`PATCH /connections/{id}`), at once; the form says so before they are saved.
+
+### 7.4 Package upgrades (T4.09, IRT §11)
+
+- The connections list marks `update x.y.z` and `upgrading`; with `config.integrations.edit` and `config.publish`,
+  connections of one package are chosen with check boxes (Space) and upgraded together.
+- The dialog shows what the server's check answers for each connection (settings before and after for one, refusals for
+  each), asks the secrets a single one needs, lets the first of several be chosen among the connected ones, says when a
+  second person must approve, and warns, with a box to tick, before a single upgrade while a batch of the same package
+  runs or waits.
+- Every configuration dialog keeps Tab and Shift+Tab inside it; on closing, focus returns to what opened it, or to the
+  page title when that is gone or disabled.
+- The connection page shows the upgrade under way or the last one and gives it up.
+- `/config/integrations/upgrades` lists bulk and requested upgrades; `…/{id}` shows one. A waiting request is also listed
+  on the drafts page for holders of `config.approve`; its page shows who asked, until when, and per connection what would
+  change as the server checks it now (saying when that differs from the request); the requester sees no approve button.
 
 ## 8. Registry editors (T3.12)
 

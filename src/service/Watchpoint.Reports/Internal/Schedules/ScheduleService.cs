@@ -7,6 +7,8 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Execution;
 using Watchpoint.Reports.Internal.Model;
@@ -22,9 +24,9 @@ namespace Watchpoint.Reports.Internal.Schedules;
 /// owner answers for the schedule: without the rights for it, it stops.
 /// </summary>
 internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs, ReportService reports, ReportExecutor executor, ScheduleTimes times, ScheduleSignal signal, IUserDirectory users,
-    IPermissionEvaluator evaluator, IUserNames names, IAuditSink audit, ReportsNode node, TimeProvider time, ILogger<ScheduleService> logger, ICalendarUsage? calendars = null, ISchedulePause? pause = null)
+    IPermissionEvaluator evaluator, IUserNames names, IAuditSink audit, ReportsNode node, TimeProvider time, ILogger<ScheduleService> logger, ICalendarUsage? calendars = null, ISchedulePause? pause = null, IExternalContacts? contacts = null)
 {
-    /// <summary>The most users one schedule is for.</summary>
+    /// <summary>The most users and contacts one schedule is for.</summary>
     public const int MaxRecipients = 20;
 
     /// <summary>The most schedules of one person.</summary>
@@ -103,7 +105,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         {
             // A new time counts from now on: what was due before it was set, or while it was off, is not caught up.
             var armed = enabled && before.Enabled && before.Document.Trigger == document.Trigger && before.Document.TimeZone == document.TimeZone ? before.ArmedAt : time.GetUtcNow();
-            var after = before with { Owner = same ? before.Owner : user.UserId, Document = document, Enabled = enabled, ArmedAt = armed, Problem = null, Version = version + 1 };
+            var after = before with { Owner = same ? before.Owner : user.UserId, Document = document, Enabled = enabled, ArmedAt = armed, Problem = null, Notice = null, Version = version + 1 };
             if (!await store.UpdateAsync(after, ct).ConfigureAwait(false))
             {
                 return await store.FindAsync(id, ct).ConfigureAwait(false) is { } now ? Conflict(version, now.Version) : ReportErrors.ScheduleNotFound(id);
@@ -132,7 +134,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
     /// <returns>The runs.</returns>
     public async Task<Result<IReadOnlyList<Guid>>> RunNowAsync(Guid id, ICurrentUser user, CancellationToken ct) =>
         (await GetAsync(id, user, ct).ConfigureAwait(false)).TryGetValue(out var schedule, out var error)
-            ? await StartAsync(schedule, DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds()), ct).ConfigureAwait(false)
+            ? await StartAsync(schedule, DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds()), ct, byHand: true).ConfigureAwait(false)
             : error;
 
     /// <summary>The latest runs of a schedule, for who may see it.</summary>
@@ -171,7 +173,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         }
     }
 
-    private async Task<Result<IReadOnlyList<Guid>>> StartAsync(Schedule schedule, DateTimeOffset at, CancellationToken ct)
+    private async Task<Result<IReadOnlyList<Guid>>> StartAsync(Schedule schedule, DateTimeOffset at, CancellationToken ct, bool byHand = false)
     {
         if (await runs.OfTimeAsync(schedule.Id, at, ct).ConfigureAwait(false) is { Count: > 0 } known)
         {
@@ -186,10 +188,11 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         if (!await MayAsync(document, owner, ct).ConfigureAwait(false) || (!(await reports.GetAsync(document.Template, owner, ct).ConfigureAwait(false)).TryGetValue(out template, out error) && error.Kind == ErrorKind.Forbidden))
         {
             error = ReportErrors.OwnerRights();
-            if (schedule.Enabled && await store.UpdateAsync(schedule with { Enabled = false, Problem = error.Code.Value, Version = schedule.Version + 1 }, ct).ConfigureAwait(false))
+            if (schedule.Enabled && await store.UpdateAsync(schedule with { Enabled = false, Problem = error.Code.Value, Notice = Schedule.Stopped, Version = schedule.Version + 1 }, ct).ConfigureAwait(false))
             {
                 LogStopped(id, schedule.Owner.Value);
                 await AuditAsync("reports.scheduleStopped", schedule, null, ct).ConfigureAwait(false);
+                signal.Set();
             }
 
             return error;
@@ -197,21 +200,26 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
 
         if (template is null || !executor.Resolve(template.Template, document.Parameters, at, DateTimeZoneProviders.Tzdb[document.TimeZone]).TryGetValue(out parameters, out error))
         {
-            await store.NoteAsync(id, at, error!.Code.Value, ct).ConfigureAwait(false);
-            return error;
+            await FailedAsync(id, at, error!, byHand, ct).ConfigureAwait(false);
+            return error!;
         }
 
         if (await runs.IsBusyAsync(id, ct).ConfigureAwait(false))
         {
             error = ReportErrors.Busy();
-            await store.NoteAsync(id, at, error.Code.Value, ct).ConfigureAwait(false);
+            await FailedAsync(id, at, error, byHand, ct).ConfigureAwait(false);
             return error;
         }
 
         var now = time.GetUtcNow();
         var values = JsonSerializer.Serialize(parameters.ToDictionary(), ReportJson.Default.DictionaryStringJsonElement);
         var formats = JsonSerializer.Serialize(document.Formats, ReportJson.Default.ListReportFormat);
-        List<RunRecord> rows = [.. document.Recipients.Select(r => new RunRecord
+
+        // The contacts get the report of the owner, unless its template has become one that does not leave the application.
+        var external = document.Contacts is { Count: > 0 };
+        var refused = external && executor.StaysInside(template.Template);
+        var readers = external && !refused ? document.Recipients.Append(schedule.Owner.Value).Distinct() : document.Recipients;
+        List<RunRecord> rows = [.. readers.Select(r => new RunRecord
         {
             Id = Guid.CreateVersion7(now),
             Template = document.Template,
@@ -229,8 +237,24 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         })];
         var started = await runs.AddScheduledAsync(rows, ct).ConfigureAwait(false);
         await store.NoteAsync(id, at, null, ct).ConfigureAwait(false);
+        if (refused)
+        {
+            await store.FailedAsync(id, ReportErrors.PersonalDataExternal().Code.Value, ct).ConfigureAwait(false);
+        }
+
         signal.Set();
         return Result.Success(started);
+    }
+
+    private async Task FailedAsync(Guid id, DateTimeOffset at, Error error, bool byHand, CancellationToken ct)
+    {
+        await store.NoteAsync(id, at, error.Code.Value, ct).ConfigureAwait(false);
+        if (!byHand)
+        {
+            // Who asked for it now sees the answer; nobody sees that of a time that passes.
+            await store.FailedAsync(id, null, ct).ConfigureAwait(false);
+            signal.Set();
+        }
     }
 
     // The new time counts at once here, on other nodes within a minute.
@@ -264,7 +288,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             fields.Add(CommonErrors.RequiredAt("/formats"));
         }
 
-        if (document.Recipients.Count is 0 or > MaxRecipients)
+        if (document.Recipients.Count + (document.Contacts?.Count ?? 0) is 0 or > MaxRecipients)
         {
             fields.Add(CommonErrors.OutOfRangeAt("/recipients", 1, MaxRecipients));
         }
@@ -299,6 +323,27 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             return error;
         }
 
+        if (document.Contacts is { Count: > 0 } external)
+        {
+            if (executor.StaysInside(template.Template))
+            {
+                return ReportErrors.PersonalDataExternal();
+            }
+
+            foreach (var id in external)
+            {
+                if (contacts is null || !(await contacts.GetAsync(new ContactId(id), ct).ConfigureAwait(false)).TryGetValue(out var contact, out _))
+                {
+                    return CommonErrors.NotFound("notifications.contact", id);
+                }
+
+                if (contact.Email is null)
+                {
+                    return Error.Validation(NotificationErrors.RecipientNoAddress, [FieldError.Create("/contacts", ErrorCode.FromTrusted(NotificationErrors.RecipientNoAddress))]);
+                }
+            }
+        }
+
         IDisposable lease = new NoLease();
         if (ScheduleCalendars.Of(document) is { Count: > 0 } keys && calendars is not null && !calendars.Begin(keys, []).TryGetValue(out lease!, out var gone))
         {
@@ -316,12 +361,12 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
     }
 
     /// <summary>Whether a person may have such a schedule: for themselves, or for others when they manage all.</summary>
-    private static async Task<bool> MayAsync(ScheduleDocument document, ICurrentUser user, CancellationToken ct) =>
+    public static async Task<bool> MayAsync(ScheduleDocument document, ICurrentUser user, CancellationToken ct) =>
         await user.HasPermissionAsync(_run, ct).ConfigureAwait(false)
         && await user.HasPermissionAsync(_own, ct).ConfigureAwait(false)
         && (!ForOthers(document, user.UserId) || await user.HasPermissionAsync(_manage, ct).ConfigureAwait(false));
 
-    private static bool ForOthers(ScheduleDocument document, UserId owner) => document.Recipients.Any(r => r != owner.Value);
+    private static bool ForOthers(ScheduleDocument document, UserId owner) => document.Contacts is { Count: > 0 } || document.Recipients.Any(r => r != owner.Value);
 
     private static string Text(ScheduleDocument document) => JsonSerializer.Serialize(document, ReportJson.Default.ScheduleDocument);
 

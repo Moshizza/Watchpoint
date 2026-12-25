@@ -206,6 +206,71 @@ public sealed class SnapshotTests
     }
 
     [Fact]
+    public async Task STA_U_099_No_position_is_stored_while_records_of_the_partition_wait()
+    {
+        var aside = new Waiting();
+        var fixture = new StateFixture(aside: aside);
+        fixture.Types.Add(TestTypes.Door());
+        var device = TestEntities.Door();
+        fixture.Registry.CreateDevice(device);
+        var partition = Partitioning.Of(device.Id);
+        var record = fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open"));
+        fixture.Apply(record);
+
+        aside.Partition = partition;
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        fixture.Persistence.Batches.ShouldNotContain(b => b.Partition == partition);
+        await fixture.Snapshotter.StopAsync(CancellationToken.None);
+        fixture.Persistence.Batches.ShouldNotContain(b => b.Partition == partition);
+
+        // Nothing waits any more: what changed meanwhile is written.
+        aside.Partition = null;
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        fixture.Persistence.CheckpointOf("state", partition).ShouldBe(record.Sequence);
+        fixture.Persistence.Items.ShouldContain(i => i.Key == device.Id.Value);
+    }
+
+    private sealed class Waiting : IRecordsAside
+    {
+        public int? Partition { get; set; }
+
+        public int Count => Partition is null ? 0 : 1;
+
+        public long Dropped => 0;
+
+        public bool Any(int partition) => partition == Partition;
+
+        public List<int> FromTheLog { get; } = [];
+
+        public void Loaded(int partition) => FromTheLog.Add(partition);
+    }
+
+    [Fact]
+    public async Task STA_U_100_What_waits_comes_from_the_log_only_when_the_stored_snapshot_replaced_the_memory()
+    {
+        var aside = new Waiting { Partition = 3 };
+        var fixture = new StateFixture(aside: aside);
+        await fixture.Recovery.RestoreAsync(CancellationToken.None);
+        aside.FromTheLog.ShouldBeEmpty();
+
+        await fixture.Recovery.LoadGainedAsync([3, 4], CancellationToken.None);
+        aside.FromTheLog.ShouldBe([3, 4], ignoreOrder: true);
+
+        // The memory is further than a stored snapshot that ends before the log begins, and it went past what waits.
+        aside.FromTheLog.Clear();
+        fixture.Retention.First = 100;
+        fixture.Store.PartitionStore(3).Sequence = 200;
+        await fixture.Recovery.LoadGainedAsync([3, 4], CancellationToken.None);
+        aside.FromTheLog.ShouldNotContain(3);
+
+        // Nor without the database.
+        aside.FromTheLog.Clear();
+        fixture.Persistence.FailReads = true;
+        await fixture.Recovery.LoadGainedAsync([3, 4], CancellationToken.None);
+        aside.FromTheLog.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task STA_U_065_A_partition_lost_before_its_snapshot_is_written_is_left_to_the_next_owner_and_nothing_is_forgotten()
     {
         var (fixture, ownership, participant, device, thing) = await OnTwoPartitionsAsync();

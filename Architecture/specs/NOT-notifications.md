@@ -61,15 +61,16 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready, system.event, custom, contact.verification
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, system.event, custom, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
     JsonElement Model,                             // placeholder data (§6.2)
     NotificationPriority Priority,                 // Low | Normal | High | Critical (alarm priority bands map here)
-    NotificationContext Context,                   // AlarmId?, DeviceId?, LocationId?, CorrelationId, Issuer (module/user/automation)
+    NotificationContext Context,                   // AlarmId?, DeviceId?, LocationId?, CorrelationId, Issuer (module/user/automation), Page? (what the link opens in the web client)
     IReadOnlyList<FileId>? Attachments = null,     // e-mail only
-    string? DeduplicationKey = null);              // same key within 10 min → ignored
+    string? DeduplicationKey = null,               // same key within 10 min → ignored
+    Guid? Id = null);                              // from the cause: a second request with it is ignored, however late
 
 public abstract record RecipientRef
 {
@@ -95,7 +96,8 @@ Router algorithm:
    `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
 3. Expand recipients: groups → members; rosters → on-duty entries at `now` (§10); users →
-   only enabled, non-template users; add **subscriptions** matching the request (§4.1).
+   only enabled, non-template users; add **subscriptions** matching the request (§4.1), except for
+   `report.*` and `contact.verification`, which are for their recipients alone.
 4. **Visibility check** for alarm kinds: a user receives an alarm notification only if RGT
    `alarms.view` allows the alarm source and priority (same rule as the console — notifications
    never leak alarms a user could not see). External contacts and rosters' contacts have no
@@ -273,7 +275,8 @@ Settings: host, port, security (`startTls` default, `sslOnConnect`, `none` only 
 explicit flag), authentication (`none`, `password`, `oauth2` with provider `microsoft365` |
 `google` | `generic` — client credentials or refresh token stored in SEC), from address and
 display name, reply-to, max message size, TLS validation (system/custom CA/pin).
-MIME: multipart/alternative (text + HTML) with inline logo; attachments from FIL (≤ 20 MB total);
+MIME: multipart/alternative (text + HTML) with inline logo; attachments from FIL (≤ 20 MB total; who asks for the message checks that
+its recipient may have them);
 `Message-ID` with site domain; headers `Auto-Submitted: auto-generated`, `X-Watchpoint-Alarm`.
 Connection pooling: one SMTP session reused for up to 50 messages or 60 s.
 

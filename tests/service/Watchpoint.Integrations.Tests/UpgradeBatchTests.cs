@@ -300,7 +300,37 @@ public sealed class UpgradeBatchTests
         h.Logs.WithEventId(1887).ShouldNotBeEmpty();
     }
 
-    private sealed class Policy : IUpgradePolicy
+    [Fact]
+    public async Task IRT_U_129_The_changes_of_a_request_are_shown_as_checked_now_and_never_a_secret()
+    {
+        var policy = new Policy { RequiresApproval = true };
+        await using var h = Harness(policy);
+        var ids = await ConnectionsAsync(h, "A", "B");
+        var schema = new ConnectionSettingsSchema(ConnectionHarness.ServerType, FakePackages.Schema.Settings,
+            [new SecretFieldSchema("password", "password", true), new SecretFieldSchema("apiKey", "apiKey", true)], null);
+        Offer(h, schema: schema);
+        var key = new Dictionary<string, string> { ["apiKey"] = "Requested-Key!" };
+        var request = (await h.Manager.CreateBatchAsync(_next, [ids[0]], null, key, _alice, Ct)).Value;
+
+        var shown = (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldHaveSingleItem();
+        shown.Connection.ShouldBe(ids[0]);
+        shown.NewSecrets.ShouldBe(["apiKey"]);
+        shown.Next!.Value.GetRawText().ShouldNotContain("Requested-Key");
+        shown.ChangedSinceRequest.ShouldBeFalse();
+
+        // Edited while the request waits: what is shown is what would be set now.
+        var current = h.Manager.Get(ids[0]).Value;
+        (await h.Manager.UpdateAsync(ids[0], new ConnectionUpdate(Settings: ConnectionHarness.Json("""{ "host": "moved.local", "port": 443 }""")), current.Version,
+            ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+        shown = (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldHaveSingleItem();
+        shown.Next!.Value.GetProperty("host").GetString().ShouldBe("moved.local");
+        shown.ChangedSinceRequest.ShouldBeTrue();
+
+        policy.Allows = (_, _, right) => right == UpgradeRight.Start;
+        (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldBeEmpty("neither to view nor to approve");
+    }
+
+    internal sealed class Policy : IUpgradePolicy
     {
         public bool RequiresApproval { get; set; }
 
