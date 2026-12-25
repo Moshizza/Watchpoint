@@ -11,6 +11,12 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="RecordInvalid"/>.</summary>
     public const string RecordInvalidCode = "pipeline.record.invalid";
 
+    /// <summary>Code of <see cref="OperationNotConfirmed"/>.</summary>
+    public const string OperationNotConfirmedCode = "pipeline.operation.not_confirmed";
+
+    /// <summary>Code of <see cref="OperationNotTaken"/>.</summary>
+    public const string OperationNotTakenCode = "pipeline.operation.not_taken";
+
     /// <summary>Code of <see cref="ObservationSuperseded"/>.</summary>
     public const string ObservationSupersededCode = "pipeline.observation.superseded";
 
@@ -90,6 +96,14 @@ public static class PipelineErrors
     /// <returns>The error (Unavailable).</returns>
     public static Error LogUnavailable(string reason) =>
         Error.Create(ErrorKind.Unavailable, LogUnavailableCode) with { DeveloperDetail = reason };
+
+    /// <summary>The owner of the partition did not answer in time: the operation may have run. Repeated with the same id, it runs once.</summary>
+    /// <returns>The error (Unavailable).</returns>
+    public static Error OperationNotConfirmed() => Error.Create(ErrorKind.Unavailable, OperationNotConfirmedCode);
+
+    /// <summary>No node took the operation in time: it did not run.</summary>
+    /// <returns>The error (Unavailable).</returns>
+    public static Error OperationNotTaken() => Error.Create(ErrorKind.Unavailable, OperationNotTakenCode);
 
     /// <summary>The partition is owned by another node of the cluster.</summary>
     /// <param name="partition">The partition.</param>

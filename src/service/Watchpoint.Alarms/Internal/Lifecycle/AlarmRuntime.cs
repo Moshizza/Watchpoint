@@ -79,6 +79,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <returns>The alarm, or <see langword="null"/>.</returns>
     public Alarm? Find(AlarmId id) => Partitions.Select(p => p.Find(id)).FirstOrDefault(a => a is not null);
 
+    /// <summary>Gets what this node shows of the records of others.</summary>
+    public ShownRecords Shown { get; } = new();
+
     /// <summary>Gets a rule in force.</summary>
     /// <param name="id">The rule.</param>
     /// <returns>The rule, or <see langword="null"/>.</returns>
@@ -89,12 +92,13 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <param name="transitions">The transitions.</param>
     /// <param name="key">Added to the index of each transition to make its record id (records of one alarm at one instant differ).</param>
     /// <param name="replayed">The transitions come from replayed records: no actions, even after the replay.</param>
-    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0, bool replayed = false)
+    /// <param name="operation">The operation of a person that caused them: it makes the record ids, the same on every node.</param>
+    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0, bool replayed = false, Guid? operation = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         for (var i = 0; i < transitions.Count; i++)
         {
-            var envelope = codec.Envelope(transitions[i], key + i);
+            var envelope = codec.Envelope(transitions[i], key + i, operation);
             var lifecycle = Partition(context.Partition);
             lifecycle.Unlogged.Add(envelope, lifecycle.TakeBefore(transitions[i]), transitions[i].Alarm);
             if (transitions[i].Alarm.Source.Device is null)
@@ -211,6 +215,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
         Partition(partition).Unlogged.TryTake(record.Envelope.Id, out _);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
+        Shown.Applied(record.Envelope.Id);
     }
 
     /// <summary>
@@ -246,6 +251,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         {
             PopupFollowed?.Invoke(new Actions.AlarmPopup(alarm, audience));
         }
+
+        Shown.Applied(record.Envelope.Id);
     }
 
     /// <summary>A record this node made is in the log.</summary>

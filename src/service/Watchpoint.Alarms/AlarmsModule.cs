@@ -138,6 +138,7 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPartitionOperationHandler, AlarmActionHandler>());
         services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();

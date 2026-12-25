@@ -1653,8 +1653,8 @@
       "customFields": {
         "new": "New custom field",
         "none": "There are no custom fields yet.",
-        "intro": "Information of your own about every device, such as an inventory number or an installation date.",
-        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device sees its values.",
+        "intro": "Information of your own about devices and locations, such as an inventory number or an installation date.",
+        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device or edits the location sees its values.",
         "key": "Key",
         "kind": "Kind",
         "required": "Required",
@@ -1666,7 +1666,8 @@
           "boolean": "Yes or no",
           "date": "Date",
           "enum": "Choice from a list"
-        }
+        },
+        "target": "For"
       }
     },
     "workstations": {

@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Synoptics.Contracts;
+using Watchpoint.Synoptics.Internal.Reading;
 
 namespace Watchpoint.Synoptics.Internal;
 
@@ -22,7 +23,10 @@ internal sealed class DocumentValidator(
     ITypeCatalog types,
     IValueValidator values,
     IExpressionCompiler expressions,
-    IFileStore files)
+    IFileStore files,
+    IFileReferences references,
+    ISights sights,
+    PlanFileAccess access)
 {
     private const int MaxWarnings = 100;
     private const double SymbolSize = 32;
@@ -55,7 +59,7 @@ internal sealed class DocumentValidator(
             return [.. violations.Select(v => Invalid("schema", v.Path, ("keyword", v.Keyword)))];
         }
 
-        var context = new Context(draft, await LiveAsync(draft, entry.Ref, ct).ConfigureAwait(false));
+        var context = new Context(draft, await LiveAsync(draft, entry.Ref, ct).ConfigureAwait(false), [.. draft.Editors.Select(e => sights.Of(e))]);
         if (Guid.Parse(Bindings.Text(document, "id")!) != entry.Ref.Id)
         {
             context.Problems.Add(Invalid("id_mismatch", "/id"));
@@ -222,9 +226,9 @@ internal sealed class DocumentValidator(
             {
                 exists = binding.Kind switch
                 {
-                    BindingKind.Device => registry.GetDevice(DeviceId.From(binding.Id)).IsSuccess,
-                    BindingKind.Location => registry.GetLocation(LocationId.From(binding.Id)).IsSuccess,
-                    BindingKind.File => await FileAsync(binding.Id, ct).ConfigureAwait(false) is not null,
+                    BindingKind.Device => Known(DeviceId.From(binding.Id), context),
+                    BindingKind.Location => registry.GetLocation(LocationId.From(binding.Id)).IsSuccess && context.Anyone(s => s.KnowsLocationAsEditor(LocationId.From(binding.Id))),
+                    BindingKind.File => await UsableAsync(binding.Id, context, ct).ConfigureAwait(false),
                     BindingKind.Synoptic => await ExistsAsync(SynopticTypes.Document, binding.Id, context, ct).ConfigureAwait(false),
                     BindingKind.SmartSymbol => await ExistsAsync(SynopticTypes.SmartSymbol, binding.Id, context, ct).ConfigureAwait(false),
                     _ => await ExistsAsync(SynopticTypes.Automation, binding.Id, context, ct).ConfigureAwait(false),
@@ -264,6 +268,37 @@ internal sealed class DocumentValidator(
         (await files.GetInfoAsync(FileId.From(id), ct).ConfigureAwait(false)).TryGetValue(out var info, out _)
         && info.State == FileState.Available && info.Category.Code == SynopticTypes.PlanCategory ? info : null;
 
+    /// <summary>
+    /// A device that is there and that an editor of the draft knows of: the same answer for "not there" and "not yours", so that
+    /// the problems of a draft tell nothing about the rest of the site.
+    /// </summary>
+    private bool Known(DeviceId id, Context context) => registry.GetDevice(id).IsSuccess && context.Anyone(s => s.KnowsAsEditor(id));
+
+    /// <summary>A plan file that is there and, when the published plan does not use it already, that an editor may read.</summary>
+    private async ValueTask<bool> UsableAsync(Guid id, Context context, CancellationToken ct)
+    {
+        if (await FileAsync(id, ct).ConfigureAwait(false) is not { } info)
+        {
+            return false;
+        }
+
+        if (context.Draft.Editors.Count == 0 || context.Live.Bindings.Contains((BindingKind.File, id)) || context.Draft.IsRollback)
+        {
+            return true;
+        }
+
+        var used = await references.GetAsync(info.Id, ct).ConfigureAwait(false);
+        foreach (var editor in context.Draft.Editors)
+        {
+            if (await access.MayReadAsync(info, used, editor, sights.Of(editor), ct).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static async ValueTask<bool> ExistsAsync(string type, Guid id, Context context, CancellationToken ct) =>
         (await context.Draft.GetAsync(new ConfigObjectRef(type, id), ct).ConfigureAwait(false)).Source is DraftObjectSource.Draft or DraftObjectSource.Live;
 
@@ -276,7 +311,7 @@ internal sealed class DocumentValidator(
         {
             var path = "/elements/" + index++;
             Addresses(element, path, context);
-            var type = DeviceType(Bindings.Text(element, "device"));
+            var type = DeviceType(Bindings.Text(element, "device"), context);
             if (Bindings.Text(element, "command") is { } command)
             {
                 Command(element, command, type, path, context);
@@ -291,7 +326,7 @@ internal sealed class DocumentValidator(
             foreach (var item in Bindings.Items(element, "series"))
             {
                 var at = path + "/series/" + series++;
-                if (DeviceType(Bindings.Text(item, "device")) is { } of && !HasProperty(of, Bindings.Text(item, "property")!))
+                if (DeviceType(Bindings.Text(item, "device"), context) is { } of && !HasProperty(of, Bindings.Text(item, "property")!))
                 {
                     Property(context, Bindings.Text(item, "device"), Bindings.Text(item, "property")!, at + "/property");
                 }
@@ -335,8 +370,8 @@ internal sealed class DocumentValidator(
         || markdown.Contains("://", StringComparison.Ordinal) || markdown.Contains("www.", StringComparison.OrdinalIgnoreCase)
         || markdown.Select((c, i) => c == '<' && i + 1 < markdown.Length && (char.IsAsciiLetter(markdown[i + 1]) || markdown[i + 1] is '/' or '!')).Any(x => x);
 
-    private DeviceTypeDefinition? DeviceType(string? device) =>
-        Guid.TryParse(device, out var id) && registry.GetDevice(DeviceId.From(id)).TryGetValue(out var found, out _)
+    private DeviceTypeDefinition? DeviceType(string? device, Context context) =>
+        Guid.TryParse(device, out var id) && Known(DeviceId.From(id), context) && registry.GetDevice(DeviceId.From(id)).TryGetValue(out var found, out _)
         && types.Get(found.Type).TryGetValue(out var type, out _) ? type : null;
 
     private static bool HasProperty(DeviceTypeDefinition type, string property) => type.Properties.Keys.Any(k => k.Value == property);
@@ -392,12 +427,10 @@ internal sealed class DocumentValidator(
             result = compiled[key] = expressions.Compile(source, ExpressionEnvironment.ForSynoptic(type is null ? [] : [type]), ExpectedType.Bool);
         }
 
-        // An element declares no refs; the compiler lets a property of an unknown one through (refs.x.capability.property).
-        var diagnostic = result.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
-        if (!result.Success || result.Expression!.ReferencedRefs.Count > 0)
+        if (!result.Success)
         {
-            context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", ("diagnostic", diagnostic?.Code ?? ExpressionErrors.UnknownMember),
-                ("start", diagnostic?.Start ?? 0), ("length", diagnostic?.Length ?? source.Length)));
+            var first = result.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error);
+            context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", ("diagnostic", first.Code), ("start", first.Start), ("length", first.Length)));
         }
     }
 
@@ -419,7 +452,7 @@ internal sealed class DocumentValidator(
         Dictionary<LocationId, bool> inside = [];
         foreach (var binding in Bindings.Of(document).Where(b => b.Kind == BindingKind.Device))
         {
-            if (!registry.GetDevice(DeviceId.From(binding.Id)).TryGetValue(out var device, out _))
+            if (!Known(DeviceId.From(binding.Id), context) || !registry.GetDevice(DeviceId.From(binding.Id)).TryGetValue(out var device, out _))
             {
                 continue;
             }
@@ -570,8 +603,11 @@ internal sealed class DocumentValidator(
 
     private sealed record Live(HashSet<(BindingKind, Guid)> Bindings, HashSet<string> Uses);
 
-    private sealed class Context(IDraftView draft, Live live)
+    private sealed class Context(IDraftView draft, Live live, IReadOnlyList<ISight> editors)
     {
+        /// <summary>Whether one of the draft's editors may; yes when nobody is known.</summary>
+        public bool Anyone(Func<ISight, bool> may) => editors.Count == 0 || editors.Any(may);
+
         private readonly Dictionary<string, int> _warnings = new(StringComparer.Ordinal);
 
         public IDraftView Draft => draft;

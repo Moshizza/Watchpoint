@@ -33,7 +33,8 @@ public sealed class HostEndpointConventionTests
                 "Alarms_Counters", "Alarms_Get", "Alarms_List", "Auth_GetMe", "Commands_Available", "Commands_Get", "Commands_GetGroup", "Commands_List",
                 "Devices_GetDevice", "Devices_ListChildren", "Devices_ListDevices", "Devices_ListLinks", "Events_Get", "Events_Query", "Events_Types", "Health_Get", "Health_ItemHistory",
                 "Locations_GetLocation", "Locations_ListLocations", "Rights_MyPermissions", "Servers_GetServer", "Servers_ListServers", "Site_GetSite",
-                "States_GetAggregates", "States_GetDeviceState", "States_GetStates", "States_QueryStates", "Tags_ListTagFamilies", "Tags_ListTags",
+                "States_GetAggregates", "States_GetDeviceState", "States_GetStates", "States_QueryStates", "Synoptics_ForDevice", "Synoptics_ForLocation", "Synoptics_Get", "Synoptics_List",
+                "Tags_ListTagFamilies", "Tags_ListTags",
                 "Types_GetCapability", "Types_GetSymbol", "Types_GetType", "Types_ListTypes",
             ],
             ignoreOrder: true);

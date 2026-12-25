@@ -58,7 +58,8 @@ public enum LocationKind { Organisation, Site, Building, Floor, Room, Zone, Outd
 
 public sealed record Location(LocationId Id, LocationId? ParentId, LocalizedName Name, LocationKind Kind,
     string Path /* "/<id>/<id>/" from root, ids lowercase */, int Depth, string? TimeZone /* override */,
-    GeoPoint? Geo, string? Notes, int SortOrder, long Version);
+    GeoPoint? Geo, string? Notes, int SortOrder, long Version)
+{ public IReadOnlyDictionary<CustomFieldId, WpValue>? CustomFields { get; init; } }   // T3.12e; null in UpsertLocation leaves them as they are
 
 public sealed record TagFamily(TagFamilyId Id, LocalizedName Name, bool Exclusive /* one tag per object */, long Version);
 public sealed record Tag(TagId Id, string Key /* ^[a-z0-9][a-z0-9-]{0,63}$, unique */, LocalizedName Name,
@@ -90,7 +91,8 @@ public sealed record CustomFieldDefinition(CustomFieldId Id, CustomFieldTarget T
 public enum CustomFieldKind { String, Int, Decimal, Bool, Date, Enum }
 ```
 
-**Custom fields** (T3.12b). Definitions are for the whole site, not per device type. Values are kept by definition id, so a key can be
+**Custom fields** (T3.12b; locations T3.12e). Definitions are for the whole site, not per device type; devices and locations carry values, nothing
+carries those of the target `Server` yet. Values are kept by definition id, so a key can be
 renamed; documents and the API name a field by its key. The registry checks what a change writes:
 
 | Kind | Value | Rule |
@@ -102,7 +104,8 @@ renamed; documents and the API name a field by its key. The registry checks what
 
 A value stored before and not written by the change is not checked, so nothing old blocks a reconcile. `Required` is a rule for people: the
 publish of a device document asks for the value (CFG §4), the registry never does, because an integration that discovers a device cannot know it.
-There are no default values. The values count as configuration; without configuration rights they are seen only where the device itself is shown.
+There are no default values. The values count as configuration; without configuration rights those of a device are seen where the
+device itself is shown, those of a location not at all.
 Custom fields are no place for personal data. `Server.CustomFields` holds what an integration reports about a server, by its own keys: another thing.
 
 Invariants (validated by the writer, each with an error code in §9):
@@ -257,8 +260,8 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 8. Deleting a device with children: `DeleteChildren=false` → `registry.device.has_children`.
    Links of deleted devices are deleted.
 9. A custom field definition: key, name, `Required`, the order of the options and new options are free. Another kind or target while
-   devices keep a value, or without an option that devices still have → `registry.custom_field.in_use` with their number; the batch may
-   change those values itself. Deleting a definition deletes its values on all devices in the same transaction (their versions go up).
+   devices or locations keep a value, or without an option that they still have → `registry.custom_field.in_use` with their number; the batch may
+   change those values itself. Deleting a definition deletes its values on all devices and locations in the same transaction (their versions go up).
 
 **A draft document and a direct patch differ:** in a `registry.device` document the member `customFields` is the whole set (a key left out is
 removed; a document without the member changes nothing). In a direct patch only `null` removes, a key left out stays.
@@ -407,15 +410,15 @@ unless excluded).
 | `registry.device.has_children` | Conflict | `count` | §6 |
 | `registry.server.not_empty` | Conflict | `devices` | §6 |
 | `registry.link.invalid` | Validation | `reason` (`sourceNotFound`, `targetNotFound`, `duplicate`, `selfLink`) | R9 |
-| `registry.custom_field.in_use` | Conflict | `key`, `devices` | §6 step 9 |
-| `registry.custom_field.values_deleted` | (warning) | `key`, `devices` | §6 step 9, in drafts (CFG §4) |
+| `registry.custom_field.in_use` | Conflict | `key`, `target` (`device`, `location`), `count` | §6 step 9 |
+| `registry.custom_field.values_deleted` | (warning) | `key`, `target`, `count` | §6 step 9, in drafts (CFG §4) |
 | `registry.batch.too_large` | Validation | `max` (change count, T1.07c) and `bytes` (record size, T1.09c) | §6 |
 | `registry.reconcile.type_major_change` | (warning) | `nativeId`, `from`, `to` | §8 |
 | `registry.reconcile.link_unresolved` | (warning) | `nativeId`, `toNativeId` | §8 |
 
 R1's valid-timezone check and R8's duplicate-key check have no dedicated code in this
 catalogue; they return the generic Kernel codes `common.value.invalid_format` and
-`common.value.duplicate`. Custom fields and geometry are reported like attributes (below), at `/changes/<i>/device/customFields/<key>`
+`common.value.duplicate`. Custom fields and geometry are reported like attributes (below), at `/changes/<i>/device/customFields/<key>` or `/changes/<i>/location/customFields/<key>`
 (an unknown key: `registry.custom_field.not_found`), `/changes/<i>/device/geometry/<member>` and `/changes/<i>/definition/options`. Attribute validation errors come from MOD
 (`IValueValidator.ValidateAttributes`, codes `model.value.*`): the writer validates the attributes of every
 device a change creates, replaces or merges (`UpsertDevice`, `PatchDevice` with `AttributesMerge`, including
@@ -431,7 +434,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | Table | Columns (type) | Keys and indexes |
 |---|---|---|
 | `sites` | id uuid, name jsonb, time_zone text, row_version bigint, created_at, updated_at | PK id |
-| `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, geo_lat double null, geo_lon double null, notes text null, sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
+| `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
 | `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, orphaned bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
@@ -460,7 +463,7 @@ does. A user with only configuration permissions gets empty default lists, not 4
 | Read | Default view |
 |---|---|
 | `site` | the same for everyone with `operate.devices.view` |
-| `locations`, `locations/{id}` | covered by a grant or holding a visible device, and the way there |
+| `locations`, `locations/{id}` | covered by a grant or holding a visible device, and the way there; `customFields` (by key) only with `view=configuration` |
 | `servers`, `servers/{id}` | servers of visible devices and their parent servers |
 | `tags`, `tag-families` | tags of visible devices; families of those tags |
 | `devices`, `devices/{id}` | visible devices |
