@@ -43,7 +43,7 @@ internal sealed class NotificationsHarness : IDisposable
     {
         _connection.Open();
         Clock = new TestClock(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
-        Factory = new SqliteFactory(_connection, Clock, Interceptor);
+        Factory = new SqliteFactory(_connection, Clock, Interceptor, OtherNode);
         using (var db = Factory.CreateDbContext())
         {
             db.Database.EnsureCreated();
@@ -87,6 +87,8 @@ internal sealed class NotificationsHarness : IDisposable
     public TestClock Clock { get; }
 
     public FailingInterceptor Interceptor { get; } = new();
+
+    public CountingNode OtherNode { get; } = new();
 
     public IDbContextFactory<NotificationsDbContext> Factory { get; }
 
@@ -255,10 +257,10 @@ internal sealed class NotificationsHarness : IDisposable
         _connection.Dispose();
     }
 
-    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, FailingInterceptor interceptor) : IDbContextFactory<NotificationsDbContext>
+    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) : IDbContextFactory<NotificationsDbContext>
     {
         public NotificationsDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptor).Options,
+            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptors).Options,
                 new StorageContextInfo(NotificationsDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
     }
 
@@ -314,6 +316,38 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
         }
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}
+
+/// <summary>Another node that begins each counter right after this one found that there is none yet.</summary>
+internal sealed class CountingNode : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+{
+    private readonly HashSet<string> _begun = [];
+
+    public bool Armed { get; set; }
+
+    /// <summary>Gets the counters it began.</summary>
+    public IReadOnlyCollection<string> Begun => _begun;
+
+    public override async ValueTask<int> NonQueryExecutedAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, int result,
+        CancellationToken cancellationToken = default)
+    {
+        if (Armed && result == 0 && command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal) && command.CommandText.Contains("quota_counters", StringComparison.Ordinal) && _begun.Add((string)command.Parameters["@scope"].Value!))
+        {
+            await using var insert = command.Connection!.CreateCommand();
+            insert.Transaction = command.Transaction;
+            insert.CommandText = $"INSERT INTO \"{command.CommandText.Split('"')[1]}\" (scope, window_start, count) VALUES (@scope, @start, 1)";
+            foreach (var name in new[] { "@scope", "@start" })
+            {
+                var parameter = insert.CreateParameter();
+                (parameter.ParameterName, parameter.Value) = (name, command.Parameters[name].Value);
+                insert.Parameters.Add(parameter);
+            }
+
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return result;
     }
 }
 

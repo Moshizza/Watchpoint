@@ -188,6 +188,20 @@ public sealed class FloodAndQuotaTests : IDisposable
         (await _h.Gate.QuotaUseAsync(_h.Clock.GetUtcNow().AddDays(-1), Ct)).ShouldSatisfyAllConditions(u => u.Waiting.ShouldBe(0), u => u.Refused.ShouldBe(0), u => u.Exceeded.ShouldBe([]));
     }
 
+    [Theory]
+    [InlineData(NotificationPriority.Normal)]
+    [InlineData(NotificationPriority.Critical)]
+    public async Task NOT_U_058_A_counter_that_another_node_has_just_begun_has_room(NotificationPriority priority)
+    {
+        await ChannelAsync(new QuotaSettings(PerHour: 3, PerDay: 100, PerRecipientPerHour: 2));
+        _h.OtherNode.Armed = true;
+        var alarm = await AlarmAsync("Door", priority: priority);
+        await WorkAsync();
+        _h.OtherNode.Begun.Select(c => c.Split('|')[0]).ShouldBe(["flood", "day", "hour", "recipient"], ignoreOrder: true);
+        Timeline().ShouldBe([(alarm, "sent", null)]);
+        _h.Delivered.Count.ShouldBe(1);
+    }
+
     [Fact]
     public async Task NOT_U_058_A_part_of_the_day_is_kept_for_critical()
     {
