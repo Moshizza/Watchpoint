@@ -72,7 +72,7 @@ internal sealed class FakePartitions(DateTimeOffset now) : IAlarmPartitions
 }
 
 /// <summary>The operations of a cluster in one process: they run at once on <see cref="FakePartitions"/>, here or as on another node.</summary>
-internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions partitions) : IPartitionOperations
+internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions partitions, AutomationAlarmHandler? raises = null) : IPartitionOperations
 {
     private readonly HashSet<Guid> _asked = [];
 
@@ -87,12 +87,13 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
 
     public async Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
     {
-        name.ShouldBe(handler.Name);
+        name.ShouldBeOneOf(handler.Name, raises?.Name ?? handler.Name);
         Asked.Add((partition, id));
 
         // As the next owner, which reads the log.
         var recorded = _asked.Add(id) ? null : partitions.Records.Select(r => r.Id).ToHashSet();
-        var answer = await partitions.RunAsync(partition, emitter => handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
+        var answer = await partitions.RunAsync(partition, emitter => name == raises?.Name
+            ? raises.Run(emitter, new PartitionOperation(id, request, recorded)) : handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
         return LosesAnswer(partition)
             ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
             : new PartitionOperationResult(answer.Body, !Elsewhere(partition));
@@ -1038,7 +1039,7 @@ public sealed class SystemAlarmTests : AlarmRig
         await processor.ProcessAsync(SysEvent(1, "identity.accountLocked", 0), false, TestContext.Current.CancellationToken);
 
         var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);
-        _partitions.Ran.ShouldBe([partition]);
+        _partitions.Ran.Except(AutomationRules.All.Select(r => AlarmFunctions.SystemPartition(r.Id))).ShouldBe([partition]);
         var alarm = runtime.Partition(partition).All.ShouldHaveSingleItem();
         alarm.Source.Device.ShouldBeNull();
         alarm.State.ShouldBe(AlarmState.Active);

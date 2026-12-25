@@ -150,6 +150,8 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPartitionOperationHandler, AlarmActionHandler>());
+        services.TryAddSingleton<IAutomationAlarms, AutomationAlarms>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPartitionOperationHandler, AutomationAlarmHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPartitionOperationHandler, Internal.Actions.AlarmNoteHandler>());
         services.TryAddSingleton(new Internal.Actions.AlarmNotifierOptions(notifyMaxAge ?? Internal.Actions.AlarmNotifierOptions.Default.MaxAge));
         services.TryAddSingleton<Watchpoint.Kernel.Time.ILeaseGate, Watchpoint.Kernel.Time.AlwaysHeldLeaseGate>();
@@ -229,7 +231,7 @@ internal sealed class RuleSet
     /// <summary>Whether a rule was deleted: the rule set is loaded and does not store it (a rule that failed to compile is still stored).</summary>
     /// <param name="rule">The rule.</param>
     /// <returns><see langword="true"/> when deleted.</returns>
-    public bool IsDeleted(Watchpoint.Kernel.Ids.AlarmRuleId rule) => _current is { Loaded: true } v && !v.Known.Contains(rule);
+    public bool IsDeleted(Watchpoint.Kernel.Ids.AlarmRuleId rule) => _current is { Loaded: true } v && !v.Known.Contains(rule) && AutomationRules.Find(rule) is null;
 
     private sealed record Version(RuleIndex Index, IReadOnlySet<Watchpoint.Kernel.Ids.AlarmRuleId> Known, bool Loaded);
 }

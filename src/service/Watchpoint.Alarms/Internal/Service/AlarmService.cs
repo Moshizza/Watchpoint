@@ -93,6 +93,14 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
     public Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct) =>
         ActAsync(new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer }, ct);
 
+    /// <inheritdoc />
+    public Task<Result> FinishAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct) =>
+        ActAsync(new AlarmAction(AlarmActionVerb.Finish, [id], actor) { Text = report }, ct);
+
+    /// <inheritdoc />
+    public Task<Result> SetPriorityAsync(AlarmId id, AlarmActor actor, int priority, CancellationToken ct) =>
+        ActAsync(new AlarmAction(AlarmActionVerb.SetPriority, [id], actor) { Priority = priority }, ct);
+
     /// <summary>The alarm's partition and the action within the limits of the actor's rights.</summary>
     private Result<(int Partition, AlarmAction Action)> Check(AlarmAction action)
     {

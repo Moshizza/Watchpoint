@@ -16,11 +16,11 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
     /// <returns>The permission.</returns>
     public static string PermissionOf(AlarmActionVerb kind) => kind switch
     {
-        AlarmActionVerb.Acknowledge or AlarmActionVerb.AnswerStep => AlarmPermissions.Acknowledge,
+        AlarmActionVerb.Acknowledge or AlarmActionVerb.AnswerStep or AlarmActionVerb.SetPriority => AlarmPermissions.Acknowledge,
         AlarmActionVerb.Comment => AlarmPermissions.Comment,
         AlarmActionVerb.Transfer or AlarmActionVerb.Take => AlarmPermissions.Transfer,
         AlarmActionVerb.Shelve or AlarmActionVerb.Unshelve => AlarmPermissions.Shelve,
-        AlarmActionVerb.Close => AlarmPermissions.Close,
+        AlarmActionVerb.Close or AlarmActionVerb.Finish => AlarmPermissions.Close,
         _ => throw new InvalidOperationException($"Unknown alarm action {kind}."),
     };
 
@@ -53,11 +53,18 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
             return Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
         }
 
+        // Nobody lifts an alarm out of the priorities they answer for, and closing one for which nobody has answered is both.
+        if ((action.Kind == AlarmActionVerb.SetPriority && !Holds(actor, permission, alarm with { Priority = action.Priority!.Value }).Allowed)
+            || (action.Kind == AlarmActionVerb.Finish && alarm.State is AlarmState.Active or AlarmState.ActiveResolved && !Holds(actor, AlarmPermissions.Acknowledge, alarm).Allowed))
+        {
+            return Error.Forbidden(AlarmErrors.Forbidden, ("permission", AlarmPermissions.Acknowledge));
+        }
+
         return action.Kind switch
         {
             AlarmActionVerb.Transfer when action.Owner is { } to && (to.User is null) != (to.Group is null) && !MaySee(to, alarm) => Error.Create(ErrorKind.Unprocessable, AlarmErrors.TransferTargetCannotSee),
             AlarmActionVerb.Shelve => action with { MaxShelve = right.MaxDuration },
-            AlarmActionVerb.Close => action with { MayCloseWithoutReport = Holds(actor, AlarmPermissions.CloseWithoutReport, alarm).Allowed },
+            AlarmActionVerb.Close or AlarmActionVerb.Finish => action with { MayCloseWithoutReport = Holds(actor, AlarmPermissions.CloseWithoutReport, alarm).Allowed },
             _ => action,
         };
     }

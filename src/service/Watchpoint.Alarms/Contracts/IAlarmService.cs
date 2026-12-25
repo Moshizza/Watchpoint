@@ -80,6 +80,22 @@ public interface IAlarmService
     /// <returns>The outcome.</returns>
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
 
+    /// <summary>Closes an alarm whatever state it is in, acknowledging it when nobody has: for an automation that knows that nothing is left to do.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor; the right to acknowledge is needed too when nobody has.</param>
+    /// <param name="report">The report, when the rule requires one.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The outcome; one that is closed already is fine.</returns>
+    Task<Result> FinishAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
+
+    /// <summary>Gives an alarm another priority.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor, who needs the right to acknowledge it with the old and the new priority.</param>
+    /// <param name="priority">The priority, 1 to 1000.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The outcome.</returns>
+    Task<Result> SetPriorityAsync(AlarmId id, AlarmActor actor, int priority, CancellationToken ct);
+
     /// <summary>Answers a step of the alarm's procedure.</summary>
     /// <param name="id">The alarm.</param>
     /// <param name="actor">The actor.</param>
