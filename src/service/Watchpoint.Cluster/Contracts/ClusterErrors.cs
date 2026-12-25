@@ -30,6 +30,12 @@ public static class ClusterErrors
     /// <summary>This node is not in a cluster (<c>Cluster:Enabled</c>).</summary>
     public const string DisabledCode = "cluster.disabled";
 
+    /// <summary>The node still works: it must leave first.</summary>
+    public const string NodeNotDrainedCode = "cluster.node.not_drained";
+
+    /// <summary>Without the node too few event log servers would answer for a majority.</summary>
+    public const string NoMajorityWithoutCode = "cluster.node.no_majority_without";
+
     /// <summary>The node does not exist.</summary>
     public const string NodeNotFoundCode = "cluster.node.not_found";
 
@@ -86,6 +92,19 @@ public static class ClusterErrors
     /// <param name="node">The node.</param>
     /// <returns>The error.</returns>
     public static Error NodeNotFound(NodeId node) => Error.NotFound(NodeNotFoundCode, ("node", node.Value));
+
+    /// <summary>Creates <c>cluster.node.not_drained</c>.</summary>
+    /// <param name="node">The node.</param>
+    /// <returns>The error.</returns>
+    public static Error NodeNotDrained(NodeId node) => Error.Conflict(NodeNotDrainedCode, ("node", node.Value));
+
+    /// <summary>Creates <c>cluster.node.no_majority_without</c>.</summary>
+    /// <param name="name">The node.</param>
+    /// <param name="answering">How many other servers answer.</param>
+    /// <param name="needed">How many must.</param>
+    /// <returns>The error.</returns>
+    public static Error NoMajorityWithout(string name, int answering, int needed) =>
+        Error.Conflict(NoMajorityWithoutCode, ("name", name), ("answering", answering), ("needed", needed));
 
     /// <summary>Creates <c>cluster.lease.held</c>.</summary>
     /// <param name="key">The lease.</param>

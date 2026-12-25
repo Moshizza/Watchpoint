@@ -1,10 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Hosting.Supervision;
+using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Host.Nats;
 
@@ -22,19 +26,25 @@ public sealed partial class NatsProcessSpecFactory
 
     private const long MinFileStoreBytes = 10L * 1024 * 1024 * 1024;
     private const int TokenBytes = 32;
+    private const string User = "watchpoint";
+    private const string SystemUser = "watchpoint-system";
 
     private static readonly TimeSpan _versionTimeout = TimeSpan.FromSeconds(10);
 
     private readonly NodeSettings _settings;
     private readonly NodePaths _paths;
     private readonly Func<string, long> _freeBytes;
+    private readonly ISiteCertificateService? _certificates;
+    private readonly Lock _peersGate = new();
 
     /// <summary>Initializes a new instance of the <see cref="NatsProcessSpecFactory"/> class.</summary>
     /// <param name="settings">The node settings.</param>
     /// <param name="paths">The node paths.</param>
     /// <param name="freeBytes">Returns the free bytes of the disk holding a folder; the real disk when <see langword="null"/>.</param>
-    public NatsProcessSpecFactory(NodeSettings settings, NodePaths paths, Func<string, long>? freeBytes = null)
+    /// <param name="certificates">The certificates of the node, for a member of a cluster.</param>
+    public NatsProcessSpecFactory(NodeSettings settings, NodePaths paths, Func<string, long>? freeBytes = null, ISiteCertificateService? certificates = null)
     {
+        _certificates = certificates;
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
         _freeBytes = freeBytes ?? (folder => new DriveInfo(folder).AvailableFreeSpace);
@@ -54,6 +64,18 @@ public sealed partial class NatsProcessSpecFactory
 
     /// <summary>Gets the path of the token file.</summary>
     public string TokenPath => Path.Combine(StorePath, "token");
+
+    /// <summary>Gets the path of the password of the system user, which only this node uses: it asks the server to read its configuration again.</summary>
+    public string SystemTokenPath => Path.Combine(StorePath, "system-token");
+
+    /// <summary>Gets the path of the list of the known nodes (CLU §4.2): with it, the server lets in only these.</summary>
+    public string PeersPath => Path.Combine(StorePath, "peers.json");
+
+    /// <summary>Gets the name of the server in the cluster.</summary>
+    public string ServerName => string.IsNullOrEmpty(_settings.Nats.ServerName) ? _settings.Node.Id.ToString() : _settings.Nats.ServerName;
+
+    /// <summary>Gets a value indicating whether the bundled server is a member of a cluster that checks the keys of the nodes.</summary>
+    public bool ChecksPeers => _settings.Nats is { Mode: NatsMode.Bundled, Routes.Count: > 0 } && _certificates is not null && File.Exists(PeersPath);
 
     /// <summary>Parses the output of <c>nats-server --version</c> (<c>nats-server: v2.15.2</c>).</summary>
     /// <param name="output">The output.</param>
@@ -142,12 +164,14 @@ public sealed partial class NatsProcessSpecFactory
 
     /// <summary>Returns the token of the bundled server, creating the owner-only token file at the first start.</summary>
     /// <returns>The token: 32 random bytes, base64url.</returns>
-    public string EnsureToken()
+    public string EnsureToken() => EnsureToken(TokenPath);
+
+    private string EnsureToken(string path)
     {
         EnsureStoreDirectory();
-        if (File.Exists(TokenPath))
+        if (File.Exists(path))
         {
-            var existing = File.ReadAllText(TokenPath).Trim();
+            var existing = File.ReadAllText(path).Trim();
             if (TokenPattern().IsMatch(existing))
             {
                 return existing;
@@ -156,9 +180,76 @@ public sealed partial class NatsProcessSpecFactory
 
         // 43 characters of [A-Za-z0-9_-]: safe inside a quoted configuration string.
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(TokenBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        WriteOwnerOnly(TokenPath, token);
+        WriteOwnerOnly(path, token);
         return token;
     }
+
+    /// <summary>Reads the known nodes.</summary>
+    /// <returns>The nodes; empty without a list.</returns>
+    public IReadOnlyList<ClusterPeer> ReadPeers() => File.Exists(PeersPath)
+        ? JsonSerializer.Deserialize<List<ClusterPeer>>(File.ReadAllBytes(PeersPath), JsonSerializerOptions.Web) ?? []
+        : [];
+
+    /// <summary>Writes the known nodes and the configuration that lets them in.</summary>
+    /// <param name="peers">The nodes.</param>
+    /// <returns>Whether the configuration is another one now.</returns>
+    public bool WritePeers(IReadOnlyList<ClusterPeer> peers)
+    {
+        ArgumentNullException.ThrowIfNull(peers);
+        if (peers.Any(p => !KeyPattern().IsMatch(p.Key)))
+        {
+            throw new ArgumentException("A key is the SHA-256 of a public key in hex.", nameof(peers));
+        }
+
+        lock (_peersGate)
+        {
+            EnsureStoreDirectory();
+            WriteOwnerOnly(PeersPath, JsonSerializer.Serialize(peers, JsonSerializerOptions.Web));
+            var config = BuildConfig(EnsureToken());
+            if (File.Exists(ConfigPath) && File.ReadAllText(ConfigPath) == config)
+            {
+                return false;
+            }
+
+            WriteOwnerOnly(ConfigPath, config);
+            return true;
+        }
+    }
+
+    /// <summary>The configuration and the list of the known nodes as they are, for <see cref="RestoreConfiguration"/>.</summary>
+    /// <returns>The files' content.</returns>
+    internal (string? Config, string? Peers) ReadConfiguration() =>
+        (File.Exists(ConfigPath) ? File.ReadAllText(ConfigPath) : null, File.Exists(PeersPath) ? File.ReadAllText(PeersPath) : null);
+
+    /// <summary>Puts back what a server refused to replace.</summary>
+    /// <param name="before">The content of before.</param>
+    internal void RestoreConfiguration((string? Config, string? Peers) before)
+    {
+        lock (_peersGate)
+        {
+            if (before.Config is not null)
+            {
+                WriteOwnerOnly(ConfigPath, before.Config);
+            }
+
+            if (before.Peers is not null)
+            {
+                WriteOwnerOnly(PeersPath, before.Peers);
+            }
+        }
+    }
+
+    /// <summary>The own key as the other nodes know it.</summary>
+    /// <returns>The SHA-256 of the public key of the node certificate, lower-case hex.</returns>
+    public string OwnKey()
+    {
+        using var certificate = X509Certificate2.CreateFromPem(_certificates!.GetNodeLink().Certificate);
+        return Convert.ToHexStringLower(SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo()));
+    }
+
+    /// <summary>Where the system user connects.</summary>
+    /// <returns>The endpoint.</returns>
+    public NatsEndpoint SystemEndpoint() => new(Url(), EnsureToken(SystemTokenPath), SystemUser);
 
     /// <summary>The file storage limit of the last configuration built, or null when none was.</summary>
     public long? MaxFileStoreBytes { get; private set; }
@@ -171,21 +262,36 @@ public sealed partial class NatsProcessSpecFactory
         ArgumentException.ThrowIfNullOrEmpty(token);
         var store = Path.Combine(StorePath, "store");
         var free = Directory.Exists(StorePath) ? _freeBytes(StorePath) : 0;
-        var maxFileStore = Math.Max(free / 5, MinFileStoreBytes);
+
+        // Once per start: a list of nodes that changes must not change the size of the store with it.
+        var maxFileStore = MaxFileStoreBytes ?? Math.Max(free / 5, MinFileStoreBytes);
         MaxFileStoreBytes = maxFileStore;
         var config = new StringBuilder();
         config.Append("# Generated by Watchpoint at every start; changes are overwritten.\n");
         config.Append(CultureInfo.InvariantCulture, $"listen: 127.0.0.1:{_settings.Nats.Port}\n");
-        var serverName = string.IsNullOrEmpty(_settings.Nats.ServerName) ? _settings.Node.Id.ToString() : _settings.Nats.ServerName;
-        config.Append(CultureInfo.InvariantCulture, $"server_name: \"{Quote(serverName)}\"\n");
+        config.Append(CultureInfo.InvariantCulture, $"server_name: \"{Quote(ServerName)}\"\n");
         config.Append("jetstream {\n");
         config.Append(CultureInfo.InvariantCulture, $"  store_dir: \"{Quote(store)}\"\n");
         config.Append("  max_memory_store: 256MB\n");
         config.Append(CultureInfo.InvariantCulture, $"  max_file_store: {maxFileStore}\n");
         config.Append("}\n");
         config.Append("authorization {\n");
-        config.Append(CultureInfo.InvariantCulture, $"  token: \"{Quote(token)}\"\n");
+        if (ChecksPeers)
+        {
+            // A token and a system user do not go together. The streams stay where they are: both are the default account.
+            config.Append(CultureInfo.InvariantCulture, $"  users: [ {{ user: \"{User}\", password: \"{Quote(token)}\" }} ]\n");
+        }
+        else
+        {
+            config.Append(CultureInfo.InvariantCulture, $"  token: \"{Quote(token)}\"\n");
+        }
+
         config.Append("}\n");
+        if (ChecksPeers)
+        {
+            config.Append(CultureInfo.InvariantCulture, $"accounts {{ $SYS {{ users: [ {{ user: \"{SystemUser}\", password: \"{EnsureToken(SystemTokenPath)}\" }} ] }} }}\n");
+        }
+
         config.Append("max_payload: 4MB\n");
         if (_settings.Nats.Routes.Count > 0)
         {
@@ -195,6 +301,11 @@ public sealed partial class NatsProcessSpecFactory
             config.Append(CultureInfo.InvariantCulture, $"  name: \"{_settings.Site.Id}\"\n");
             config.Append(CultureInfo.InvariantCulture, $"  listen: \"0.0.0.0:{_settings.Nats.ClusterPort}\"\n");
             config.Append(CultureInfo.InvariantCulture, $"  routes: [{routes}]\n");
+            if (ChecksPeers)
+            {
+                AppendRouteTls(config);
+            }
+
             config.Append("}\n");
         }
 
@@ -224,8 +335,40 @@ public sealed partial class NatsProcessSpecFactory
     /// <summary>Returns where clients connect: the bundled server, or the External server from the settings.</summary>
     /// <returns>The endpoint.</returns>
     public NatsEndpoint Endpoint() => _settings.Nats.Mode == NatsMode.Bundled
-        ? new NatsEndpoint(string.Create(CultureInfo.InvariantCulture, $"nats://127.0.0.1:{_settings.Nats.Port}"), EnsureToken())
+        ? new NatsEndpoint(Url(), EnsureToken(), ChecksPeers ? User : null)
         : new NatsEndpoint(_settings.Nats.Url, string.IsNullOrEmpty(_settings.Nats.Token) ? null : _settings.Nats.Token);
+
+    /// <summary>
+    /// Both sides of a route show a certificate of the site CA, and its key must be one of the known nodes: the CA also signs the certificates of remote
+    /// integration hosts, and one of these opened a route without the list (measured, nats-server 2.15.2).
+    /// </summary>
+    private void AppendRouteTls(StringBuilder config)
+    {
+        var link = _certificates!.GetNodeLink();
+        var files = new (string Name, string Path, string Content)[]
+        {
+            ("cert_file", Path.Combine(StorePath, "route.crt"), link.Certificate),
+            ("key_file", Path.Combine(StorePath, "route.key"), link.Key),
+            ("ca_file", Path.Combine(StorePath, "route-ca.crt"), link.Ca),
+        };
+        config.Append("  tls {\n");
+        foreach (var (name, path, content) in files)
+        {
+            WriteOwnerOnly(path, content);
+            config.Append(CultureInfo.InvariantCulture, $"    {name}: \"{Quote(path)}\"\n");
+        }
+
+        var keys = string.Join(", ", ReadPeers().Select(p => "\"" + p.Key + "\"").Order(StringComparer.Ordinal));
+        config.Append("    verify: true\n");
+        config.Append("    timeout: 5\n");
+        config.Append(CultureInfo.InvariantCulture, $"    pinned_certs: [{keys}]\n");
+        config.Append("  }\n");
+    }
+
+    private string Url() => string.Create(CultureInfo.InvariantCulture, $"nats://127.0.0.1:{_settings.Nats.Port}");
+
+    [GeneratedRegex("^[0-9a-f]{64}\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex KeyPattern();
 
     [GeneratedRegex(@"v(\d+)\.(\d+)\.(\d+)", RegexOptions.CultureInvariant)]
     private static partial Regex VersionPattern();

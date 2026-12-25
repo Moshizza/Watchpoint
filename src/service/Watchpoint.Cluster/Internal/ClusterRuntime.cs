@@ -12,14 +12,16 @@ namespace Watchpoint.Cluster.Internal;
 /// <param name="Leases"><c>wp_leases</c>.</param>
 /// <param name="Members"><c>wp_members</c>.</param>
 /// <param name="JoinTokens"><c>wp_join_tokens</c>.</param>
-internal sealed record ClusterBuckets(DeferredClusterKv Leases, DeferredClusterKv Members, DeferredClusterKv JoinTokens)
+/// <param name="Nodes"><c>wp_nodes</c>.</param>
+internal sealed record ClusterBuckets(DeferredClusterKv Leases, DeferredClusterKv Members, DeferredClusterKv JoinTokens, DeferredClusterKv Nodes)
 {
     public static ClusterBuckets For(ClusterSettings settings) => new(
         new DeferredClusterKv(settings.BucketPrefix + "leases"),
         new DeferredClusterKv(settings.BucketPrefix + "members"),
-        new DeferredClusterKv(settings.BucketPrefix + "join_tokens"));
+        new DeferredClusterKv(settings.BucketPrefix + "join_tokens"),
+        new DeferredClusterKv(settings.BucketPrefix + "nodes"));
 
-    public IEnumerable<DeferredClusterKv> All => [Leases, Members, JoinTokens];
+    public IEnumerable<DeferredClusterKv> All => [Leases, Members, JoinTokens, Nodes];
 }
 
 /// <summary>
@@ -35,6 +37,7 @@ internal sealed class ClusterRuntime(
     LeaseRenewer renewer,
     MembershipService membership,
     OwnershipService ownership,
+    PeerDirectory peers,
     TimeProvider time,
     ILogger<ClusterRuntime> logger) : IClusterLifecycle, IAsyncDisposable
 {
@@ -58,6 +61,8 @@ internal sealed class ClusterRuntime(
         _loops.Add(Loop("membership", membership.RunAsync, stop));
         _loops.Add(Loop("members-watch", membership.FollowAsync, stop));
         _loops.Add(Loop("leases-watch", leases.FollowAsync, stop));
+        _loops.Add(Loop("nodes-watch", peers.FollowAsync, stop));
+        _loops.Add(Loop("nodes-retry", peers.RetryAsync, stop));
         _loops.Add(Loop("renewal", renewer.RunAsync, stop));
         _ownershipLoop = Loop("ownership", ownership.RunAsync, _ownershipStopping.Token);
         return Task.CompletedTask;
