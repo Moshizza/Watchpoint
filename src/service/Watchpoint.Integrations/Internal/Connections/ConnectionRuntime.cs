@@ -123,6 +123,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _canary;
     private bool _trialFaulted;
     private bool _trialHealthy;
+    private long _hostRestartUntil;
     private TaskCompletionSource _moved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // Read from any thread.
@@ -183,6 +184,17 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// resumed: a drop right after counts as a lost connection, however soon the upgrade looks.
     /// </summary>
     internal bool TrialHealthy => Volatile.Read(ref _trialHealthy);
+
+    /// <summary>Gets a value indicating whether the host may be restarting for another connection (IHO §9): a version on trial is not judged.</summary>
+    internal bool HostRestartExpected => _time.GetUtcNow().UtcTicks < Interlocked.Read(ref _hostRestartUntil);
+
+    private void OnHostRestartExpected(TimeSpan within)
+    {
+        Interlocked.Exchange(ref _hostRestartUntil, within > TimeSpan.Zero ? (_time.GetUtcNow() + within).UtcTicks : 0);
+        // What was up before the restart says nothing about the instance after it.
+        Volatile.Write(ref _trialHealthy, false);
+        Signal();
+    }
 
     /// <summary>Before activation: an upgrade is under way; <paramref name="held"/> keeps the connector down until it is taken up.</summary>
     internal void InitializeUpgrade(bool held)
@@ -1112,7 +1124,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void Publish(ConnectionState next, KernelMessage? reason)
     {
-        if (_canary && next == ConnectionState.Faulted)
+        if (_canary && next == ConnectionState.Faulted && !HostRestartExpected)
         {
             // Kept: the restart after a back-off may be faster than whoever judges the trial.
             Volatile.Write(ref _trialFaulted, true);
@@ -1138,7 +1150,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void Signal()
     {
-        if (Described && _status.State == ConnectionState.Connected)
+        if (Described && _status.State == ConnectionState.Connected && !HostRestartExpected)
         {
             Volatile.Write(ref _trialHealthy, true);
         }
@@ -1212,6 +1224,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 if (hosted.Connector is IHostedInstance hostedInstance)
                 {
                     hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code, e.Relaunch));
+                    hostedInstance.HostRestartExpected += (_, e) => Post("host restart", () => OnHostRestartExpected(e.Within));
+                    hostedInstance.PredecessorChecked += (_, e) => Post("predecessor", () => OnPredecessor(instance.Connection, e.MayRun));
                     hostedInstance.SetProtocolTrace(Trace.Until);
                 }
 
@@ -1454,6 +1468,20 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         _lastAbandonment = now;
+    }
+
+    /// <summary>A remote host said what became of an earlier instance of this connection (IHO §9), also after a node restart.</summary>
+    private void OnPredecessor(Connection connection, bool mayRun)
+    {
+        if (mayRun)
+        {
+            _abandonedSettings = connection.Settings.GetRawText();
+            _note = KernelMessage.Of("irt.connection.oldInstanceMayRun");
+        }
+        else if (_note?.Key == "irt.connection.oldInstanceMayRun")
+        {
+            _note = null;
+        }
     }
 
     private void ForgetAbandonmentsOfOtherSettings(Connection connection)

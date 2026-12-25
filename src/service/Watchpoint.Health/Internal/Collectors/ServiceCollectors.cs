@@ -103,6 +103,26 @@ internal sealed class ScriptsCollector(IScriptHostHealthSource? source) : IHealt
     }
 }
 
+/// <summary>PDF documents of reports (HLT §5): nothing when they are not installed, a warning when their browser does not start.</summary>
+internal sealed class PdfCollector(HealthNode node, IPdfHealthSource? source) : IHealthCollector
+{
+    public string Name => "Pdf";
+
+    public string Category => HealthCategories.Node;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        IReadOnlyList<HealthReading> readings = source?.Sample() is { Installed: true } pdf
+            ?
+            [
+                new($"node.{node.Id:N}.pdf", Category, Texts.Item("pdf", ("node", node.Name)), [], pdf.Problem is null ? HealthStatus.Ok : HealthStatus.Warning,
+                    pdf.Problem is null ? null : Texts.Says(pdf.Problem == "sandbox" ? "pdfSandbox" : "pdfNotStarted")),
+            ]
+            : [];
+        return ValueTask.FromResult(readings);
+    }
+}
+
 /// <summary>Files (HLT §5): usage and quota per category, integrity issues (error), replication backlog.</summary>
 internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollector
 {
@@ -283,6 +303,33 @@ internal sealed class ConfigurationCollector(ICalendarHealthSource? source) : IH
             new("configuration.calendars", Category, Texts.Item("calendars"), [], faulty ? HealthStatus.Error : HealthStatus.Ok,
                 faulty ? Texts.Says("calendarMissing", ("calendars", string.Join(", ", s.Calendars)), ("rules", s.AlarmRules), ("grants", s.Grants)) : null,
                 "health.configuration.calendars"),
+        ];
+    }
+}
+
+/// <summary>Notifications (HLT §5): messages about alarms that reached nobody in the last 24 hours are a warning.</summary>
+internal sealed class NotificationsCollector(INotificationHealthSource? source) : IHealthCollector
+{
+    public static readonly TimeSpan Period = TimeSpan.FromHours(24);
+
+    public string Name => "Notifications";
+
+    public string Category => HealthCategories.Notifications;
+
+    public HealthScope Scope => HealthScope.Site;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(at - Period, ct).ConfigureAwait(false);
+        return
+        [
+            new("notifications.unreached", Category, Texts.Item("notificationsUnreached"), [], s.Unreached > 0 ? HealthStatus.Warning : HealthStatus.Ok,
+                s.Unreached > 0 ? Texts.Says("notificationsUnreached", ("count", s.Unreached), ("latest", s.Latest)) : null, "health.notifications.unreached"),
         ];
     }
 }

@@ -38,6 +38,39 @@
       ],
       "sms": "Escalated L{{escalation.level}}: {{alarm.title}} - {{source.name}}"
     },
+    "alarm.acknowledged": {
+      "subject": "Acknowledged: {{alarm.title}}",
+      "lines": [
+        "The alarm {{alarm.title}} was acknowledged.",
+        "Source: {{source.name}} — {{source.locationPath}}",
+        "Priority: {{alarm.priorityLabel}}",
+        "Acknowledged at: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "Acknowledged: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.resolved": {
+      "subject": "Resolved: {{alarm.title}}",
+      "lines": [
+        "The cause of the alarm {{alarm.title}} is gone.",
+        "Source: {{source.name}} — {{source.locationPath}}",
+        "Priority: {{alarm.priorityLabel}}",
+        "Resolved at: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "Resolved: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.closed": {
+      "subject": "Closed: {{alarm.title}}",
+      "lines": [
+        "The alarm {{alarm.title}} was closed.",
+        "Source: {{source.name}} — {{source.locationPath}}",
+        "Priority: {{alarm.priorityLabel}}",
+        "Closed at: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}Owner: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "Closed: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
     "alarm.reminder": {
       "subject": "Reminder: {{alarm.title}}",
       "lines": [

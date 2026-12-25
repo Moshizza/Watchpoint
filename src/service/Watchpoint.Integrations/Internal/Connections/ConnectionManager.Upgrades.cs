@@ -539,6 +539,8 @@ internal sealed partial class ConnectionManager
         {
             ct.ThrowIfCancellationRequested();
             var moved = runtime.Moved;
+            // Read before the state: set after it, it would make a version that has just become healthy look lost.
+            var wasHealthy = runtime.TrialHealthy;
             var state = runtime.Status.State;
             var now = _time.GetUtcNow();
             var up = state == ConnectionState.Connected || (run.OldDegraded && state == ConnectionState.Degraded);
@@ -549,9 +551,17 @@ internal sealed partial class ConnectionManager
                 run = (await _upgrades!.GetLatestAsync(run.Connection, ct).ConfigureAwait(false))!;
             }
 
+            var excused = runtime.HostRestartExpected;
+            if (excused)
+            {
+                // The host restarts for another connection: the new version's window starts again after it.
+                (healthySince, window) = (null, now + _options.UpgradeHealthWindow);
+                healthy = false;
+            }
+
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
                 : runtime.TrialFaulted ? "faulted"
-                : !healthy && (healthySince is not null || runtime.TrialHealthy) ? "connectionLost"
+                : !healthy && (healthySince is not null || wasHealthy) ? "connectionLost"
                 : !healthy && now >= window ? "notConnected"
                 : null;
             if (failure is not null)

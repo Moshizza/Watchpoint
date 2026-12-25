@@ -80,6 +80,10 @@ message Hello {
   // Reconnecting (§5.4): the token of the previous Welcome and the last node seq received.
   string resume_token = 10;
   uint64 last_node_seq = 11;
+  // T4.01g: the host answers Request.end_instance.
+  bool ends_instances = 12;
+  // New at every start of the host process: another value says the earlier process, and all it ran, is gone.
+  string process_start_id = 13;
 }
 
 // The node's answer to Hello. accepted = false: the node closes the stream after it.
@@ -177,10 +181,29 @@ message Request {
     sint64 set_time_us = 25;
     // Cancels the request with this id (the reply still comes, usually cancelled).
     uint64 cancel = 30;
+    // T4.01g: ends an instance that does not end by itself (hosts that say ends_instances in Hello).
+    EndInstance end_instance = 26;
   }
 }
 
 message Empty {
+}
+
+message EndInstance {
+  // The host may end its own process for it, when it is certain to be started again.
+  bool allow_host_restart = 1;
+}
+
+message EndInstanceReply {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // Every connector call of the instance returned and it is disposed, or the host has no such instance.
+    GONE = 1;
+    // It did not end: the host process ends now and is started again.
+    RESTARTING = 2;
+    STILL_RUNNING = 3;
+  }
+  Outcome outcome = 1;
 }
 
 // Creates the connector instance of a connection and calls InitializeAsync.
@@ -204,6 +227,10 @@ message Initialize {
   sint64 protocol_trace_until_us = 11;
   // The device map (full); later changes arrive as DeviceMapUpdate.
   repeated DeviceHandle devices = 12;
+  // T4.01g: the node handles InitializeReply.predecessor_instance_id.
+  bool node_ends_instances = 13;
+  // Initialize although an earlier instance of the connection may still run here.
+  bool beside_predecessor = 14;
 }
 
 message ConnectionInfo {
@@ -273,6 +300,7 @@ message Reply {
     LookupResult lookup = 19;
     TimeStatus time = 20;
     ResultValue result = 21;
+    EndInstanceReply ended = 22;
   }
 }
 
@@ -291,6 +319,8 @@ message InitializeReply {
   ResultValue result = 1;
   // Feature interfaces the connector implements (ICommandExecutor, IStateRefresh…), by interface name.
   repeated string features = 2;
+  // T4.01g: nothing was initialized, an earlier instance of the connection did not end here (only when the node asked for it).
+  string predecessor_instance_id = 3;
 }
 
 // A Kernel Result: success, or the error.

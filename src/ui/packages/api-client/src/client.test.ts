@@ -167,6 +167,63 @@ describe('api client', () => {
     expect(n).toBe(1);
   });
 
+  it('UIC-U-069 the same action again after an unsure outcome has the same Idempotency-Key', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const unsure = () => problem(503, 'pipeline.operation.not_confirmed');
+    const transport = scriptedTransport(
+      unsure(),
+      new TypeError('Failed to fetch'),
+      json({}),
+      json({}),
+      unsure(),
+      problem(409, 'alarms.already_acknowledged'),
+      json({}),
+      unsure(),
+      json({}),
+    );
+    const api = createApiClient({
+      baseUrl,
+      auth: fakeAuth(),
+      language: () => 'en',
+      fetch: transport.fetch,
+      idempotent: new Set(['POST /api/v1/alarms/{id}/comment']),
+      newIdempotencyKey: () => `key-${++n}`,
+    });
+    const comment = async (text: string) =>
+      api
+        .POST('/api/v1/alarms/{id}/comment', { params: { path: { id: 'a' } }, body: { text } as never })
+        .catch(() => undefined);
+
+    try {
+      await comment('seen');
+      await comment('seen');
+      await comment('seen');
+      // Confirmed: saying it again is another comment. So is another text, and what was refused.
+      await comment('seen');
+      await comment('closed');
+      await comment('closed');
+      await comment('closed');
+      await comment('open');
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      await comment('open');
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(transport.requests.map((r) => r.headers.get('Idempotency-Key'))).toEqual([
+      'key-1',
+      'key-1',
+      'key-1',
+      'key-2',
+      'key-3',
+      'key-3',
+      'key-4',
+      'key-5',
+      'key-6',
+    ]);
+  });
+
   it('UIC-U-011 upload reports progress', async () => {
     const sent: unknown[] = [];
     class FakeXhr {

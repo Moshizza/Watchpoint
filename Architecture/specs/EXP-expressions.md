@@ -137,6 +137,10 @@ from the device model:
 | `device.quality("<cap>.<prop>")` | string (`good`, `uncertain`, `bad`, `stale`) |
 | `device.changedAgo("<cap>.<prop>")` | duration since last change (null if never) |
 
+`tags`, `location`, `type`, `isA`, `name`, `attributes`, `maintenance` and `enabled` come from the registry and the type catalogue, also for a device without a
+state yet (T2.08c). `type` and `isA` name type ids without a version. `quality` is `stale` while the server of the device is unavailable, and null for a property the device never reported.
+`changedAgo` counts from the time the value was received. Attributes are checked as strings for now, whatever the type of the attribute.
+
 `event` members: `event.kind` (string), `event.severity` (string), `event.payload.<field>`
 (typed from the event definition), `event.sourceTime` (timestamp).
 

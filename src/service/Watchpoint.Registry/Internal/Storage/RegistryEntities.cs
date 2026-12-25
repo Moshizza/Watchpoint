@@ -44,6 +44,7 @@ internal sealed class LocationRecord
     public string? Tz { get; set; }
     public string? Address { get; set; }
     public string? Notes { get; set; }
+    public string? CustomFields { get; set; }
     public int SortOrder { get; set; }
     public long RowVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

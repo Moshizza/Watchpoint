@@ -3,6 +3,7 @@ using System.Data.Common;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -10,11 +11,13 @@ using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Automations.Internal.Configuration;
 
-/// <summary>Writes the published automations in the publish transaction (spec CFG §7.1). Nothing is kept in memory until the engine runs.</summary>
+/// <summary>Writes the published automations in the publish transaction (spec CFG §7.1); after the commit they are in force.</summary>
 /// <param name="store">The published automations.</param>
 /// <param name="uses">The calendars of a document.</param>
 /// <param name="calendars">Keeps a calendar from going while this publish starts to use it.</param>
-internal sealed class AutomationApplier(IAutomationStore store, AutomationCalendars uses, ICalendarUsage calendars) : IConfigApplier
+/// <param name="catalog">The automations in force.</param>
+/// <param name="time">The clock.</param>
+internal sealed class AutomationApplier(IAutomationStore store, AutomationCalendars uses, ICalendarUsage calendars, AutomationCatalog catalog, TimeProvider time) : IConfigApplier
 {
     private readonly ConcurrentDictionary<ChangeSetId, IDisposable> _held = new();
 
@@ -55,7 +58,14 @@ internal sealed class AutomationApplier(IAutomationStore store, AutomationCalend
             if (entry.Operation != EntryOperation.Delete)
             {
                 version = (before?.Version ?? 0) + 1;
-                written.Add(new AutomationRecord { Id = entry.Ref.Id, Key = AutomationReader.KeyOf(entry.Content)!, Document = entry.Content!.Value.GetRawText(), Version = version });
+                written.Add(new AutomationRecord
+                {
+                    Id = entry.Ref.Id,
+                    Key = AutomationReader.KeyOf(entry.Content)!,
+                    Document = entry.Content!.Value.GetRawText(),
+                    Version = version,
+                    PublishedAt = time.GetUtcNow(),
+                });
             }
 
             applied.Add(new AppliedEntry(entry.Ref, entry.Operation, version, before is null ? null : AutomationDocuments.Of(before).Content,
@@ -90,13 +100,23 @@ internal sealed class AutomationApplier(IAutomationStore store, AutomationCalend
     }
 
     /// <inheritdoc />
-    public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct) => Release(context);
+    public async ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct)
+    {
+        try
+        {
+            await catalog.LoadAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await Release(context).ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     public ValueTask AbortApplyAsync(ConfigApplyContext context, CancellationToken ct) => Release(context);
 
     /// <inheritdoc />
-    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => ValueTask.CompletedTask;
+    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => new(catalog.LoadAsync(ct));
 
     private ValueTask Release(ConfigApplyContext context)
     {

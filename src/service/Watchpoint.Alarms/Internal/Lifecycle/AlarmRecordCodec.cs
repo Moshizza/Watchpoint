@@ -23,15 +23,16 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
     /// <summary>Builds the record of a transition: in the partition of the source device, correlated with the alarm.</summary>
     /// <param name="t">The transition.</param>
     /// <param name="sequenceKey">Makes the record id deterministic (a replay produces the same ids).</param>
+    /// <param name="operation">The operation of a person that caused the transition: then the id comes from it (spec PIP §8.3).</param>
     /// <returns>The envelope.</returns>
-    public LogEnvelope Envelope(AlarmTransition t, int sequenceKey)
+    public LogEnvelope Envelope(AlarmTransition t, int sequenceKey, Guid? operation = null)
     {
         var a = t.Alarm;
         var device = a.Source.Device;
         var body = Body(t);
         var origin = t.Actor.User is { } user ? new RecordOrigin(RecordOriginType.User, user.Value) : RecordOrigin.System;
         return new LogEnvelope(
-            DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, device is { } d ? Partitioning.Of(d) : 0, device, null, origin,
+            operation is { } o ? PartitionOperation.RecordId(o, a.Id.Value, sequenceKey) : DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, device is { } d ? Partitioning.Of(d) : 0, device, null, origin,
             new RecordCorrelation(Alarm: a.Id), registry.SerializeBody(t.Kind, body));
     }
 
@@ -42,7 +43,20 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
     {
         var a = t.Alarm;
         JsonElement? detail = null;
-        if (t.Detail is { Count: > 0 } d)
+        // Every record carries the title arguments: a node whose log no longer has the raise (lost or restored, PIP §5.6) knows the
+        // alarm from its next change.
+        var d = t.Detail is null ? new Dictionary<string, object?>(StringComparer.Ordinal) : new Dictionary<string, object?>(t.Detail, StringComparer.Ordinal);
+        foreach (var (name, value) in a.Title.Args ?? new Dictionary<string, object?>())
+        {
+            // A string, or what a restored snapshot made of it.
+            var text = value as string ?? (value is JsonElement { ValueKind: JsonValueKind.String } element ? element.GetString() : null);
+            if (name != "name" && text is not null)
+            {
+                d.TryAdd(RaiseSpec.TitleArgPrefix + name, text);
+            }
+        }
+
+        if (d.Count > 0)
         {
             detail = JsonSerializer.SerializeToElement(d, AlarmJson.Info<Dictionary<string, object?>>());
         }

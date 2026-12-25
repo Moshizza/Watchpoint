@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Hosting;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Reports;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Scheduling;
@@ -16,8 +17,9 @@ public sealed class ReportsModule : IWatchpointModule
     public void ConfigureServices(IServiceCollection services, ModuleContext context)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(context);
         services.TryAddSingleton<IOpeningHours>(sp => new SchedulingOpeningHours(sp.GetService<ICalendarService>()));
-        services.AddWatchpointReports();
+        services.AddWatchpointReports(NodeId.From(context.Node.Node.Id));
         services.AddStartupTask<ReportsStartupTask>();
     }
 

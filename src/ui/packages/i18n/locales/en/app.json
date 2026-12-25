@@ -762,6 +762,11 @@
       "recovered": {
         "title": "System health recovered"
       }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "A message about an alarm reached nobody"
+      }
     }
   },
   "signIn": {
@@ -1194,7 +1199,27 @@
         "closed": "Closed",
         "escalated": "Escalated",
         "actionExecuted": "Action",
-        "notified": "Notification sent"
+        "notified": "Notification sent",
+        "priorityChanged": "Priority changed",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message sent",
+        "delivered": "Message received",
+        "failed": "Message not delivered",
+        "nobodyReached": "The message reached nobody",
+        "reasons": {
+          "noRecipient": "Nobody is named to receive it",
+          "noAddress": "Nobody named has an address for it",
+          "noChannel": "No sending channel is set up for it",
+          "notDelivered": "Every attempt to send it failed"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Mobile notification"
+        }
       },
       "escalatedTo": "Escalated to level {level}",
       "answer": "{step}: {value}"
@@ -1641,8 +1666,8 @@
       "customFields": {
         "new": "New custom field",
         "none": "There are no custom fields yet.",
-        "intro": "Information of your own about every device, such as an inventory number or an installation date.",
-        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device sees its values.",
+        "intro": "Information of your own about devices and locations, such as an inventory number or an installation date.",
+        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device or edits the location sees its values.",
         "key": "Key",
         "kind": "Kind",
         "required": "Required",
@@ -1654,7 +1679,8 @@
           "boolean": "Yes or no",
           "date": "Date",
           "enum": "Choice from a list"
-        }
+        },
+        "target": "For"
       }
     },
     "workstations": {
@@ -2977,7 +3003,8 @@
       "security": "Security",
       "licence": "Licence",
       "backups": "Backups",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Audit records of {node}",
@@ -3013,6 +3040,7 @@
       "licence": "Licence",
       "load": "Load of {node}",
       "memory": "Memory of {node}",
+      "pdf": "PDF documents on {node}",
       "pipelineBacklog": "Pipeline backlog on {node}",
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
@@ -3021,7 +3049,8 @@
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
       "eventLogReplaced": "Event log {stream} was replaced",
-      "historyArchiveNode": "Archive of old history on {node}"
+      "historyArchiveNode": "Archive of old history on {node}",
+      "notificationsUnreached": "Alarm messages that reached nobody"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -3049,6 +3078,8 @@
       "licenceRestricted": "The licence restricts the product.",
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
+      "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
+      "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
       "scriptHostDown": "The script host is down.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
       "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
@@ -3058,7 +3089,8 @@
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
-      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
+      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why."
     },
     "recommendations": {
       "pipeline": {
@@ -3397,6 +3429,12 @@
       "late": "Late",
       "missed": "Not armed"
     },
+    "parameters": "Parameters",
+    "report": "Report",
+    "figures": "Key figures",
+    "figure": "Figure",
+    "value": "Value",
+    "valueBefore": "Period before",
     "notes": {
       "deletedRules": "Alarms of deleted rules are not included."
     }
