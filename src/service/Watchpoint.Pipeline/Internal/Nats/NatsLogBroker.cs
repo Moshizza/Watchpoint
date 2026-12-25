@@ -210,6 +210,24 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
     }
 
+    public async ValueTask<DateTimeOffset?> GetLastTimeAsync(string stream, string filter, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
+            return (await handle.GetAsync(new StreamMsgGetRequest { LastBySubj = filter }, timeout.Token).ConfigureAwait(false)).Message.Time;
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
     public async ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct)
     {
         try

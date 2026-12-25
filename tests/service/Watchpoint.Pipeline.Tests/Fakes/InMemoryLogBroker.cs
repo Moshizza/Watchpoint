@@ -26,6 +26,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>The next read breaks off with "unavailable" after this many messages.</summary>
     public int? BreakNextReadAfter { get; set; }
 
+    /// <summary>The next so many searches by time find nothing, whatever the stream has: the server that answers has not got it yet.</summary>
+    public int SearchesInVain { get; set; }
+
     /// <summary>Questions for the state of a stream get no answer.</summary>
     public bool StateUnavailable { get; set; }
 
@@ -283,9 +286,23 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     {
         lock (_gate)
         {
+            if (SearchesInVain > 0)
+            {
+                SearchesInVain--;
+                return ValueTask.FromResult<long?>(null);
+            }
+
             return ValueTask.FromResult(_streams.TryGetValue(stream, out var s)
                 ? s.Messages.FirstOrDefault(m => m.Time >= from && filters.Any(f => LogNaming.Matches(f, m.Subject)))?.Sequence
                 : null);
+        }
+    }
+
+    public ValueTask<DateTimeOffset?> GetLastTimeAsync(string stream, string filter, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return ValueTask.FromResult(_streams.TryGetValue(stream, out var s) ? s.Messages.LastOrDefault(m => LogNaming.Matches(filter, m.Subject))?.Time : null);
         }
     }
 
