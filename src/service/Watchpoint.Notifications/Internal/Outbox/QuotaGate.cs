@@ -56,7 +56,7 @@ internal sealed record QuotaLimits(int? PerHour, int? PerDay, int? PerRecipientP
 
 /// <summary>
 /// Decides, right before a message is sent, whether it may go (spec NOT §11): too many alarm messages to one address wait for a summary,
-/// what goes beyond a quota waits for room, and only a Critical message is refused, so that it goes over the recipient's next channel at once.
+/// what goes beyond a quota waits for room. Critical messages and those to somebody on duty are refused instead, so that another channel or the next person is tried at once.
 /// The counters are rows of the database, taken in one transaction with the message: they hold for the whole site, and a message is counted once,
 /// also when it is tried again or its node dies.
 /// </summary>
@@ -106,7 +106,8 @@ internal sealed class QuotaGate(
         await using (var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
             var flood = options.Value.Flood;
-            if (summarised && flood is { Threshold: > 0, Window.Ticks: > 0 })
+            var waited = message.OnDuty && message.Error == Quota; // For the window already; then there was no room.
+            if (summarised && !waited && flood is { Threshold: > 0, Window.Ticks: > 0 })
             {
                 var start = Start(now, flood.Window);
                 if (!await TakeAsync(db, Key("flood", instance, message.Address), start, critical ? null : flood.Threshold, ct).ConfigureAwait(false))
@@ -133,7 +134,7 @@ internal sealed class QuotaGate(
         }
 
         await AnnounceAsync(instance, limit, critical, now, ct).ConfigureAwait(false);
-        if (critical || kind == NotificationKind.ContactVerification || (!summarised && now - message.CreatedAt > LongestWait))
+        if (critical || message.OnDuty || kind == NotificationKind.ContactVerification || (!summarised && now - message.CreatedAt > LongestWait))
         {
             return Admission.Refused;
         }

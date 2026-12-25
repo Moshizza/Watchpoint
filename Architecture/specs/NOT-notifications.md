@@ -374,8 +374,11 @@ together, and a message is counted once, also when it is tried again or its node
 
 - **20 % of the day, at least 20 messages, are kept for Critical**; a quota of 20 a day or less is for Critical alone. The limits by the hour do not hold for Critical,
   but Critical messages count there.
-- **No room:** the message waits for the next full hour (`error` = `quota`). Alarm messages then go as a summary, so a full quota does not grow a queue. Other
+- **No room:** any other message waits for the next full hour (`error` = `quota`). Alarm messages then go as a summary, so a full quota does not grow a queue. Other
   kinds go one by one and fail after 24 h (`notifications.quota.exceeded`). A verification code is refused at once: it would be outdated.
+- **Somebody on duty does not wait** (`messages.on_duty`): a message of a roster (§10) about a new or escalated alarm that finds no room goes at once over the
+  other channels of that person; when none is left it has failed, and the next call is made right away. So does one that waited in a flood when the window ends without
+  room. The two minutes of a flood hold for them too, but the step time of the roster goes on meanwhile.
 - **A Critical message without room** (the day is used up, the reserve too) fails at once: the recipient's other channels are tried (§7), then it stops. With
   `criticalBeyondQuota` ("send and warn") it is sent, and health warns.
 - **It is said:** the system event `notifications.quotaReached { channel, limit: day | hour | recipient, critical }`, once an hour for a channel in the whole site and
@@ -385,7 +388,7 @@ together, and a message is counted once, also when it is tried again or its node
 ## 12. Data, API
 
 Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `time_zone`,
-`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`, `admitted_at`, `summary_id`),
+`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`, `admitted_at`, `summary_id`, `on_duty`),
 `requests` (id, kind, template_key, model, priority, context, dedup_key, created_at, unreached), `channels`,
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,

@@ -344,6 +344,88 @@ public sealed class FloodAndQuotaTests : IDisposable
         _h.Events.Kinds.ShouldBeEmpty();
     }
 
+    /// <summary>A roster with one person on duty and one as the fallback.</summary>
+    private async Task<RosterId> RosterAsync(string? dutyPhone = null)
+    {
+        async Task<RecipientDocument> ContactAsync(string name, string? phone)
+        {
+            var id = ContactId.New();
+            await _h.Config.SaveContactAsync(id, new ContactDocument(name, name + "@example.com", phone, "en", null, [ChannelKind.Email], null), null, Ct);
+            return new(Contact: id.Value);
+        }
+
+        var roster = RosterId.New();
+        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada", dutyPhone)])], [await ContactAsync("eve", null)]), 0, Ct);
+        return roster;
+    }
+
+    private List<(string To, string Title)> Told() => [.. _h.Delivered.Select(d => (d.Message.Address, (d.Message.Subject ?? d.Message.Body).Contains("Late", StringComparison.Ordinal) ? "Late" : "other"))];
+
+    [Fact]
+    public async Task NOT_U_106_Somebody_on_duty_does_not_wait_for_room()
+    {
+        // No room for e-mail in this hour: the SMS of the same person, at once.
+        await ChannelAsync(new QuotaSettings(PerHour: 1));
+        await ChannelAsync(kind: ChannelKind.Sms);
+        await AlarmAsync("First", to: "other@example.com");
+        await WorkAsync();
+        await AlarmAsync("Late", recipient: new RecipientRef.Roster(await RosterAsync("+212600000001")));
+        await WorkAsync();
+        await WorkAsync("sms");
+        Told()[1..].ShouldBe([("+212600000001", "Late")]);
+        (await _h.Calls.RunOnceAsync(Ct)).ShouldBe(0, "somebody was told");
+        _h.Events.Kinds.ShouldBe([QuotaGate.EventKind]);
+
+        // Without another channel: the next turn, at once.
+        _h.Delivered.Clear();
+        var alarm = await AlarmAsync("Late", recipient: new RecipientRef.Roster(await RosterAsync()));
+        await ChannelAsync(new QuotaSettings(PerHour: 1));
+        await WorkAsync();
+        await ChannelAsync(new QuotaSettings(PerHour: 100));
+        _h.Clock.Advance(TimeSpan.FromMinutes(5.5));
+        (await _h.Calls.RunOnceAsync(Ct)).ShouldBe(1);
+        await WorkAsync();
+        Told().ShouldBe([("eve@example.com", "Late")]);
+        Timeline().Where(t => t.Alarm == alarm).Select(t => t.Status).ShouldBe(["failed", "sent"]);
+
+        // What tells nobody to come (resolved) waits as before.
+        await ChannelAsync(new QuotaSettings(PerHour: 1));
+        await AlarmAsync("Over", kind: NotificationKind.AlarmResolved, recipient: new RecipientRef.Roster(await RosterAsync()));
+        await WorkAsync();
+        (await StatusAsync())[MessageStatus.Held].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task NOT_U_107_The_time_of_a_roster_goes_on_during_a_flood_and_a_summary_without_room_calls_the_next()
+    {
+        await ChannelAsync(new QuotaSettings(PerHour: 5));
+        var roster = await RosterAsync();
+        await AlarmsAsync(5, to: "ada@example.com");
+        await WorkAsync();
+        await AlarmAsync("Late", recipient: new RecipientRef.Roster(roster) { Step = TimeSpan.FromMinutes(1) });
+        await WorkAsync();
+        (await StatusAsync())[MessageStatus.Held].ShouldBe(1);
+        var call = (await _h.CallsAsync()).ShouldHaveSingleItem();
+        call.DueAt.ShouldNotBeNull().ShouldBe(_h.Clock.GetUtcNow().AddMinutes(1), TimeSpan.FromSeconds(1), "the step does not wait for the summary");
+
+        // Without a step: the window ends, there is no room, and nobody waits for the next hour.
+        for (var i = 0; i < 3; i++)
+        {
+            await AlarmAsync("Late", recipient: new RecipientRef.Roster(roster));
+        }
+
+        await AlarmAsync("Not on duty", to: "ada@example.com");
+        await WorkAsync();
+        (await StatusAsync())[MessageStatus.Held].ShouldBe(5);
+        _h.Clock.Advance(Window);
+        await WorkAsync();
+        var status = await StatusAsync();
+        status[MessageStatus.Failed].ShouldBe(4);
+        status[MessageStatus.Held].ShouldBe(1, "a message without a roster waits");
+        (await _h.CallsAsync()).ShouldAllBe(c => c.DueAt <= _h.Clock.GetUtcNow());
+        Timeline().Count(t => t == (t.Alarm, "held", QuotaGate.Quota)).ShouldBe(1);
+    }
+
     [Fact]
     public async Task NOT_U_103_Other_messages_wait_a_day_at_most_and_a_code_does_not_wait()
     {

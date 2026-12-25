@@ -122,8 +122,16 @@ internal sealed class FloodSummaries(
         }
 
         await gate.AnnounceAsync(instance, limit, critical: false, now, ct).ConfigureAwait(false);
+        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
+        {
+            // Who is on duty does not wait: the worker takes these one by one, and refuses them if there is still no room.
+            await db.Messages.Where(m => m.ChannelInstance == instance && m.Status == (short)MessageStatus.Held && m.Address == address && m.OnDuty)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, (short)MessageStatus.Queued).SetProperty(m => m.NextAttemptAt, now).SetProperty(m => m.Error, QuotaGate.Quota)
+                    .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+        }
+
         await PostponeAsync(instance, address, QuotaGate.NextHour(now), QuotaGate.Quota, now, ct).ConfigureAwait(false);
-        await timeline.PostManyAsync([.. held.Where(m => m.Error != QuotaGate.Quota)], MessageStatus.Held, QuotaGate.Quota, ct).ConfigureAwait(false);
+        await timeline.PostManyAsync([.. held.Where(m => m.Error != QuotaGate.Quota && !m.OnDuty)], MessageStatus.Held, QuotaGate.Quota, ct).ConfigureAwait(false);
         return false;
     }
 
