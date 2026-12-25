@@ -2516,6 +2516,8 @@
         "remove": "إزالة"
       },
       "cel": {
+        "didYouMean": "هل تقصد {suggestion}؟",
+        "use": "استخدم {suggestion}",
         "loading": "جارٍ تحميل المحرر…",
         "testDevice": "الاختبار على جهاز",
         "pickDevice": "اختر جهازًا",

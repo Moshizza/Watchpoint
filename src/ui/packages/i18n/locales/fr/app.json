@@ -2516,6 +2516,8 @@
         "remove": "Retirer"
       },
       "cel": {
+        "didYouMean": "Vouliez-vous dire {suggestion} ?",
+        "use": "Utiliser {suggestion}",
         "loading": "Chargement de l'éditeur…",
         "testDevice": "Tester sur un équipement",
         "pickDevice": "Choisissez un équipement",

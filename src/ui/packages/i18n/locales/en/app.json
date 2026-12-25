@@ -2516,6 +2516,8 @@
         "remove": "Remove"
       },
       "cel": {
+        "didYouMean": "Did you mean {suggestion}?",
+        "use": "Use {suggestion}",
         "loading": "Loading the editor…",
         "testDevice": "Test against device",
         "pickDevice": "Choose a device",
