@@ -175,6 +175,14 @@ jobs:
           modules=$(grep -vE '/Watchpoint\.(Integration|Contract)Tests\.dll$' ci-output/test-assemblies | paste -sd ';')
           dotnet test --test-modules "$modules" --report-xunit-xml --max-parallel-test-modules 2
 
+      # A new error code without its texts is found by the draft, not by the full run. The full run has this test in a shard; without a
+      # report the check "every test ran exactly once" does not see it here.
+      - name: Texts of the error codes (API-I-014)
+        if: ${{ !cancelled() && needs.changes.outputs.quick == 'true' }}
+        run: |
+          dotnet test --test-modules tests/service/Watchpoint.IntegrationTests/bin/Release/net10.0/Watchpoint.IntegrationTests.dll \
+            --filter-class "*ErrorTranslationTests"
+
       # Standard type library (SCM §8); package folders are added here when the first package exists.
       - name: Validate type library
         if: ${{ !cancelled() }}
