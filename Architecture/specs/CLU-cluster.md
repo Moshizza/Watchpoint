@@ -40,14 +40,14 @@ Watchpoint.Cluster/
 │   ├── Nodes.cs (NodeRole, NodeState, NodeLoad, NodeInfo, MembershipChange, IClusterMembership)
 │   ├── Leases.cs (LeaseKey, FencingToken, Lease, LeaseChange, ILeaseManager, OwnershipChange, IOwnership)
 │   ├── ClusterErrors.cs, ClusterSettings.cs, ClusterNodeOptions.cs (+ IClusterLifecycle), ClusterEndpoints.cs
-│   └── IPlacementEngine.cs, PlacementConstraint.cs                                   (T9.03)
+│   └── IPlacementEngine.cs (constraint, context, source)                                 (T9.03)
 ├── Internal/
 │   ├── Kv/IClusterKv (ClusterKv.cs), JetStreamClusterKv.cs, DeferredClusterKv.cs (opened at start-up)
 │   ├── Membership/MembershipService.cs (KV bucket wp_members), JoinService.cs (wp_join_tokens), QuorumMonitor.cs
 │   ├── Leases/JetStreamLeaseManager.cs (KV bucket wp_leases), LeaseRenewer.cs, ClusterLeaseGate.cs
-│   ├── Ownership/OwnershipService.cs (partitions, connections, singletons), Rendezvous.cs
+│   ├── Ownership/OwnershipService.cs (partitions, connections, singletons)
 │   ├── ClusterRuntime.cs (IClusterLifecycle), ClusterMetrics.cs, ClusterHealthCheck.cs, ClusterWriteGate.cs
-│   ├── Placement/PlacementEngine.cs, LoadReporter.cs, Rebalancer.cs                   (T9.03)
+│   ├── Placement/PlacementEngine.cs, LeasePlacement.cs, LoadReporter.cs, Rebalancer.cs                   (T9.03)
 │   ├── Drain/DrainService.cs, Upgrade/VersionCompatibility.cs                         (T9.03)
 │   ├── Files/ObjectStoreReplicator.cs (FIL IFileReplicator over JetStream Object Store)
 │   └── Storage/ClusterDbContext.cs                                                     (open item below)
@@ -254,7 +254,7 @@ public interface IOwnership
 }
 ```
 
-Rules as built (T9.01): the preferred owner of a key is the rendezvous (highest random weight) hash of the key over the
+Rules as built (T9.01, T9.03): the preferred owner of a free key is the one the placement engine chooses (§9) among the
 eligible members (state `Active` or `Joining`, with the role: `Pipeline` for partitions, `Integration` for
 connections). A node acquires nothing during `Cluster:SettleDelay` (4 s) after it **joined and read the members** (its
 watch of `wp_members` delivered its own first heartbeat, hence every member stored before it; not after the process
@@ -315,8 +315,7 @@ As built (T9.02):
   expired was only slow: dropped, nothing reported. The active member with the lowest id reports (log 3520, histogram
   `watchpoint.cluster.failover.duration`, from the lost owner's last renewal to the last lease taken), so each failover
   counts once.
-- **Proposal**: `Internal/Ownership/IPlacementProposal` (rendezvous over the reachable eligible members; T9.03 replaces it
-  with the placement engine). Unreachable owners are not candidates, so the proposed live node acquires at the first round
+- **Proposal**: the placement engine (§9) over the reachable eligible members. Unreachable owners are not candidates, so the proposed live node acquires at the first round
   after expiry; the others wait `TakeoverGrace`; the CAS settles races (CLU-U-038).
 - **Command queues** (CMD §7.2, T9.02b): the queue follows the connection. On partition loss its commands wait there for the next owner (log 2442,
   not an error), each batch child separately. A command that was sent is settled by CMD §8 once the connection has a newer token
@@ -327,11 +326,12 @@ As built (T9.02):
   `GET /api/v1/cluster/nodes/public`; drain exclusion: T9.03); access/refresh tokens are valid on every node (shared signing
   keys, sessions in the shared database). Live streams resume only within the serving process's feed epoch (API §8.4): a
   client reconnecting to another node gets a snapshot (CLU-U-058…060).
-- **Forwarding** of command dispatch and partition invocations to the owner on another node is **T9.02b**, after the observations
-  (with CLU-I-007, 010, 011, 013, 015; CLU-I-012 belongs to the automations, T8.01); the Object Store replicator and CLU-I-014 are T9.03.
+- **Forwarding** of command dispatch and partition invocations to the owner on another node: T9.02b (CLU-I-012 belongs to the
+  automations, T8.01); the Object Store replicator and CLU-I-014 are T9.03.
 
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
-lost events from catch-up-capable connectors; zero duplicate command dispatch.
+lost events from catch-up-capable connectors; zero duplicate command dispatch. An event can be in the log twice when the node
+dies between writing it and storing the cursor of the connection (the log and the database are two stores): only events of that moment.
 
 ## 8. Split brain protection (T9.02)
 
@@ -360,17 +360,31 @@ lost events from catch-up-capable connectors; zero duplicate command dispatch.
 ```csharp
 public interface IPlacementEngine
 {
-    NodeId? ChooseOwner(LeaseKey key, PlacementContext context);       // deterministic given members/loads
-    IReadOnlyList<PlacementMove> Rebalance(PlacementSnapshot snapshot); // minimal moves
+    NodeId? ChooseOwner(PlacementConstraint constraint, PlacementContext context);       // deterministic given members, leases and loads
 }
-public sealed record PlacementConstraint(LeaseKey Key, IReadOnlySet<NodeId>? PinnedTo, string? RequiresOs, NodeRole RequiredRole, NodeId? Avoid);
+public sealed record PlacementConstraint(LeaseKey Key, NodeRole RequiredRole, IReadOnlySet<NodeId>? PinnedTo, IReadOnlyList<string>? Platforms,
+    Guid? RemoteHost, NodeId? Avoid);
+public interface IPlacementSource                                                        // implemented by the host over IRT, IHO and REG
+{
+    ConnectionPlacement? Find(ConnectionId connection);                                  // devices, platforms of the package, remote host
+    IReadOnlyList<Guid> LinkedHosts { get; }                                             // remote hosts linked to this node, sent with the heartbeat
+}
 ```
 
-- Eligibility: node `Active`, has the role (`Integration` for connections, `Pipeline` for
-  partitions), satisfies constraints (connection pin, package `platforms`/OS, remote host
-  affinity: remote-host connections prefer the node the host is connected to).
-- Score: weighted load (devices owned, observed events/s, CPU) — choose the lowest score; ties by
-  node id (deterministic).
+- **Eligibility**: node `Active` or `Joining`, with the role (`Integration` for connections, `Pipeline` for partitions). Among those, one after the other: not the
+  node to avoid; a runtime (`NodeInfo.Runtime`, e.g. `linux-x64`) the package names in `platforms`; the node the connection's remote host is linked to; a node
+  it is pinned to. **What would leave no node does not count**: work has an owner while any node has the role. A pin to a node that is gone, or that cannot run the
+  connection, never keeps it stopped, and a package that runs on no node is reported by the node that takes the connection.
+- **Load** of a node: the sum of four parts, each about 1 for "all there is": its share of the 64 partitions; its share of the connections, each weighted by its
+  devices + 1; its observations per second / 10,000; twice its CPU above 50 %. The two shares come from the leases and the registry, which every node sees
+  alike; the two measures come with the heartbeat, averaged over about 30 s, and matter only on a node that is really busy. The lowest load is chosen, among
+  equals the lowest node id.
+- **Devices of a connection**: the host counts them beside the loops that ask, one count at a time and at most every 30 s; meanwhile the last count is used, 0 before the
+  first. A heartbeat never waits for the registry. Measured with 100,000 devices on 20 connections: 0.2 s for one count (7 s when read in pages of 1,000, which sorts the
+  devices again for each).
+- **Free leases** (`Internal/Placement/LeasePlacement`): in each round of the ownership loop a node counts the leases that are held for their owners, then gives out
+  the free ones one after the other, the heaviest connection first, and acquires those that fall to itself. Every node comes to the same result; where two see
+  something else for a moment, `TakeoverGrace` and the CAS decide (§6). Leases that are held stay where they are until the rebalance moves them.
 - Rebalance (every 5 min or on join/leave/drain): move only when a node's load exceeds the mean by
   > 25 %, at most 2 moves per minute (moves cost a failover each), never during active alarm
   floods (PIP backlog > threshold).
@@ -503,15 +517,15 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-I-004 | Witness down: cluster continues with 2 of 3 |
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |
-| CLU-I-007 | Kill node A under load (simulator 2,000 devices, 200 events/s) → failover < 30 s, no lost events (counts), no duplicate commands |
+| CLU-I-007 | Kill node A under load (simulator 2,000 devices, 200 events/s, 5 commands/s asked on node B) → failover < 30 s, every event in the log, again only one that came within 2 s before the end of A, every command sent once |
 | CLU-I-008 | Network partition A ↔ {B, W} (cut route links; Toxiproxy not needed): A isolates, B takes over; heal: A rejoins without conflicts |
 | CLU-I-009 | Partition between A and B only, witness reachable by both: single owner per lease |
-| CLU-I-010 | Remote host follows its connection to the new owner |
-| CLU-I-011 | Alarm timers and escalations continue after failover (FakeTime in test host) |
+| CLU-I-010 | Remote host follows its connection to the new owner: A dies with the connection → the host goes on on B, events and commands as in CLU-I-007 |
+| CLU-I-011 | Alarm timers and escalations continue after failover: a start delay and an escalation of 35 s begin on A, A dies → each happens once on B, at its time |
 | CLU-I-012 | Automation run waiting continues on the new owner |
-| CLU-I-013 | Clients (desktop/web) reconnect and resume streams |
+| CLU-I-013 | Clients (desktop/web) reconnect and resume streams: a client of A goes to B with its sign-in → a snapshot, and with it every event of the log; a client of B sees every event too, without a new connection |
 | CLU-I-014 | File stored on A readable on B after A dies |
-| CLU-I-015 | 5 consecutive failovers back and forth: no leaks, no duplicates |
+| CLU-I-015 | 5 consecutive failovers back and forth with load: each < 30 s, events and commands as in CLU-I-007; the same leases, members and stream consumers as before. Runs every night ([TST §8.1](TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | CLU-I-016…020 | PostgreSQL HA with the chosen tool: primary kill → writes resume < 30 s; replication lag health; witness/monitor loss; backup/restore; Windows and Linux packaging smoke |
 | CLU-I-021 | Two nodes open the same buckets at once: every request is answered; another configuration is updated (T9.02e) |
 

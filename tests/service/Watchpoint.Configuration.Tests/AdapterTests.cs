@@ -23,6 +23,23 @@ public sealed class AdapterTests
     private static string[] Codes(IEnumerable<Problem> problems) => [.. problems.Select(p => $"{p.Path}:{p.Code}")];
 
     [Fact]
+    public void AUT_U_137_what_a_step_names_is_a_reference_however_deep_the_step_is()
+    {
+        Guid[] device = [Id(1), Id(2), Id(3)];
+        string Step(Guid id) => $$$"""{"type":"command","target":{"deviceId":"{{{id}}}"}}""";
+        var held = Step(device[2]);
+        for (var depth = 0; depth < 5; depth++)
+        {
+            held = depth % 2 == 0 ? $$$"""{"type":"try","body":{"nodes":[{{{held}}}]}}""" : $$$"""{"type":"parallel","branches":[{"name":"a","nodes":[]},{"name":"b","nodes":[{{{held}}}]}]}""";
+        }
+
+        var flow = Doc($$$"""{"nodes":[{{{Step(device[0])}}},{"type":"repeat","body":{"nodes":[{"type":"command","target":{"selector":{"locationsSubtree":["{{{device[1]}}}"]} } }]} },{{{held}}}]}""");
+
+        new ConfigHarness().Types.Find("automations.automation")!.GetReferences(flow)
+            .ShouldBe([Ref("registry.device", 1), Ref("registry.location", 2), Ref("registry.device", 3)], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task CFG_U_021_Registry_site_and_location_documents_are_validated_and_their_references_extracted()
     {
         var h = new ConfigHarness();

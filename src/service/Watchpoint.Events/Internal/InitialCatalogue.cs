@@ -29,6 +29,7 @@ internal static class InitialCatalogue
         Add(catalogue, "eventLog.recordsLost", Severity.Fault, [], ["stream"], ("stream", "string"), ("oldPosition", "integer"), ("newPosition", "integer"));
         Add(catalogue, "eventLog.replaced", Severity.Fault, [], ["stream"], ("stream", "string"), ("newestHad", "string"), ("newestNow", "string"));
         Add(catalogue, "automations.runsInterrupted", Severity.Fault, [], ["automations"], ("runs", "integer"), ("automations", "string"));
+        Add(catalogue, "automations.runNotResumed", Severity.Warning, [], ["automation"], ("automation", "string"), ("run", "string"), ("steps", "integer"), ("next", "string"), ("minutes", "integer"));
         Add(catalogue, "rights.changed", Severity.Normal, [], ["userIds"], ("userIds", "string"));
     }
 

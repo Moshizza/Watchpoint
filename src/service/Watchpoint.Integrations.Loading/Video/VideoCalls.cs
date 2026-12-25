@@ -68,6 +68,12 @@ public static class VideoCalls
                 return Answer(await provider.GetPresetsAsync(handles[0], ct).ConfigureAwait(false), (a, v) => a with { Presets = v });
             case VideoMethod.Snapshot:
                 var picture = await provider.GetSnapshotAsync(handles[0], c.At, ct).ConfigureAwait(false);
+                if (picture.IsSuccess && picture.Value.Image.Length > VideoSnapshot.MaxBytes)
+                {
+                    // Here, beside the connector: it must not travel first.
+                    picture = VideoProviderErrors.PictureTooLargeError();
+                }
+
                 return Answer(picture, (a, v) => a with { ContentType = v.ContentType, At = v.At }) with { Data = picture.IsSuccess ? picture.Value.Image : default };
             case VideoMethod.StartExport:
                 return Answer(await provider.StartExportAsync(new(handles, c.Export!.From, c.Export.To, c.Export.Format, c.Export.Password), ct).ConfigureAwait(false), (a, v) => a with { Handle = v.Id });
@@ -75,7 +81,13 @@ public static class VideoCalls
                 return Answer(await provider.GetExportStatusAsync(c.TheExport, ct).ConfigureAwait(false),
                     (a, v) => a with { Export = new VideoExportAnswer(v.State, v.Progress, v.Bytes, v.ContentType, v.Message?.Key, Scalars(v.Message?.Args)) });
             case VideoMethod.ReadExport:
-                var part = await provider.ReadExportAsync(c.TheExport, c.Offset ?? 0, c.Count ?? VideoExportStatus.MaxChunk, ct).ConfigureAwait(false);
+                var count = Math.Clamp(c.Count ?? VideoExportStatus.MaxChunk, 1, VideoExportStatus.MaxChunk);
+                var part = await provider.ReadExportAsync(c.TheExport, c.Offset ?? 0, count, ct).ConfigureAwait(false);
+                if (part.IsSuccess && part.Value.Length > count)
+                {
+                    part = VideoProviderErrors.SourceFailedError();
+                }
+
                 return Answer(part, (a, _) => a) with { Data = part.IsSuccess ? part.Value : default };
             case VideoMethod.Bookmark:
                 return Answer(await provider.CreateBookmarkAsync(handles[0], c.TheTime, c.Duration, c.Text ?? string.Empty, ct).ConfigureAwait(false));

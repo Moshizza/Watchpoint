@@ -19,6 +19,7 @@ public static class WpsimApp
 
         builder.Logging.ClearProviders();
         builder.Logging.AddSimpleConsole();
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
         var app = builder.Build();
         app.UseWebSockets();

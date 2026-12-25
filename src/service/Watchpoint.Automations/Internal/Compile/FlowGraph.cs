@@ -4,12 +4,17 @@ using Watchpoint.Configuration.Contracts;
 
 namespace Watchpoint.Automations.Internal.Compile;
 
-/// <summary>The order of the steps of a flow (spec AUT §5): one first step, one next step per outcome, no way back.</summary>
-/// <param name="Start">The first step.</param>
-/// <param name="Next">The next step by step and branch; no entry: the run ends there.</param>
+/// <summary>The order of the steps (spec AUT §5): in each flow one first step, one next step per outcome, no way back.</summary>
+/// <param name="First">The first step of each flow, by the key of the flow.</param>
+/// <param name="Next">The next step by step and branch; no entry: the flow ends there.</param>
 /// <param name="Before">The steps that may have run before a step.</param>
-internal sealed record FlowGraph(string Start, IReadOnlyDictionary<(string Step, string Branch), string> Next, IReadOnlyDictionary<string, IReadOnlySet<string>> Before)
+/// <param name="Holders">The step that holds a flow, by the key of the flow; the flow of the automation has none.</param>
+internal sealed record FlowGraph(IReadOnlyDictionary<string, string> First, IReadOnlyDictionary<(string Step, string Branch), string> Next,
+    IReadOnlyDictionary<string, IReadOnlySet<string>> Before, IReadOnlyDictionary<string, Step> Holders)
 {
+    /// <summary>Gets the step an automation starts with.</summary>
+    public string Start => First[string.Empty];
+
     /// <summary>Orders the steps.</summary>
     /// <param name="automation">The automation.</param>
     /// <param name="problems">Where problems go.</param>
@@ -19,15 +24,56 @@ internal sealed record FlowGraph(string Start, IReadOnlyDictionary<(string Step,
         ArgumentNullException.ThrowIfNull(automation);
         ArgumentNullException.ThrowIfNull(problems);
         var before = problems.Count;
-        var steps = automation.Steps.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        Dictionary<string, string> first = new(StringComparer.Ordinal);
+        Dictionary<(string, string), string> next = [];
+        Dictionary<string, IReadOnlySet<string>> reached = new(StringComparer.Ordinal);
+        Dictionary<string, Step> holders = new(StringComparer.Ordinal);
+        Order(automation.Flow, new HashSet<string>(StringComparer.Ordinal));
+        return problems.Count > before ? null : new FlowGraph(first, next, reached, holders);
+
+        // What a flow may have before it is what its holder has; after the holder come all of its steps.
+        void Order(Flow flow, IReadOnlySet<string> outside)
+        {
+            if (Sorted(flow, next, problems) is not { } order)
+            {
+                return;
+            }
+
+            first[flow.Key] = order[0].Id;
+            var seen = flow.Steps.ToDictionary(s => s.Id, _ => new HashSet<string>(outside, StringComparer.Ordinal), StringComparer.Ordinal);
+            foreach (var step in order)
+            {
+                reached[step.Id] = seen[step.Id];
+                foreach (var inner in step.Flows)
+                {
+                    holders[inner.Key] = step;
+                    Order(inner, seen[step.Id]);
+                }
+
+                foreach (var to in next.Where(n => n.Key.Item1 == step.Id).Select(n => n.Value))
+                {
+                    seen[to].UnionWith(seen[step.Id]);
+                    seen[to].Add(step.Id);
+                    seen[to].UnionWith(Inside(step));
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<string> Inside(Step step) => step.Flows.SelectMany(f => f.Steps).SelectMany(s => Inside(s).Append(s.Id));
+
+    /// <summary>The steps of one flow, each after everything that leads to it; <see langword="null"/> when it has a problem.</summary>
+    private static List<Step>? Sorted(Flow flow, Dictionary<(string, string), string> next, List<Problem> problems)
+    {
+        var before = problems.Count;
+        var steps = flow.Steps.ToDictionary(s => s.Id, StringComparer.Ordinal);
         if (steps.Count == 0)
         {
-            problems.Add(Fields.Error(AutomationErrors.FlowEmpty, "/nodes"));
+            problems.Add(Fields.Error(AutomationErrors.FlowEmpty, flow.Path + "/nodes"));
             return null;
         }
 
-        Dictionary<(string, string), string> next = [];
-        foreach (var edge in automation.Edges)
+        foreach (var edge in flow.Edges)
         {
             if (!steps.TryGetValue(edge.From, out var from))
             {
@@ -54,36 +100,33 @@ internal sealed record FlowGraph(string Start, IReadOnlyDictionary<(string Step,
 
         // Steps are taken once everything that leads to them is taken; what is left leads back to itself.
         var open = steps.Keys.ToDictionary(id => id, id => next.Count(n => n.Value == id), StringComparer.Ordinal);
-        var first = steps.Keys.Where(id => open[id] == 0).ToList();
-        var reached = steps.Keys.ToDictionary(id => id, _ => new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
-        Queue<string> ready = new(first);
-        HashSet<string> taken = new(StringComparer.Ordinal);
-        while (ready.TryDequeue(out var id))
+        var first = flow.Steps.Where(s => open[s.Id] == 0).ToList();
+        Queue<Step> ready = new(first);
+        List<Step> taken = [];
+        while (ready.TryDequeue(out var step))
         {
-            taken.Add(id);
-            foreach (var to in next.Where(n => n.Key.Item1 == id).Select(n => n.Value))
+            taken.Add(step);
+            foreach (var to in next.Where(n => n.Key.Item1 == step.Id).Select(n => n.Value))
             {
-                reached[to].UnionWith(reached[id]);
-                reached[to].Add(id);
                 if (--open[to] == 0)
                 {
-                    ready.Enqueue(to);
+                    ready.Enqueue(steps[to]);
                 }
             }
         }
 
         if (taken.Count < steps.Count)
         {
-            problems.Add(Fields.Error(AutomationErrors.FlowCycle, "/edges", ("steps", automation.Steps.Select(s => s.Id).Where(id => !taken.Contains(id)).ToList())));
+            problems.Add(Fields.Error(AutomationErrors.FlowCycle, flow.Path + "/edges", ("steps", flow.Steps.Except(taken).Select(s => s.Id).ToList())));
             return null;
         }
 
         if (first.Count > 1)
         {
-            problems.Add(Fields.Error(AutomationErrors.FlowStart, "/edges", ("steps", first)));
+            problems.Add(Fields.Error(AutomationErrors.FlowStart, flow.Path + "/edges", ("steps", first.Select(s => s.Id).ToList())));
             return null;
         }
 
-        return new FlowGraph(first[0], next, reached.ToDictionary(r => r.Key, r => (IReadOnlySet<string>)r.Value, StringComparer.Ordinal));
+        return taken;
     }
 }

@@ -109,7 +109,11 @@ public sealed record RecordingTimeline(IReadOnlyList<VideoRange> Recordings, IRe
 - **Refusals** are the errors of `VideoProviderErrors`; the node shows any other error of a connector as `video.source.failed`, without its arguments. A
   password is in `StreamSource.Credentials` and in `VideoExportRequest.Password` only; the texts (`ToString`) of these records leave it out, and the path and
   query of the address too.
-- **`ContinuousMove.Limit`**: a connector gives it to the camera where the protocol has it, so that the camera also stops when no node can tell it to.
+- **`ContinuousMove.Limit`** is a duty of the connector: the camera stands still after it without another operation, also when no node can tell it to. The connector
+  gives the limit to the camera (time-out of an ONVIF continuous move); where the protocol has none, it stops the camera itself.
+- **Sizes**: a picture has at most 5 MiB (`VideoSnapshot.MaxBytes`, as FIL `video.snapshot`), a part of an export 1 MiB. Whoever has the connector refuses a larger
+  picture (`video.snapshot.too_large`), before it travels. Both fit into a message of the integration host (64 MiB). A picture can be larger than a NATS message
+  (4 MB, HST §7.4): the node that runs the connection stores pictures and exports in FIL itself, and only calls without bytes go between nodes.
 - **One encoding** (`VideoCalls`, in `Watchpoint.Integrations.Loading`): a call and its answer are JSON, with the bytes of a picture or of a part of an export
   beside it. Isolated and remote hosts carry it in the request `video` (IHO §5.2), and the nodes of a cluster between each other. A call names its camera by its
   key; whoever has the connector takes the device from the device map of the connection, so a device that is not there, or disabled, is `video.camera.no_provider`.
@@ -233,7 +237,7 @@ node); 429-like `video.limit.reached`.
 | `Video:MaxExportDuration` | 2 h |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
-`video.recording.none`, `video.preset.not_found`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
+`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`,
 `video.export.failed`.
 

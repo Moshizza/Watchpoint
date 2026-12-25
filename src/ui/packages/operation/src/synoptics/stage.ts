@@ -557,6 +557,19 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
         }
       }
     }
+    const [frame] = item.shapes;
+    if (look.trend !== undefined && frame?.draw === 'rect') {
+      // Under the reading; a gap stays a gap, a value on its own is a dot.
+      const at = ([x, y]: readonly [number, number]) => [4 + x * (frame.w - 8), frame.h - 3 - y * (frame.h - 22)];
+      for (const run of look.trend) {
+        const points = run.flatMap(at);
+        added.push(
+          run.length > 1
+            ? new Konva.Line({ points, stroke: colour, strokeWidth: 1.5 })
+            : new Konva.Circle({ x: points[0] ?? 0, y: points[1] ?? 0, radius: 1.5, fill: colour }),
+        );
+      }
+    }
     if (look.badge !== undefined) {
       added.push(new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text') })));
     }

@@ -23,6 +23,12 @@ public class ScriptedVideoProvider : IVideoProvider
     /// <summary>Gets or sets what runs before every answer.</summary>
     public Func<CancellationToken, Task> Before { get; set; } = _ => Task.CompletedTask;
 
+    /// <summary>Gets or sets the picture.</summary>
+    public byte[] Picture { get; set; } = [0xFF, 0xD8, 0xFF];
+
+    /// <summary>Gets or sets a value indicating whether a part of an export is longer than asked for.</summary>
+    public bool ReadsTooMuch { get; set; }
+
     public static VideoCapabilities Capabilities { get; } = new()
     {
         Live = true, SubStream = true, Playback = true, PlaybackSpeeds = [0.5, 4], Ptz = PtzFeatures.ContinuousMove | PtzFeatures.Presets, ExportFormats = ["video/mp4"], Bookmarks = true,
@@ -51,7 +57,7 @@ public class ScriptedVideoProvider : IVideoProvider
         AnswerAsync<IReadOnlyList<PtzPreset>>("presets", camera, [new("1", "Entrée"), new("2", "بوابة")], ct);
 
     public ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct) =>
-        AnswerAsync($"snapshot {at:O}", camera, new VideoSnapshot(new byte[] { 0xFF, 0xD8, 0xFF }, "image/jpeg", at ?? T0), ct);
+        AnswerAsync($"snapshot {at:O}", camera, new VideoSnapshot(Picture, "image/jpeg", at ?? T0), ct);
 
     public ValueTask<Result<VideoExportHandle>> StartExportAsync(VideoExportRequest request, CancellationToken ct)
     {
@@ -63,7 +69,7 @@ public class ScriptedVideoProvider : IVideoProvider
         AnswerAsync($"status {handle?.Id}", null, new VideoExportStatus(VideoExportState.Failed, 0.25, 10, "video/mp4", ConnectorMessage.Of("exportFailed", ("disk", "D"))), ct);
 
     public ValueTask<Result<ReadOnlyMemory<byte>>> ReadExportAsync(VideoExportHandle handle, long offset, int count, CancellationToken ct) =>
-        AnswerAsync($"read {handle?.Id} {offset} {count}", null, (ReadOnlyMemory<byte>)Export.AsMemory((int)offset, Math.Min(count, Export.Length - (int)offset)), ct);
+        AnswerAsync($"read {handle?.Id} {offset} {count}", null, (ReadOnlyMemory<byte>)Export.AsMemory((int)offset, ReadsTooMuch ? Export.Length - (int)offset : Math.Min(count, Export.Length - (int)offset)), ct);
 
     public async ValueTask<Result> CreateBookmarkAsync(DeviceHandle camera, DateTimeOffset at, TimeSpan? duration, string text, CancellationToken ct) =>
         await AnswerAsync($"bookmark {at:O} {duration} {text}", camera, 0, ct) is { IsSuccess: false } failed ? failed.Error : Result.Success();

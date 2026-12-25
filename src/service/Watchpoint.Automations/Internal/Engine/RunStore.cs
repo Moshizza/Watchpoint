@@ -21,8 +21,13 @@ internal sealed record EndedRun(AutomationRunId Run, AutomationId Automation, IR
 /// <param name="Asked">The starts by hand nobody decided about yet.</param>
 /// <param name="Cancelled">The runs and starts somebody ended, until the engine did.</param>
 /// <param name="Keys">What the clients called their starts.</param>
+/// <param name="Format">The form of the snapshot.</param>
 internal sealed record EngineSnapshot(int Generation, long Position, int? RequestGeneration, long Request, IReadOnlyList<RunState> Open, IReadOnlyList<RunStart> Queued,
-    IReadOnlyList<EndedRun> Ended, IReadOnlyList<RunStart>? Asked = null, IReadOnlyList<AutomationRunId>? Cancelled = null, IReadOnlyList<AskedKey>? Keys = null);
+    IReadOnlyList<EndedRun> Ended, IReadOnlyList<RunStart>? Asked = null, IReadOnlyList<AutomationRunId>? Cancelled = null, IReadOnlyList<AskedKey>? Keys = null, int Format = 0)
+{
+    /// <summary>The form of the snapshot this version writes and reads. Another one is not read: the runs come from the log then.</summary>
+    public const int Present = 2;
+}
 
 /// <summary>What a client called a start by hand: asked for again, it is the same start.</summary>
 /// <param name="Key">The user, the automation and their key.</param>
@@ -251,7 +256,7 @@ internal sealed class RunStore
     {
         lock (_gate)
         {
-            return new EngineSnapshot(_generation, _position, Request.Generation, Request.Sequence, [.. _open.Values], [.. _queued], [.. _ended.Values], [.. _asked], [.. _cancelled], [.. _keys.Values]);
+            return new EngineSnapshot(_generation, _position, Request.Generation, Request.Sequence, [.. _open.Values], [.. _queued], [.. _ended.Values], [.. _asked], [.. _cancelled], [.. _keys.Values], EngineSnapshot.Present);
         }
     }
 
@@ -311,7 +316,7 @@ internal sealed class RunStore
                 _asked.RemoveAll(a => a.Run == start.Run);
                 _queued.RemoveAll(q => q.Run == start.Run);
                 _starts.Enqueue((e.Ts, start.Automation));
-                _open[start.Run] = new RunState(start.Run, start.Automation, start.Version, start.Chain, e.Ts, start.Trigger, body.Vars, new Dictionary<string, Kernel.Values.WpValue>(), body.First,
+                _open[start.Run] = new RunState(start.Run, start.Automation, start.Version, start.Chain, e.Ts, start.Trigger, body.Vars, new Dictionary<string, Kernel.Values.WpValue>(), RunState.At(body.First),
                     RequestedAt: start.RequestedAt, Key: start.Key);
                 return start.Run;
             case AutomationRecords.RunQueued when record.BodyAs<RunQueuedBody>(registry) is var body:
@@ -335,13 +340,22 @@ internal sealed class RunStore
 
                 return body.Run;
             case AutomationRecords.StepStarted when record.BodyAs<StepStartedBody>(registry) is var body:
-                return Happened(body.Run, body.Number, starts: true, new RunEvent.StepStarted(body.Step, body.Log, body.System), e);
+                return Happened(body.Run, new RunEvent.StepStarted(body.Strand ?? string.Empty, body.Number, body.Step, body.Log, body.System, body.Until)
+                {
+                    Opens = body.Opens ?? new Dictionary<string, string>(),
+                }, e);
             case AutomationRecords.CommandSent when record.BodyAs<CommandSentBody>(registry) is var body:
-                return Happened(body.Run, body.Number, starts: false, new RunEvent.CommandSent(body.Command), e);
+                return Happened(body.Run, new RunEvent.CommandSent(body.Number, body.Command), e);
+            case AutomationRecords.RoundStarted when record.BodyAs<RoundStartedBody>(registry) is var body:
+                return Happened(body.Run, new RunEvent.RoundStarted(body.Strand, body.Round, body.First), e);
             case AutomationRecords.StepCompleted when record.BodyAs<StepCompletedBody>(registry) is var body:
-                return Happened(body.Run, body.Number, starts: false, new RunEvent.StepCompleted(body.Step, body.Next, body.Branch, body.Error) { Vars = body.Vars, Results = body.Results }, e);
+                return Happened(body.Run, new RunEvent.StepCompleted(body.Strand ?? string.Empty, body.Number, body.Step, body.Next, body.Branch, body.Error) { Vars = body.Vars, Results = body.Results, Cause = body.Cause }, e);
+            case AutomationRecords.RunHeld when record.BodyAs<RunHeldBody>(registry) is var body:
+                return Happened(body.Run, new RunEvent.Held(body.By), e);
+            case AutomationRecords.RunResumed when record.BodyAs<RunResumedBody>(registry) is var body:
+                return Happened(body.Run, new RunEvent.Resumed(ByMaintenance: body.By is null), e);
             case AutomationRecords.RunFinished when record.BodyAs<RunFinishedBody>(registry) is var body:
-                return Happened(body.Run, null, starts: false, new RunEvent.Finished(body.Status, body.Error, body.Message, body.Step), e);
+                return Happened(body.Run, new RunEvent.Finished(body.Status, body.Error, body.Message, body.Step), e);
             case AutomationRecords.RequestsRead when record.BodyAs<RequestsReadBody>(registry) is var body:
                 Request = (body.Generation, body.Request);
                 return null;
@@ -351,9 +365,9 @@ internal sealed class RunStore
     }
 
     /// <summary>Applies what happened in a run, when it is the next thing that can happen.</summary>
-    private AutomationRunId? Happened(AutomationRunId id, int? number, bool starts, RunEvent happened, LogEnvelope e)
+    private AutomationRunId? Happened(AutomationRunId id, RunEvent happened, LogEnvelope e)
     {
-        if (!_open.TryGetValue(id, out var run) || (number is { } n && n != (run.UnderWay && !starts ? run.Steps : run.Steps + 1)))
+        if (!_open.TryGetValue(id, out var run))
         {
             return null;
         }
