@@ -329,6 +329,15 @@ internal sealed partial class InMemoryConnectionRepository : IConnectionUpgradeR
         }
     }
 
+    /// <summary>How many upgrades are under way, for tests that watch.</summary>
+    public int OpenUpgrades()
+    {
+        lock (_lock)
+        {
+            return _upgrades.Count(u => u.FinishedAt is null);
+        }
+    }
+
     /// <summary>The newest upgrade, for tests that poll.</summary>
     public UpgradeRun? Latest(ConnectionId connection)
     {
