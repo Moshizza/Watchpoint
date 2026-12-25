@@ -350,6 +350,18 @@ outage of the database must not stop it.
   key `errors.commands.outcome_unknown` ("The outcome is unknown after a restart; check the device
   state").
 
+### 8.1 The commands of other nodes (T9.02b)
+
+Every node shows every command, whichever node runs its partition (PIP §7.5). `CommandSubscriber.OnFollowed` applies the records of §6 like a
+recovery: the live topics `commands` and `approvals`, `Get` and the lists cover them, and a group counts its children wherever they run.
+
+- **Showing only.** Nothing is dispatched, expired or verified, and no record is written. Metrics and transition logs come from the node that
+  runs the partition, once.
+- **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
+- **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
+  the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
+- Requests and approvals for a partition that runs elsewhere, and the queue of a connection there, follow in part 4 of T9.02b.
+
 ## 9. Verification (T2.03)
 
 - When `command.dispatched` is applied and the command has `Verification` (`expectedEffect`), the subscriber registers a watcher
