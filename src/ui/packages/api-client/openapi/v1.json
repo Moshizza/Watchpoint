@@ -19999,6 +19999,8 @@
           "culture",
           "timeZone",
           "recipients",
+          "contacts",
+          "attach",
           "enabled"
         ],
         "type": "object",
@@ -20062,6 +20064,22 @@
               "format": "uuid"
             }
           },
+          "contacts": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "attach": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "enabled": {
             "type": [
               "null",
@@ -20082,6 +20100,8 @@
           "culture",
           "timeZone",
           "recipients",
+          "contacts",
+          "attach",
           "enabled",
           "nextRunAt",
           "lastRunAt",
@@ -20131,6 +20151,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "attach": {
+            "type": "boolean"
           },
           "enabled": {
             "type": "boolean"

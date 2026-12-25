@@ -4976,6 +4976,8 @@ export interface components {
             culture: null | string;
             timeZone: null | string;
             recipients: null | string[];
+            contacts: null | string[];
+            attach: null | boolean;
             enabled: null | boolean;
         };
         ScheduleDto: {
@@ -4991,6 +4993,8 @@ export interface components {
             culture: null | string;
             timeZone: string;
             recipients: string[];
+            contacts: string[];
+            attach: boolean;
             enabled: boolean;
             /** Format: date-time */
             nextRunAt: unknown;

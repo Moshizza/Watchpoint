@@ -14,12 +14,34 @@ namespace Watchpoint.Notifications.Internal.Outbox;
 internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> factory)
 {
     /// <summary>Stores a request and its messages atomically.</summary>
-    public async Task EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct)
+    /// <returns><see langword="false"/> when a request with this id is stored already.</returns>
+    public async Task<bool> EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         db.Requests.Add(request);
         db.Messages.AddRange(messages);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (DbUpdateException) when (!ct.IsCancellationRequested)
+        {
+            // Another reader of the same cause was faster (a takeover)?
+            if (await HasRequestAsync(request.Id, ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Whether a request is stored.</summary>
+    public async Task<bool> HasRequestAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Requests.AsNoTracking().AnyAsync(r => r.Id == id, ct).ConfigureAwait(false);
     }
 
     /// <summary>Adds messages to an existing request (fallback channel).</summary>

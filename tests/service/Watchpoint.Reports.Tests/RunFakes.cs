@@ -6,6 +6,9 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Contacts;
 using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 using TestIds = Watchpoint.Testing.Ids.TestIds;
 
@@ -38,7 +41,7 @@ internal sealed class People : IUserDirectory, IPermissionEvaluator
 
     public Result<User> FindByLogin(string login) => throw new NotSupportedException();
 
-    public Page<User> Query(UserQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<User> Query(UserQuery query, PageRequest page) => new([.. Rights.Keys.Where(id => !Disabled.Contains(id)).Select(id => Get(id).ShouldBeSuccess())], null);
 
     public Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
 
@@ -74,6 +77,9 @@ internal sealed class Files : IFileStore
 {
     public List<(FileInfo Info, NewFile New, byte[] Content)> Stored { get; } = [];
 
+    /// <summary>What every file says to have, when not its own size.</summary>
+    public long? Size { get; set; }
+
     public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct)
     {
         using var memory = new MemoryStream();
@@ -84,11 +90,59 @@ internal sealed class Files : IFileStore
         return info;
     }
 
-    public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct) =>
+        Task.FromResult<Result<FileInfo>>(Stored.Select(f => f.Info).FirstOrDefault(f => f.Id == id) is { } found ? found with { Size = Size ?? found.Size } : Error.NotFound("files.not_found"));
 
     public Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>NOT: keeps what it was asked to send; a request with a known id is not sent again.</summary>
+internal sealed class Outbox : INotificationService
+{
+    public List<NotificationRequest> Sent { get; } = [];
+
+    /// <summary>What throws instead, for a request.</summary>
+    public Func<NotificationRequest, bool> Down { get; set; } = _ => false;
+
+    /// <summary>The contacts without a way to reach them.</summary>
+    public bool NoChannel { get; set; }
+
+    public Task<Result<NotificationTicket>> SendAsync(NotificationRequest request, CancellationToken ct)
+    {
+        if (Down(request))
+        {
+            throw new IOException("away");
+        }
+
+        var id = request.Id.ShouldNotBeNull();
+        if (Sent.Any(s => s.Id == id))
+        {
+            return Task.FromResult<Result<NotificationTicket>>(new NotificationTicket(id, 0, Duplicate: true));
+        }
+
+        Sent.Add(request);
+        return Task.FromResult<Result<NotificationTicket>>(new NotificationTicket(id, NoChannel ? 0 : request.Recipients.Count));
+    }
+
+    public Task<Page<NotificationMessageDto>> QueryAsync(NotificationQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>The external contacts: with an address, except <see cref="NoEmail"/>.</summary>
+internal sealed class Contacts : IExternalContacts
+{
+    public static readonly Guid Insurer = TestIds.User(201).Value;
+
+    public static readonly Guid Landlord = TestIds.User(202).Value;
+
+    public static readonly Guid NoEmail = TestIds.User(203).Value;
+
+    public HashSet<Guid> Known { get; } = [Insurer, Landlord, NoEmail];
+
+    public Task<Result<ExternalContact>> GetAsync(ContactId id, CancellationToken ct) => Task.FromResult<Result<ExternalContact>>(Known.Contains(id.Value)
+        ? new ExternalContact(id, "Contact", id.Value == NoEmail ? null : "office@site.test", null, "fr", null, [ChannelKind.Sms], null, 1)
+        : Error.NotFound("notifications.contact.not_found"));
 }

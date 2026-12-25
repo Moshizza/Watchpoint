@@ -176,7 +176,8 @@
         "scheduleCreated": "تم إنشاء جدولة تقرير",
         "scheduleChanged": "تم تعديل جدولة تقرير",
         "scheduleDeleted": "تم حذف جدولة تقرير",
-        "scheduleStopped": "تم إيقاف جدولة تقرير: مالكها لا يملك الصلاحيات"
+        "scheduleStopped": "تم إيقاف جدولة تقرير: مالكها لا يملك الصلاحيات",
+        "sentExternal": "أُرسل تقرير إلى جهة اتصال خارجية"
       },
       "licence": {
         "activated": "تم استيراد الترخيص",

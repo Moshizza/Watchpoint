@@ -15,6 +15,8 @@ namespace Watchpoint.Reports.Internal.Model;
 [JsonSerializable(typeof(List<ReportFormat>))]
 [JsonSerializable(typeof(ScheduleDocument))]
 [JsonSerializable(typeof(ScheduleDetails))]
+[JsonSerializable(typeof(ReportMessage))]
+[JsonSerializable(typeof(ReportSentDetails))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(ReportRunResult))]
 [JsonSerializable(typeof(JsonElement))]

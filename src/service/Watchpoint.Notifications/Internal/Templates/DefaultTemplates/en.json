@@ -112,6 +112,22 @@
       ],
       "sms": "Report ready: {{report.name}}"
     },
+    "report.failed": {
+      "subject": "Report not made: {{report.name}}",
+      "lines": [
+        "The report {{report.name}} was not made, or it could not be sent to everybody.",
+        "The list of its runs says why."
+      ],
+      "sms": "Report not made: {{report.name}}"
+    },
+    "report.stopped": {
+      "subject": "Report schedule stopped: {{report.name}}",
+      "lines": [
+        "The schedule {{report.name}} is switched off: its owner does not have the rights for it any more.",
+        "It makes reports again when somebody who may do so switches it on."
+      ],
+      "sms": "Report schedule stopped: {{report.name}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [
