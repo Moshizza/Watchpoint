@@ -223,7 +223,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; watermark banner. Its start is kept in the database and in a file of each
   node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
-  second trial. When it is over the site is `Missing` (`licensing.trial.already_used`). A record that does not verify is
+  second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
+  over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
+  trial licences only. A record that does not verify is
   a `Tampered` finding.
 
 ## 10. Enforcement (T7.02)
@@ -232,7 +234,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed | Unknown */,
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
-    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing }
+    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |

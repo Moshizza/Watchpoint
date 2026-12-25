@@ -242,6 +242,10 @@ internal sealed class LicenceValidator : IDisposable
                 CachedQuotas = new UsageQuotas(quotas.DeviceUnits, quotas.DesktopSeats, quotas.WebSeats, quotas.MobileUsers, quotas.Nodes, quotas.RemoteHosts);
                 CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal);
                 summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
+                if (started + TrialService.Length - now <= TrialService.EndingNotice)
+                {
+                    Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
+                }
             }
             else
             {

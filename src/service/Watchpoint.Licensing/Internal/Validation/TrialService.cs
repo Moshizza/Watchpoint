@@ -24,6 +24,9 @@ internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFacto
 
     public const int DeviceUnits = 50;
 
+    /// <summary>How long before its end the trial's end is announced.</summary>
+    public static readonly TimeSpan EndingNotice = TimeSpan.FromDays(7);
+
     public async Task<TrialState> EnsureAsync(string installationId, bool everLicensed, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);

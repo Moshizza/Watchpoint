@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
 using Watchpoint.Licensing;
+using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Storage.Contracts;
@@ -47,6 +48,31 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         db.Licences.Add(Row(now));
         var second = await Should.ThrowAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
         second.InnerException.ShouldBeOfType<PostgresException>().SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+    }
+
+    [Fact]
+    public async Task LIC_I_008_Findings_and_the_trial_are_read_back_as_they_were_written()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var started = new FixedTime(TimeProvider.System.GetUtcNow().AddTicks(3));
+        var trial = new TrialService(factory, Path.Combine(folder, "trial.json"), started);
+        var first = await trial.EnsureAsync("site", everLicensed: false, Ct);
+        File.Delete(Path.Combine(folder, "trial.json"));
+
+        var again = await trial.EnsureAsync("site", everLicensed: false, Ct);
+
+        again.ShouldBe(new TrialState(first.StartedAt, Tampered: false));
+
+        await using var db = await factory.CreateDbContextAsync(Ct);
+        var raised = new LicenceIssue(LicenceIssueKind.Tampered, first.StartedAt!.Value, null, new Dictionary<string, object?>());
+        Findings.Reconcile(db, await Findings.OpenAsync(db, "node-a", Ct), [raised], "node-a", raised.Since);
+        await db.SaveChangesAsync(Ct);
+        (await Findings.OpenAsync(db, "node-b", Ct))[LicenceIssueKind.Tampered].Since.ShouldBe(raised.Since);
+        await Findings.ClearTamperedAsync(db, raised.Since, Ct);
+        (await Findings.OpenAsync(db, "node-a", Ct)).ShouldBeEmpty();
     }
 
     private static LicenceRecord Row(DateTimeOffset at) =>

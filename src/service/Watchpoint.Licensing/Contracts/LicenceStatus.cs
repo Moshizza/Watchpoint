@@ -59,6 +59,9 @@ public enum LicenceIssueKind
 
     /// <summary>A package or option feature key used is not included in the licence.</summary>
     FeatureMissing,
+
+    /// <summary>The automatic trial ends within seven days.</summary>
+    TrialEnding,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>

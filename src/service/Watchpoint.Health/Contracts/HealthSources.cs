@@ -267,6 +267,9 @@ public enum LicenceHealthState
 
     /// <summary>The licence or its records were found tampered with and the grace period runs.</summary>
     Tampered,
+
+    /// <summary>The automatic trial ends within seven days.</summary>
+    TrialEnding,
 }
 
 /// <summary>Usage of one licensed quota.</summary>

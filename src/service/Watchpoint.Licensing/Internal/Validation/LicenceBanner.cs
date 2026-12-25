@@ -22,6 +22,7 @@ internal sealed class LicenceBanner(ILicenceGate gate, ILiveSystemPublisher publ
 
     private void Show(LicenceStatus status) => publisher.SetLicenceBanner(status.State switch
     {
+        LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => "trialEnding",
         LicenceState.Trial => "trial",
         LicenceState.Grace => "grace",
         LicenceState.Restricted => "restricted",

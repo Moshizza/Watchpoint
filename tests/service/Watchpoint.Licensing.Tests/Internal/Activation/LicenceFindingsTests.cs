@@ -90,6 +90,22 @@ public sealed class LicenceFindingsTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_117_The_end_of_the_trial_is_announced_from_seven_days_before()
+    {
+        await EvaluateAsync();
+        _node.Time.Advance(TrialService.Length - TrialService.EndingNotice - TimeSpan.FromMinutes(1));
+        (await EvaluateAsync()).Issues.ShouldBeEmpty();
+        _node.Time.Advance(TimeSpan.FromMinutes(2));
+
+        var ending = await EvaluateAsync();
+
+        ending.State.ShouldBe(LicenceState.Trial);
+        var issue = ending.Issues.ShouldHaveSingleItem();
+        issue.Kind.ShouldBe(LicenceIssueKind.TrialEnding);
+        issue.GraceUntil.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task LIC_U_108_A_site_that_had_a_licence_gets_no_trial()
     {
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
