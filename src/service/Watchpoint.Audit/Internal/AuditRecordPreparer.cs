@@ -40,7 +40,8 @@ internal static partial class AuditRecordPreparer
             [.. objects.Where(o => o.Id.HasValue).Select(o => o.Id!.Value).Distinct()],
             record.Reason,
             PrepareDetails(record.Details, maxDetailsBytes),
-            record.CorrelationId);
+            record.CorrelationId,
+            record.RecordId);
     }
 
     public static string? PrepareDetails(JsonElement? details, int maxBytes)

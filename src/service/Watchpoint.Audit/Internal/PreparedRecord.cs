@@ -15,7 +15,8 @@ internal sealed record PreparedRecord(
     Guid[] ObjectIds,
     string? Reason,
     string? DetailsJson,
-    Guid? CorrelationId);
+    Guid? CorrelationId,
+    Guid? RecordId = null);
 
 /// <summary>An object as stored: ids only, never labels (spec AUD §13).</summary>
 internal sealed record StoredObject(string Type, Guid? Id);

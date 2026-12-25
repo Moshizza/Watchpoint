@@ -4,7 +4,7 @@ using Watchpoint.Audit.Contracts;
 namespace Watchpoint.Audit.Internal;
 
 /// <summary>The integrity state shown by the AUD health check and the <c>auditIntegrity</c> live message.</summary>
-internal sealed class AuditIntegrityState(AuditSettings settings, TimeProvider clock) : IAuditStatistics
+internal sealed class AuditIntegrityState(AuditSettings settings, TimeProvider clock)
 {
     private readonly Lock _gate = new();
     private bool _ok = true;
@@ -41,6 +41,14 @@ internal sealed class AuditIntegrityState(AuditSettings settings, TimeProvider c
             _issue = issue;
         }
     }
+}
+
+/// <summary>The audit as the health dashboard reads it.</summary>
+internal sealed class AuditStatistics(AuditIntegrityState state, AuditWriter writer) : IAuditStatistics
+{
+    public bool? ChainValid => state.ChainValid;
+
+    public AuditBacklog Backlog => writer.Backlog;
 }
 
 /// <summary>Health check AUD: degraded while a verification has found an integrity issue.</summary>

@@ -18,6 +18,7 @@ namespace Watchpoint.Storage.Contracts;
 /// <param name="CorrelationId">The correlation id.</param>
 /// <param name="PrevHash">The hash of the previous record (32 bytes).</param>
 /// <param name="Hash">The hash of this record (32 bytes).</param>
+/// <param name="RecordId">The id its caller gave it, if any: unique over all chains.</param>
 public sealed record AuditRow(
     long Id,
     string ChainId,
@@ -35,7 +36,8 @@ public sealed record AuditRow(
     string? DetailsJson,
     Guid? CorrelationId,
     byte[] PrevHash,
-    byte[] Hash);
+    byte[] Hash,
+    Guid? RecordId = null);
 
 /// <summary>A signed checkpoint of a chain (spec AUD §6).</summary>
 /// <param name="ChainId">The chain.</param>
@@ -105,11 +107,17 @@ public interface IAuditStore
     /// <returns>The head, or <see langword="null"/> when the chain has no record.</returns>
     Task<AuditChainHead?> GetHeadAsync(string chainId, CancellationToken ct);
 
-    /// <summary>Inserts rows in one transaction; a duplicate <c>(chain, sequence)</c> fails the whole batch.</summary>
+    /// <summary>Inserts rows in one transaction; a duplicate <c>(chain, sequence)</c> or record id fails the whole batch.</summary>
     /// <param name="rows">The rows, in sequence order.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
     Task AppendAsync(IReadOnlyList<AuditRow> rows, CancellationToken ct);
+
+    /// <summary>Which of these record ids are stored, in any chain.</summary>
+    /// <param name="recordIds">The ids.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Those that are stored.</returns>
+    Task<IReadOnlySet<Guid>> FindRecordIdsAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
 
     /// <summary>Reads chain rows in sequence order.</summary>
     /// <param name="chainId">The chain.</param>

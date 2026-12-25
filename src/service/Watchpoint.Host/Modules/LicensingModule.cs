@@ -17,6 +17,7 @@ public sealed class LicensingModule : IWatchpointModule
         {
             options.DataDirectory = context.Paths.Data;
             options.SiteId = context.Node.Site.Id;
+            options.NodeId = context.Node.Node.Id.ToString();
         });
         services.AddStartupTask<LicensingStartupTask>();
     }

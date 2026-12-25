@@ -4296,7 +4296,7 @@ export interface components {
             details: null | Record<string, never>;
         };
         /** @enum {unknown} */
-        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing";
+        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable";
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
         /** @enum {unknown} */

@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Commands.Contracts;
+using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -48,13 +50,14 @@ public sealed class HealthSourceTests
             () => certificate,
             () => throw new InvalidOperationException("secrets are not ready"),
             _ => directoryFails ? throw new InvalidOperationException("no database") : Task.FromResult<IReadOnlyList<IdentityProvider>>([provider]),
-            new FakeAudit(), new FakeSignIns(), time);
+            new FakeAudit(), new FakeSignIns(), time, new FakeCommandAudit());
 
         var sample = await source.SampleAsync(Ct);
         sample.Certificates.Select(c => (c.Name, c.OfNode, c.NotAfter.HasValue)).ShouldBe(
             [("node", true, true), ("ca", false, false), ($"ldap.{provider.Id:N}", false, true)]);
         sample.FailedSignInsPerHour.ShouldBe(7);
         sample.AuditChainValid.ShouldBeNull();
+        sample.AuditBacklog.ShouldBe(new AuditBacklogSample(5, _start, 1, 4), "both queues, the older of the two");
 
         directoryFails = true;
         time.Advance(TimeSpan.FromMinutes(6));
@@ -71,6 +74,13 @@ public sealed class HealthSourceTests
     private sealed class FakeAudit : IAuditStatistics
     {
         public bool? ChainValid => null;
+
+        public AuditBacklog Backlog => new(2, _start.AddSeconds(5), 1);
+    }
+
+    private sealed class FakeCommandAudit : ICommandAuditStatistics
+    {
+        public CommandAuditBacklog Read() => new(3, _start, 4);
     }
 
     private sealed class FakeSignIns : IIdentityStatistics

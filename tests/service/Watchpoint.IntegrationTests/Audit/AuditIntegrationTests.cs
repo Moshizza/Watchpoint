@@ -188,6 +188,40 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
         Directory.GetFiles(_fallback, "fallback-*.jsonl").ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AUD_I_006_Two_nodes_that_write_the_same_records_store_each_once_also_in_a_table_from_before()
+    {
+        var (first, db) = await StartAsync();
+        await first.Writer.WriteAsync(Critical("identity.signedIn"), Ct);
+
+        // A table made by an earlier version has no such column; its records keep their hashes.
+        await ExecuteAsync(db, "ALTER TABLE wp_audit.records DROP COLUMN record_id");
+        await using var second = await AuditNode.StartAsync(db.ConnectionString, _fallback, s => s with { ChainId = "node-two" });
+
+        var ids = Enumerable.Range(0, 1200).Select(_ => Guid.CreateVersion7()).ToList();
+        await Task.WhenAll(new[] { first, second }.Select(node => Task.Run(async () =>
+        {
+            foreach (var id in ids)
+            {
+                await node.Writer.WriteAsync(AuditRecordOf("commands.requested") with { RecordId = id }, Ct);
+            }
+
+            await node.Writer.WriteAsync(Critical("identity.signedOut"), Ct);
+            await node.Writer.StopAsync(Ct);
+        }, Ct)));
+
+        var rows = new List<AuditRow>();
+        foreach (var chain in new[] { "node-it", "node-two" })
+        {
+            rows.AddRange(await first.Store.ReadChainAsync(chain, 1, null, 5000, Ct));
+            (await first.Verifier.VerifyAsync(chain, 1, null, Ct)).Valid.ShouldBeTrue();
+        }
+
+        rows.Select(r => r.RecordId).OfType<Guid>().Order().ShouldBe(ids.Order());
+        rows.Count(r => r.RecordId is null).ShouldBe(3);
+        Directory.Exists(_fallback).ShouldBeFalse("nothing had to leave the queue");
+    }
+
     private static AuditRecord AuditRecordOf(string action, AuditSeverity severity = AuditSeverity.Normal) =>
         new(new AuditAction(action), AuditOutcome.Success, AuditActor.User(_alice, "Alice"), [new AuditObjectRef("device", Guid.CreateVersion7())], null, null, severity);
 
@@ -266,6 +300,9 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
             public Task<AuditChainHead?> GetHeadAsync(string chainId, CancellationToken ct) => owner.Fail ? throw new NpgsqlException("connection lost") : inner.GetHeadAsync(chainId, ct);
 
             public Task AppendAsync(IReadOnlyList<AuditRow> rows, CancellationToken ct) => owner.Fail ? throw new NpgsqlException("connection lost") : inner.AppendAsync(rows, ct);
+
+            public Task<IReadOnlySet<Guid>> FindRecordIdsAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
+                owner.Fail ? throw new NpgsqlException("connection lost") : inner.FindRecordIdsAsync(recordIds, ct);
 
             public Task<IReadOnlyList<AuditRow>> ReadChainAsync(string chainId, long fromSequence, long? toSequence, int limit, CancellationToken ct) => inner.ReadChainAsync(chainId, fromSequence, toSequence, limit, ct);
 

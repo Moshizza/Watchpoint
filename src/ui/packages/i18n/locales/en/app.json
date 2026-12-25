@@ -2849,6 +2849,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Audit records of {node}",
       "auditChain": "Audit chain",
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
@@ -2893,6 +2894,9 @@
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
+      "auditInFiles": "{count, plural, one {# audit record is} other {# audit records are}} in a file of the node and {count, plural, one {is} other {are}} read in when the service starts next.",
+      "auditLost": "{count, plural, one {# command record is} other {# command records are}} missing in the audit: it took nothing for too long. The history of commands has them.",
+      "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
       "connectionFlooding": "The connection is flooding the pipeline.",
@@ -2920,7 +2924,10 @@
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "scriptHostDown": "The script host is down.",
-      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
+      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
+      "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
+      "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
     },
     "recommendations": {
       "pipeline": {

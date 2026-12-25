@@ -27,7 +27,7 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
         processor.OnRecords(context.Partition, records, context.IsRecovering, new PartitionEmitter(context));
     }
 
-    /// <summary>The commands of a partition that another node runs, for the lists and group counters of this one (spec CMD §6.1); that node acts on them.</summary>
+    /// <summary>The commands of a partition that another node runs, for the lists and group counters of this one (spec CMD §8.1); that node acts on them.</summary>
     public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records)
     {
         ArgumentNullException.ThrowIfNull(context);

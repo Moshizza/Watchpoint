@@ -17,6 +17,12 @@ public sealed class LicensingOptions
     /// <summary>How often a node looks whether another one imported a licence (spec LIC §9).</summary>
     public TimeSpan CurrentLicenceCheckInterval { get; set; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>This node's id, for the findings about its own hardware and clock.</summary>
+    public string NodeId { get; set; } = "local";
+
+    /// <summary>The local file holding the signed start of the trial (spec LIC §9).</summary>
+    public string TrialFilePath => Path.Join(DataDirectory, "licensing", "trial.json");
+
     /// <summary>The local file holding the last known status (spec LIC §7).</summary>
     public string LastStatusFilePath => Path.Join(DataDirectory, "licensing", "last-status.json");
 
