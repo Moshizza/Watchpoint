@@ -220,7 +220,7 @@ rendered subject/body per culture with real data.
 - Status tracking: provider delivery callbacks (Twilio/Vonage status webhooks via `IInboundEndpoints`-like
   node endpoint `/api/v1/notifications/callbacks/{provider}` with signature validation) update
   `delivered`.
-- **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed` are
+- **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed`, `held` (no room in a quota, §11) are
   (and `nobodyReached`, below) posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
   (`HistoryRecordKinds.AlarmNotificationStatus`, body `AlarmNotificationStatusBody`) appended with
   `IEventLogWriter` to the partition of the alarm's device (system alarms: `WP_SYS`). ALM skips them

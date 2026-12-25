@@ -330,7 +330,9 @@ public sealed class FloodAndQuotaTests : IDisposable
         _h.Outcome = (_, m) => m.Address == "ada@example.com" ? DeliveryResult.Permanent("no such mailbox") : DeliveryResult.Sent("p");
         _h.Clock.Advance(Window);
         await _h.Calls.RunOnceAsync(Ct);
-        (await _h.CallsAsync()).Count.ShouldBe(3, "the three that wait for the summary");
+        var waiting = await _h.CallsAsync();
+        waiting.Count.ShouldBe(3, "the three that wait for the summary");
+        waiting.ShouldAllBe(c => c.DueAt == null, "a message that waits may still arrive");
         await WorkAsync();
 
         // Nobody knows these alarms here, so the calls wait five minutes.
