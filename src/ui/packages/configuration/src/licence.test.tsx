@@ -228,7 +228,14 @@ describe('licence panel', () => {
     await waitFor(() => expect(screen.getByTestId('licence-banner').getAttribute('role')).toBe('status'));
     expect(screen.getAllByTestId('licence-banner')).toHaveLength(1);
     expect(screen.getByTestId('licence-banner').closest('header')).not.toBeNull();
-    act(() => h.live.emitDelta('system', state(null)[0] as never, 3));
+    // Every other state has a line of its own, with its whole text at hand.
+    for (const code of ['trialEnding', 'grace', 'unlicensed']) {
+      act(() => h.live.emitDelta('system', state(code)[0] as never, 3));
+      await waitFor(() => expect(screen.getByTestId('licence-banner').closest('header')).toBeNull());
+      const line = screen.getByTestId('licence-banner');
+      expect(within(line).getByRole('button').getAttribute('title')).toBe(line.textContent);
+    }
+    act(() => h.live.emitDelta('system', state(null)[0] as never, 4));
     await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
   });
 });
