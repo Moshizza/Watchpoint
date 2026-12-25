@@ -175,7 +175,7 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
         var waiting = await QueueAsync();
         _workOfA.Lose(_a.Connection);
-        await Eventually.UntilAsync(() => Enum.GetValues<Contracts.CommandPriority>().Sum(p => _a.Dispatch!.Of(_a.Connection)!.Queued(p)) == 0, because: "the queue is emptied", ct: Ct);
+        await Eventually.UntilAsync(() => Queued(_a) == 0, because: "the queue is emptied", ct: Ct);
 
         // B gets the connection, with a higher token.
         _workOfB.Gain(_a.Connection, 9);
@@ -268,6 +268,28 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_124_On_a_single_node_a_slow_partition_takes_no_command_out_of_its_batch()
+    {
+        await using var h = new CommandsHarness(dispatch: true);
+        h.AddDoor(_other);
+        h.Channel.Batches = true;
+        h.Channel.BatchHandler = _ => ConnectorCommandResult.Succeeded();
+        h.Channel.Handler = h.Channel.BatchHandler;
+        h.Connections.Set(h.Connection, ConnectionState.Starting);
+        await h.AcceptAsync(h.Request() with { Target = new CommandTargetSpec.Devices([h.Door, _other]) });
+        await Eventually.UntilAsync(() => Queued(h) == 2, ct: Ct);
+
+        var written = new TaskCompletionSource();
+        h.Operations.OnTheWay = p => p == Partitioning.Of(_other) ? written.Task : Task.CompletedTask;
+        h.Connections.Set(h.Connection, ConnectionState.Connected);
+        await Eventually.UntilAsync(() => h.Operations.Steps > 0, ct: Ct);
+        h.Time.Advance(ConnectionDispatcher.AnswerWithin * 2);
+        written.SetResult();
+        await Eventually.UntilAsync(() => h.Channel.BatchCalls.Count + h.Channel.Calls.Count > 0, ct: Ct);
+        h.Channel.BatchCalls.ShouldHaveSingleItem().Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task CMD_U_122_A_node_that_starts_with_a_snapshot_queues_what_waits_for_its_connection()
     {
         _workOfA.Lose(_a.Connection);
@@ -312,6 +334,7 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
     [Theory]
     [InlineData("late")]
     [InlineData("right lost")]
+    [InlineData("given up")]
     public async Task CMD_U_120_A_command_written_down_as_sent_is_not_sent_too_late_or_without_the_right(string why)
     {
         _a.Operations.LosesAnswer = _ => true;
@@ -322,15 +345,28 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         {
             _a.Time.Advance(ConnectionDispatcher.SendWithin);
         }
-        else
+        else if (why == "right lost")
         {
             _a.Authorizer.Allowed.Remove(_a.Operator);
+        }
+        else
+        {
+            _b.Time.Advance(_b.Command(id).Timeout + TimeSpan.FromSeconds(60));
+            await _b.TickAsync();
+            _b.Command(id).State.ShouldBe(CommandState.Failed);
+            _a.Operations.LosesAnswer = _ => false;
+            var next = await QueueAsync();
+            await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
+            _a.Channel.Calls.ShouldHaveSingleItem().CommandId.ShouldBe(next.Value);
+            return;
         }
 
         _a.Operations.LosesAnswer = _ => false;
         await UntilAsync(id, why == "late" ? CommandState.TimedOut : CommandState.Failed, advance: true);
         _a.Channel.Calls.ShouldBeEmpty();
     }
+
+    private static int Queued(CommandsHarness h) => Enum.GetValues<Contracts.CommandPriority>().Sum(p => h.Dispatch!.Of(h.Connection)!.Queued(p));
 
     private async Task<CommandId> QueueAsync(DeviceId? door = null) => (await _b.AcceptAsync(_b.Request(target: door))).Id;
 

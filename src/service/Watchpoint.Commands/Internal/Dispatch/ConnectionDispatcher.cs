@@ -393,7 +393,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     private async Task DispatchAsync(List<Command> batch, CancellationToken ct)
     {
         var begins = batch.ConvertAll(c => BeginAsync(c, ct));
-        await Task.WhenAny(Task.WhenAll(begins), Task.Delay(AnswerWithin, _s.Time, ct)).ConfigureAwait(false);
+        await Task.WhenAny(Task.WhenAll(begins), PatienceAsync(ct)).ConfigureAwait(false);
         var started = new List<Dispatched>();
         for (var i = 0; i < batch.Count; i++)
         {
@@ -567,6 +567,9 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         }
     }
 
+    /// <summary>Ends when a partition has been silent for too long. A single node runs them all: there is nobody else to go on with.</summary>
+    private Task PatienceAsync(CancellationToken ct) => Task.Delay(_s.Ownership.IsClustered ? AnswerWithin : Timeout.InfiniteTimeSpan, _s.Time, ct);
+
     private void HandedOver(Command command)
     {
         var partition = Partitioning.Of(command.Target);
@@ -605,7 +608,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     private async Task RecordAsync(Dispatched dispatched, DispatchStep outcome, CancellationToken ct)
     {
         var recorded = RecordUntilAnsweredAsync(dispatched, outcome with { Fence = dispatched.Fence, Sent = true }, ct);
-        if (await Task.WhenAny(recorded, Task.Delay(AnswerWithin, _s.Time, ct)).ConfigureAwait(false) != recorded)
+        if (await Task.WhenAny(recorded, PatienceAsync(ct)).ConfigureAwait(false) != recorded)
         {
             Track(recorded);
         }
