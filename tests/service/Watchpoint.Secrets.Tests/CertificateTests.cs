@@ -15,6 +15,27 @@ public sealed class CertificateTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     [Fact]
+    public void SEC_U_023_The_certificate_between_nodes_is_renewed_for_the_same_key()
+    {
+        var service = _harness.CreateCertificates();
+        var link = service.GetNodeLink();
+        using var ca = X509Certificate2.CreateFromPem(link.Ca);
+        using var certificate = X509Certificate2.CreateFromPem(link.Certificate, link.Key);
+        ca.Thumbprint.ShouldBe(service.GetCaCertificate().Thumbprint);
+        certificate.GetNameInfo(X509NameType.SimpleName, false).ShouldBe("node-1");
+        certificate.Issuer.ShouldBe(ca.Subject);
+        certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages.Cast<Oid>().Select(o => o.Value)
+            .ShouldBe(["1.3.6.1.5.5.7.3.1", "1.3.6.1.5.5.7.3.2"], ignoreOrder: true);
+        link.ToString().ShouldNotContain("PRIVATE");
+        _harness.CreateCertificates().GetNodeLink().ShouldBe(link, "a restart keeps it");
+
+        _harness.Clock.Advance(TimeSpan.FromDays(710));
+        var renewed = _harness.CreateCertificates().GetNodeLink();
+        renewed.Certificate.ShouldNotBe(link.Certificate);
+        renewed.Key.ShouldBe(link.Key, "the other nodes know it by the key");
+    }
+
+    [Fact]
     public void SEC_U_018_CA_and_node_certificate_generation()
     {
         var service = _harness.CreateCertificates();

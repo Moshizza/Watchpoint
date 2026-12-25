@@ -672,7 +672,9 @@
       "incompatible": "This node runs version {actual}, the cluster runs {expected}. Install the same version first."
     },
     "node": {
-      "not_found": "Node {node} was not found in the cluster."
+      "not_found": "Node {node} was not found in the cluster.",
+      "not_drained": "Node {node} still works. Stop it first, then remove it.",
+      "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first."
     },
     "lease": {
       "held": "{key} is held by node {owner}.",
