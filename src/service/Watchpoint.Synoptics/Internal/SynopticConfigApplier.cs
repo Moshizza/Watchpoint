@@ -72,7 +72,7 @@ internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrat
             }
 
             // The version of the publish: it only grows, also for a plan that was deleted and comes back.
-            upserts.Add(new StoredDocument(entry.Ref.Type, entry.Ref.Id, context.Version, content.GetRawText()));
+            upserts.Add(new StoredDocument(entry.Ref.Type, entry.Ref.Id, context.Version, content.GetRawText(), document ? PlanSummary.Of(content).Write() : null));
             applied.Add(new AppliedEntry(entry.Ref, entry.Operation, context.Version, before, content));
         }
 

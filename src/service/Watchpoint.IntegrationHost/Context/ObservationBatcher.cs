@@ -530,6 +530,9 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         return _inFlightMessage = new HostToNode { Observations = batch };
     }
 
+    /// <summary>Durable mode: a connection has an instance now, so what the buffer kept for it can go.</summary>
+    public void Serve() => Resume();
+
     private void Resume()
     {
         HostToNode? batch;

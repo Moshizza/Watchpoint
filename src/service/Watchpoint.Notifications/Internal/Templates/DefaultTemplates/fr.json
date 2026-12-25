@@ -38,6 +38,39 @@
       ],
       "sms": "Escalade N{{escalation.level}} : {{alarm.title}} - {{source.name}}"
     },
+    "alarm.acknowledged": {
+      "subject": "Prise en compte : {{alarm.title}}",
+      "lines": [
+        "L'alarme {{alarm.title}} a été prise en compte.",
+        "Source : {{source.name}} — {{source.locationPath}}",
+        "Priorité : {{alarm.priorityLabel}}",
+        "Prise en compte le : {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "Prise en compte : {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.resolved": {
+      "subject": "Résolue : {{alarm.title}}",
+      "lines": [
+        "La cause de l'alarme {{alarm.title}} a disparu.",
+        "Source : {{source.name}} — {{source.locationPath}}",
+        "Priorité : {{alarm.priorityLabel}}",
+        "Résolue le : {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "Résolue : {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.closed": {
+      "subject": "Clôturée : {{alarm.title}}",
+      "lines": [
+        "L'alarme {{alarm.title}} a été clôturée.",
+        "Source : {{source.name}} — {{source.locationPath}}",
+        "Priorité : {{alarm.priorityLabel}}",
+        "Clôturée le : {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "Clôturée : {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
     "alarm.reminder": {
       "subject": "Rappel : {{alarm.title}}",
       "lines": [

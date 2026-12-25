@@ -323,7 +323,7 @@ public sealed class ChangeTests : AlarmRig
         var rule = Load();
         var inScope = Raise(rule, Ids.D1);
         var outOfScope = Raise(rule, Ids.D2);
-        var service = new AlarmService(_runtime, _partitions, new ScopedPermissions(Ids.D1), TimeProvider.System);
+        var service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, TimeProvider.System), _partitions), new ScopedPermissions(Ids.D1), TimeProvider.System);
 
         var result = (await service.AcknowledgeManyAsync([inScope.Id, outOfScope.Id], _op, Ct)).Value;
 

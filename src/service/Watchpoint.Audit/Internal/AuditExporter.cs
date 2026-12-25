@@ -4,6 +4,7 @@ using System.Text.Json;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Audit.Internal;
 
@@ -63,35 +64,19 @@ internal sealed class AuditExporter(AuditQueryService queries, IAuditSink sink) 
 
     private static string Line(AuditEntry e) => string.Join(
         ',',
-        Field(e.OccurredAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)),
-        Field(e.RecordedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)),
-        Field(e.ChainId),
-        Field(e.Sequence.ToString(CultureInfo.InvariantCulture)),
-        Field(e.Action.Value),
-        Field(e.ActionLabel),
-        Field(e.Outcome.ToString()),
-        Field(e.Severity.ToString()),
-        Field(e.Actor.Kind.ToString()),
-        Field(e.Actor.Id?.ToString("D")),
-        Field(e.Actor.DisplayName),
-        Field(string.Join("; ", e.Objects.Select(o => o.Type + ":" + o.Id?.ToString("D") + (o.Label is null ? string.Empty : " (" + o.Label + ")")))),
-        Field(e.Reason),
-        Field(e.CorrelationId?.ToString("D")),
-        Field(e.Details?.GetRawText()));
-
-    /// <summary>Quotes a field; text that a spreadsheet would read as a formula is prefixed with an apostrophe.</summary>
-    internal static string Field(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
-        {
-            value = "'" + value;
-        }
-
-        return value.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : value;
-    }
+        CsvText.Field(e.OccurredAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)),
+        CsvText.Field(e.RecordedAt.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)),
+        CsvText.Field(e.ChainId),
+        CsvText.Field(e.Sequence.ToString(CultureInfo.InvariantCulture)),
+        CsvText.Field(e.Action.Value),
+        CsvText.Field(e.ActionLabel),
+        CsvText.Field(e.Outcome.ToString()),
+        CsvText.Field(e.Severity.ToString()),
+        CsvText.Field(e.Actor.Kind.ToString()),
+        CsvText.Field(e.Actor.Id?.ToString("D")),
+        CsvText.Field(e.Actor.DisplayName),
+        CsvText.Field(string.Join("; ", e.Objects.Select(o => o.Type + ":" + o.Id?.ToString("D") + (o.Label is null ? string.Empty : " (" + o.Label + ")")))),
+        CsvText.Field(e.Reason),
+        CsvText.Field(e.CorrelationId?.ToString("D")),
+        CsvText.Field(e.Details?.GetRawText()));
 }

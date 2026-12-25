@@ -6,11 +6,13 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Expressions;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.History.Internal;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -94,6 +96,44 @@ public sealed class SystemAlarmFailoverTests
         await Eventually.UntilAsync(() => a.Count("locked") == 3, timeout: TimeSpan.FromSeconds(30), because: "A counts the third event", ct: Ct);
     }
 
+    [Fact]
+    public async Task ALM_I_028_What_a_person_does_on_one_node_is_done_once_by_the_owner_also_when_the_owner_changes()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        var (actionsA, actionsB) = (new Actions(), new Actions());
+        await using var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true, configure: actionsA.Register);
+        await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
+        AlarmRule[] rules = [RuleIn(clusterA.OwnedPartitions, "locked")];
+        await using var a = await Node.StartAsync(clusterA, rules, Ct, actionsA);
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: actionsB.Register);
+        await using var b = await Node.StartAsync(clusterB, rules, Ct, actionsB);
+        await a.RaiseEventAsync(Ct);
+        await Eventually.UntilAsync(() => a.Count("locked") == 1 && b.Count("locked") == 1, timeout: TimeSpan.FromSeconds(30), because: "both show the alarm", ct: Ct);
+        var alarm = b.Find("locked").Id;
+        var person = new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web);
+
+        // The person is signed in on B; A runs the partition. The answer comes when B shows it.
+        (await b.Service.AcknowledgeAsync(alarm, person, Ct)).IsSuccess.ShouldBeTrue();
+        (b.Find("locked").State, a.Find("locked").State, a.Find("locked").AcknowledgedBy).ShouldBe((AlarmState.Acknowledged, AlarmState.Acknowledged, person.User));
+        var said = person with { Request = Guid.NewGuid() };
+        (await b.Service.CommentAsync(alarm, said, "on my way", null, Ct)).IsSuccess.ShouldBeTrue();
+        (await b.Service.CommentAsync(alarm, said, "on my way", null, Ct)).IsSuccess.ShouldBeTrue();
+
+        // A is cut off. Nobody can do it, and B says so; the next owner does it when it is asked again.
+        nats.Isolate(0);
+        var late = person with { Request = Guid.NewGuid() };
+        (await b.Service.CommentAsync(alarm, late, "door is shut", null, Ct)).Error.Code.Value
+            .ShouldBeOneOf(PipelineErrors.OperationNotConfirmedCode, PipelineErrors.OperationNotTakenCode);
+        await Eventually.UntilAsync(() => clusterB.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "B owns all", ct: Ct);
+        await Eventually.UntilAsync(async () => (await b.Service.CommentAsync(alarm, late, "door is shut", null, Ct)).IsSuccess,
+            timeout: TimeSpan.FromSeconds(30), because: "B does it", ct: Ct);
+
+        // What A did is in the log: B does not do it again.
+        (await b.Service.CommentAsync(alarm, said, "on my way", null, Ct)).IsSuccess.ShouldBeTrue();
+        (await b.CommentsAsync(Ct)).ShouldBe(["on my way", "door is shut"]);
+    }
+
     private static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var id = Guid.NewGuid().ToString("N")[..8];
@@ -130,6 +170,18 @@ public sealed class SystemAlarmFailoverTests
         };
     }
 
+    /// <summary>The handler of the alarm actions of a node, which is made after its services.</summary>
+    private sealed class Actions : IPartitionOperationHandler
+    {
+        public AlarmActionHandler? Handler { get; set; }
+
+        public string Name => AlarmActionHandler.OperationName;
+
+        public void Register(IServiceCollection services) => services.AddSingleton<IPartitionOperationHandler>(this);
+
+        public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
+    }
+
     /// <summary>The pipeline and the system alarms of a node.</summary>
     private sealed class Node : IAsyncDisposable
     {
@@ -139,7 +191,7 @@ public sealed class SystemAlarmFailoverTests
         private readonly SystemAlarmWorker _worker;
         private readonly SystemEventPublisher _events;
 
-        private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored)
+        private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored, Actions? actions)
         {
             _cluster = cluster;
             var services = cluster.Services;
@@ -160,17 +212,44 @@ public sealed class SystemAlarmFailoverTests
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
             _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
             var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
+            Service = new AlarmService(_runtime, services.GetRequiredService<IPartitionOperations>(), new FallbackAlarmPermissions(), TimeProvider.System);
+            if (actions is not null)
+            {
+                actions.Handler = new AlarmActionHandler(_runtime, TimeProvider.System, _log);
+            }
+
             _worker = new SystemAlarmWorker(services.GetRequiredService<ILogConsumerFactory>(), services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<SystemAlarmWorker>(), cluster.Ownership);
         }
 
-        public static async Task<Node> StartAsync(ClusterTestNode cluster, IReadOnlyList<AlarmRule> rules, CancellationToken ct)
+        public static async Task<Node> StartAsync(ClusterTestNode cluster, IReadOnlyList<AlarmRule> rules, CancellationToken ct, Actions? actions = null)
         {
-            var node = new Node(cluster, rules);
+            var node = new Node(cluster, rules, actions);
             await cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(ct);
             await node._log.StartAsync(ct);
             await node._worker.StartAsync(ct);
             return node;
+        }
+
+        /// <summary>What a person signed in on this node can do.</summary>
+        public AlarmService Service { get; }
+
+        /// <summary>The alarm of a rule as this node shows it.</summary>
+        public Alarm Find(string rule) => _runtime.Partitions.SelectMany(p => p.All).Single(a => a.RuleKey == rule);
+
+        /// <summary>The comments in the log.</summary>
+        public async Task<IReadOnlyList<string>> CommentsAsync(CancellationToken ct)
+        {
+            var comments = new List<string>();
+            await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadGlobalAsync(LogStream.Sys, 1, ct))
+            {
+                if (record.Envelope.Kind == "alarm.commented")
+                {
+                    comments.Add(record.BodyAs<Watchpoint.History.Contracts.AlarmTransitionBody>(_runtime.Registry).Detail!.Value.GetProperty("text").GetString()!);
+                }
+            }
+
+            return comments;
         }
 
         /// <summary>What the live lists of this node got.</summary>
@@ -216,7 +295,7 @@ public sealed class SystemAlarmFailoverTests
 
         public IEnumerable<DeviceFacts> All() => [];
 
-        IExprObject? IAlarmDeviceSource.Find(DeviceId id) => null;
+        IExprObject? IAlarmDeviceSource.Find(DeviceId id, DateTimeOffset at) => null;
 
         public IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath) => [];
 

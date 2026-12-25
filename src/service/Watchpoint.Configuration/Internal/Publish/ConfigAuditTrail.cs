@@ -23,7 +23,7 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
         var details = Details(version.Draft, approval, entries.Count);
         details["version"] = version.Version;
         details["summary"] = version.Summary;
-        var cleared = entries.Where(e => e.DevicesCleared is not null).ToDictionary(e => e.Ref.Id.ToString("D"), e => e.DevicesCleared!.Value, StringComparer.Ordinal);
+        var cleared = entries.Where(e => e.ValuesDeleted is not null).ToDictionary(e => e.Ref.Id.ToString("D"), e => e.ValuesDeleted!.Value, StringComparer.Ordinal);
         if (cleared.Count > 0)
         {
             details["customFieldValuesDeleted"] = cleared;
