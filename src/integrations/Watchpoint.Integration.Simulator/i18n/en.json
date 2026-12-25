@@ -15,7 +15,9 @@
             "notFound": "Device not found in simulator",
             "offline": "Device is offline",
             "notSupported": "Command not supported",
-            "timeout": "Command timed out"
+            "timeout": "Command timed out",
+            "exportGone": "The export is no longer there",
+            "presetNotFound": "The preset does not exist"
           },
           "diag": {
             "mode": "Simulation mode",
@@ -48,6 +50,10 @@
                 "label": "Probability",
                 "description": "Share of the runs that fail, from 0 to 1."
               }
+            },
+            "cameras": {
+              "label": "Cameras",
+              "description": "Number of cameras with a test picture."
             }
           }
         }

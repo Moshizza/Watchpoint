@@ -15,7 +15,9 @@
             "notFound": "Équipement introuvable dans le simulateur",
             "offline": "L'équipement est hors ligne",
             "notSupported": "Commande non prise en charge",
-            "timeout": "Délai d'attente de la commande dépassé"
+            "timeout": "Délai d'attente de la commande dépassé",
+            "exportGone": "L'export n'est plus disponible",
+            "presetNotFound": "La position prédéfinie n'existe pas"
           },
           "diag": {
             "mode": "Mode de simulation",
@@ -48,6 +50,10 @@
                 "label": "Probabilité",
                 "description": "Part des exécutions qui échouent, de 0 à 1."
               }
+            },
+            "cameras": {
+              "label": "Caméras",
+              "description": "Nombre de caméras avec une image de test."
             }
           }
         }
