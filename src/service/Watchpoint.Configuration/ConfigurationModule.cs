@@ -157,6 +157,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(provider);
         var registry = provider.GetRequiredService<IConfigObjectTypeRegistry>();
         var modules = provider.GetServices<IConfigModuleDocuments>().ToDictionary(m => m.Module, StringComparer.Ordinal);
+        var fieldRules = new RegistryFieldRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
         foreach (var definition in ModuleObjectTypes.All.Where(d => registry.Find(d.Type) is null))
         {
             if (modules.TryGetValue(definition.Module, out var documents))
@@ -168,7 +169,7 @@ public static class ConfigurationModule
                 IConfigDocumentSource source = definition.Module == "Registry"
                     ? provider.GetRequiredService<RegistryConfigSource>()
                     : provider.GetRequiredService<IntegrationsConfigSource>();
-                registry.Register(new DocumentObjectType(definition, source));
+                registry.Register(new DocumentObjectType(definition.Module == "Registry" ? definition with { Rule = fieldRules.ValidateAsync } : definition, source));
             }
         }
     }

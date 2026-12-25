@@ -145,7 +145,7 @@ internal sealed class CustomFieldRecord
     public string Label { get; set; } = null!;
     public string Kind { get; set; } = null!;
     public bool Required { get; set; }
-    public string? DefaultValue { get; set; }
+    public string? Options { get; set; }
     public long RowVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

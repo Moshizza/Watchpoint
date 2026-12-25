@@ -230,6 +230,63 @@ public sealed class RegistryScopeTests(RegistryScopeFixture node) : IClassFixtur
         (await IdsAsync(node.Configurator, $"devices/{node.Seen}/links?view=configuration")).Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task REG_I_020_Custom_fields_and_geometry_of_a_device()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var state = Guid.CreateVersion7();
+        var owner = Guid.CreateVersion7();
+        object Define(Guid id, string key, string kind, string[]? options) => new
+        {
+            op = "upsertCustomField",
+            definition = new { id, target = "device", key, label = new { @default = key }, kind, required = true, options, version = 0 },
+        };
+        async Task<HttpStatusCode> ApplyAsync(params object[] changes)
+        {
+            using var applied = await admin.PostAsJsonAsync("api/v1/registry/batch", new { changes }, Ct);
+            return applied.StatusCode;
+        }
+
+        async Task<(HttpStatusCode Status, JsonNode Body)> PatchAsync(object patch)
+        {
+            var version = (await StatusAsync(node.AdminToken, $"devices/{node.Seen}", HttpStatusCode.OK))["version"]!.GetValue<long>();
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/devices/{node.Seen}") { Content = JsonContent.Create(patch) };
+            request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            using var response = await admin.SendAsync(request, Ct);
+            return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!);
+        }
+
+        (await ApplyAsync(Define(state, "state", "enum", ["good", "bad"]), Define(owner, "owner", "string", null))).ShouldBe(HttpStatusCode.OK);
+        foreach (var token in new[] { node.AdminToken, node.Partial, node.Configurator })
+        {
+            (await IdsAsync(token, "custom-fields?target=device")).ShouldBe([owner, state]);
+        }
+
+        (await IdsAsync(node.AdminToken, "custom-fields?target=server")).ShouldBeEmpty();
+        (await StatusAsync(node.AdminToken, "custom-fields", HttpStatusCode.OK))["items"]![1]!["options"]!.AsArray().Select(o => o!.GetValue<string>()).ShouldBe(["good", "bad"]);
+        await StatusAsync(node.AdminToken, "custom-fields?target=planet", HttpStatusCode.BadRequest);
+        await StatusAsync(node.Stranger, "custom-fields", HttpStatusCode.Forbidden);
+
+        var (status, body) = await PatchAsync(new
+        {
+            customFields = new { state = new { k = "str", v = "good" }, owner = new { k = "str", v = "Security" } },
+            geometry = new { latitude = 48.85, longitude = 2.35, azimuth = 90 },
+        });
+        status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        body["customFields"]!["state"]!["v"]!.GetValue<string>().ShouldBe("good");
+        body["geometry"]!["azimuth"]!.GetValue<double>().ShouldBe(90);
+
+        (status, body) = await PatchAsync(new { customFields = new { state = new { k = "str", v = "new" } } });
+        status.ShouldBe(HttpStatusCode.BadRequest, body.ToJsonString());
+        body.ToJsonString().ShouldContain("\"/customFields/state\"");
+        (await ApplyAsync(Define(state, "state", "enum", ["bad"]))).ShouldBe(HttpStatusCode.Conflict);
+        (await ApplyAsync(new { op = "deleteCustomField", id = state })).ShouldBe(HttpStatusCode.OK);
+        body = await StatusAsync(node.Partial, $"devices/{node.Seen}", HttpStatusCode.OK);
+        body["customFields"]!.AsObject().Select(f => f.Key).ShouldBe(["owner"]);
+        body["geometry"]!["latitude"]!.GetValue<double>().ShouldBe(48.85);
+        (await ApplyAsync(new { op = "deleteCustomField", id = owner })).ShouldBe(HttpStatusCode.OK);
+    }
+
     // Every GET of the registry with the rule that limits it: a new one must be added here, and tested above.
     private static readonly Dictionary<string, string> _rules = new(StringComparer.Ordinal)
     {
@@ -238,6 +295,7 @@ public sealed class RegistryScopeTests(RegistryScopeFixture node) : IClassFixtur
         ["/api/v1/locations/{id}"] = "covered or holding a visible device, and the way there",
         ["/api/v1/tags"] = "of a visible device",
         ["/api/v1/tag-families"] = "of a visible tag",
+        ["/api/v1/custom-fields"] = "definitions, no values: the same for everyone who sees devices or configures",
         ["/api/v1/servers"] = "of a visible device, and its parents",
         ["/api/v1/servers/{id}"] = "of a visible device, and its parents",
         ["/api/v1/devices"] = "visible devices",
@@ -251,7 +309,7 @@ public sealed class RegistryScopeTests(RegistryScopeFixture node) : IClassFixtur
     public async Task REG_I_019_Every_registry_read_states_its_rule()
     {
         var document = JsonNode.Parse(await Watchpoint.Host.OpenApiExport.GenerateAsync(Ct))!;
-        string[] tags = ["Site", "Locations", "Tags", "Servers", "Devices", "Discovered", "Registry"];
+        string[] tags = ["Site", "Locations", "Tags", "CustomFields", "Servers", "Devices", "Discovered", "Registry"];
         var reads = document["paths"]!.AsObject()
             .Where(p => p.Value!["get"] is { } get && get["tags"]!.AsArray().Any(t => tags.Contains(t!.GetValue<string>())))
             .Select(p => p.Key.TrimEnd('/'))

@@ -50,7 +50,7 @@ internal sealed partial class LogConsumerFactory(
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxBatch, MaxBatchLimit);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pollInterval, TimeSpan.Zero);
         return new LogFollower(broker, _naming.StreamName(stream), _naming.KindFilters(stream, kindFilter), maxBatch, pollInterval, options, timeProvider,
-            loggerFactory.CreateLogger<LogFollower>()).ReadAsync(fromSequence, ct);
+            loggerFactory.CreateLogger<LogFollower>(), stream, identity).ReadAsync(fromSequence, ct);
     }
 
     private static void CheckKinds(IReadOnlyList<string> kindFilter)
