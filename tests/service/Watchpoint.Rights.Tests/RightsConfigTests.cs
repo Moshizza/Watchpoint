@@ -125,6 +125,8 @@ public sealed class RightsConfigTests : IDisposable
     public async Task CFG_U_090_The_version_of_grants_changes_with_every_edit()
     {
         var type = new GrantsObjectType(H.Store, H.Catalogue, (_, _) => true, _ => false);
+        var named = Guid.CreateVersion7();
+        type.NamedBy(named).ShouldBe(new ConfigObjectRef("identity.user", named), "the grants of a user go by the name of the user");
         var user = _h.NewUser("user");
         var a = Harness.Grant(user, "operate.devices.view");
         var b = Harness.Grant(user, "alarms.view");

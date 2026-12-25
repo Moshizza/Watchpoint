@@ -47,6 +47,8 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
 
     public JsonElement? Schema => null;
 
+    public virtual bool IsPerson => false;
+
     protected NotificationConfigStore Store => store;
 
     public PermissionCode PermissionFor(ConfigAccess access) => PermissionCode.FromTrusted(access switch
@@ -209,6 +211,8 @@ internal sealed class TemplateObjectType(NotificationConfigStore store, ITemplat
 
 internal sealed class ContactObjectType(NotificationConfigStore store, RosterService rosters) : NotificationObjectType(ContactType, store)
 {
+    public override bool IsPerson => true;
+
     public override async Task WriteAsync(NotificationsDbContext db, DraftEntry entry, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);

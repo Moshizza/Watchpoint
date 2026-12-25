@@ -72,8 +72,9 @@ internal sealed class NullAuditIntegrityPublisher : IAuditIntegrityPublisher
 /// <summary>Default label resolver: no object labels, the action value as label.</summary>
 internal sealed class DefaultAuditLabelResolver : IAuditLabelResolver
 {
-    public ValueTask<IReadOnlyDictionary<(string Type, Guid Id), string>> ResolveAsync(IReadOnlyCollection<(string Type, Guid Id)> objects, CancellationToken ct) =>
-        ValueTask.FromResult<IReadOnlyDictionary<(string Type, Guid Id), string>>(new Dictionary<(string Type, Guid Id), string>());
+    public ValueTask<IReadOnlyDictionary<(string Type, Guid Id), AuditObjectLabel>> ResolveAsync(
+        IReadOnlyCollection<(string Type, Guid Id)> objects, AuditReader reader, CancellationToken ct) =>
+        ValueTask.FromResult<IReadOnlyDictionary<(string Type, Guid Id), AuditObjectLabel>>(new Dictionary<(string Type, Guid Id), AuditObjectLabel>());
 
     public string ActionLabel(AuditAction action, string language) => action.Value;
 }

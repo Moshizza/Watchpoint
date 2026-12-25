@@ -87,6 +87,19 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             .OrderByDescending(e => e.Version).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } row ? Applied(row) : null;
     }
 
+    public async Task<IReadOnlyList<AppliedEntry>> LastAsync(IReadOnlyCollection<ConfigObjectRef> objects, CancellationToken ct)
+    {
+        var wanted = objects.ToHashSet();
+        var ids = wanted.Select(o => o.Id).Distinct().ToList();
+        var kinds = wanted.Select(o => o.Type).Distinct().ToList();
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.VersionEntries.AsNoTracking()
+            .Where(e => kinds.Contains(e.Type) && ids.Contains(e.ObjectId)
+                && !db.VersionEntries.Any(later => later.Type == e.Type && later.ObjectId == e.ObjectId && later.Version > e.Version))
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(Applied).Where(e => wanted.Contains(e.Ref))];
+    }
+
     public async Task<AppliedEntry?> RevisionAsync(ConfigObjectRef obj, long objectVersion, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);

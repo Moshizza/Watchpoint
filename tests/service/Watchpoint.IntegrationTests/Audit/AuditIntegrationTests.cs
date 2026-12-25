@@ -84,7 +84,7 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
         // Secrets never reach the row, and the whole chain verifies.
         entries.Where(e => e.Details is not null).ShouldAllBe(e => !e.Details!.Value.GetRawText().Contains("never"));
         (await node.Verifier.VerifyAsync("node-it", 1, null, Ct)).Valid.ShouldBeTrue();
-        var one = await node.Query.GetAsync(entries[1].Id, Ct);
+        var one = await node.Query.GetAsync(entries[1].Id, null, Ct);
         one.ShouldNotBeNull().Details!.Value.GetProperty("step").GetString().ShouldBe("config.published");
     }
 

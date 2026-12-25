@@ -42,6 +42,9 @@ public sealed record ObjectTypeDefinition(string Type, string Module, ObjectType
     /// <summary>Gets the JSON pointer of the field that names an object across sites (import on another site), or <see langword="null"/>.</summary>
     public string? MatchKey { get; init; }
 
+    /// <summary>Gets a value indicating whether the objects are persons.</summary>
+    public bool IsPerson { get; init; }
+
     /// <summary>Gets a module rule beyond the schema, or <see langword="null"/>.</summary>
     public Func<DraftEntry, IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>>? Rule { get; init; }
 
@@ -94,6 +97,9 @@ public sealed class DocumentObjectType : IConfigurableObjectType
 
     /// <inheritdoc />
     public string? ImportMatchKey => _definition.MatchKey;
+
+    /// <inheritdoc />
+    public bool IsPerson => _definition.IsPerson;
 
     /// <inheritdoc />
     public JsonElement? Schema { get; }

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Configuration.Contracts;
 
@@ -197,6 +198,19 @@ public interface IConfigurableObjectType
     /// <param name="content">The document.</param>
     /// <returns>The files.</returns>
     IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) => [];
+
+    /// <summary>Gets the name a document has for people (spec CFG §4): by default its <c>name</c>, else its <c>displayName</c>, else its <c>key</c>.</summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The name, or <see langword="null"/> when documents of this type have none.</returns>
+    LocalizedName? NameOf(JsonElement content) => DocumentName.Of(content);
+
+    /// <summary>Gets the object whose name an object of this type goes by, e.g. the user of the grants of a user; <see langword="null"/> for its own.</summary>
+    /// <param name="id">The object.</param>
+    /// <returns>The other object, or <see langword="null"/>.</returns>
+    ConfigObjectRef? NamedBy(Guid id) => null;
+
+    /// <summary>Gets a value indicating whether the objects are persons: the name of a deleted one is not shown again (spec IDN §4).</summary>
+    bool IsPerson => false;
 
     /// <summary>
     /// Gets the name of the property of the document that holds the id of the location the object is at, or

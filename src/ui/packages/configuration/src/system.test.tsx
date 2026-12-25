@@ -465,6 +465,26 @@ describe('audit', () => {
     expect(screen.queryByTestId('audit-detail')).toBeNull();
   });
 
+  it('UIF-U-159 audited objects have their names; one that is gone says so and leads nowhere', async () => {
+    const objects = [
+      { type: 'registry.device', id: 'd1', label: 'Lobby door', deleted: false },
+      { type: 'registry.location', id: 'l1', label: 'Annex', deleted: true },
+      { type: 'alarms.rule', id: 'r1', label: null, deleted: false },
+    ];
+    await render({
+      'GET /api/v1/audit': () => ({ items: [entry(2, { objects })], nextCursor: null }),
+      'GET /api/v1/audit/{id}': () => entry(2, { objects }),
+    });
+    const grid = await screen.findByTestId('audit-grid');
+    expect(plain((await within(grid).findByText(/Lobby door/)).textContent)).toBe('Lobby door, Annex (deleted), r1');
+
+    await userEvent.setup().click(within(grid).getByTestId('audit-2'));
+    const list = await screen.findByTestId('audit-objects');
+    expect(plain(list.textContent)).toContain('registry.location: Annex (deleted)');
+    expect(within(list).getAllByRole('link')).toHaveLength(1);
+    expect(within(list).getByRole('link', { name: 'Lobby door' }).getAttribute('href')).toBe('/config/devices/d1');
+  });
+
   it('UIF-U-119 audit verification chip and verify now job', async () => {
     let verified = false;
     const report = (valid: boolean) => ({
