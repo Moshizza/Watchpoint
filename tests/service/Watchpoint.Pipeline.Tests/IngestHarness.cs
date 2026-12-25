@@ -10,6 +10,7 @@ using Watchpoint.Model;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
@@ -99,9 +100,10 @@ internal sealed class IngestHarness : IAsyncDisposable
             new StreamProvisioner(Log.Broker, Log.Options, Time, LoggerFactory.CreateLogger<StreamProvisioner>()),
             Log.Options, Time, LoggerFactory.CreateLogger<EventLogWatcher>());
         var consumers = new LogConsumerFactory(Log.Broker, Log.Options, Time, LoggerFactory, Watcher);
+        Aside = new RecordsAside(new RegistryOfThisNode(Directory, Unknown), CatchUp, Log.Registry, Time, LoggerFactory.CreateLogger<RecordsAside>());
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
-            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Watcher);
+            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Watcher, Aside);
         _ids = otherNode is null ? 0 : 500_000;
         Transport = otherNode?.Transport ?? new InMemoryObservationTransport(Time);
         if (ownership is { IsClustered: true })
@@ -139,6 +141,15 @@ internal sealed class IngestHarness : IAsyncDisposable
     public FloodingRecorder Flooding { get; } = new();
 
     public PartitionRouter Router { get; }
+
+    /// <summary>The records of targets this node does not know (spec PIP §7.6); only used once <see cref="FakeCatchUp.HasOtherNodes"/> is set.</summary>
+    public RecordsAside Aside { get; }
+
+    /// <summary>The comparison of the registry with the database.</summary>
+    public FakeCatchUp CatchUp { get; } = new();
+
+    /// <summary>Targets that exist, and that the registry of this node does not have yet.</summary>
+    public HashSet<Guid> Unknown { get; } = [];
 
     public IngestService Ingest { get; }
 
@@ -247,6 +258,7 @@ internal sealed class IngestHarness : IAsyncDisposable
             await Intake!.DisposeAsync();
         }
 
+        await Aside.DisposeAsync();
         await Router.DisposeAsync();
         LoggerFactory.Dispose();
         await SideEffects.DisposeAsync();
@@ -341,6 +353,42 @@ internal sealed class FakeDirectory : IIngestDirectory
     public IngestTarget? FindDevice(DeviceId id) => Devices.GetValueOrDefault(id);
 
     public IngestTarget? FindServer(ServerId id) => Servers.GetValueOrDefault(id);
+}
+
+/// <summary>The directory without what this node does not know yet.</summary>
+internal sealed class RegistryOfThisNode(FakeDirectory all, HashSet<Guid> unknown) : IIngestDirectory
+{
+    public IngestTarget? FindDevice(DeviceId id) => IsUnknown(id.Value) ? null : all.FindDevice(id);
+
+    // The first device and the first server of the tests have the same id.
+    public IngestTarget? FindServer(ServerId id) => IsUnknown(id.Value) ? null : all.FindServer(id);
+
+    private bool IsUnknown(Guid target)
+    {
+        lock (unknown)
+        {
+            return unknown.Contains(target);
+        }
+    }
+}
+
+/// <summary>A comparison of the registry that ends when the test says so.</summary>
+internal sealed class FakeCatchUp : IRegistryCatchUp
+{
+    private int _calls;
+
+    public bool HasOtherNodes { get; set; }
+
+    /// <summary>What a comparison does; nothing by default.</summary>
+    public Func<Task> Compare { get; set; } = () => Task.CompletedTask;
+
+    public int Calls => Volatile.Read(ref _calls);
+
+    public Task CatchUpAsync(CancellationToken ct)
+    {
+        Interlocked.Increment(ref _calls);
+        return Compare().WaitAsync(ct);
+    }
 }
 
 /// <summary>Records the flooding signals (the IRT hook, spec PIP §8).</summary>

@@ -19,7 +19,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     /// <summary>The pause after a comparison that failed, and before asking again for a partition that is moving.</summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
-    private readonly IIngestDirectory _directory;
+    private readonly IIngestDirectory? _directory;
     private readonly IRegistryCatchUp? _catchUp;
     private readonly ILogRecordTypeRegistry _types;
     private readonly TimeProvider _time;
@@ -41,10 +41,10 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     private long _dropped;
     private bool _full;
 
-    public RecordsAside(IIngestDirectory directory, IRegistryCatchUp? catchUp, ILogRecordTypeRegistry types, TimeProvider time, ILogger<RecordsAside> logger)
+    public RecordsAside(IIngestDirectory? directory, IRegistryCatchUp? catchUp, ILogRecordTypeRegistry types, TimeProvider time, ILogger<RecordsAside> logger)
     {
         _directory = directory;
-        _catchUp = catchUp is { HasOtherNodes: true } ? catchUp : null;
+        _catchUp = catchUp;
         _types = types;
         _time = time;
         _logger = logger;
@@ -79,7 +79,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     /// <returns>A task; without the database it ends after a short time.</returns>
     public async Task CompareAsync(CancellationToken ct)
     {
-        if (_catchUp is null)
+        if (_catchUp is not { HasOtherNodes: true })
         {
             return;
         }
@@ -106,7 +106,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     /// <returns>The same list when nothing is unknown.</returns>
     public List<LogRecord> Known(int partition, List<LogRecord> records)
     {
-        if (_catchUp is null || records.TrueForAll(IsReady))
+        if (_catchUp is not { HasOtherNodes: true } || _directory is null || records.TrueForAll(IsReady))
         {
             return records;
         }
@@ -171,7 +171,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
 
     private static Guid? TargetOf(LogRecord record) => record.Envelope.Dev?.Value ?? record.Envelope.Srv?.Value;
 
-    private bool IsKnown(Guid target) => _directory.FindDevice(DeviceId.From(target)) is not null || _directory.FindServer(ServerId.From(target)) is not null;
+    private bool IsKnown(Guid target) => _directory!.FindDevice(DeviceId.From(target)) is not null || _directory.FindServer(ServerId.From(target)) is not null;
 
     private bool IsReady(LogRecord record)
     {

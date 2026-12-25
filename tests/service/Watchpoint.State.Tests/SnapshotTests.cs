@@ -206,6 +206,42 @@ public sealed class SnapshotTests
     }
 
     [Fact]
+    public async Task STA_U_099_No_position_is_stored_while_records_of_the_partition_wait()
+    {
+        var aside = new Waiting();
+        var fixture = new StateFixture(aside: aside);
+        fixture.Types.Add(TestTypes.Door());
+        var device = TestEntities.Door();
+        fixture.Registry.CreateDevice(device);
+        var partition = Partitioning.Of(device.Id);
+        var record = fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open"));
+        fixture.Apply(record);
+
+        aside.Partition = partition;
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        fixture.Persistence.Batches.ShouldNotContain(b => b.Partition == partition);
+        await fixture.Snapshotter.StopAsync(CancellationToken.None);
+        fixture.Persistence.Batches.ShouldNotContain(b => b.Partition == partition);
+
+        // Nothing waits any more: what changed meanwhile is written.
+        aside.Partition = null;
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        fixture.Persistence.CheckpointOf("state", partition).ShouldBe(record.Sequence);
+        fixture.Persistence.Items.ShouldContain(i => i.Key == device.Id.Value);
+    }
+
+    private sealed class Waiting : IRecordsAside
+    {
+        public int? Partition { get; set; }
+
+        public int Count => Partition is null ? 0 : 1;
+
+        public long Dropped => 0;
+
+        public bool Any(int partition) => partition == Partition;
+    }
+
+    [Fact]
     public async Task STA_U_065_A_partition_lost_before_its_snapshot_is_written_is_left_to_the_next_owner_and_nothing_is_forgotten()
     {
         var (fixture, ownership, participant, device, thing) = await OnTwoPartitionsAsync();

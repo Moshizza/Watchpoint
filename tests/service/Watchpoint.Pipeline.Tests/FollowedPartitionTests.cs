@@ -70,6 +70,45 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PIP_U_124_A_node_that_shows_a_partition_waits_for_an_unknown_device_too_and_compares_before_it_takes_the_partition_over()
+    {
+        await StartAsync();
+        await WriteAsync(_a, _a.Door, 0);
+        await SeenAsync(2);
+        var compared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _b.CatchUp.Compare = () => compared.Task;
+        _b.CatchUp.HasOtherNodes = true;
+        lock (_b.Unknown)
+        {
+            _b.Unknown.Add(_a.Door.Value);
+        }
+
+        // The device is not known on B: its record waits, the one of the other partition is shown.
+        await WriteAsync(_a, _a.Door, 1);
+        await WriteAsync(_a, _doorQ, 1);
+        await PumpUntilAsync(() => _b.Aside.Any(_p) && _view.Sequences(_q).Count == InTheLog(_q).Count);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p)[..^2]);
+        lock (_b.Unknown)
+        {
+            _b.Unknown.Clear();
+        }
+
+        compared.SetResult();
+        await PumpUntilAsync(() => _view.Sequences(_p).Count == InTheLog(_p).Count);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p));
+        _b.Aside.Count.ShouldBe(0);
+
+        // Before B reads the partition again to run it, its registry is compared.
+        var calls = _b.CatchUp.Calls;
+        _ownsB.Gain(_p, 9);
+        _ownsA.Lose(_p);
+        await _b.Router.OwnershipChangesApplied();
+        _b.CatchUp.Calls.ShouldBeGreaterThan(calls);
+        await WriteAsync(_b, _a.Door, 2);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p));
+    }
+
+    [Fact]
     public async Task PIP_U_088_A_partition_that_comes_and_goes_loses_nothing_and_doubles_nothing()
     {
         await StartAsync();

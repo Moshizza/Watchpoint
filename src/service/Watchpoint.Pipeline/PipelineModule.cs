@@ -84,7 +84,8 @@ public static class PipelineModule
         services.AddSingleton<SideEffectQueue>();
         services.AddSingleton<ISideEffectQueue>(sp => sp.GetRequiredService<SideEffectQueue>());
         services.AddSingleton(sp => new RecordsAside(
-            sp.GetRequiredService<IIngestDirectory>(), sp.GetService<IRegistryCatchUp>(), sp.GetRequiredService<ILogRecordTypeRegistry>(),
+            // Without the registry there is nothing to compare, and no directory.
+            sp.GetService<IRegistryCatchUp>() is null ? null : sp.GetRequiredService<IIngestDirectory>(), sp.GetService<IRegistryCatchUp>(), sp.GetRequiredService<ILogRecordTypeRegistry>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RecordsAside>>()));
         services.AddSingleton<IRecordsAside>(sp => sp.GetRequiredService<RecordsAside>());
         services.AddSingleton<PartitionRouter>();
