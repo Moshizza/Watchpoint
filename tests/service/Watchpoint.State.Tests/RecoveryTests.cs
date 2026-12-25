@@ -229,7 +229,9 @@ public sealed class RecoveryTests
         other.Log.AddRange(node.Log);
         await other.RecoverAsync();
         other.Registry.DeleteDevice(devices[1].Id);
-        var added = TestEntities.Door(serverId: server.Id, locationId: server.LocationId);
+        // In another partition than the first device: in the same one, the checkpoint would be that of this device's record.
+        var added = Enumerable.Range(0, 1000).Select(_ => TestEntities.Door(serverId: server.Id, locationId: server.LocationId))
+            .First(d => Partitioning.Of(d.Id) != Partitioning.Of(devices[0].Id));
         other.Registry.CreateDevice(added);
         var record = other.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("forced"));
         other.Apply(record);
