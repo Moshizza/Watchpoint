@@ -416,6 +416,8 @@ inbound SMS ack off by default and limited to verified phones.
 | 3119 | Warning | A message about alarm {AlarmId} reached nobody ({Reason}) |
 | 3120 | Warning | Quota reached for {Channel}: {Quota} |
 | 3121 | Information | Flood summary sent to {Recipient}: {Count} alarms |
+| 3122 | Warning | On-call roster {RosterId} of a message does not exist |
+| 3123 | Warning | The next call of a roster for alarm {AlarmId} failed; it is tried again |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),

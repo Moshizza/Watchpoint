@@ -5,6 +5,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Rosters;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Routing;
@@ -26,7 +27,7 @@ namespace Watchpoint.Notifications.Internal.Rosters;
 /// <param name="time">The clock.</param>
 /// <param name="calendars">Keeps a calendar from going while a roster starts to use it; <see langword="null"/> without scheduling.</param>
 internal sealed class RosterService(NotificationConfigStore store, RosterDuty duty, RecipientResolver recipients, VerifiedAddresses verified, IUserDirectory users, IAuditSink audit,
-    TimeProvider time, ICalendarUsage? calendars = null) : ICalendarReferenceProvider
+    TimeProvider time, ICalendarUsage? calendars = null) : ICalendarReferenceProvider, IRosterStatus
 {
     private const int MaxEntries = 500;
     private const int MaxRecipients = 50;
@@ -113,8 +114,17 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
     }
 
     /// <summary>Whether a roster names a contact.</summary>
-    public async Task<bool> UsesAsync(ContactId contact, CancellationToken ct) => (await store.GetAsync(ct).ConfigureAwait(false)).Rosters.Values
-        .Any(r => (r.Document.Fallback ?? []).Concat((r.Document.Entries ?? []).SelectMany(e => e.Recipients ?? [])).Any(x => x.Contact == contact.Value));
+    /// <param name="contact">The contact.</param>
+    /// <param name="draft">The entries published with the change, which may delete or change the rosters.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="true"/> when one does.</returns>
+    public async Task<bool> UsesAsync(ContactId contact, IReadOnlyCollection<DraftEntry> draft, CancellationToken ct)
+    {
+        var changed = draft.Where(e => e.Ref.Type == NotificationObjectType.RosterType).ToList();
+        var live = (await store.GetAsync(ct).ConfigureAwait(false)).Rosters.Values.Where(r => changed.All(c => c.Ref.Id != r.Id.Value)).Select(r => r.Document);
+        return live.Concat(changed.Where(c => c.Operation != EntryOperation.Delete && c.Content is not null).Select(c => NotificationsJson.Deserialize<RosterDocument>(c.Content!.Value)!))
+            .Any(r => (r.Fallback ?? []).Concat((r.Entries ?? []).SelectMany(e => e.Recipients ?? [])).Any(x => x.Contact == contact.Value));
+    }
 
     /// <summary>The problems of a document.</summary>
     /// <param name="document">The document.</param>

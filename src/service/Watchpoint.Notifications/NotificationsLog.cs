@@ -43,4 +43,10 @@ internal static partial class NotificationsLog
 
     [LoggerMessage(EventId = 3119, Level = LogLevel.Warning, Message = "A message about alarm {AlarmId} reached nobody ({Reason})")]
     public static partial void NobodyReached(ILogger logger, Guid alarmId, string reason);
+
+    [LoggerMessage(EventId = 3122, Level = LogLevel.Warning, Message = "On-call roster {RosterId} of a message does not exist")]
+    public static partial void RosterUnknown(ILogger logger, Guid rosterId);
+
+    [LoggerMessage(EventId = 3123, Level = LogLevel.Warning, Message = "The next call of a roster for alarm {AlarmId} failed; it is tried again")]
+    public static partial void RosterCallFailed(ILogger logger, Exception exception, Guid alarmId);
 }

@@ -23,6 +23,10 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
 
     public DbSet<ContactRecord> Contacts => Set<ContactRecord>();
 
+    public DbSet<RosterRecord> Rosters => Set<RosterRecord>();
+
+    public DbSet<RosterCallRecord> RosterCalls => Set<RosterCallRecord>();
+
     public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
 
     public DbSet<VerificationRecord> Verifications => Set<VerificationRecord>();
@@ -129,6 +133,29 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Id).HasColumnName("id");
             b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
             b.Property(e => e.RowVersion).HasColumnName("row_version");
+        });
+
+        modelBuilder.Entity<RosterRecord>(b =>
+        {
+            b.ToTable("rosters");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+        });
+
+        modelBuilder.Entity<RosterCallRecord>(b =>
+        {
+            b.ToTable("roster_calls");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.RequestId).HasColumnName("request_id");
+            b.Property(e => e.AlarmId).HasColumnName("alarm_id");
+            b.Property(e => e.DueAt).HasColumnName("due_at");
+            b.Property(e => e.StepSeconds).HasColumnName("step_seconds");
+            b.Property(e => e.Channels).HasColumnName("channels").HasColumnType(json);
+            b.Property(e => e.Turns).HasColumnName("turns").HasColumnType(json).IsRequired();
+            b.HasIndex(e => e.DueAt);
         });
 
         modelBuilder.Entity<SubscriptionRecord>(b =>
@@ -303,6 +330,36 @@ internal sealed class ContactRecord
     public string Document { get; set; } = "{}";
 
     public long RowVersion { get; set; }
+}
+
+internal sealed class RosterRecord
+{
+    public Guid Id { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public long RowVersion { get; set; }
+}
+
+/// <summary>The next call of a roster (spec NOT §10), stored with the messages of the call before it.</summary>
+internal sealed class RosterCallRecord
+{
+    /// <summary>Gets or sets the id, which becomes the id of the request of the call: two nodes make it once.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>Gets or sets the first request, which has the content.</summary>
+    public Guid RequestId { get; set; }
+
+    public Guid AlarmId { get; set; }
+
+    public DateTimeOffset DueAt { get; set; }
+
+    public int StepSeconds { get; set; }
+
+    public string? Channels { get; set; }
+
+    /// <summary>Gets or sets who is called, turn by turn; the last one is the fallback.</summary>
+    public string Turns { get; set; } = "[]";
 }
 
 internal sealed class SubscriptionRecord

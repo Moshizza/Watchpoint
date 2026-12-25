@@ -15,3 +15,12 @@ public interface IOnCallResolver
 /// <param name="OnDuty">The users and contacts on duty, in the order in which they are called; empty when nobody is.</param>
 /// <param name="Fallback">Who is told when nobody is on duty or none of them can be reached.</param>
 public sealed record OnCallDuty(IReadOnlyList<RecipientRef> OnDuty, IReadOnlyList<RecipientRef> Fallback);
+
+/// <summary>What the health of the site says about the rosters (spec HLT §5).</summary>
+public interface IRosterStatus
+{
+    /// <summary>Gets the rosters whose fallback has no address that can be used any more: a user disabled, an address changed, a contact erased.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Their names.</returns>
+    Task<IReadOnlyList<string>> WithoutFallbackAsync(CancellationToken ct);
+}

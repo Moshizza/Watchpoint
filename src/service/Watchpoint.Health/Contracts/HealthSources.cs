@@ -339,7 +339,8 @@ public interface IBackupHealthSource
 /// <summary>The messages about alarms that reached nobody (NOT §7).</summary>
 /// <param name="Unreached">How many in the period asked for.</param>
 /// <param name="Latest">When the latest was, or null.</param>
-public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest);
+/// <param name="RostersWithoutFallback">The names of the on-call rosters whose fallback reaches nobody any more.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest, IReadOnlyList<string> RostersWithoutFallback);
 
 /// <summary>Reads the state of the notifications.</summary>
 public interface INotificationHealthSource

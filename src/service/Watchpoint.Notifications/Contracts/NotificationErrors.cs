@@ -54,6 +54,15 @@ public static class NotificationErrors
     /// <summary>The contact is invalid.</summary>
     public const string ContactInvalid = "notifications.contact.invalid";
 
+    /// <summary>The contact is named by an on-call roster and cannot be deleted.</summary>
+    public const string ContactInUse = "notifications.contact.in_use";
+
+    /// <summary>The roster does not exist.</summary>
+    public const string RosterNotFound = "notifications.roster.not_found";
+
+    /// <summary>The roster is invalid (args <c>reason</c>).</summary>
+    public const string RosterInvalid = "notifications.roster.invalid";
+
     /// <summary>The subscription does not exist.</summary>
     public const string SubscriptionNotFound = "notifications.subscription.not_found";
 

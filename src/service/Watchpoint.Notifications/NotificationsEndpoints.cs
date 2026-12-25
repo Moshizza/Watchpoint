@@ -14,6 +14,7 @@ using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Notifications.Internal.Templates;
 
@@ -66,6 +67,8 @@ public static class NotificationsEndpoints
         MapChannels(api);
         MapTemplates(api);
         MapContacts(api);
+        MapRosters(api);
+        MapSubscriptionsOfOthers(api);
         MapMe(api);
         return endpoints;
     }
@@ -181,6 +184,61 @@ public static class NotificationsEndpoints
             .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationContacts_Delete").WithSummary("Deletes an external contact");
     }
 
+    private static void MapRosters(RouteGroupBuilder api)
+    {
+        api.MapGet("/rosters", async (HttpContext http, [FromServices] RosterService rosters) =>
+            ApiResults.Ok(new { items = (await rosters.ListAsync(http.RequestAborted).ConfigureAwait(false)).Select(RosterDto.Of) }))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("Rosters_List").WithSummary("On-call rosters");
+
+        api.MapGet("/rosters/{id:guid}", async (Guid id, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.GetAsync(new RosterId(id), http.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(RosterDto.Of(r), r.Version)))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("Rosters_Get").WithSummary("An on-call roster");
+
+        api.MapPost("/rosters", async (RosterDocument body, HttpContext http, [FromServices] RosterService rosters) =>
+        {
+            var id = RosterId.New();
+            return HttpResults.From(await rosters.SaveAsync(id, body, 0, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                r => HttpResults.CreatedVersioned("/api/v1/rosters/" + id.Value, RosterDto.Of(r), r.Version));
+        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("Rosters_Create").WithSummary("Creates an on-call roster");
+
+        api.MapPut("/rosters/{id:guid}", async (Guid id, RosterDocument body, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.SaveAsync(new RosterId(id), body, http.ExpectedVersion() ?? -1, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                r => HttpResults.Versioned(RosterDto.Of(r), r.Version)))
+            .RequirePermission(Edit).ConfigurationEndpoint().Versioned().WithName("Rosters_Update").WithSummary("Replaces an on-call roster");
+
+        api.MapDelete("/rosters/{id:guid}", async (Guid id, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.DeleteAsync(new RosterId(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Rosters_Delete").WithSummary("Deletes an on-call roster");
+
+        api.MapGet("/rosters/{id:guid}/on-duty", async (Guid id, DateTimeOffset? at, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.OnDutyAsync(new RosterId(id), at, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok))
+            .RequirePermission(View).WithName("Rosters_OnDuty").WithSummary("Who is on duty in a roster, now or at an instant");
+    }
+
+    private static void MapSubscriptionsOfOthers(RouteGroupBuilder api)
+    {
+        api.MapGet("/users/{user:guid}/subscriptions", async (Guid user, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
+            HttpResults.From(await subscriptions.ListAsync(http.CurrentUser().UserId, UserId.From(user), http.RequestAborted).ConfigureAwait(false),
+                s => ApiResults.Ok(new { items = s.Select(x => SubscriptionDto.Of(x, calendars)) })))
+            .RequirePermission(Edit).WithName("Subscriptions_List").WithSummary("Subscriptions of a user");
+
+        api.MapPost("/users/{user:guid}/subscriptions", async (Guid user, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
+            HttpResults.From(await subscriptions.SaveAsync(http.CurrentUser().UserId, body.ToSubscription(SubscriptionId.New(), UserId.From(user)), http.RequestAborted).ConfigureAwait(false),
+                s => Results.Json(SubscriptionDto.Of(s, calendars), ApiJson.Options, statusCode: StatusCodes.Status201Created)))
+            .RequirePermission(Edit).WithName("Subscriptions_Create").WithSummary("Creates a subscription for a user");
+
+        api.MapPut("/users/{user:guid}/subscriptions/{id:guid}", async (Guid user, Guid id, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions,
+            [FromServices] QuietCalendars calendars) =>
+            HttpResults.From(await subscriptions.SaveAsync(http.CurrentUser().UserId, body.ToSubscription(new SubscriptionId(id), UserId.From(user)), http.RequestAborted).ConfigureAwait(false),
+                s => ApiResults.Ok(SubscriptionDto.Of(s, calendars))))
+            .RequirePermission(Edit).WithName("Subscriptions_Update").WithSummary("Replaces a subscription of a user");
+
+        api.MapDelete("/users/{user:guid}/subscriptions/{id:guid}", async (Guid user, Guid id, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+            HttpResults.From(await subscriptions.DeleteAsync(http.CurrentUser().UserId, UserId.From(user), new SubscriptionId(id), http.RequestAborted).ConfigureAwait(false),
+                () => Results.NoContent()))
+            .RequirePermission(Edit).WithName("Subscriptions_Delete").WithSummary("Deletes a subscription of a user");
+    }
+
     private static void MapMe(RouteGroupBuilder api)
     {
         api.MapGet("/me/subscriptions", async (HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
@@ -230,6 +288,11 @@ public static class NotificationsEndpoints
             HttpResults.From(await verification.ConfirmAsync(http.CurrentUser().UserId, body.Channel, body.Code ?? string.Empty, http.RequestAborted).ConfigureAwait(false),
                 () => Results.NoContent()))
             .RequireAuthentication().WithName("ContactVerification_Confirm").WithSummary("Confirms the own e-mail address or phone with the code");
+    }
+
+    internal sealed record RosterDto(Guid Id, string Name, string? TimeZone, IReadOnlyList<RosterEntryDocument> Entries, IReadOnlyList<RecipientDocument> Fallback, long Version)
+    {
+        public static RosterDto Of(StoredRoster r) => new(r.Id.Value, r.Document.Name, r.Document.TimeZone, r.Document.Entries ?? [], r.Document.Fallback ?? [], r.Version);
     }
 
     internal sealed record TestBody(string? ChannelInstance, string? Address);

@@ -11,6 +11,8 @@ namespace Watchpoint.Notifications.Internal;
 [JsonSerializable(typeof(Phrases))]
 [JsonSerializable(typeof(ContactDocument))]
 [JsonSerializable(typeof(SubscriptionDocument))]
+[JsonSerializable(typeof(Rosters.RosterDocument))]
+[JsonSerializable(typeof(List<List<Rosters.RecipientDocument>>))]
 [JsonSerializable(typeof(UserNotificationSettings))]
 [JsonSerializable(typeof(ChannelDocument))]
 [JsonSerializable(typeof(Watchpoint.Notifications.Internal.Configuration.TemplateDocument))]

@@ -15,11 +15,12 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
 {
     /// <summary>Stores a request and its messages atomically.</summary>
     /// <returns><see langword="false"/> when a request of that id is stored already: then nothing is written.</returns>
-    public async Task<bool> EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct)
+    public async Task<bool> EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct, IReadOnlyList<RosterCallRecord>? calls = null)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         db.Requests.Add(request);
         db.Messages.AddRange(messages);
+        db.RosterCalls.AddRange(calls ?? []);
         try
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -35,6 +36,20 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
 
             throw;
         }
+    }
+
+    /// <summary>The calls of rosters that are due, the oldest first.</summary>
+    public async Task<IReadOnlyList<RosterCallRecord>> DueCallsAsync(DateTimeOffset now, int limit, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.RosterCalls.AsNoTracking().Where(c => c.DueAt <= now).OrderBy(c => c.DueAt).Take(limit).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Removes a call that was made or is not needed any more.</summary>
+    public async Task RemoveCallAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.RosterCalls.Where(c => c.Id == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Stores a request and takes it back: throws when the database is away, full or read-only, and only then.</summary>

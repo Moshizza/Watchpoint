@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Events.Contracts;
@@ -20,6 +21,7 @@ using Watchpoint.Notifications.Internal.Channels;
 using Watchpoint.Notifications.Internal.Channels.Email;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Notifications.Internal.Templates;
@@ -68,7 +70,17 @@ public static class NotificationsModule
         services.TryAddSingleton<OutboxSignal>();
         services.TryAddSingleton<VerifiedAddresses>();
         services.TryAddSingleton(sp => new RecipientResolver(sp.GetRequiredService<IUserDirectory>(), sp.GetService<IUserGroupService>(),
-            sp.GetService<IOnCallResolver>(), SiteTimeZone(sp.GetService<IRegistryReader>())));
+            SiteTimeZone(sp.GetService<IRegistryReader>())));
+        services.TryAddSingleton(sp => new RosterDuty(sp.GetRequiredService<NotificationConfigStore>(), sp.GetService<IQuietHoursCalendar>(), SiteTimeZone(sp.GetService<IRegistryReader>())));
+        services.TryAddSingleton<IOnCallResolver>(sp => sp.GetRequiredService<RosterDuty>());
+        services.TryAddSingleton(sp => new RosterService(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<RosterDuty>(), sp.GetRequiredService<RecipientResolver>(),
+            sp.GetRequiredService<VerifiedAddresses>(), sp.GetRequiredService<IUserDirectory>(), sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<ICalendarUsage>()));
+        services.TryAddSingleton<IRosterStatus>(sp => sp.GetRequiredService<RosterService>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, RosterService>(sp => sp.GetRequiredService<RosterService>()));
+        services.TryAddSingleton(sp => new RosterCalls(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationRouter>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<RosterCalls>>(), sp.GetService<IAlarmQuery>(), sp.GetRequiredService<NotificationsReady>()));
+        services.AddHostedService(sp => sp.GetRequiredService<RosterCalls>());
         services.TryAddSingleton(sp => new SubscriptionMatcher(Ancestors(sp.GetService<IRegistryReader>())));
         services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>(), sp.GetService<IAlarmViewerDirectory>()));
         services.TryAddSingleton(sp => new QuietHours(sp.GetService<IQuietHoursCalendar>()));
@@ -90,7 +102,7 @@ public static class NotificationsModule
             sp.GetRequiredService<QuietHours>(), sp.GetRequiredService<MessageFactory>(), sp.GetRequiredService<VerifiedAddresses>(),
             sp.GetRequiredService<OutboxSignal>(), sp.GetRequiredService<IRightsEvaluator>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NotificationRouter>>(),
-            sp.GetRequiredService<UnreachedReport>(), sp.GetService<IMaintenanceStatus>()));
+            sp.GetRequiredService<UnreachedReport>(), sp.GetService<IMaintenanceStatus>(), sp.GetRequiredService<IOnCallResolver>()));
         services.TryAddSingleton<INotificationService>(sp => sp.GetRequiredService<NotificationRouter>());
         services.TryAddSingleton(sp => new RetryPolicy([.. sp.GetRequiredService<IOptions<NotificationsOptions>>().Value.RetryDelays],
             sp.GetRequiredService<IOptions<NotificationsOptions>>().Value.CriticalFallbackAfter));
@@ -144,9 +156,12 @@ public static class NotificationsModule
         services.TryAddSingleton<ChannelObjectType>();
         services.TryAddSingleton(sp => new TemplateObjectType(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<Contracts.Templates.ITemplateRenderer>()));
         services.TryAddSingleton<ContactObjectType>();
+        services.TryAddSingleton<RosterObjectType>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, NotificationConfigApplier>(sp => new NotificationConfigApplier(
-            [sp.GetRequiredService<ChannelObjectType>(), sp.GetRequiredService<TemplateObjectType>(), sp.GetRequiredService<ContactObjectType>()],
-            sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>())));
+            [sp.GetRequiredService<ChannelObjectType>(), sp.GetRequiredService<TemplateObjectType>(), sp.GetRequiredService<ContactObjectType>(),
+                sp.GetRequiredService<RosterObjectType>()],
+            sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<RosterService>(),
+            sp.GetService<ICalendarUsage>())));
         return services;
     }
 
@@ -163,6 +178,7 @@ public static class NotificationsModule
             registry.Register(services.GetRequiredService<ChannelObjectType>());
             registry.Register(services.GetRequiredService<TemplateObjectType>());
             registry.Register(services.GetRequiredService<ContactObjectType>());
+            registry.Register(services.GetRequiredService<RosterObjectType>());
         }
 
         services.GetRequiredService<SystemEventNotifier>().Start();

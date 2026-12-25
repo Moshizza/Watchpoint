@@ -37,7 +37,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
-        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>()));
+        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
@@ -151,12 +151,12 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The notifications (spec NOT §7) as their collector reads them.</summary>
-    internal sealed class NotificationSource(INotificationStatistics? statistics) : INotificationHealthSource
+    internal sealed class NotificationSource(INotificationStatistics? statistics, Watchpoint.Notifications.Contracts.Rosters.IRosterStatus? rosters) : INotificationHealthSource
     {
         public async ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct)
         {
             var found = statistics is null ? new UnreachedNotifications(0, null) : await statistics.UnreachedAsync(since, ct).ConfigureAwait(false);
-            return new NotificationSample(found.Count, found.Latest);
+            return new NotificationSample(found.Count, found.Latest, rosters is null ? [] : await rosters.WithoutFallbackAsync(ct).ConfigureAwait(false));
         }
     }
 
