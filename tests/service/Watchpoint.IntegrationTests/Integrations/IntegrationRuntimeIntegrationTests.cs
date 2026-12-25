@@ -320,6 +320,46 @@ public sealed class IntegrationRuntimeIntegrationTests(PostgresContainerFixture 
             .ShouldBe(File.ReadAllText(Path.Combine(second.Catalog.GetLoadable(id, version).Value.PackageDir, "docs", "en.md")));
     }
 
+    [Fact]
+    public async Task IRT_I_020_A_removed_version_brought_back_twice_at_once_keeps_the_first_content()
+    {
+        await using var node = await NodeAsync(nameof(IRT_I_020_A_removed_version_brought_back_twice_at_once_keeps_the_first_content));
+        var store = node.App.Services.GetRequiredService<IPackageStore>();
+        using var original = new MemoryStream([1]);
+        await store.ShareAsync("vendor.back", "1.0.0", "original", original, enabled: true, revive: false, Ct);
+        await store.RemoveAsync("vendor.back", "1.0.0", Ct);
+
+        // The first one is held in the middle of its write while the second one starts.
+        using var firstContent = new HeldStream([2]);
+        using var secondContent = new MemoryStream([3]);
+        var first = Task.Run(() => store.ShareAsync("vendor.back", "1.0.0", "first", firstContent, true, revive: true, Ct), Ct);
+        await firstContent.Reading.Task.WaitAsync(Ct);
+        var second = Task.Run(() => store.ShareAsync("vendor.back", "1.0.0", "second", secondContent, true, revive: true, Ct), Ct);
+        await Eventually.UntilAsync(
+            async () => await ScalarAsync<long>(node.ConnectionString,
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0,
+            because: "the second write waits for the first", ct: Ct);
+        firstContent.Release.SetResult();
+
+        (await first).ManifestSha256.ShouldBe("first");
+        (await second).ManifestSha256.ShouldBe("first");
+    }
+
+    /// <summary>Content whose first read waits until the test lets it go on.</summary>
+    private sealed class HeldStream(byte[] content) : MemoryStream(content)
+    {
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Reading.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     private async Task<Node> NodeAsync(string test, Node? previous = null, Node? peer = null)
     {
         PostgresDatabase db;

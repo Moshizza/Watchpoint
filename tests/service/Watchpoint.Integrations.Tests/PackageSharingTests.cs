@@ -170,4 +170,76 @@ public sealed class PackageSharingTests
         row.ContentSha256.ShouldBeNull();
         row.RemovedAt.ShouldNotBeNull("the row stays, so that an old node does not bring the version back");
     }
+
+    [Fact]
+    public async Task IRT_U_137_A_node_that_refused_a_package_does_not_copy_it_again()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(trustReleaseKey: false, otherNodeOf: first);
+        await first.InstallAsync(Acme());
+
+        for (var run = 0; run < 3; run++)
+        {
+            await second.Catalog.SyncAsync(Ct);
+        }
+
+        first.Store.Copies.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_U_138_A_fetch_that_fails_waits_longer_each_time_and_is_logged_once()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        await first.InstallAsync(Acme());
+        first.Store.FailCopies = true;
+
+        // Every 2 s for a minute: tried after 0, 2, 6, 14 and 30 s.
+        for (var run = 0; run < 30; run++)
+        {
+            await second.Catalog.SyncAsync(Ct);
+            second.Clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        first.Store.Copies.ShouldBe(5);
+        second.Logs.WithEventId(1901).ShouldHaveSingleItem();
+
+        // Never more than 5 minutes apart, and fetched as soon as it works.
+        first.Store.FailCopies = false;
+        second.Clock.Advance(TimeSpan.FromMinutes(5));
+        await second.Catalog.SyncAsync(Ct);
+        second.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IRT_U_139_A_connection_made_during_a_removal_wins()
+    {
+        await using var h = new RuntimeHarness();
+        await h.InstallAsync(Acme());
+        h.Connections.AfterListUsers = () => h.Connections.Use("vendor.acme", "1.0.0");
+
+        var result = await h.Catalog.RemoveAsync(_acme, _v1, RuntimeHarness.Actor, Ct);
+
+        result.Error.Code.Value.ShouldBe(IntegrationErrors.PackageInUse);
+        (await h.Store.ListSharedAsync(Ct)).ShouldHaveSingleItem().RemovedAt.ShouldBeNull();
+        h.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IRT_U_140_A_removed_version_that_is_used_after_all_is_kept()
+    {
+        await using var h = new RuntimeHarness();
+        await h.InstallAsync(Acme());
+        (await h.Catalog.RemoveAsync(_acme, _v1, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
+
+        // Another node made a connection before it had learned of the removal.
+        h.Connections.Use("vendor.acme", "1.0.0");
+        h.Clock.Advance(PackageCatalog.RemovedRetention + TimeSpan.FromDays(1));
+        await h.Catalog.SyncAsync(Ct);
+
+        var row = (await h.Store.ListSharedAsync(Ct)).ShouldHaveSingleItem();
+        row.ContentSha256.ShouldNotBeNull();
+        row.RemovedAt.ShouldBeNull();
+        h.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue();
+    }
 }

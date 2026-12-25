@@ -66,9 +66,11 @@ internal interface IPackageStore
 
     Task RemoveAsync(string id, string version, CancellationToken ct);
 
-    /// <summary>Deletes the content of the versions removed before <paramref name="removedBefore"/>.</summary>
-    /// <returns>How many.</returns>
-    Task<int> PurgeAsync(DateTimeOffset removedBefore, CancellationToken ct);
+    /// <summary>Takes the removal of a version back.</summary>
+    Task RestoreAsync(string id, string version, CancellationToken ct);
+
+    /// <summary>Deletes the content of a version removed before <paramref name="removedBefore"/>; does nothing otherwise.</summary>
+    Task PurgeAsync(string id, string version, DateTimeOffset removedBefore, CancellationToken ct);
 }
 
 /// <summary>Store used when the node has no database (tests, tools).</summary>
@@ -119,7 +121,7 @@ internal sealed class InMemoryPackageStore(TimeProvider? time = null) : IPackage
         {
             ThrowIfUnreachable();
             var known = _shared.TryGetValue((id, version), out var current);
-            if (known && current.Row.ManifestSha256 is not null && (current.Row.RemovedAt is null || !revive))
+            if (known && (current.Row.RemovedAt is null ? current.Row.ManifestSha256 is not null : !revive))
             {
                 return current.Row;
             }
@@ -131,8 +133,20 @@ internal sealed class InMemoryPackageStore(TimeProvider? time = null) : IPackage
         }
     }
 
+    /// <summary>Makes reading content fail, for tests.</summary>
+    public bool FailCopies { get; set; }
+
+    /// <summary>How often content was asked for, for tests.</summary>
+    public int Copies { get; private set; }
+
     public async Task CopyContentAsync(string id, string version, Stream destination, CancellationToken ct)
     {
+        Copies++;
+        if (FailCopies)
+        {
+            throw new IOException("The content cannot be read.");
+        }
+
         byte[]? content;
         lock (_lock)
         {
@@ -170,15 +184,32 @@ internal sealed class InMemoryPackageStore(TimeProvider? time = null) : IPackage
         return Task.CompletedTask;
     }
 
-    public Task<int> PurgeAsync(DateTimeOffset removedBefore, CancellationToken ct)
+    public Task RestoreAsync(string id, string version, CancellationToken ct)
     {
         lock (_lock)
         {
             ThrowIfUnreachable();
-            var old = _shared.Where(p => p.Value.Content is not null && p.Value.Row.RemovedAt < removedBefore).Select(p => p.Key).ToList();
-            old.ForEach(k => _shared[k] = (_shared[k].Row with { ManifestSha256 = null, ContentSha256 = null }, null));
-            return Task.FromResult(old.Count);
+            if (_shared.TryGetValue((id, version), out var current))
+            {
+                _shared[(id, version)] = (current.Row with { RemovedAt = null }, current.Content);
+            }
         }
+
+        return Task.CompletedTask;
+    }
+
+    public Task PurgeAsync(string id, string version, DateTimeOffset removedBefore, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            ThrowIfUnreachable();
+            if (_shared.TryGetValue((id, version), out var current) && current.Row.RemovedAt < removedBefore)
+            {
+                _shared[(id, version)] = (current.Row with { ManifestSha256 = null, ContentSha256 = null }, null);
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     private void ThrowIfUnreachable()

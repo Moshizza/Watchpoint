@@ -417,9 +417,11 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
                     Info = current.Info with { FilePath = source.Path, Source = source.Source, Problems = WithoutCode(current.Info.Problems, IntegrationErrors.PackageFileMissing) },
                 };
                 await DropOtherEntriesOfSourceAsync(source, key, ct).ConfigureAwait(false);
-                if (upload)
+                if (upload && await ShareAsync(same, revive: true, ct).ConfigureAwait(false) is { } kept
+                    && kept.ManifestSha256 != same.ManifestSha256)
                 {
-                    await ShareAsync(same, revive: true, ct).ConfigureAwait(false);
+                    return await PublishInvalidAsync(source, manifest, [Conflict(manifest, Path.Combine(_options.PackagesPath, $"{manifest.Id.Value}-{manifest.Version}{PackageExtension}"))],
+                        verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
                 }
 
                 await PublishAsync(same, current.Info.State, ct, raise: current.FileMissing).ConfigureAwait(false);

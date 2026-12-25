@@ -20,6 +20,11 @@ internal sealed partial class PackageCatalog
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Id, string Version), SharedPackage> _shared = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _restored = new(StringComparer.Ordinal);
+    /// <summary>The longest wait between two tries to fetch a version.</summary>
+    private static readonly TimeSpan _longestWait = TimeSpan.FromMinutes(5);
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (Fingerprint Of, string Hash)> _hashes = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Id, string Version), (TimeSpan Wait, DateTimeOffset Next)> _failed = [];
     private bool _storeUnreadable;
     private bool _fetched;
 
@@ -70,14 +75,31 @@ internal sealed partial class PackageCatalog
 
             foreach (var row in rows)
             {
+                var key = (row.Id, row.Version);
+                if (_failed.TryGetValue(key, out var failed) && _time.GetUtcNow() < failed.Next)
+                {
+                    continue;
+                }
+
                 try
                 {
                     await ApplyAsync(row, ct).ConfigureAwait(false);
+                    _failed.Remove(key);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // One version that cannot be fetched holds up no other; the next run tries again.
-                    IntegrationLog.PackageFetchFailed(_logger, ex, row.Id, row.Version);
+                    // One version that cannot be fetched holds up no other. Tried again later and later, logged once per outage.
+                    var wait = TimeSpan.FromSeconds(2);
+                    if (failed.Wait == default)
+                    {
+                        IntegrationLog.PackageFetchFailed(_logger, ex, row.Id, row.Version);
+                    }
+                    else
+                    {
+                        wait = failed.Wait * 2 < _longestWait ? failed.Wait * 2 : _longestWait;
+                    }
+
+                    _failed[key] = (wait, _time.GetUtcNow() + wait);
                 }
             }
 
@@ -96,7 +118,7 @@ internal sealed partial class PackageCatalog
 
             try
             {
-                await _store.PurgeAsync(_time.GetUtcNow() - RemovedRetention, ct).ConfigureAwait(false);
+                await PurgeAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -151,6 +173,14 @@ internal sealed partial class PackageCatalog
                 return IntegrationErrors.NotStored(id, version);
             }
 
+            // A connection may have been made meanwhile, here or on another node: then the removal is taken back.
+            var late = await _connections.ListUsersAsync(id, version, ct).ConfigureAwait(false);
+            if (late.Count > 0)
+            {
+                await _store.RestoreAsync(key.Item1, key.Item2, ct).ConfigureAwait(false);
+                return IntegrationErrors.InUse(id, version, late.Count);
+            }
+
             _shared[key] = new SharedPackage(key.Item1, key.Item2, row?.ManifestSha256, row?.ContentSha256, row?.Enabled ?? true, _time.GetUtcNow());
             IntegrationLog.PackageRemovedByUser(_logger, id, version, actor);
             await UnloadAsync(entries, ct).ConfigureAwait(false);
@@ -171,13 +201,21 @@ internal sealed partial class PackageCatalog
     private async Task ApplyAsync(SharedPackage row, CancellationToken ct)
     {
         var entry = Volatile.Read(ref _entries).Values.FirstOrDefault(e => IsUsable(e) && e.Info.Id.Value == row.Id && e.Info.Version.ToString() == row.Version);
+        // Connections are refused a removal, so one that uses a removed version was made before its node learned of it: the version stays.
+        if (row is { RemovedAt: not null, ContentSha256: not null }
+            && (await _connections.ListUsersAsync(PackageId.FromTrusted(row.Id), SemVersion.Parse(row.Version).Value, ct).ConfigureAwait(false)).Count > 0)
+        {
+            await _store.RestoreAsync(row.Id, row.Version, ct).ConfigureAwait(false);
+            row = row with { RemovedAt = null };
+            _shared[(row.Id, row.Version)] = row;
+        }
+
         if (row.RemovedAt is not null)
         {
             var loaded = Volatile.Read(ref _entries).Values
                 .Where(e => e.Info.Source == PackageInfo.UserSource && e.Info.Id.Value == row.Id && e.Info.Version.ToString() == row.Version).ToList();
 
-            // A connection created while the version was being removed keeps it here.
-            if (loaded.Count > 0 && !loaded.Any(e => _connections.IsInUse(e.Info.Id, e.Info.Version)))
+            if (loaded.Count > 0)
             {
                 await _gate.WaitAsync(ct).ConfigureAwait(false);
                 try
@@ -232,6 +270,13 @@ internal sealed partial class PackageCatalog
     {
         Directory.CreateDirectory(_options.PackagesPath);
         var target = Path.Combine(_options.PackagesPath, $"{row.Id}-{row.Version}{PackageExtension}");
+
+        // There already, and what the scan made of it stands: this node refuses it for a reason of its own.
+        if (await HasContentAsync(target, row.ContentSha256!, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         var temp = Path.Combine(_options.PackagesPath, $".{row.Id}-{row.Version}.{Guid.NewGuid():N}.tmp");
         try
         {
@@ -246,9 +291,8 @@ internal sealed partial class PackageCatalog
             {
                 if (File.Exists(target))
                 {
-                    if (await HashAsync(target, ct).ConfigureAwait(false) == row.ContentSha256)
+                    if (await HasContentAsync(target, row.ContentSha256!, ct).ConfigureAwait(false))
                     {
-                        // There already, and what the scan made of it stands: this node refuses it for a reason of its own.
                         return;
                     }
 
@@ -380,12 +424,39 @@ internal sealed partial class PackageCatalog
         }
     }
 
-    private static async Task<string> HashAsync(string file, CancellationToken ct)
+    /// <summary>Whether the file has the content; its hash is computed again only when the file changed.</summary>
+    private async Task<bool> HasContentAsync(string file, string sha256, CancellationToken ct)
     {
-        var stream = File.OpenRead(file);
-        await using (stream.ConfigureAwait(false))
+        if (!File.Exists(file))
         {
-            return Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
+            return false;
+        }
+
+        var fingerprint = Fingerprint.Of(file, isFolder: false);
+        if (!_hashes.TryGetValue(file, out var known) || known.Of != fingerprint)
+        {
+            var stream = File.OpenRead(file);
+            await using (stream.ConfigureAwait(false))
+            {
+                known = (fingerprint, Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)));
+            }
+
+            _hashes[file] = known;
+        }
+
+        return known.Hash == sha256;
+    }
+
+    private async Task PurgeAsync(CancellationToken ct)
+    {
+        var limit = _time.GetUtcNow() - RemovedRetention;
+        foreach (var row in _shared.Values.Where(r => r.ContentSha256 is not null && r.RemovedAt < limit).ToList())
+        {
+            var users = await _connections.ListUsersAsync(PackageId.FromTrusted(row.Id), SemVersion.Parse(row.Version).Value, ct).ConfigureAwait(false);
+            if (users.Count == 0)
+            {
+                await _store.PurgeAsync(row.Id, row.Version, limit, ct).ConfigureAwait(false);
+            }
         }
     }
 }

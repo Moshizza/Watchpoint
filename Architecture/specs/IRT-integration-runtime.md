@@ -200,7 +200,12 @@ A user package is installed for the whole site, on one node as on a cluster.
   it or upgrades from or to it (`irt.package.in_use`; the connections are named only to a caller with
   `config.integrations.view`). Every node unloads it and moves its file to `.removed/`; types stay (MOD §5.2). A file of a
   removed version found in the folder is moved there too; only an upload brings the version back. 30 days after the removal
-  any node deletes the stored content; the row stays, so that a node that was off does not bring the version back.
+  any node deletes the stored content, never of a version a connection or an open upgrade uses; the row stays, so that a node
+  that was off does not bring the version back. A connection made while the version was being removed wins: the node that
+  removes looks again, and any node that finds a removed version in use takes the removal back.
+- Two who bring a removed version back at once: the first content wins, as at a new installation.
+- A version a node refuses is not copied again. A fetch that fails is tried after 2 s, then twice as long each time up to
+  5 minutes, and logged once until it works.
 
 ## 5. Load contexts
 

@@ -289,7 +289,7 @@ internal sealed class EfPackageStore(IDbContextFactory<IntegrationsDbContext> fa
         {
             await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var record = await db.PackageContents.AsTracking().FirstOrDefaultAsync(c => c.Id == id && c.Version == version, ct).ConfigureAwait(false);
-            if (record is { ManifestSha256: not null } && (record.RemovedAt is null || !revive))
+            if (record is not null && Stands(record, revive))
             {
                 return Shared(record);
             }
@@ -303,11 +303,19 @@ internal sealed class EfPackageStore(IDbContextFactory<IntegrationsDbContext> fa
                     content.Position = 0;
                     db.ChangeTracker.Clear();
                     await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+                    // Locks the row, so that two who bring a removed version back write one after the other: the first content wins.
+                    await db.PackageContents.Where(c => c.Id == id && c.Version == version)
+                        .ExecuteUpdateAsync(set => set.SetProperty(c => c.Enabled, c => c.Enabled), ct).ConfigureAwait(false);
                     var row = await db.PackageContents.AsTracking().FirstOrDefaultAsync(c => c.Id == id && c.Version == version, ct).ConfigureAwait(false);
                     if (row is null)
                     {
                         row = new PackageContentRecord { Id = id, Version = version, Enabled = enabled };
                         db.PackageContents.Add(row);
+                    }
+                    else if (Stands(row, revive))
+                    {
+                        return Shared(row);
                     }
                     else if (row.RemovedAt is not null)
                     {
@@ -394,23 +402,36 @@ internal sealed class EfPackageStore(IDbContextFactory<IntegrationsDbContext> fa
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.RemovedAt, (DateTimeOffset?)now), ct).ConfigureAwait(false);
     }
 
-    public async Task<int> PurgeAsync(DateTimeOffset removedBefore, CancellationToken ct)
+    public async Task RestoreAsync(string id, string version, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.PackageContents.Where(c => c.Id == id && c.Version == version)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.RemovedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+    }
+
+    public async Task PurgeAsync(string id, string version, DateTimeOffset removedBefore, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var limit = removedBefore.ToUniversalTime();
-        var old = await db.PackageContents.AsNoTracking().Where(c => c.RemovedAt < limit && c.ContentSha256 != null).ToListAsync(ct).ConfigureAwait(false);
-        foreach (var row in old)
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            await db.PackageChunks.Where(c => c.Id == row.Id && c.Version == row.Version
-                    && db.PackageContents.Any(p => p.Id == row.Id && p.Version == row.Version && p.RemovedAt < limit))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            await db.PackageContents.Where(c => c.Id == row.Id && c.Version == row.Version && c.RemovedAt < limit)
-                .ExecuteUpdateAsync(set => set.SetProperty(c => c.ManifestSha256, (string?)null).SetProperty(c => c.ContentSha256, (string?)null), ct)
-                .ConfigureAwait(false);
-        }
+            await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-        return old.Count;
+            // The row first, which locks it: a version brought back meanwhile keeps its content.
+            if (await db.PackageContents.Where(c => c.Id == id && c.Version == version && c.RemovedAt < limit)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.ManifestSha256, (string?)null).SetProperty(c => c.ContentSha256, (string?)null), ct)
+                .ConfigureAwait(false) > 0)
+            {
+                await db.PackageChunks.Where(c => c.Id == id && c.Version == version).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            }
+
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
+
+    /// <summary>Whether what is stored stays: content in force, or a removal that only an upload takes back.</summary>
+    private static bool Stands(PackageContentRecord record, bool revive) => record.RemovedAt is null ? record.ManifestSha256 is not null : !revive;
 
     private static SharedPackage Shared(PackageContentRecord r) => new(r.Id, r.Version, r.ManifestSha256, r.ContentSha256, r.Enabled, r.RemovedAt);
 }
