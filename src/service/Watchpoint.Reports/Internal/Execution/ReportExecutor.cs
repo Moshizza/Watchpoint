@@ -51,6 +51,9 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
     /// <summary>The same for a report made earlier; a source that does not exist any more stays inside.</summary>
     public bool StaysInside(IReadOnlyCollection<string> sources, bool byPerson) => byPerson || sources.Any(s => catalogue.Find(s) is not { Descriptor.Sensitive: false });
 
+    /// <summary>The first problem of a template, or <see langword="null"/>.</summary>
+    public Error? ProblemOf(ReportTemplate? template) => validator.Validate(template) is [var problem, ..] ? ReportErrors.TemplateInvalid(problem.Path, problem.Reason) : null;
+
     /// <summary>The values of the parameters at a time (spec RPT §6.1).</summary>
     public Result<IReadOnlyDictionary<string, JsonElement>> Resolve(ReportTemplate template, IReadOnlyDictionary<string, JsonElement> given, DateTimeOffset now, DateTimeZone zone) =>
         ParameterResolver.Resolve(template, given, now, zone, hours);
@@ -58,9 +61,9 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {
         var template = request.Template;
-        if (validator.Validate(template) is [var problem, ..])
+        if (ProblemOf(template) is { } problem)
         {
-            return ReportErrors.TemplateInvalid(problem.Path, problem.Reason);
+            return problem;
         }
 
         if (DateTimeZoneProviders.Tzdb.GetZoneOrNull(request.TimeZone) is not { } zone)

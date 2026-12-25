@@ -40,7 +40,7 @@ public sealed class HostEndpointConventionTests
             ],
             ignoreOrder: true);
         ((IEndpointRouteBuilder)app).ServiceProvider.GetServices<ILiveTopic>().Where(t => t.OperationRead).Select(t => t.Name)
-            .ShouldBe(["aggregates", "alarms", "approvals", "commandGroups", "commands", "devices", "events", "health", "system"], ignoreOrder: true);
+            .ShouldBe(["aggregates", "alarms", "approvals", "commandGroups", "commands", "devices", "events", "health", "synoptics", "system"], ignoreOrder: true);
     }
 
     /// <summary>Endpoints without sign-in that show something only a right gives: refused while sessions or rights are unconfirmed.</summary>

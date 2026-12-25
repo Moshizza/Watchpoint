@@ -34,13 +34,15 @@ public sealed class ClusterFencingTests : IAsyncDisposable
         await UntilCallsAsync(2);
         _h.Channel.Complete(second.Value, ConnectorCommandResult.Succeeded());
 
-        // Not owned here any more: the dispatcher passes no token, so the channel refuses (CLU-U-024).
+        // Not owned here any more: the command waits for the node that has the connection next (CMD §7.2).
+        await Eventually.UntilAsync(() => _h.Command(second).CompletedAt is not null, ct: TestContext.Current.CancellationToken);
         _ownership.Lose(_h.Connection);
         var third = await QueueAsync(_h.Door);
+        _ownership.Gain(_h.Connection, 43);
         await UntilCallsAsync(3);
         _h.Channel.Complete(third.Value, ConnectorCommandResult.Succeeded());
 
-        _h.Channel.Fences.ShouldBe([41UL, 42UL, null]);
+        _h.Channel.Fences.ShouldBe([41UL, 42UL, 43UL]);
     }
 
     private async Task<CommandId> QueueAsync(DeviceId door)

@@ -1,9 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
+using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Commands.Internal.Groups;
 using Watchpoint.Commands.Tests;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
@@ -28,20 +31,9 @@ public sealed class CommandOperationTests
     public async Task CMD_I_021_What_is_asked_on_one_node_is_done_once_by_the_owner_also_when_the_owner_changes()
     {
         await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
-        var name = Guid.NewGuid().ToString("N")[..8];
-        var settings = ClusterTestNode.Settings("t" + name + "_");
-        var pipeline = new PipelineOptions
-        {
-            SubjectPrefix = "t" + name,
-            StreamPrefix = "T" + name + "_",
-            Replicas = 3,
-            MaxBytes = 64 * Mb,
-            GlobalMaxBytes = 16 * Mb,
-            MinStreamBytes = 8 * Mb,
-            AllowInsecureRemote = true,
-        };
-        await using var a = await CommandClusterNode.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
-        await using var b = await CommandClusterNode.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
+        var (settings, pipeline) = Setup();
+        await using var a = await Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
+        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
         await Eventually.UntilAsync(() => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount,
             timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions", ct: Ct);
         var devices = Enumerable.Range(1, 2_000).Select(i => TestIds.Device(i)).ToList();
@@ -90,74 +82,161 @@ public sealed class CommandOperationTests
             kinds.Count(k => k == CommandRecordKinds.Cancelled).ShouldBe(door == there[0] ? 1 : 0);
         }
     }
-}
 
-/// <summary>The pipeline and the commands of a node, without the dispatch.</summary>
-internal sealed class CommandClusterNode : IAsyncDisposable
-{
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private readonly ClusterTestNode _cluster;
-
-    private CommandClusterNode(ClusterTestNode cluster)
+    [Fact]
+    public async Task CMD_I_022_The_node_with_the_connection_sends_every_command_once_and_the_next_one_goes_on_with_a_new_token()
     {
-        _cluster = cluster;
-        var services = cluster.Services;
-        var registry = services.GetRequiredService<ILogRecordTypeRegistry>();
-        Service = new CommandService(Harness.Validator, services.GetRequiredService<CommandProcessor>(), services.GetRequiredService<CommandDirectory>(),
-            services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
-            Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, Harness.Groups,
-            new GroupClientKeys(Harness.Sys, registry, Harness.Options, TimeProvider.System),
-            new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
-    }
-
-    public ClusterTestNode Cluster => _cluster;
-
-    public CommandsHarness Harness { get; } = new();
-
-    public CommandService Service { get; }
-
-    public IReadOnlySet<int> Owned => _cluster.OwnedPartitions;
-
-    public static async Task<CommandClusterNode> StartAsync(string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision)
-    {
-        var node = new CommandClusterNode(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register));
-        await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
-        return node;
-    }
-
-    public CommandState StateOf(CommandId id) => Service.Get(id).ShouldBeSuccess().State;
-
-    /// <summary>The kinds of the records of a device in the log.</summary>
-    public async Task<IReadOnlyList<string>> KindsAsync(DeviceId device)
-    {
-        var kinds = new List<string>();
-        await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadPartitionAsync(Partitioning.Of(device), 1, Ct))
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        await using var a = await Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true, dispatch: true);
+        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false, dispatch: true);
+        await Eventually.UntilAsync(
+            () => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount && a.HasConnection != b.HasConnection,
+            timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions, one has the connection", ct: Ct);
+        var (sender, other) = a.HasConnection ? (a, b) : (b, a);
+        var devices = Enumerable.Range(1, 2_000).Select(i => TestIds.Device(i)).DistinctBy(Partitioning.Of).ToList();
+        var (ofSender, ofOther) = (sender.Owned, other.Owned);
+        var doors = devices.Where(d => ofSender.Contains(Partitioning.Of(d))).Take(3).Concat(devices.Where(d => ofOther.Contains(Partitioning.Of(d))).Take(4)).ToList();
+        foreach (var door in doors)
         {
-            if (record.Envelope.Dev == device)
+            a.Harness.AddDoor(door);
+            b.Harness.AddDoor(door);
+        }
+
+        sender.Harness.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        var ids = new List<CommandId>();
+        foreach (var door in doors)
+        {
+            ids.Add((await other.Service.RequestAsync(other.Harness.Request(target: door), Ct)).ShouldBeSuccess().Id);
+        }
+
+        await Eventually.UntilAsync(() => ids.TrueForAll(id => other.StateOf(id) == CommandState.Succeeded), timeout: TimeSpan.FromSeconds(30), because: "all are done", ct: Ct);
+        sender.Harness.Channel.Calls.Select(c => c.CommandId).ShouldBe(ids.Select(i => i.Value), ignoreOrder: true);
+        other.Harness.Channel.Calls.ShouldBeEmpty();
+        var token = sender.Harness.Channel.Fences.Distinct().ShouldHaveSingleItem().ShouldNotBeNull();
+
+        // One is out and one waits when the node with the connection is cut off.
+        sender.Harness.Channel.Handler = null;
+        var last = doors[^1];
+        var sent = (await other.Service.RequestAsync(other.Harness.Request(target: last), Ct)).ShouldBeSuccess().Id;
+        await Eventually.UntilAsync(() => sender.Harness.Channel.Calls.Count > ids.Count, timeout: TimeSpan.FromSeconds(30), ct: Ct);
+        var waiting = (await other.Service.RequestAsync(other.Harness.Request(target: last), Ct)).ShouldBeSuccess().Id;
+        other.Harness.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        nats.Isolate(ReferenceEquals(sender, a) ? 0 : 1);
+        await Eventually.UntilAsync(() => other.StateOf(sent) == CommandState.Succeeded && other.StateOf(waiting) == CommandState.Succeeded,
+            timeout: TimeSpan.FromSeconds(60), because: "the other node has the connection now", ct: Ct);
+        other.Harness.Channel.Calls.Select(c => c.CommandId).ShouldBe([sent.Value, waiting.Value], ignoreOrder: true);
+        other.Harness.Channel.Fences.ShouldAllBe(f => f > token);
+        sender.Harness.Channel.Calls.Count.ShouldBe(ids.Count + 1, "the node that is cut off sends nothing more");
+
+        foreach (var door in doors)
+        {
+            (await other.KindsAsync(door)).Count(k => k == CommandRecordKinds.Dispatched).ShouldBe(door == last ? 4 : 1, door.ToString());
+        }
+    }
+
+    internal static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
+    {
+        var name = Guid.NewGuid().ToString("N")[..8];
+        return (ClusterTestNode.Settings("t" + name + "_"), new PipelineOptions
+        {
+            SubjectPrefix = "t" + name,
+            StreamPrefix = "T" + name + "_",
+            Replicas = 3,
+            MaxBytes = 64 * Mb,
+            GlobalMaxBytes = 16 * Mb,
+            MinStreamBytes = 8 * Mb,
+            AllowInsecureRemote = true,
+        });
+    }
+
+    /// <summary>The pipeline and the commands of a node; the connector is a fake.</summary>
+    internal sealed class Node : IAsyncDisposable
+    {
+        private readonly ClusterTestNode _cluster;
+        private readonly CommandDispatch? _dispatch;
+
+        private Node(ClusterTestNode cluster, bool dispatch)
+        {
+            _cluster = cluster;
+            var services = cluster.Services;
+            var registry = services.GetRequiredService<ILogRecordTypeRegistry>();
+            Service = new CommandService(Harness.Validator, services.GetRequiredService<CommandProcessor>(), services.GetRequiredService<CommandDirectory>(),
+                services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
+                Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, Harness.Groups,
+                new GroupClientKeys(Harness.Sys, registry, Harness.Options, TimeProvider.System),
+                new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
+            if (dispatch)
             {
-                kinds.Add(record.Envelope.Kind);
+                var waiters = services.GetRequiredService<CommandWaiters>();
+                _dispatch = new CommandDispatch(
+                    new DispatchServices(services.GetRequiredService<CommandProcessor>(),
+                        new PipelineCommandPartitions(services.GetRequiredService<IPartitionDispatcher>(), waiters), services.GetRequiredService<IPartitionOperations>(),
+                        waiters, services.GetRequiredService<CommandRecordCodec>(), Harness.Channel, Harness.Connections, Harness.Registry, Harness.Types, Harness.Options,
+                        TimeProvider.System, services.GetRequiredService<ILogger<CommandDispatch>>(),
+                        new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), cluster.Ownership),
+                    Harness.Types, Harness.Metrics);
+                cluster.Ownership.DeclareConnections([Harness.Connection]);
             }
         }
 
-        return kinds;
-    }
+        public ClusterTestNode Cluster => _cluster;
 
-    public async ValueTask DisposeAsync()
-    {
-        await Harness.DisposeAsync();
-        await _cluster.DisposeAsync();
-    }
+        public CommandsHarness Harness { get; } = new();
 
-    private static void Register(IServiceCollection services)
-    {
-        services.AddSingleton(new CommandsOptions());
-        services.AddSingleton<CommandDirectory>();
-        services.AddSingleton<CommandRecordCodec>();
-        services.AddSingleton<CommandWaiters>();
-        services.AddSingleton(_ => new CommandMetrics());
-        services.AddSingleton<CommandProcessor>();
-        services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
-        services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
+        public CommandService Service { get; }
+
+        public IReadOnlySet<int> Owned => _cluster.OwnedPartitions;
+
+        public bool HasConnection => _cluster.Ownership.OwnsConnection(Harness.Connection);
+
+        public static async Task<Node> StartAsync(
+            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false)
+        {
+            var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register), dispatch);
+            await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
+            return node;
+        }
+
+        public CommandState StateOf(CommandId id) => Service.Get(id).ShouldBeSuccess().State;
+
+        /// <summary>The kinds of the records of a device in the log.</summary>
+        public async Task<IReadOnlyList<string>> KindsAsync(DeviceId device)
+        {
+            var kinds = new List<string>();
+            await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadPartitionAsync(Partitioning.Of(device), 1, Ct))
+            {
+                if (record.Envelope.Dev == device)
+                {
+                    kinds.Add(record.Envelope.Kind);
+                }
+            }
+
+            return kinds;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_dispatch is not null)
+            {
+                await _dispatch.DisposeAsync();
+            }
+
+            await Harness.DisposeAsync();
+            await _cluster.DisposeAsync();
+        }
+
+        private static void Register(IServiceCollection services)
+        {
+            services.AddSingleton(new CommandsOptions());
+            services.AddSingleton<CommandDirectory>();
+            services.AddSingleton<CommandRecordCodec>();
+            services.AddSingleton<CommandWaiters>();
+            services.AddSingleton(_ => new CommandMetrics());
+            services.AddSingleton<CommandProcessor>();
+            services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
+            services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
+            services.AddSingleton<IPartitionOperationHandler, DispatchOperationHandler>();
+        }
     }
 }

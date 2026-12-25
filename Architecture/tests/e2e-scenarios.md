@@ -9,7 +9,7 @@ TypeScript client). Each milestone's exit criteria reference these scenarios.
 
 ```
 tests/e2e/
-├── compose/e2e.yml              postgres (timescale), nats (JetStream; no volume, recreated per scenario)
+├── compose/e2e.yml              postgres (timescale), nats (JetStream; no volume, recreated per scenario), mailpit
 ├── stage/                       .NET tool: signs the builtin simulator package with a development key (IRT §4.3)
 ├── harness/                     TypeScript: startNode (node process with per-scenario config), Wpsim (remote
 │                                simulator process), ApiDriver, readEventLog (WP_LOG), launchDesktop, UI helpers
@@ -356,6 +356,18 @@ clock control on the node.
 | 2 | Export (JSON) | File in FIL `export.events`, download audited |
 | 3 | Erase with reason | Events now show a pseudonym; counts per holder still group; audit `privacy.subjectErased`; audit chain still verifies |
 | 4 | Operator without personal data permission views events | Names masked ("Cardholder #…") |
+
+### E-045 — A report from its template to the mailbox
+
+Seed `m1-basic.json`; Mailpit as the SMTP server of the site; no fake clock: the schedule is made to run by hand.
+
+| Step | Action | Expected |
+|---|---|---|
+| 1 | Admin copies `std.alarmStatistics` in a draft, gives the copy a name and adds a heading with HTML in it | The live preview shows the heading as text, in a frame without scripts |
+| 2 | Publishes the draft | The template is offered under *Reports* |
+| 3 | Makes the report as HTML and CSV | Both files can be downloaded; the HTML holds the heading as text |
+| 4 | Makes a daily schedule for a user with a confirmed address and an external contact, and runs it now | The user gets an e-mail with a link to the report and no file; the contact gets the files and no link |
+| 5 | The user signs in | The report is under *My reports*; the one of the admin is not |
 
 ## 7. M6 scenarios — "Synoptics, video, web"
 

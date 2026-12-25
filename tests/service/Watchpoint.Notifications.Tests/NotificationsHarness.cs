@@ -265,6 +265,9 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
 {
     public bool Armed { get; set; }
 
+    /// <summary>Gets or sets which requests the database refuses.</summary>
+    public Func<RequestRecord, bool> Refuses { get; set; } = _ => false;
+
     public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
         Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
@@ -273,6 +276,11 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
         {
             Armed = false;
             throw new DbUpdateException("injected failure");
+        }
+
+        if (eventData.Context?.ChangeTracker.Entries<RequestRecord>().Any(e => Refuses(e.Entity)) == true)
+        {
+            throw new DbUpdateException("refused");
         }
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);

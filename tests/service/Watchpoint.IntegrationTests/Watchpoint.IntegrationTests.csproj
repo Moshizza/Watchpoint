@@ -79,7 +79,11 @@
 
   <!-- The fakes and the run's own signing key of the licensing unit tests (LIC-I-006). -->
   <ItemGroup>
-    <Compile Include="../Watchpoint.Licensing.Tests/Internal/UsageCalculation/FakeRegistryReader.cs;../Watchpoint.Licensing.Tests/Internal/UsageCalculation/UsageCalculatorFakes.cs;../Watchpoint.Licensing.Tests/Internal/Validation/FakeFootprintCollector.cs;../Watchpoint.Licensing.Tests/Internal/Validation/LicenceDbFixtures.cs" LinkBase="Licensing/Shared" />
+  </ItemGroup>
+
+  <!-- The fakes and the run's own signing key of the licensing unit tests (LIC-I-006). -->
+  <ItemGroup>
+    <Compile Include="../Watchpoint.Licensing.Tests/Internal/UsageCalculation/FakeRegistryReader.cs;../Watchpoint.Licensing.Tests/Internal/UsageCalculation/UsageCalculatorFakes.cs;../Watchpoint.Licensing.Tests/Internal/Validation/FakeFootprintCollector.cs;../Watchpoint.Licensing.Tests/Internal/Validation/LicenceDbFixtures.cs;../Watchpoint.Licensing.Tests/Internal/Requests/FakeSecretVault.cs;../Watchpoint.Licensing.Tests/Internal/UsageCalculation/FakeSessionRegistry.cs" LinkBase="Licensing/Shared" />
   </ItemGroup>
 
 </Project>

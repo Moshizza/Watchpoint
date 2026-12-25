@@ -10,9 +10,21 @@ public static class ReportErrors
 
     /// <summary>The template has problems.</summary>
     /// <param name="path">Where the first one is.</param>
-    /// <param name="reason">What it is.</param>
+    /// <param name="reason">What it is; what it is about may follow a colon, and is the argument <c>name</c>.</param>
     /// <returns>The error.</returns>
-    public static Error TemplateInvalid(string path, string reason) => Error.Create(ErrorKind.Unprocessable, TemplateInvalidCode, ("path", path), ("reason", reason));
+    public static Error TemplateInvalid(string path, string reason)
+    {
+        var (word, name) = Split(reason);
+        return Error.Create(ErrorKind.Unprocessable, TemplateInvalidCode, ("path", path), ("reason", word), ("name", name));
+    }
+
+    /// <summary>The word for a reason, by which a text is chosen, and what it is about.</summary>
+    internal static (string Reason, string Name) Split(string reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        var at = reason.IndexOf(':', StringComparison.Ordinal);
+        return at < 0 ? (reason, string.Empty) : (reason[..at], reason[(at + 1)..]);
+    }
 
     /// <summary>There is no such template, or the reader may not run it.</summary>
     /// <param name="template">The key.</param>

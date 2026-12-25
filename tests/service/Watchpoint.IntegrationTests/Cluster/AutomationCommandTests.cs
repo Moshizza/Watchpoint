@@ -9,7 +9,6 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
-using Watchpoint.Pipeline.Internal;
 using Watchpoint.Testing.Async;
 using Xunit;
 
@@ -21,28 +20,15 @@ namespace Watchpoint.IntegrationTests.Cluster;
 [Collection(SerialTiming.Name)]
 public sealed class AutomationCommandTests
 {
-    private const long Mb = 1024 * 1024;
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task AUT_I_013_A_step_for_a_device_of_another_node_is_done_there_once()
     {
         await using var nats = await NatsTestCluster.StartAsync(3, Ct);
-        var name = Guid.NewGuid().ToString("N")[..8];
-        var settings = ClusterTestNode.Settings("t" + name + "_");
-        var pipeline = new PipelineOptions
-        {
-            SubjectPrefix = "t" + name,
-            StreamPrefix = "T" + name + "_",
-            Replicas = 3,
-            MaxBytes = 64 * Mb,
-            GlobalMaxBytes = 16 * Mb,
-            MinStreamBytes = 8 * Mb,
-            AllowInsecureRemote = true,
-        };
-        await using var a = await CommandClusterNode.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
-        await using var b = await CommandClusterNode.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
+        var (settings, pipeline) = CommandOperationTests.Setup();
+        await using var a = await CommandOperationTests.Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
+        await using var b = await CommandOperationTests.Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
         await Eventually.UntilAsync(() => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount,
             timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions", ct: Ct);
 
@@ -103,7 +89,7 @@ public sealed class AutomationCommandTests
         command.BodyAs<Command>(records).ClientCommandId.ShouldBe($"aut:{run.Value:N}:2");
     }
 
-    private static DeviceId DoorOf(EngineSite site, CommandClusterNode node)
+    private static DeviceId DoorOf(EngineSite site, CommandOperationTests.Node node)
     {
         while (true)
         {
