@@ -17,10 +17,16 @@ internal sealed record VersionRecord(ConfigVersion Version, ChangeSetId ChangeSe
 internal interface IPublishStore
 {
     /// <summary>
-    /// Opens the configuration database connection and transaction, and takes the publish lock (one publish at a time per
-    /// site, released with the transaction).
+    /// Opens the configuration database connection, takes the publish lock (one publish at a time per site) and begins the transaction. The lock
+    /// belongs to the connection: it is held until the transaction is disposed, also after the commit, and ends with the node.
     /// </summary>
     Task<IPublishTransaction> BeginAsync(CancellationToken ct);
+
+    /// <summary>Like <see cref="BeginAsync"/>, without waiting: <see langword="null"/> when somebody is publishing.</summary>
+    Task<IPublishTransaction?> TryBeginAsync(CancellationToken ct);
+
+    /// <summary>The version a draft became, or <see langword="null"/>.</summary>
+    Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct);
 
     Task<VersionRecord?> GetAsync(long version, CancellationToken ct);
 
@@ -37,7 +43,7 @@ internal interface IPublishStore
     Task<AppliedEntry?> RevisionAsync(ConfigObjectRef obj, long objectVersion, CancellationToken ct);
 }
 
-/// <summary>A publish transaction, holding the publish lock until it is committed or disposed (rolled back).</summary>
+/// <summary>A publish transaction, holding the publish lock until it is disposed.</summary>
 internal interface IPublishTransaction : IAsyncDisposable
 {
     DbConnection Connection { get; }
@@ -50,4 +56,7 @@ internal interface IPublishTransaction : IAsyncDisposable
     Task WriteAsync(VersionRecord record, CancellationToken ct);
 
     Task CommitAsync(CancellationToken ct);
+
+    /// <summary>Undoes everything written; the lock is still held.</summary>
+    Task RollbackAsync();
 }

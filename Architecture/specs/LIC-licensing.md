@@ -220,11 +220,13 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   licenceId, version, usage, nodePublicKey, signature }`; response may carry a newer licence
   (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
   check-in, then restricted mode (grace banners from day 23).
-- **Trial** (`TrialService`): on first start without licence, a trial record (start time,
-  installation id, signed by node key) is created: Professional features, 50 units, 2
-  integrations, 30 days; watermark banner. A second trial on the same installation is refused;
-  removing the record (DB reset) is detected by the clock-guard file and the node key history →
-  `licensing.trial.already_used`.
+- **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
+  features, 50 units, 2 integrations, 30 days; watermark banner. Its start is kept in the database and in a file of each
+  node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
+  second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
+  over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
+  trial licences only. A record that does not verify is
+  a `Tampered` finding.
 
 ## 10. Enforcement (T7.02)
 
@@ -232,7 +234,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed | Unknown */,
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
-    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing }
+    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -244,9 +246,23 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | OnlineValidationOverdue | until day 30 | Banner from day 23 | Restricted |
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
 | NodeNotLicensed (cluster member, M9) | 14 days | Node standby-only (CLU) | Node refused from cluster |
-| Missing / Tampered | none (after trial) | — | Restricted |
+| Missing | none (after trial) | — | Restricted |
+| Tampered | 3 days | Banner, health error; the limits last known | Restricted |
 | ClockRollback | 3 days | Banner | Restricted |
 | FeatureMissing (package/option) | — | New connections of the package and option use refused (`licensing.feature.missing`); existing connections keep running with a banner (they were licensed before or under trial) | — |
+
+**Findings**: each issue is stored as a finding with its start (`licence_findings`), so a grace period starts once,
+whichever node evaluates and however often it restarts. `FootprintMismatch` and `ClockRollback` belong to the node they
+are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
+closes (the edit that was found has been written over by then).
+
+`Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
+signature under a known key or cannot be read as a licence at all;
+a clock guard record (row or file) or a trial record does not verify its signature. A key this build does not know or
+has retired, and a newer format, are `Unverifiable` instead (14 days with the limits last known, then restricted;
+closed by itself): update the product or import a current licence. A database that does not answer, a
+row or file that cannot be read for a moment, two records that differ, and a restored backup of the database raise
+nothing: they fail the evaluation, or are merged.
 
 **Restricted mode** (`ILicenceGate.Status.State == Restricted`): supervision continues (connections,
 events, states, alarms, notifications, commands, live video); **blocked**: CFG publish (except
@@ -290,8 +306,9 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
 imported_by, current bool, accepted_installation_id), `requests` (id, kind, document jsonb, status, portal_request_id,
-submitted_at, updated_at, message), `trial` (installation_id, started_at, signature),
-`clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb).
+submitted_at, updated_at, message), `trial` (installation_id, started_at, signature, signing_key),
+`licence_findings` (kind, node, since, cleared_at; one open per kind and node),
+`clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
 
 | Key | Default |
 |---|---|

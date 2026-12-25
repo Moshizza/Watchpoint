@@ -946,6 +946,7 @@
         "type": "Project",
         "dependencies": {
           "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Audit.Contracts": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Integration.Abstractions": "[1.0.0, )",
@@ -1082,6 +1083,7 @@
           "Watchpoint.Notifications": "[1.0.0, )",
           "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Reports": "[1.0.0, )",
           "Watchpoint.Rights": "[1.0.0, )",
           "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Secrets": "[1.0.0, )",
@@ -1361,6 +1363,27 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.reports": {
+        "type": "Project",
+        "dependencies": {
+          "Markdig": "[1.8.0, )",
+          "NodaTime": "[3.3.7, )",
+          "Watchpoint.Alarms": "[1.0.0, )",
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Audit": "[1.0.0, )",
+          "Watchpoint.Commands": "[1.0.0, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
+          "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.History": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Maintenance": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Scheduling": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
+        }
+      },
       "watchpoint.rights": {
         "type": "Project",
         "dependencies": {
@@ -1589,6 +1612,12 @@
         "requested": "[3.1.2, )",
         "resolved": "3.1.2",
         "contentHash": "lfIb0DccotDa52dVdim3KROZaxCqI1lkYdlTdxUxWaP2kkerQJm91udzQ9bGMjB+mL3V/OPpUwx3pRrsoKT47g=="
+      },
+      "Markdig": {
+        "type": "CentralTransitive",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "FSbvOVANd1gIM1kPUaMnAQra4kxmvy/OVj3tS7ZpijDH5rk8Hs253y7aMpmQwGy8myOXM/a6VMcACu45hzP/OQ=="
       },
       "Microsoft.AspNetCore.OpenApi": {
         "type": "CentralTransitive",

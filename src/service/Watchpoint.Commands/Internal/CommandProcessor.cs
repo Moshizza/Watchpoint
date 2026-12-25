@@ -20,10 +20,12 @@ internal sealed class CommandProcessor
     private readonly CommandMetrics _metrics;
     private readonly ILogger<CommandProcessor> _logger;
     private readonly ICommandStateView? _state;
+    private readonly CommandAudit? _audit;
 
     public CommandProcessor(CommandDirectory directory, CommandRecordCodec codec, CommandWaiters waiters, CommandMetrics metrics, ILogger<CommandProcessor> logger,
-        ICommandStateView? state = null)
+        ICommandStateView? state = null, CommandAudit? audit = null)
     {
+        _audit = audit;
         _state = state;
         _directory = directory;
         _codec = codec;
@@ -66,7 +68,7 @@ internal sealed class CommandProcessor
             {
                 if (record.Envelope.Kind.StartsWith("command.", StringComparison.Ordinal) && _codec.Registry.CanRead(record))
                 {
-                    var changed = Apply(store, record, followed);
+                    var changed = Apply(store, record, recovering, followed);
                     if (changed is { State: CommandState.Queued } queued && !recovering)
                     {
                         Sink?.Queued(queued);
@@ -242,7 +244,7 @@ internal sealed class CommandProcessor
     }
 
     /// <summary>Applies one record; returns the command it changed, if any.</summary>
-    private Command? Apply(PendingCommandStore store, LogRecord record, bool followed)
+    private Command? Apply(PendingCommandStore store, LogRecord record, bool recovering, bool followed)
     {
         var envelope = record.Envelope;
         var kind = envelope.Kind;
@@ -259,6 +261,11 @@ internal sealed class CommandProcessor
             _directory.Publish(requested);
             Remember(requested);
             Log(requested, followed);
+            if (!followed)
+            {
+                _audit?.Requested(requested, envelope);
+            }
+
             return null;
         }
 
@@ -272,6 +279,7 @@ internal sealed class CommandProcessor
                 if (!followed)
                 {
                     CommandsLog.Transition(_logger, refused.Id.Value, path.Value, envelope.Dev?.Value ?? Guid.Empty, new IssuerText(refused.Issuer), CommandState.Rejected);
+                    _audit?.Refused(refused, envelope);
                 }
 
                 if (refused.GroupId is { } group)
@@ -306,9 +314,14 @@ internal sealed class CommandProcessor
         store.Put(updated, at);
         _directory.Publish(updated);
         Log(updated, followed);
-        if (!followed && CommandStateMachine.IsTerminal(updated))
+        if (!followed)
         {
-            _metrics.Finished(updated.Path.Value, updated.State, at - updated.RequestedAt);
+            // Also while the partition replays: what the node before did not write any more (CMD §6.1).
+            _audit?.Changed(updated, record, _codec, recovering);
+            if (CommandStateMachine.IsTerminal(updated))
+            {
+                _metrics.Finished(updated.Path.Value, updated.State, at - updated.RequestedAt);
+            }
         }
 
         return updated;

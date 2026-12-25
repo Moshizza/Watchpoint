@@ -48,6 +48,7 @@ Watchpoint.Pipeline/
 │   ├── Nats/NatsConnectionProvider.cs, NatsLogBroker.cs (JetStream behind ILogBroker), NatsObservationTransport.cs (§8.1), StreamProvisioner.cs
 │   ├── Ingest/IngestService.cs, ObservationValidator.cs, ConnectionQuota.cs, CoalescingBuffer.cs, IngestItem.cs, IIngestDirectory.cs (REG + MOD lookups)
 │   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs (§8.1)
+│   ├── Nats/NatsPartitionBroadcast.cs (§8.2)
 │   ├── Partitions/PartitionRouter.cs (workers, dispatcher, recovery, lifecycle), PartitionWorker.cs, PartitionFollower.cs (§7.5), LastValueCache.cs
 │   ├── SideEffects/SideEffectQueue.cs
 │   ├── RegistryOutboxPublisher.cs (§5.5), PipelineMetrics.cs, PipelineLogHealthCheck.cs, PipelineJsonContext.cs
@@ -855,6 +856,13 @@ partition (drain) does the same. A single node has none of this: `IngestService`
 Limits: a sink sends one batch at a time, so while one partition has no owner (after the loss of a node until its leases are taken)
 the whole connection waits. An owner of a version without this section does not listen: the observations wait until it is updated.
 
+### 8.2 What the owner of a partition tells the other nodes (T9.02b)
+
+Some of what the owner knows is not in the log and need not be: the next message says it again. `IPartitionBroadcast` sends it to every node:
+topic, partition and at most 512 KB, on `<prefix>.nodes.<topic>.<pp>` (core NATS, the connection of §8.1). A message can get lost; those of one
+node arrive in order. The sender puts the fencing token of its lease into the message, and a receiver ignores a lower one than it has seen.
+Used by the state (STA §8.5). A single node opens no connection for it.
+
 ## 9. Side-effect queue
 
 ```csharp
@@ -980,6 +988,7 @@ contracts return values, not `Result`.
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
+| 1681 | Warning | A message of another node on {Subject} could not be handled |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.

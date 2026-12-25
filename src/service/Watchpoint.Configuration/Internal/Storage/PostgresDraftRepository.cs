@@ -34,6 +34,12 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
             : null;
     }
 
+    public async Task<bool> IsHiddenAsync(DraftId id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Drafts.AsNoTracking().AnyAsync(d => d.Id == id.Value && d.Hidden, ct).ConfigureAwait(false);
+    }
+
     public async Task<bool> TryReplaceAsync(Draft draft, long expectedVersion, IReadOnlyList<DraftSecretRef>? secrets, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(draft);
