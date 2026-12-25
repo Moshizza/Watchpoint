@@ -26,12 +26,12 @@ internal sealed class ScheduleSignal : IDisposable
 }
 
 /// <summary>
-/// Makes the reports of the schedules one after the other, on the node that holds the lease <c>reports-schedules</c> (spec RPT §8.2). They
+/// Makes the reports of the schedules one after the other, on the node that holds the lease <c>reports.schedules</c> (spec RPT §8.2). They
 /// wait in the database: a node that stops leaves them to the next one.
 /// </summary>
 internal sealed partial class ScheduleWorker(ILeaseGate gate, RunStore runs, RunService service, ScheduleSignal signal, TimeProvider time, ILogger<ScheduleWorker> logger) : IAsyncDisposable
 {
-    public const string LeaseName = "reports-schedules";
+    public const string LeaseName = "reports.schedules";
 
     /// <summary>How often a report is begun before it is given up: one that stops the node must not do so for ever.</summary>
     public const int MaxAttempts = 3;

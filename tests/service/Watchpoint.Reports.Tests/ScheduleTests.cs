@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -149,16 +148,15 @@ public sealed class ScheduleTests : IDisposable
     [Fact]
     public async Task RPT_U_034_A_missed_time_is_made_up_for_once_with_its_own_range()
     {
-        // Set three days ago; the node was down since, until 12:00 today.
-        _clock.Advance(TimeSpan.FromDays(-3));
+        // The node was down for three days.
         var schedule = await CreateAsync();
         _clock.Advance(TimeSpan.FromDays(3));
-        await DueAsync(schedule, new DateTimeOffset(2026, 12, 22, 5, 0, 0, TimeSpan.Zero), catchUp: true);
+        await DueAsync(schedule, new DateTimeOffset(2026, 12, 25, 5, 0, 0, TimeSpan.Zero), catchUp: true);
         var run = (await RunsAsync(schedule)).ShouldHaveSingleItem();
-        run.ScheduledAt.ShouldBe(new DateTimeOffset(2026, 12, 24, 5, 0, 0, TimeSpan.Zero));
+        run.ScheduledAt.ShouldBe(new DateTimeOffset(2026, 12, 27, 5, 0, 0, TimeSpan.Zero));
         var range = R.Json(run.Parameters).GetProperty("range");
-        range.GetProperty("from").GetDateTimeOffset().ShouldBe(new DateTimeOffset(2026, 12, 22, 23, 0, 0, TimeSpan.Zero));
-        range.GetProperty("to").GetDateTimeOffset().ShouldBe(new DateTimeOffset(2026, 12, 23, 23, 0, 0, TimeSpan.Zero));
+        range.GetProperty("from").GetDateTimeOffset().ShouldBe(new DateTimeOffset(2026, 12, 25, 23, 0, 0, TimeSpan.Zero));
+        range.GetProperty("to").GetDateTimeOffset().ShouldBe(new DateTimeOffset(2026, 12, 26, 23, 0, 0, TimeSpan.Zero));
 
         // Older than a day, or before it was set: not made.
         var weekly = await CreateAsync(Daily() with { Trigger = new CronTrigger("0 6 * * MON") });
@@ -209,7 +207,7 @@ public sealed class ScheduleTests : IDisposable
         var mine = await CreateAsync();
         var other = await CreateAsync(Daily(2) with { Name = "Second" }, user: 2);
         (await _service.ListAsync(false, _people.Reader(1), R.Ct)).ShouldBeSuccess().Select(s => s.Id).ShouldBe([mine.Id]);
-        (await _service.ListAsync(true, _people.Reader(1), R.Ct)).ShouldFailWith("common.auth.forbidden");
+        (await _service.ListAsync(true, _people.Reader(1), R.Ct)).ShouldFailWith("common.forbidden");
         (await _service.ListAsync(true, _people.Reader(9), R.Ct)).ShouldBeSuccess().Select(s => s.Id).ShouldBe([mine.Id, other.Id]);
         (await _service.GetAsync(other.Id, _people.Reader(1), R.Ct)).ShouldFailWith("reports.schedule.not_found");
         (await _service.UpdateAsync(other.Id, Daily(), true, 1, _people.Reader(1), R.Ct)).ShouldFailWith("reports.schedule.not_found");
@@ -218,15 +216,15 @@ public sealed class ScheduleTests : IDisposable
         (await _service.RunsAsync(other.Id, _people.Reader(1), R.Ct)).ShouldFailWith("reports.schedule.not_found");
 
         // For other people only with the right to manage all.
-        (await _service.CreateAsync(Daily(1, 2), true, _people.Reader(1), R.Ct)).ShouldFailWith("common.auth.forbidden").Args["permission"].ShouldBe("reports.schedule.manage");
-        (await _service.UpdateAsync(mine.Id, Daily(1, 2), true, 1, _people.Reader(1), R.Ct)).ShouldFailWith("common.auth.forbidden");
+        (await _service.CreateAsync(Daily(1, 2), true, _people.Reader(1), R.Ct)).ShouldFailWith("common.forbidden").Args["permission"]!.ToString().ShouldBe("reports.schedule.manage");
+        (await _service.UpdateAsync(mine.Id, Daily(1, 2), true, 1, _people.Reader(1), R.Ct)).ShouldFailWith("common.forbidden");
 
         // Switching it off leaves the owner; any other change makes the person who made it the owner.
         var off = (await _service.UpdateAsync(other.Id, other.Document, false, 1, _people.Reader(9), R.Ct)).ShouldBeSuccess();
         (off.Owner, off.Enabled, off.Version).ShouldBe((TestIds.User(2), false, 2));
         var taken = (await _service.UpdateAsync(other.Id, other.Document with { Formats = [ReportFormat.Html] }, true, 2, _people.Reader(9), R.Ct)).ShouldBeSuccess();
         (taken.Owner, taken.Version).ShouldBe((TestIds.User(9), 3));
-        (await _service.UpdateAsync(other.Id, other.Document, true, 2, _people.Reader(9), R.Ct)).ShouldFailWith("common.concurrency.version_conflict");
+        (await _service.UpdateAsync(other.Id, other.Document, true, 2, _people.Reader(9), R.Ct)).ShouldFailWith("common.version.conflict");
         (await _service.GetAsync(other.Id, _people.Reader(2), R.Ct)).ShouldFailWith("reports.schedule.not_found");
 
         (await _service.DeleteAsync(other.Id, _people.Reader(9), R.Ct)).IsSuccess.ShouldBeTrue();

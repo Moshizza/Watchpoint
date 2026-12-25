@@ -938,6 +938,7 @@
         "type": "Project",
         "dependencies": {
           "ClosedXML": "[0.105.1, )",
+          "Cronos": "[0.13.0, )",
           "Markdig": "[1.8.0, )",
           "NodaTime": "[3.3.7, )",
           "PuppeteerSharp": "[26.3.0, )",
@@ -954,6 +955,7 @@
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },

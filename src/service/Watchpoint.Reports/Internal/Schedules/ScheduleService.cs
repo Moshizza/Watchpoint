@@ -279,7 +279,8 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             return Error.Conflict(ReportErrors.CalendarUnknownCode, ("calendar", gone.Args.GetValueOrDefault("calendar")));
         }
 
-        if (!executor.Resolve(template.Template, document.Parameters, time.GetUtcNow(), zone).TryGetValue(out _, out error))
+        // A new calendar has no period that ended; it may have one when the report is due.
+        if (!executor.Resolve(template.Template, document.Parameters, time.GetUtcNow(), zone).TryGetValue(out _, out error) && error.Args.GetValueOrDefault("reason") is not ParameterResolver.NoPeriod)
         {
             lease.Dispose();
             return error;

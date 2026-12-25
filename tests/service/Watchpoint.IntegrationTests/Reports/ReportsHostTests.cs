@@ -25,6 +25,9 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
     /// <summary>May run reports, but sees neither alarms nor events.</summary>
     internal string Runner { get; private set; } = string.Empty;
 
+    /// <summary>Sees the alarms of one device and may have own schedules.</summary>
+    internal string Scheduler { get; private set; } = string.Empty;
+
     /// <summary>Sees alarms, but may not run reports.</summary>
     internal string Operator { get; private set; } = string.Empty;
 
@@ -66,6 +69,7 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
         object run = new { permission = "reports.run", scope = new { everything = true } };
         Partial = await UserAsync(admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }], ct);
         Runner = await UserAsync(admin, "report-runner", [run], ct);
+        Scheduler = await UserAsync(admin, "report-scheduler", [run, new { permission = "reports.schedule", scope = new { everything = true } }, new { permission = "alarms.view", scope }], ct);
         Operator = await UserAsync(admin, "report-operator", [new { permission = "alarms.view", scope }], ct);
     }
 
@@ -92,6 +96,7 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
 {
     private static readonly string[] _formats = ["html", "xlsx", "csv"];
     private static readonly string[] _pdf = ["pdf"];
+    private static readonly string[] _html = ["html"];
 
     private const string Range = """{"relative":"previousDays:7"}""";
 
@@ -230,6 +235,62 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe("reports.pdf.unavailable");
     }
 
+    [Fact]
+    public async Task RPT_I_011_A_schedule_through_a_real_host_makes_a_report_for_each_recipient()
+    {
+        var shift = Guid.CreateVersion7();
+        await PublishAsync("scheduling.calendar", "calendar", """
+            {"key":"report-shift","name":{"default":"Shift"},"timeZone":"UTC","weekly":{"monday":[{"start":"08:00","end":"18:00"}]},"exceptions":[],"holidaySets":[]}
+            """, shift);
+        using var admin = node.Client(node.AdminToken);
+        using var scheduler = node.Client(node.Scheduler);
+        var me = JsonNode.Parse(await scheduler.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<Guid>();
+        var adminId = JsonNode.Parse(await admin.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<Guid>();
+        object Body(params Guid[] recipients) => new
+        {
+            name = "Every week", template = "std.alarmStatistics", formats = _html, recipients, trigger = new { type = "calendar", calendar = "report-shift", edge = "end" },
+            parameters = new { range = JsonNode.Parse(Range) },
+        };
+
+        // For oneself; for others only who manages all schedules.
+        using (var forbidden = await scheduler.PostAsJsonAsync("api/v1/report-schedules", Body(me, adminId), Ct))
+        {
+            forbidden.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        using (var own = await scheduler.PostAsJsonAsync("api/v1/report-schedules", Body(me), Ct))
+        {
+            own.StatusCode.ShouldBe(HttpStatusCode.Created, await own.Content.ReadAsStringAsync(Ct));
+        }
+
+        using var created = await admin.PostAsJsonAsync("api/v1/report-schedules", Body(me, adminId), Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        var schedule = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!;
+        var url = $"api/v1/report-schedules/{schedule["id"]!.GetValue<Guid>()}";
+        var next = schedule["nextRunAt"]!.GetValue<DateTimeOffset>();
+        (next.DayOfWeek, next.UtcDateTime.TimeOfDay).ShouldBe((DayOfWeek.Monday, TimeSpan.FromHours(18)));
+        (await scheduler.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        using var started = await admin.PostAsync(url + "/run-now", null, Ct);
+        started.StatusCode.ShouldBe(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(Ct));
+        JsonArray? runs = null;
+        await ApiNodeFixture.PollAsync(async () => (runs = JsonNode.Parse(await admin.GetStringAsync(url + "/runs", Ct))!["items"]!.AsArray()).All(r => r!["finishedAt"] is not null) && runs.Count == 2,
+            TimeSpan.FromSeconds(60), "both reports are made", Ct);
+        runs!.Select(r => r!["status"]!.GetValue<string>()).ShouldAllBe(s => s == "succeeded", runs!.ToJsonString());
+
+        // Each has only what they may see, and sees it in their own runs.
+        runs!.Single(r => r!["reader"]!.GetValue<Guid>() == me)!["outputs"]!.AsArray().ShouldBeEmpty();
+        var mine = JsonNode.Parse(await scheduler.GetStringAsync("api/v1/reports/runs", Ct))!["items"]!.AsArray().ShouldHaveSingleItem()!;
+        var html = await scheduler.GetStringAsync($"api/v1/files/{mine["outputs"]![0]!["fileId"]!.GetValue<Guid>()}/content", Ct);
+        html.ShouldContain("Seen door");
+        html.ShouldNotContain("Hidden door");
+
+        // Its calendar stays.
+        (await PublishAsync("scheduling.calendar", "calendar", null, shift, refused: true)).ShouldContain("scheduling.calendar.in_use");
+        using var deleted = await admin.DeleteAsync(url, Ct);
+        deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
     private static int Count(string html, string text) => html.Split($"<bdi>{text}</bdi>").Length - 1;
 
     private async Task<List<string>> KeysAsync(string token)
@@ -252,22 +313,25 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         return (response.StatusCode, response.IsSuccessStatusCode ? JsonNode.Parse(body)!["html"]!.GetValue<string>() : body);
     }
 
-    private async Task PublishAsync(string type, string name, string content)
+    /// <summary>Creates an object; without content, deletes it.</summary>
+    /// <returns>What the publish answered.</returns>
+    private async Task<string> PublishAsync(string type, string name, string? content, Guid? id = null, bool refused = false)
     {
         using var admin = node.Client(node.AdminToken);
         using var created = await admin.PostAsJsonAsync("api/v1/drafts", new { name }, Ct);
         var draft = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
-        var tag = await SendAsync(HttpMethod.Put, $"api/v1/drafts/{draft}/entries", created.Headers.ETag!.Tag,
-            new { @ref = new { type, id = Guid.CreateVersion7() }, operation = "create", content = JsonNode.Parse(content) });
-        await SendAsync(HttpMethod.Post, $"api/v1/drafts/{draft}/publish", tag, new { comment = "a report" });
+        var (tag, _) = await SendAsync(HttpMethod.Put, $"api/v1/drafts/{draft}/entries", created.Headers.ETag!.Tag,
+            new { @ref = new { type, id = id ?? Guid.CreateVersion7() }, operation = content is null ? "delete" : "create", content = content is null ? null : JsonNode.Parse(content) }, true);
+        return (await SendAsync(HttpMethod.Post, $"api/v1/drafts/{draft}/publish", tag, new { comment = "a report" }, !refused)).Body;
 
-        async Task<string> SendAsync(HttpMethod method, string url, string etag, object body)
+        async Task<(string Tag, string Body)> SendAsync(HttpMethod method, string url, string etag, object body, bool success)
         {
             using var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
             request.Headers.TryAddWithoutValidation("If-Match", etag);
             using var response = await admin.SendAsync(request, Ct);
-            response.IsSuccessStatusCode.ShouldBeTrue(await response.Content.ReadAsStringAsync(Ct));
-            return response.Headers.ETag?.Tag ?? string.Empty;
+            var answer = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.ShouldBe(success, answer);
+            return (response.Headers.ETag?.Tag ?? string.Empty, answer);
         }
     }
 }
