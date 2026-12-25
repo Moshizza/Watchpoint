@@ -3780,6 +3780,9 @@
     "fit": "Whole plan",
     "plan": "Plan",
     "zoomForDevices": "Zoom in to see the devices",
-    "noReading": "no current value"
+    "noReading": "no current value",
+    "notInView": "not in view",
+    "alarms": "{count, plural, one {# alarm} other {# alarms}}",
+    "faults": "{count, plural, one {# fault} other {# faults}}"
   }
 }

@@ -27,6 +27,8 @@ export interface LiveData {
   /** False while the live connection is down: nothing that was received is current. */
   readonly connected: boolean;
   readonly culture: string;
+  /** A count with its word: "3 alarms". */
+  readonly counted: (state: 'alarm' | 'fault', count: number) => string;
 }
 
 const scalar = (value: WpValue | null | undefined): Scalar | undefined => {
@@ -90,10 +92,10 @@ export function looksOf(
       if (counts !== undefined) {
         const present = Object.entries(counts.byState).filter(([, n]) => n > 0);
         state = together(present.map(([name]) => name as OverallState));
+        // Each number says what it counts.
         text = present
-          .filter(([name]) => name === 'alarm' || name === 'fault')
-          .map(([, n]) => String(n))
-          .join(' / ');
+          .flatMap(([name, n]) => (name === 'alarm' || name === 'fault' ? [data.counted(name, n)] : []))
+          .join(', ');
       }
     }
     if (item.value !== undefined) {

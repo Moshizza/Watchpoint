@@ -3780,6 +3780,9 @@
     "fit": "المخطط كاملاً",
     "plan": "مخطط",
     "zoomForDevices": "كبّر العرض لرؤية الأجهزة",
-    "noReading": "لا توجد قيمة حالية"
+    "noReading": "لا توجد قيمة حالية",
+    "notInView": "خارج العرض",
+    "alarms": "{count, plural, zero {لا إنذارات} one {إنذار واحد} two {إنذاران} few {# إنذارات} many {# إنذارًا} other {# إنذار}}",
+    "faults": "{count, plural, zero {لا أعطال} one {عطل واحد} two {عطلان} few {# أعطال} many {# عطلًا} other {# عطل}}"
   }
 }

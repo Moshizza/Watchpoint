@@ -231,6 +231,7 @@ function PlanView({ plan }: { plan: Plan }) {
   const onView = useRef<() => void>(() => undefined);
   const stale = useLiveStale();
   const devices = useDeviceStates(wanted.devices);
+  const followed = useMemo(() => new Set(wanted.devices), [wanted.devices]);
   const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
   const aggregates = useAggregates(scopes);
   const evaluatorFor = useExpressions(items, devices);
@@ -243,10 +244,11 @@ function PlanView({ plan }: { plan: Plan }) {
           counts: new Map([...aggregates.values()].map((c) => [c.scopeId, c])),
           connected: !stale,
           culture,
+          counted: (state, count) => t(state === 'alarm' ? 'synoptics.alarms' : 'synoptics.faults', { count }),
         },
         evaluatorFor,
       ),
-    [items, devices, aggregates, stale, culture, evaluatorFor],
+    [items, devices, aggregates, stale, culture, evaluatorFor, t],
   );
 
   useEffect(() => {
@@ -305,17 +307,19 @@ function PlanView({ plan }: { plan: Plan }) {
 
   useEffect(() => {
     onView.current = () => {
-      const seen = stage?.view();
-      if (stage === undefined || seen === undefined) {
+      if (stage === undefined) {
         return;
       }
+      // Before the plan has its place there is no view; a plan that is followed as a whole needs none.
+      const seen = stage.view() ?? { x: 0, y: 0, scale: 0 };
+      const scale = seen.scale === 0 ? 1 : seen.scale;
       const next = wantedIn(
         placed,
         {
-          left: -seen.x / seen.scale,
-          top: -seen.y / seen.scale,
-          right: (stage.konva.width() - seen.x) / seen.scale,
-          bottom: (stage.konva.height() - seen.y) / seen.scale,
+          left: -seen.x / scale,
+          top: -seen.y / scale,
+          right: (stage.konva.width() - seen.x) / scale,
+          bottom: (stage.konva.height() - seen.y) / scale,
         },
         seen.scale,
         plan.symbolsFrom,
@@ -370,7 +374,7 @@ function PlanView({ plan }: { plan: Plan }) {
           className="min-h-0 min-w-0 flex-1 overflow-hidden"
           dir="ltr"
         />
-        <ElementList items={items} looks={looks} devices={devices} />
+        <ElementList items={items} looks={looks} devices={devices} followed={followed} />
       </div>
     </section>
   );
@@ -380,6 +384,7 @@ function ElementList(props: {
   items: readonly DrawItem[];
   looks: ReadonlyMap<string, LiveLook>;
   devices: ReadonlyMap<string, DeviceStateView>;
+  followed: ReadonlySet<string>;
 }) {
   const t = useT('app');
   // Decoration without a text of its own says nothing to read. What is hidden on the drawing is not listed either.
@@ -413,7 +418,12 @@ function ElementList(props: {
               <TabLink to={`/devices/${item.device}`} className="text-wp-accent hover:underline">
                 {name || t('synoptics.device')}
               </TabLink>
-              <StateBadge state={toBadgeState(look?.state)} />
+              {/* A device that is not followed has no state to say: it may be in alarm. */}
+              {props.followed.has(item.device) ? (
+                <StateBadge state={toBadgeState(look?.state)} />
+              ) : (
+                <span className="text-wp-text-muted">{t('synoptics.notInView')}</span>
+              )}
             </li>
           );
         })}

@@ -74,7 +74,7 @@ export interface Placed {
 export const place = (items: readonly DrawItem[]): Placed[] => items.map((item) => ({ item, box: boundsOf(item) }));
 
 export interface Wanted {
-  /** The devices whose states are asked for; none when there are too many. */
+  /** The devices whose states are asked for. */
   readonly devices: readonly string[];
   /** The locations whose counts are asked for. */
   readonly locations: readonly string[];
@@ -82,11 +82,13 @@ export interface Wanted {
   readonly tooMany: boolean;
 }
 
+const devicesOf = (item: DrawItem) => (item.device === undefined ? item.members : [item.device, ...item.members]);
+
 /**
- * What is in view (spec SYN §7.2): the items that touch the screen with a 10 % margin and show at this zoom. A plain
- * scan: 20,000 boxes take about a millisecond.
+ * The devices and zones of the items that touch the screen with a 10 % margin and show at this zoom. A plain scan:
+ * 20,000 boxes take about a millisecond.
  */
-export function wantedIn(placed: readonly Placed[], view: Box, scale: number, symbolsFrom: number): Wanted {
+export function seenIn(placed: readonly Placed[], view: Box, scale: number, symbolsFrom: number) {
   const mx = (view.right - view.left) / 10;
   const my = (view.bottom - view.top) / 10;
   const devices = new Set<string>();
@@ -106,12 +108,27 @@ export function wantedIn(placed: readonly Placed[], view: Box, scale: number, sy
       locations.add(item.location);
     }
     if (scale >= symbolsFrom) {
-      if (item.device !== undefined) {
-        devices.add(item.device);
-      }
-      item.members.forEach((member) => devices.add(member));
+      devicesOf(item).forEach((device) => devices.add(device));
     }
   }
-  const tooMany = devices.size > maxDevices;
-  return { devices: tooMany ? [] : [...devices], locations: [...locations], tooMany };
+  return { devices: [...devices], locations: [...locations] };
+}
+
+/**
+ * What is followed (spec SYN §7.2): every device and zone of the plan when they fit the limits, so that the list beside
+ * the drawing is right about all of it and nothing is asked again while moving; else what is in view.
+ */
+export function wantedIn(placed: readonly Placed[], view: Box, scale: number, symbolsFrom: number): Wanted {
+  const all = new Set(placed.flatMap((p) => devicesOf(p.item)));
+  const zones = new Set(placed.flatMap((p) => (p.item.location === undefined ? [] : [p.item.location])));
+  if (all.size <= maxDevices && zones.size <= maxScopes) {
+    return { devices: [...all], locations: [...zones], tooMany: false };
+  }
+  const seen = seenIn(placed, view, scale, symbolsFrom);
+  const tooMany = all.size > maxDevices && seen.devices.length > maxDevices;
+  return {
+    devices: all.size <= maxDevices ? [...all] : tooMany ? [] : seen.devices,
+    locations: zones.size <= maxScopes ? [...zones] : seen.locations,
+    tooMany,
+  };
 }

@@ -5,7 +5,7 @@ import { toView } from '@watchpoint/live';
 import type { DeviceState } from '@watchpoint/model';
 import { drawList, type DrawItem } from './drawList.ts';
 import { looksOf } from './looks.ts';
-import { boundsOf, maxDevices, place, wantedIn } from './visible.ts';
+import { boundsOf, maxDevices, place, seenIn, wantedIn } from './visible.ts';
 
 const known = (state: Known['state'], properties: Record<string, string | number> = {}): Known => ({
   state,
@@ -111,7 +111,7 @@ describe('what is in view', () => {
         { type: 'shape', shape: 'rect', x: 200, y: 0, w: 10, h: 150, rotation: 90 },
       ]),
     );
-    expect(wantedIn(placed, view, 1, 0.25).devices).toEqual(['in', 'margin']);
+    expect(seenIn(placed, view, 1, 0.25).devices).toEqual(['in', 'margin']);
     const turned = boundsOf(
       items([{ type: 'shape', shape: 'rect', x: 200, y: 0, w: 10, h: 150, rotation: 90 }])[0] as DrawItem,
     );
@@ -133,9 +133,37 @@ describe('what is in view', () => {
         },
       ]),
     );
-    expect(wantedIn(placed, view, 0.2, 0.25)).toEqual({ devices: [], locations: ['loc'], tooMany: false });
-    expect(wantedIn(placed, view, 1, 0.25).devices).toEqual(['d']);
-    expect(wantedIn(placed, view, 3, 0.25).devices).toEqual([]);
+    expect(seenIn(placed, view, 0.2, 0.25)).toEqual({ devices: [], locations: ['loc'] });
+    expect(seenIn(placed, view, 1, 0.25).devices).toEqual(['d']);
+    expect(seenIn(placed, view, 3, 0.25).devices).toEqual([]);
+  });
+
+  it('SYN-U-166 follows every device of a plan that has at most 2,000, wherever the screen is', () => {
+    const placed = place(
+      items([
+        { type: 'device', device: 'here', x: 1, y: 1 },
+        { type: 'device', device: 'far', x: 900, y: 900, minZoom: 5 },
+        {
+          type: 'zone',
+          location: 'loc',
+          points: [
+            [800, 800],
+            [900, 800],
+            [900, 900],
+          ],
+        },
+      ]),
+    );
+    expect(wantedIn(placed, view, 0.1, 0.25)).toEqual({ devices: ['here', 'far'], locations: ['loc'], tooMany: false });
+
+    const many = Array.from({ length: maxDevices }, (_, i) => ({
+      type: 'device',
+      device: `d${String(i)}`,
+      x: 5000,
+      y: 5000,
+    }));
+    const big = place(items([{ type: 'device', device: 'here', x: 1, y: 1 }, ...many]));
+    expect(wantedIn(big, view, 1, 0.25)).toEqual({ devices: ['here'], locations: [], tooMany: false });
   });
 
   it('SYN-U-037 follows no device when more than 2,000 are in view, only zones', () => {
@@ -187,12 +215,43 @@ describe('what is not current', () => {
       { type: 'value', device: 'd', property: 'a.b' },
     ]);
     const looks = (over: object) =>
-      looksOf(drawn, { devices: new Map([['d', state(over)]]), counts: new Map(), connected: true, culture: 'en' });
+      looksOf(drawn, {
+        devices: new Map([['d', state(over)]]),
+        counts: new Map(),
+        connected: true,
+        culture: 'en',
+        counted: () => '',
+      });
     expect(looks({}).get('e1')).toMatchObject({ text: '5', noReading: false });
 
     const stale = looks({ serverUnavailable: true });
     expect(stale.get('e0')?.state).toBe('unknown');
     expect(stale.get('e1')).toMatchObject({ text: '—', noReading: true });
     expect(looks({ serverUnavailable: true, overall: 'alarm' }).get('e0')?.state).toBe('alarm');
+  });
+});
+
+describe('counts of a zone', () => {
+  it('SYN-U-167 gives each count of a zone its word', () => {
+    const drawn = items([
+      {
+        type: 'zone',
+        location: 'loc',
+        points: [
+          [0, 0],
+          [9, 0],
+          [9, 9],
+        ],
+      },
+    ]);
+    const counts = { kind: 'location', scopeId: 'loc', total: 9, byState: { alarm: 3, fault: 1, normal: 5 } };
+    const look = looksOf(drawn, {
+      devices: new Map(),
+      counts: new Map([['loc', counts]]),
+      connected: true,
+      culture: 'en',
+      counted: (state, n) => `${String(n)} ${state}`,
+    }).get('e0');
+    expect(look).toMatchObject({ state: 'alarm', text: '3 alarm, 1 fault' });
   });
 });
