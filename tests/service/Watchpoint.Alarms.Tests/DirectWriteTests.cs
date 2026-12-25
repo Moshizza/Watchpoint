@@ -48,7 +48,7 @@ public sealed class DirectWriteTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_214_Nothing_is_in_force_that_the_database_did_not_take()
+    public async Task ALM_U_226_Nothing_is_in_force_that_the_database_did_not_take()
     {
         var rule = (await _rules.SaveAsync(Harness.Rule(_forced, key: "a.rule"), create: true, Ct)).Value;
         var change = (await _rules.SaveOverrideAsync(new RuleOverride(Guid.Empty, rule.Id, new RuleScope(Devices: [Ids.D1]), null, 7, null, null, null, 0), create: true, Ct)).Value;
@@ -73,7 +73,7 @@ public sealed class DirectWriteTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_215_A_change_made_on_an_older_version_is_refused_with_both_versions()
+    public async Task ALM_U_227_A_change_made_on_an_older_version_is_refused_with_both_versions()
     {
         var rule = (await _rules.SaveAsync(Harness.Rule(_forced, key: "a.rule"), create: true, Ct)).Value;
         var procedure = (await _procedures.SaveAsync(Steps("Call"), create: true, Ct)).Value;
@@ -97,7 +97,7 @@ public sealed class DirectWriteTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_216_A_template_is_installed_as_the_site_knows_it_in_the_write_itself()
+    public async Task ALM_U_228_A_template_is_installed_as_the_site_knows_it_in_the_write_itself()
     {
         var door = Harness.Rule(_forced, key: "std.door");
         var gate = Harness.Rule(_forced, key: "std.gate");
