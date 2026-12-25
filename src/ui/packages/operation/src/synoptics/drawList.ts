@@ -78,6 +78,12 @@ export interface DrawItem {
   /** Drawn only from the zoom at which labels show. */
   readonly labelShape: Shape | undefined;
   readonly device: string | undefined;
+  /** Of a zone: the location it stands for, or the devices. */
+  readonly location: string | undefined;
+  readonly members: readonly string[];
+  /** The element's appearance rules (§4.2), as written. */
+  readonly appearance: unknown;
+  readonly visibleWhen: unknown;
 }
 
 export interface DrawOptions {
@@ -259,8 +265,12 @@ function placeholder(id: string, placement: Placement, options: DrawOptions): Dr
     label: options.words.broken,
     labelShape: undefined,
     device: undefined,
+    ...plain,
   };
 }
+
+/** What an item that nothing drives holds. */
+const plain = { location: undefined, members: [], appearance: undefined, visibleWhen: undefined } as const;
 
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
@@ -360,6 +370,13 @@ export function drawList(
         label,
         labelShape,
         device: str(e.device),
+        location: type === 'zone' ? str(e.location) : undefined,
+        members:
+          type === 'zone' && Array.isArray(e.devices)
+            ? e.devices.filter((d): d is string => typeof d === 'string')
+            : [],
+        appearance: e.appearance,
+        visibleWhen: e.visibleWhen,
       },
     });
   };

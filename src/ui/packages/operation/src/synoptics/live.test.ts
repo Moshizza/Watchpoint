@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { lookOf, type Known } from './appearance.ts';
+import { readPlan } from './document.ts';
+import { drawList, type DrawItem } from './drawList.ts';
+import { boundsOf, maxDevices, place, wantedIn } from './visible.ts';
+
+const known = (state: Known['state'], properties: Record<string, string | number> = {}): Known => ({
+  state,
+  property: (path) => properties[path],
+});
+const never = () => false;
+
+const items = (elements: object[]) => {
+  const plan = readPlan({
+    schemaVersion: 1,
+    canvas: { width: 1000, height: 1000 },
+    layers: [{ id: 'l', name: {} }],
+    elements: elements.map((e, i) => ({ id: `e${String(i)}`, layer: 'l', ...e })),
+  });
+  if (plan === undefined) {
+    throw new Error('not a plan');
+  }
+  return drawList(plan, { culture: 'en', words: { deleted: '', unavailable: '', broken: '' } });
+};
+
+describe('appearance rules', () => {
+  const appearance = [
+    { when: { state: ['alarm'] }, fill: 'state', blink: true },
+    { when: { property: 'door.position', in: ['open'] }, icon: 'door-open', fill: '#111111' },
+    { when: { property: 'temp.value', gt: 30 }, badge: 'hot' },
+    { when: { property: 'temp.value', lt: 5 }, badge: 'cold' },
+    { when: { property: 'door.position', equals: 'forced' }, stroke: '#222222' },
+  ];
+
+  it('SYN-U-029 takes for each channel the first rule that holds, by state, property or expression', () => {
+    const look = lookOf(
+      { appearance, visibleWhen: undefined },
+      known('alarm', { 'door.position': 'open', 'temp.value': 31 }),
+      never,
+    );
+    expect(look).toMatchObject({
+      fill: 'state',
+      blink: true,
+      icon: 'door-open',
+      badge: 'hot',
+      stroke: undefined,
+      visible: true,
+    });
+    expect(
+      lookOf(
+        { appearance, visibleWhen: undefined },
+        known('normal', { 'temp.value': 2, 'door.position': 'forced' }),
+        never,
+      ),
+    ).toMatchObject({
+      badge: 'cold',
+      stroke: '#222222',
+      blink: false,
+    });
+    const rules = { appearance: [{ when: { expression: 'x' }, badge: 'b' }], visibleWhen: undefined };
+    expect(lookOf(rules, known('normal'), () => true).badge).toBe('b');
+    expect(lookOf({ appearance: undefined, visibleWhen: undefined }, undefined, never)).toMatchObject({
+      visible: true,
+      blink: false,
+    });
+  });
+
+  it('SYN-U-029 hides only what is certainly hidden: an unknown value shows the element', () => {
+    const rules = { appearance: undefined, visibleWhen: { property: 'door.position', equals: 'open' } };
+    expect(lookOf(rules, known('normal', { 'door.position': 'closed' }), never).visible).toBe(false);
+    expect(lookOf(rules, undefined, never).visible).toBe(true);
+    expect(lookOf(rules, known('unknown'), never).visible).toBe(true);
+    // Nothing known is the state "unknown", never "normal".
+    const state = {
+      appearance: [
+        { when: { state: ['normal'] }, fill: '#00ff00' },
+        { when: { state: ['unknown'] }, fill: '#999999' },
+      ],
+      visibleWhen: undefined,
+    };
+    expect(lookOf(state, undefined, never).fill).toBe('#999999');
+  });
+
+  it('SYN-U-030 passes over a rule that is wrong, flags it and does not throw', () => {
+    const rules = {
+      appearance: [
+        { when: { expression: 'bad' }, fill: '#000000' },
+        { when: { state: ['alarm'] }, fill: 'state' },
+      ],
+      visibleWhen: undefined,
+    };
+    const look = lookOf(rules, known('alarm'), () => {
+      throw new Error('bad');
+    });
+    expect(look).toMatchObject({ fill: 'state', failed: true, visible: true });
+  });
+});
+
+describe('what is in view', () => {
+  const view = { left: 0, top: 0, right: 100, bottom: 100 };
+
+  it('SYN-U-035 takes what touches the screen with a margin, also turned and scaled', () => {
+    const placed = place(
+      items([
+        { type: 'device', device: 'in', x: 50, y: 50 },
+        { type: 'device', device: 'margin', x: 124, y: 50 },
+        { type: 'device', device: 'out', x: 140, y: 50 },
+        { type: 'shape', shape: 'rect', x: 200, y: 0, w: 10, h: 150, rotation: 90 },
+      ]),
+    );
+    expect(wantedIn(placed, view, 1, 0.25).devices).toEqual(['in', 'margin']);
+    const turned = boundsOf(
+      items([{ type: 'shape', shape: 'rect', x: 200, y: 0, w: 10, h: 150, rotation: 90 }])[0] as DrawItem,
+    );
+    expect([Math.round(turned.left), Math.round(turned.right), Math.round(turned.bottom)]).toEqual([50, 200, 10]);
+  });
+
+  it('SYN-U-031 leaves devices out below the level of symbols and items outside their zoom range', () => {
+    const placed = place(
+      items([
+        { type: 'device', device: 'd', x: 1, y: 1, maxZoom: 2 },
+        {
+          type: 'zone',
+          location: 'loc',
+          points: [
+            [0, 0],
+            [9, 0],
+            [9, 9],
+          ],
+        },
+      ]),
+    );
+    expect(wantedIn(placed, view, 0.2, 0.25)).toEqual({ devices: [], locations: ['loc'], tooMany: false });
+    expect(wantedIn(placed, view, 1, 0.25).devices).toEqual(['d']);
+    expect(wantedIn(placed, view, 3, 0.25).devices).toEqual([]);
+  });
+
+  it('SYN-U-037 follows no device when more than 2,000 are in view, only zones', () => {
+    const many = Array.from({ length: maxDevices + 1 }, (_, i) => ({
+      type: 'device',
+      device: `d${String(i)}`,
+      x: 1,
+      y: 1,
+    }));
+    const wanted = wantedIn(
+      place(
+        items([
+          ...many,
+          {
+            type: 'zone',
+            location: 'loc',
+            points: [
+              [0, 0],
+              [9, 0],
+              [9, 9],
+            ],
+          },
+        ]),
+      ),
+      view,
+      1,
+      0.25,
+    );
+    expect(wanted).toEqual({ devices: [], locations: ['loc'], tooMany: true });
+  });
+});
