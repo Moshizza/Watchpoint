@@ -96,6 +96,7 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<ConnectionManager>(sp));
         services.AddSingleton<IConnectionManager>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionUpgrades>(sp => sp.GetRequiredService<ConnectionManager>());
+        services.AddSingleton<IUpgradeBatches>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionTransactionalWriter>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<Live.IConnectionStatusFeed, Live.ConnectionManagerStatusFeed>();
         services.AddLiveTopic<Live.ConnectionsTopic>();

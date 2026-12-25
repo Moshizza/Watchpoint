@@ -180,6 +180,10 @@ internal interface IConnectionRepository
 
     Task<IReadOnlyList<ConnectionEvent>> ListEventsAsync(ConnectionId id, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
 
+    /// <summary>The newest event of a connection, however old.</summary>
+    Task<ConnectionEvent?> GetLastEventAsync(ConnectionId id, CancellationToken ct);
+
+    /// <summary>Deletes the events before <paramref name="before"/>, but never the newest one of a connection that exists.</summary>
     Task<int> PurgeEventsAsync(DateTimeOffset before, CancellationToken ct);
 }
 
@@ -440,11 +444,23 @@ internal sealed partial class EfConnectionRepository(IDbContextFactory<Integrati
         return [.. records.Select(r => new ConnectionEvent(id, r.At, ConnectionColumns.ParseState(r.State), ConnectionColumns.ParseReason(r.Reason)))];
     }
 
+    public async Task<ConnectionEvent?> GetLastEventAsync(ConnectionId id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var r = await db.ConnectionEvents.AsNoTracking().Where(e => e.ConnectionId == id.Value)
+            .OrderByDescending(e => e.At).ThenByDescending(e => e.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return r is null ? null : new ConnectionEvent(id, r.At, ConnectionColumns.ParseState(r.State), ConnectionColumns.ParseReason(r.Reason));
+    }
+
     public async Task<int> PurgeEventsAsync(DateTimeOffset before, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var limit = before.ToUniversalTime();
-        return await db.ConnectionEvents.Where(e => e.At < limit).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // The newest event of a connection stays however old: it is the only record of a state that has not changed since.
+        return await db.ConnectionEvents
+            .Where(e => e.At < limit && (!db.Connections.Any(c => c.Id == e.ConnectionId)
+                || db.ConnectionEvents.Any(n => n.ConnectionId == e.ConnectionId && (n.At > e.At || (n.At == e.At && n.Id > e.Id)))))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 }
 
@@ -573,11 +589,21 @@ internal sealed partial class InMemoryConnectionRepository : IConnectionReposito
         }
     }
 
+    public Task<ConnectionEvent?> GetLastEventAsync(ConnectionId id, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_events.Where(x => x.ConnectionId == id).OrderBy(x => x.At).LastOrDefault());
+        }
+    }
+
     public Task<int> PurgeEventsAsync(DateTimeOffset before, CancellationToken ct)
     {
         lock (_lock)
         {
-            return Task.FromResult(_events.RemoveAll(e => e.At < before));
+            var newest = _events.Where(x => _connections.ContainsKey(x.ConnectionId)).GroupBy(x => x.ConnectionId).Select(g => g.OrderBy(x => x.At).Last())
+                .ToHashSet(ReferenceEqualityComparer.Instance);
+            return Task.FromResult(_events.RemoveAll(x => x.At < before && !newest.Contains(x)));
         }
     }
 

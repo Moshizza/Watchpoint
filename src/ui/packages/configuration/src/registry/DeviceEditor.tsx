@@ -7,7 +7,7 @@ import { useObjectSave } from '../forms/useDraftObject.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { useDevicePermission } from '../shared/usePermission.ts';
-import { AttributesForm, CustomFieldsView, GeometryView, type PendingTexts } from './DeviceValues.tsx';
+import { AttributesForm, CustomFieldsForm, GeometryForm, type PendingTexts } from './DeviceValues.tsx';
 import { CheckField, LocationField, NameField, TagsField } from './fields.tsx';
 import { LinksEditor } from './LinksEditor.tsx';
 import { useAttributeSchema, useDeviceRecord, useNameText, useServerRecords } from './queries.ts';
@@ -94,8 +94,8 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
 
 /**
  * `/config/devices/:id` (UIF §8): name, location, tags, enabled, maintenance and the attribute form (the
- * `registry.device` document), custom fields and geometry (read-only), the integration's facts, the links tab; read-only outside the caller's
- * `config.registry.edit` scope (UIF-U-069).
+ * `registry.device` document), its custom fields and geometry, the integration's facts, the links tab; read-only outside the
+ * caller's `config.registry.edit` scope (UIF-U-069).
  */
 export function DeviceEditor() {
   const t = useT('app');
@@ -111,13 +111,20 @@ export function DeviceEditor() {
     [record, schema.data],
   );
   const [pending, setPending] = useState<PendingTexts>({});
+  const [pendingFields, setPendingFields] = useState<PendingTexts>({});
+  const [pendingGeometry, setPendingGeometry] = useState<PendingTexts>({});
   return (
     <ObjectEditor
       objectType={deviceObjectType}
       id={id}
       title={record?.displayName ?? t('config.registry.types.device')}
       readOnly={readOnly}
-      invalid={Object.keys(pending).length > 0}
+      onRevert={() => {
+        setPending({});
+        setPendingFields({});
+        setPendingGeometry({});
+      }}
+      invalid={[pending, pendingFields, pendingGeometry].some((texts) => Object.keys(texts).length > 0)}
       actions={
         <div role="tablist" aria-label={t('config.registry.device.tabs')} className="flex gap-2">
           {(['details', 'links'] as const).map((value) => (
@@ -160,8 +167,18 @@ export function DeviceEditor() {
               {record === undefined ? null : (
                 <>
                   <AttributesForm parts={parts} fields={fields} pending={pending} onPending={setPending} />
-                  <CustomFieldsView values={record.customFields} />
-                  <GeometryView geometry={record.geometry} />
+                  <CustomFieldsForm
+                    parts={parts}
+                    device={record}
+                    pending={pendingFields}
+                    onPending={setPendingFields}
+                  />
+                  <GeometryForm
+                    parts={parts}
+                    device={record}
+                    pending={pendingGeometry}
+                    onPending={setPendingGeometry}
+                  />
                   <NativeInfo device={record} />
                 </>
               )}
