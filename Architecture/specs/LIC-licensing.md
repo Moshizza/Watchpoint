@@ -194,11 +194,13 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   when it changes; the request names every member of the cluster (CLU) and is refused while one has written none
   (`licensing.request.node_unknown`, args nodes). No personal data (customer contacts come from the portal
   account, not the site).
-- **Online**: `POST {Licensing:PortalUrl}/api/v1/requests` over HTTPS (system trust store, pinned
-  portal public key hash as extra check), body = request document; response `{ requestId,
-  status }`. The node polls `GET …/requests/{id}` every 15 min (and on check-in) until `issued`
-  (licence downloaded → §9), `rejected` (message shown, configurators notified) or
-  `needsCorrection`.
+- **Online**, only when `Licensing:PortalUrl` is set (`https`): the user sends a previewed request by its SHA-256, with
+  a step-up. `POST {PortalUrl}/api/v1/requests` (system trust store, `Licensing:PortalPin` on top when set), body = the
+  signed `.wprq`; response `{ requestId }`. The request is then `submitted`; one node at a time asks
+  `GET …/requests/{id}` every 15 minutes (backing off to 4 hours while the portal fails, with jitter) until `issued`
+  (the licence is imported as in §9, audited as the system with the request id), `rejected` or `needsCorrection`
+  (message shown as plain text); a licence that does not pass the import is `importRefused` with its code. Portal answers
+  are untrusted: no redirect, 30 s, 512 KiB, only the named fields. Configurators are not notified yet.
 - **Offline**: file `.wprq` = `{ format: "watchpoint-licence-request-file/1", publicKey, request, signature }`, the
   Ed25519 signature over the canonical JSON of `request`, so the portal can verify integrity
   (`LicenceRequestFile.Verify`) and link the request to the installation's public key. The **installation key** is one per
@@ -207,7 +209,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   replaced) is made again at the next save, audited (`licence.installationKeyReplaced`); any other failure of the vault is
   `licensing.request.key_unavailable` and keeps the key. Downloaded from the UI; uploaded by a person to
   the portal.
-- Request history stored (`requests` table) with status (`prepared`, `saved`); audit `licence.requested` each time a request leaves (file saved or
+- Request history stored (`requests` table) with status (`prepared`, `saved`, `submitted`, `issued`, `rejected`, `needsCorrection`, `importRefused`); audit `licence.requested` each time a request leaves (file saved or
   submitted).
 
 ## 9. Import, activation, check-in (T7.02)
@@ -228,10 +230,11 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 - **Installation id** (`site.installationId`) is `Site:Id`, the same on every node. Older versions generated an id per node
   (`licensing/installation-id`, now only read): a licence that matches it stays valid, and the licence row remembers it
   (`accepted_installation_id`) so that nodes without that file agree.
-- **Online-validated**: `CheckInService` every 24 h → `POST …/api/v1/checkin { installationId,
-  licenceId, version, usage, nodePublicKey, signature }`; response may carry a newer licence
-  (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
-  check-in, then restricted mode (grace banners from day 23).
+- **Online-validated**: `CheckInService` every 24 h (an hour, then up to 6, after a failure) →
+  `POST …/api/v1/checkin { installationId, licenceId, version, usage, nodePublicKey, signature }` (signature over the
+  canonical JSON of the rest); a newer licence in the answer is imported. An answer flagging `revoked` or `duplicate` is
+  audited and is not a successful check-in. Valid for 30 days from the last successful one (or the first import of that
+  version), then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the database and in a file of each
   node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
@@ -328,6 +331,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 | `POST /api/v1/licensing/requests` | `config.licence` | Prepare a request: the document, its SHA-256; nothing is sent |
 | `GET /api/v1/licensing/requests/{id}` | `config.licence` | One request with its document |
 | `POST /api/v1/licensing/requests/{id}/file` | `config.licence` | The signed `.wprq` |
+| `POST /api/v1/licensing/requests/{id}/submit` | `config.licence` | Send it to the portal (SHA-256, step-up) |
 | `GET /api/v1/licensing/requests` | `config.licence` | History |
 | `POST /api/v1/licensing/licence` | `config.licence` | Import `.wplic` |
 | `GET /api/v1/licensing/licences` | `config.licence` | Licence history |
@@ -337,7 +341,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 ## 12. Data, settings, errors, observability
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
-imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by),
+imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
 `installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, seen_at), `trial` (installation_id, started_at, signature, signing_key),
 `licence_findings` (kind, node, since, cleared_at; one open per kind and node),
 `clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
@@ -345,6 +349,7 @@ imported_by, current bool, accepted_installation_id), `requests` (id, kind, docu
 | Key | Default |
 |---|---|
 | `Licensing:PortalUrl` | empty: no portal, nothing is ever called; `https` only |
+| `Licensing:PortalPin` | empty; base64 SHA-256 of the portal public key |
 | `Licensing:PortalKeyPin` | SHA-256 of the portal TLS public key (shipped) |
 | `Licensing:ValidationInterval` | 10 min |
 | `Licensing:CurrentLicenceCheckInterval` | 15 s |
@@ -358,7 +363,7 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
 `licensing.portal.unreachable`, `licensing.request.rejected`, `licensing.request.invalid` (args field),
-`licensing.request.not_found`, `licensing.request.node_unknown` (args nodes), `licensing.request.key_unavailable`.
+`licensing.request.not_found`, `licensing.request.node_unknown` (args nodes), `licensing.request.key_unavailable`, `licensing.request.changed`, `licensing.request.not_open`, `licensing.portal.not_configured`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -419,7 +424,7 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-082 | One usage computation runs at a time (T1.10c) |
 | LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs); Linux only so far |
 | LIC-I-002 | Footprint in Docker with mounted host-id; not automated yet |
-| LIC-I-003 | Online activation round-trip against the LPT test portal (docker compose): request → approve in portal API → licence auto-imported |
+| LIC-I-003 | Online activation round-trip against a fake portal (T7.03 repeats it against the real one): request → answer → licence auto-imported |
 | LIC-I-004 | Offline round-trip with files |
 | LIC-I-005 | Restricted mode end-to-end: alarms still raised/acknowledged, configuration publish refused, history > 7 days refused |
 | LIC-I-006 | Seat exhaustion with real sessions (desktop/web) |

@@ -898,7 +898,10 @@
       "node_unknown": "The hardware of these cluster members is not known yet: {nodes}. Start them, then prepare the request again.",
       "key_unavailable": "The secrets vault does not give the installation key. Check the vault, then try again.",
       "invalid": "A field of the request is too long or not in the expected form.",
-      "not_found": "This request is no longer there. Prepare it again."
+      "not_found": "This request is no longer there. Prepare it again.",
+      "rejected": "The portal refused the request ({status}).",
+      "changed": "The request is no longer the one you saw. Prepare it again.",
+      "not_open": "This request was already sent or answered."
     },
     "restricted": {
       "connection": "The site is restricted: import a valid licence before adding anything new.",
@@ -909,6 +912,10 @@
     },
     "seats": {
       "exhausted": "All {kind} seats of the licence are taken. Sign out of one of them first."
+    },
+    "portal": {
+      "not_configured": "No licensing portal is configured. Save the request as a file and upload it at the portal.",
+      "unreachable": "The licensing portal does not answer. Try again later, or save the request as a file."
     }
   },
   "health": {

@@ -898,7 +898,10 @@
       "node_unknown": "Le matériel de ces membres du cluster n’est pas encore connu : {nodes}. Démarrez-les, puis préparez de nouveau la demande.",
       "key_unavailable": "Le coffre des secrets ne donne pas la clé de l’installation. Vérifiez le coffre, puis réessayez.",
       "invalid": "Un champ de la demande est trop long ou n’a pas la forme attendue.",
-      "not_found": "Cette demande n’existe plus. Préparez-la à nouveau."
+      "not_found": "Cette demande n’existe plus. Préparez-la à nouveau.",
+      "rejected": "Le portail a refusé la demande ({status}).",
+      "changed": "La demande n’est plus celle que vous avez vue. Préparez-la à nouveau.",
+      "not_open": "Cette demande a déjà été envoyée ou traitée."
     },
     "restricted": {
       "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",
@@ -909,6 +912,10 @@
     },
     "seats": {
       "exhausted": "Tous les postes {kind} de la licence sont occupés. Déconnectez-en un d'abord."
+    },
+    "portal": {
+      "not_configured": "Aucun portail de licences n’est configuré. Enregistrez la demande dans un fichier et déposez-le sur le portail.",
+      "unreachable": "Le portail de licences ne répond pas. Réessayez plus tard ou enregistrez la demande dans un fichier."
     }
   },
   "health": {

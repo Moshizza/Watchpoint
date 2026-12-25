@@ -12,6 +12,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Enforcement;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
@@ -82,6 +83,13 @@ public static class LicensingModule
             sp.GetRequiredService<IAuditSink>()));
         services.TryAddSingleton<NodeFootprints>();
         services.TryAddSingleton<LicenceRequests>();
+
+        // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
+        services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),
+            PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalPin)));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<OnlineRequests>(sp));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
+        services.AddHostedService<PortalWorker>();
 
         // The gates (spec LIC §10).
         services.TryAddSingleton<LicenceGuard>();

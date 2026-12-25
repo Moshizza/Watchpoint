@@ -1,0 +1,285 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Portal;
+using Watchpoint.Licensing.Internal.Requests;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Activation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Licensing.Tests.Internal.Validation;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.Portal;
+
+public sealed class OnlineTests : IDisposable
+{
+    private static readonly UserId _user = UserId.From(Guid.CreateVersion7());
+
+    private readonly ImportHarness _node = new();
+    private readonly FakeSecretVault _vault = new();
+    private readonly FakePortal _portal = new();
+    private readonly UsageCalculator _usage;
+    private readonly PortalClient _client;
+    private readonly LicenceRequests _requests;
+    private readonly OnlineRequests _online;
+    private readonly CheckInService _checkIn;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public OnlineTests()
+    {
+        _usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource("sso"), _node.Time);
+        _client = new PortalClient(FakePortal.Address, _portal);
+        var key = new InstallationKey(_node.Database, _vault, _node.Audit);
+        var installation = new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        _requests = new LicenceRequests(_node.Database,
+            new NodeFootprints(_node.Database, new FakeFootprintCollector(), _node.Time, new LicensingOptions { NodeId = "node-a" }), _usage,
+            installation, new FakeRegistryReader(), key, _node.Audit, _node.Time);
+        _online = new OnlineRequests(_node.Database, _client, key, _node.Importer, _node.Audit, _node.Time);
+        _checkIn = new CheckInService(_node.Database, _client, key, installation, _usage, _node.Importer, LicenceDbFixtures.Trusted,
+            _node.Audit, _node.Time);
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _usage.Dispose();
+        _node.Dispose();
+    }
+
+    private static string Licence(string type = "hardwareBound", int version = 1) => LicenceDbFixtures.SignedDocument(
+        LicenceDbFixtures.PayloadJson(type: type, installationId: ImportHarness.Site.ToString("D"))
+            .Replace("\"version\": 1", $"\"version\": {version}", StringComparison.Ordinal));
+
+    private async Task<PreparedRequest> SubmittedAsync()
+    {
+        var prepared = (await _requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-1", null, null), _user, Ct)).Value;
+        Accept(prepared.Id);
+        (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).IsSuccess.ShouldBeTrue();
+        _portal.Calls.Clear();
+        return prepared;
+    }
+
+    private void Accept(Guid id) => _portal.Answer = (_, _, _) => (HttpStatusCode.OK, $$"""{"requestId":"{{id}}","status":"received"}""");
+
+    private void Answers(object body) => _portal.Answer = (_, _, _) => (HttpStatusCode.OK, JsonSerializer.Serialize(body));
+
+    private async Task<(string Status, string? Message)> OneAsync()
+    {
+        var one = (await _requests.ListAsync(Ct)).ShouldHaveSingleItem();
+        return (one.Status, one.Message);
+    }
+
+    [Fact]
+    public async Task LIC_U_047_The_previewed_text_is_sent_signed_and_a_portal_that_does_not_answer_changes_nothing()
+    {
+        var prepared = (await _requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-1", null, null), _user, Ct)).Value;
+
+        (await _online.SubmitAsync(prepared.Id, "0000", _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.RequestChanged);
+        _portal.Calls.ShouldBeEmpty();
+        (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.PortalUnreachable);
+        (await OneAsync()).Status.ShouldBe("prepared");
+
+        Accept(prepared.Id);
+        (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).IsSuccess.ShouldBeTrue();
+
+        var sent = _portal.Calls[^1];
+        sent.Path.ShouldBe("/api/v1/requests");
+        LicenceRequestFile.Verify(sent.Body).Value.Document.ShouldBe(prepared.Document);
+        (await OneAsync()).Status.ShouldBe("submitted");
+        (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.RequestNotOpen);
+        _node.Audit.Records.Count(r => r.Action.Value == "licence.requested").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task LIC_U_048_An_answer_is_looked_for_until_the_licence_is_imported()
+    {
+        var prepared = await SubmittedAsync();
+        Answers(new { status = "pending" });
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.ShouldBeEmpty("not due yet");
+
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.ShouldHaveSingleItem().Path.ShouldBe($"/api/v1/requests/{prepared.Id:D}");
+        (await OneAsync()).Status.ShouldBe("submitted");
+
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+        Answers(new { status = "issued", licence = Licence() });
+        await _online.PollDueAsync(Ct);
+
+        (await OneAsync()).Status.ShouldBe("issued");
+        var activated = _node.Audit.Records.Single(r => r.Action.Value == "licence.activated");
+        activated.Actor.Kind.ShouldBe(ActorKind.System);
+        activated.Details!.Value.GetProperty("requestId").GetGuid().ShouldBe(prepared.Id);
+        _portal.Calls.Clear();
+        _node.Time.Advance(TimeSpan.FromDays(1));
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.ShouldBeEmpty("an answered request is not asked about again");
+    }
+
+    [Theory]
+    [InlineData("rejected", "rejected")]
+    [InlineData("needsCorrection", "needsCorrection")]
+    public async Task LIC_U_048_A_refusal_of_the_portal_is_shown_as_plain_text(string status, string kept)
+    {
+        await SubmittedAsync();
+        Answers(new { status, message = "Order\u0007 unknown " + new string('x', 5000) });
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+
+        await _online.PollDueAsync(Ct);
+
+        var (now, message) = await OneAsync();
+        now.ShouldBe(kept);
+        message!.ShouldStartWith("Order unknown ");
+        message.Length.ShouldBe(PortalClient.MaxMessage);
+    }
+
+    [Fact]
+    public async Task LIC_U_048_A_licence_that_does_not_verify_is_not_imported()
+    {
+        await SubmittedAsync();
+        Answers(new { status = "issued", licence = Licence().Replace("professional", "enterprise", StringComparison.Ordinal) });
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+
+        await _online.PollDueAsync(Ct);
+
+        (await OneAsync()).ShouldBe(("importRefused", "licensing.licence.invalid_signature"));
+        await using var db = _node.Database.CreateDbContext();
+        (await db.Licences.AnyAsync(Ct)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Redirect, "{}")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    [InlineData(HttpStatusCode.OK, "[]")]
+    [InlineData(HttpStatusCode.OK, "huge")]
+    public async Task LIC_U_135_An_answer_that_is_not_what_was_asked_for_is_no_answer(HttpStatusCode status, string body)
+    {
+        _portal.Answer = (_, _, _) => (status, body == "huge" ? "{\"status\":\"" + new string('a', PortalClient.MaxAnswer) + "\"}" : body);
+
+        (await _client.ReadAsync(Guid.CreateVersion7(), Ct)).Error.Code.Value.ShouldBe(LicensingErrors.PortalUnreachable);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("http://portal.example")]
+    [InlineData("https://user:password@portal.example")]
+    [InlineData("portal.example")]
+    public void LIC_U_136_Only_an_https_address_is_a_portal(string configured) => PortalClient.Address(configured).ShouldBeNull();
+
+    [Fact]
+    public async Task LIC_U_136_Without_a_portal_nothing_is_called_and_no_redirect_is_ever_followed()
+    {
+        using var handler = PortalClient.CreateHandler(null);
+        handler.AllowAutoRedirect.ShouldBeFalse();
+        using var none = new PortalClient(null, _portal);
+
+        none.Configured.ShouldBeFalse();
+        (await none.ReadAsync(Guid.CreateVersion7(), Ct)).Error.Code.Value.ShouldBe(LicensingErrors.PortalNotConfigured);
+        _portal.Calls.ShouldBeEmpty();
+    }
+
+    private async Task ImportAsync(string licence) =>
+        (await _node.Importer.ImportAsync(licence, _user, Ct)).IsSuccess.ShouldBeTrue();
+
+    private async Task<LicenceStatus> EvaluateAsync() => await _node.Validator.ValidateAsync(Ct);
+
+    [Fact]
+    public async Task LIC_U_056_An_online_validated_licence_checks_in_once_a_day_with_the_named_fields_only()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        Answers(new { });
+
+        await _checkIn.RunDueAsync(Ct);
+        _node.Time.Advance(TimeSpan.FromHours(20));
+        await _checkIn.RunDueAsync(Ct);
+
+        var sent = _portal.Calls.ShouldHaveSingleItem();
+        sent.Path.ShouldBe("/api/v1/checkin");
+        var body = JsonNode.Parse(sent.Body)!.AsObject();
+        body.Select(p => p.Key).Order(StringComparer.Ordinal)
+            .ShouldBe("installationId licenceId nodePublicKey signature usage version".Split(' '));
+        var signature = Convert.FromBase64String(body["signature"]!.GetValue<string>());
+        body.Remove("signature");
+        using var signed = JsonDocument.Parse(body.ToJsonString());
+        Signatures.Verify(Encoding.UTF8.GetBytes(sent.Body.Replace($"\"signature\":\"{Convert.ToBase64String(signature)}\",", string.Empty,
+            StringComparison.Ordinal)), signature, Convert.FromBase64String(body["nodePublicKey"]!.GetValue<string>())).ShouldBeTrue();
+        _node.Time.Advance(TimeSpan.FromHours(8));
+        await _checkIn.RunDueAsync(Ct);
+        _portal.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task LIC_U_056_A_hardware_bound_licence_never_checks_in()
+    {
+        await ImportAsync(Licence());
+
+        await _checkIn.RunDueAsync(Ct);
+
+        _portal.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_U_057_A_newer_licence_in_the_answer_is_imported_and_a_flag_is_no_check_in()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        Answers(new { licence = Licence("onlineValidated", version: 2) });
+        await _checkIn.RunDueAsync(Ct);
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            (await db.Licences.SingleAsync(l => l.Current, Ct)).Version.ShouldBe(2);
+        }
+
+        DateTimeOffset? accepted;
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            accepted = (await db.CheckIns.SingleAsync(Ct)).LastSuccessAt;
+        }
+
+        _node.Time.Advance(TimeSpan.FromDays(2));
+        Answers(new { revoked = true });
+        await _checkIn.RunDueAsync(Ct);
+
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            var row = await db.CheckIns.SingleAsync(Ct);
+            (row.Flag, row.LastSuccessAt).ShouldBe(("revoked", accepted));
+        }
+
+        _node.Audit.Records.Select(r => r.Action.Value).ShouldContain("licence.checkInFlagged");
+    }
+
+    [Fact]
+    public async Task LIC_U_058_Without_a_check_in_the_site_is_warned_from_day_23_and_restricted_after_day_30()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        _node.Time.Advance(TimeSpan.FromDays(22));
+        (await EvaluateAsync()).Issues.ShouldNotContain(i => i.Kind == LicenceIssueKind.OnlineValidationOverdue);
+
+        // Importing the same file again is no check-in.
+        await ImportAsync(Licence("onlineValidated"));
+        _node.Time.Advance(TimeSpan.FromDays(2));
+        var warned = await EvaluateAsync();
+        warned.State.ShouldBe(LicenceState.Grace);
+        var overdue = warned.Issues.Single(i => i.Kind == LicenceIssueKind.OnlineValidationOverdue);
+        (overdue.GraceUntil!.Value - _node.Time.GetUtcNow()).ShouldBe(TimeSpan.FromDays(6));
+
+        _node.Time.Advance(TimeSpan.FromDays(7));
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+
+        Answers(new { });
+        await _checkIn.RunDueAsync(Ct);
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
+    }
+}

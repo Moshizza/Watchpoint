@@ -3028,6 +3028,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licensing/requests/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a previewed request to the portal (step-up) */
+        post: operations["Licensing_SubmitRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/messages": {
         parameters: {
             query?: never;
@@ -4766,6 +4783,7 @@ export interface components {
         };
         LicenceRequestListDto: {
             items: components["schemas"]["LicenceRequestSummaryDto"][];
+            online: boolean;
         };
         LicenceRequestSummaryDto: {
             /** Format: uuid */
@@ -4776,6 +4794,7 @@ export interface components {
             createdAt: unknown;
             /** Format: uuid */
             createdBy: string;
+            message: null | string;
         };
         /** @enum {unknown} */
         LicenceState: "trial" | "licensed" | "grace" | "restricted" | "unlicensed" | "unknown";
@@ -5267,6 +5286,10 @@ export interface components {
         };
         SubjectBody: {
             personRef: null | string;
+        };
+        SubmitRequestBody: {
+            sha256: null | string;
+            stepUpToken: null | string;
         };
         SubscriptionBody: {
             kinds: string[];
@@ -19052,6 +19075,75 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_SubmitRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitRequestBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

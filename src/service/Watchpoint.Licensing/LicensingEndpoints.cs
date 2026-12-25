@@ -12,6 +12,7 @@ using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
 
@@ -27,10 +28,13 @@ public sealed record LicenceRequestBody(RequestKind Kind, string? ActivationCode
 public sealed record LicenceRequestDto(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt);
 
 /// <summary>One line of the request history.</summary>
-public sealed record LicenceRequestSummaryDto(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy);
+public sealed record LicenceRequestSummaryDto(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy, string? Message);
 
 /// <summary>The request history, newest first.</summary>
-public sealed record LicenceRequestListDto(IReadOnlyList<LicenceRequestSummaryDto> Items);
+public sealed record LicenceRequestListDto(IReadOnlyList<LicenceRequestSummaryDto> Items, bool Online);
+
+/// <summary>Sends a previewed request: its SHA-256 and a step-up proof.</summary>
+public sealed record SubmitRequestBody(string? Sha256, string? StepUpToken);
 
 /// <summary>One issue of the licence status.</summary>
 public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?>? Details);
@@ -108,11 +112,12 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .WithName("Licensing_PrepareRequest").WithSummary("Prepare a licence request; nothing is sent").Produces<LicenceRequestDto>();
 
-        group.MapGet("requests", async (HttpContext http, [FromServices] LicenceRequests requests) =>
+        group.MapGet("requests", async (HttpContext http, [FromServices] LicenceRequests requests,
+                [FromServices] OnlineRequests online) =>
             {
                 var list = await requests.ListAsync(http.RequestAborted).ConfigureAwait(false);
                 return ApiResults.Ok(new LicenceRequestListDto(
-                    [.. list.Select(r => new LicenceRequestSummaryDto(r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy))]));
+                    [.. list.Select(r => new LicenceRequestSummaryDto(r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy, r.Message))], online.Available));
             })
             .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Requests").WithSummary("Licence request history")
             .Produces<LicenceRequestListDto>();
@@ -127,6 +132,26 @@ public static class LicensingEndpoints
             return HttpResults.From(result, file => Results.File(Encoding.UTF8.GetBytes(file), "application/json", $"watchpoint-{id:N}.wprq"));
         }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_RequestFile")
             .WithSummary("The signed request file, to upload at the portal");
+
+        group.MapPost("requests/{id:guid}/submit", async Task<IResult> (Guid id, SubmitRequestBody body, HttpContext http, [FromServices] OnlineRequests online,
+            [FromServices] ILicenceStepUp stepUp) =>
+        {
+            var user = http.CurrentUser();
+            if (!online.Available)
+            {
+                return HttpResults.Problem(Error.Create(ErrorKind.Unprocessable, LicensingErrors.PortalNotConfigured));
+            }
+
+            var proof = stepUp.Consume(body.StepUpToken, user.SessionId);
+            if (!proof.IsSuccess)
+            {
+                return HttpResults.Problem(proof.Error);
+            }
+
+            var sent = await online.SubmitAsync(id, body.Sha256, user.UserId, http.RequestAborted).ConfigureAwait(false);
+            return sent.IsSuccess ? Results.NoContent() : HttpResults.Problem(sent.Error);
+        }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
+            .WithName("Licensing_SubmitRequest").WithSummary("Send a previewed request to the portal (step-up)");
 
         return endpoints;
     }
