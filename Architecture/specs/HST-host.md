@@ -408,8 +408,12 @@ cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nat
 
 - Cluster member (T9.01): with `Nats:Routes` the server joins the other members' JetStream cluster; clients stay on
   loopback (each node's services use their local server). Validation: `Nats:ClusterPort` 1–65535 and different from
-  `Nats:Port`, routes are `nats-route://host:port`, `Nats:ServerName` without spaces or quotes. Route TLS and route
-  authorization (node certificates issued at join) come with T9.01b; until then routes belong on a trusted network.
+  `Nats:Port`, routes are `nats-route://host:port`, `Nats:ServerName` without spaces or quotes. Routes written by hand have
+  no TLS and belong on a trusted network.
+- **Known nodes** (T9.01b, CLU §4.2): with `<nats>/peers.json` besides the routes, the configuration has `authorization { users }` with one user for the
+  services and a system user (`<nats>/system-token`; only this node uses it, to have the configuration read again) instead of the token, and `cluster { tls }`
+  with `route.crt`, `route.key` and `route-ca.crt` next to it, `verify: true` and the keys of the nodes in `pinned_certs`. All these files are owner-only.
+  The streams stay: token and users are the same account. `max_file_store` is computed once per start, so that a new list changes nothing else.
 
 - The token is 32 random bytes (base64url) stored in `<Data>/nats/token` (permissions
   owner-only) until SEC exists, then moved into the vault (SEC §9 migration step). `nats.conf` holds the
