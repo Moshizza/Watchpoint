@@ -758,7 +758,7 @@ describe('alarm details', () => {
 
     const refused = await within(details).findByTestId('details-refused');
     expect(plain(refused.textContent)).toBe(
-      'You do not have the right to do this on this alarm: Acknowledge, Take ownership, Transfer, Close.',
+      'You do not have the right to do this on this alarm: Acknowledge, Take ownership, Transfer, and Close.',
     );
     expect(['acknowledge', 'take', 'transfer', 'shelve', 'close'].map((key) => disabled(`details-${key}`))).toEqual([
       true,
@@ -794,5 +794,25 @@ describe('alarm details', () => {
     expect(shelveChoices(604_800)).toEqual([15, 60, 240, 480, 1440]);
     expect(shelveChoices(600)).toEqual([10]);
     expect(shelveChoices(0)).toEqual([]);
+  });
+
+  it('UIO-U-133 while the rights are being read nothing is disabled and nothing is said about them', async () => {
+    let answer: () => void = () => undefined;
+    const read = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const given = withRights({ comment: false, transfer: false });
+    const { details } = await openDetails({
+      ...given,
+      routes: { 'GET /api/v1/alarms/{id}': () => read.then(given.routes['GET /api/v1/alarms/{id}']) },
+    });
+    const transfer = within(details).getByTestId<HTMLButtonElement>('details-transfer');
+    expect(transfer.disabled).toBe(false);
+    expect(within(details).getByTestId<HTMLTextAreaElement>('comment-text').disabled).toBe(false);
+    expect(details.textContent).not.toContain('You do not have the right');
+
+    act(() => answer());
+    await within(details).findByTestId('details-refused');
+    expect(transfer.disabled).toBe(true);
   });
 });

@@ -56,6 +56,7 @@ public static class HistoryModule
         services.AddSingleton<ConsumerRunner>();
         services.AddSingleton<HistoryWriters>();
         services.AddSingleton<IHistoryQueries, HistoryQueries>();
+        services.AddSingleton<HistorySeriesReader>();
         services.AddSingleton<Internal.Retention.HistoryPassLog>();
         services.AddSingleton<IHistoryMaintenance, Internal.Retention.HistoryMaintenance>();
         services.AddLoggingAuditSink(); // AUD replaces it

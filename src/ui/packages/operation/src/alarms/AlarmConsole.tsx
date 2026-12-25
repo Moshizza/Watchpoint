@@ -379,40 +379,44 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
 
   return (
     <section aria-label={t('alarms.console')} data-testid="alarm-console" className="flex h-full flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Counters counts={counts} quick={quick} onQuick={setQuick} />
-        <div className="flex gap-1 text-xs">
-          <button
-            type="button"
-            data-testid="alarm-ack-next"
-            className="rounded border border-wp-border px-2 py-0.5"
-            onClick={ackNext}
-            disabled={next === undefined}
-            title={
-              next === undefined && nextMostUrgent(visible) !== undefined
-                ? t('alarms.refused.acknowledgeAny')
-                : undefined
-            }
-          >
-            {t('alarms.actions.acknowledgeNext')}
-          </button>
-          <button
-            type="button"
-            data-testid="alarm-ack-selected"
-            className="rounded border border-wp-border px-2 py-0.5"
-            disabled={!selectedAllowed}
-            title={selected.size > 0 && !selectedAllowed ? t('alarms.refused.acknowledgeAny') : undefined}
-            onClick={() => {
-              void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
-            }}
-          >
-            {t('alarms.actions.acknowledgeSelected', { count: selected.size })}
-          </button>
+      {/* In a low panel the counters and filters give way and scroll, so that a row of the list always shows. */}
+      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <Counters counts={counts} quick={quick} onQuick={setQuick} />
+          <div className="flex gap-1 text-xs">
+            <button
+              type="button"
+              data-testid="alarm-ack-next"
+              className="rounded border border-wp-border px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              onClick={ackNext}
+              disabled={next === undefined}
+              title={
+                next === undefined && nextMostUrgent(visible) !== undefined
+                  ? t('alarms.refused.acknowledgeAny')
+                  : undefined
+              }
+            >
+              {t('alarms.actions.acknowledgeNext')}
+            </button>
+            <button
+              type="button"
+              data-testid="alarm-ack-selected"
+              className="rounded border border-wp-border px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={!selectedAllowed}
+              title={selected.size > 0 && !selectedAllowed ? t('alarms.refused.acknowledgeAny') : undefined}
+              onClick={() => {
+                void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
+              }}
+            >
+              {t('alarms.actions.acknowledgeSelected', { count: selected.size })}
+            </button>
+          </div>
         </div>
+        {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
+        <Filters key={JSON.stringify(filters)} value={filters} onApply={setFilters} />
       </div>
+      {/* Not in the part that scrolls: whoever sees the list sees that it is not current. */}
       {liveStale ? <StaleNote /> : null}
-      {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
-      <Filters key={JSON.stringify(filters)} value={filters} onApply={setFilters} />
       <div
         role="grid"
         aria-label={t('alarms.list')}
@@ -421,7 +425,7 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         data-testid="alarm-list"
-        className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-primary"
+        className="flex min-h-[4.5rem] flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-primary"
       >
         <div
           role="row"

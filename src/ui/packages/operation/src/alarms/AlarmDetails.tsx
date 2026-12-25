@@ -122,7 +122,7 @@ const isProblem = (error: unknown): error is Problem =>
  */
 export function AlarmDetails(props: { id: string; raisedAt?: string | undefined; onClose?: () => void }) {
   const { id, raisedAt, onClose } = props;
-  const { t, errorText } = useAlarmText();
+  const { t, errorText, culture } = useAlarmText();
   const text = useProcedureText();
   const { live, me } = useAlarms();
   const detail = useAlarmDetail(id, raisedAt);
@@ -301,7 +301,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       ) : null}
       {refused.length > 0 ? (
         <p id="alarm-actions-refused" data-testid="details-refused" className="text-sm text-wp-text-muted">
-          {t('alarms.refused.actions', { actions: refused.join(', ') })}
+          {t('alarms.refused.actions', { actions: new Intl.ListFormat(culture).format(refused) })}
         </p>
       ) : null}
       {procedure === null ? null : (
@@ -312,7 +312,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
             </p>
           ) : null}
           <fieldset
-            className="contents"
+            className="contents [&:disabled_:is(button,input,textarea,select)]:cursor-not-allowed [&:disabled_:is(button,input,textarea,select)]:opacity-50"
             disabled={may?.acknowledge === false}
             aria-describedby={may?.acknowledge === false ? 'alarm-steps-refused' : undefined}
           >

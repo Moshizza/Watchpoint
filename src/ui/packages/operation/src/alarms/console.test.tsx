@@ -327,4 +327,12 @@ describe('alarm console', () => {
       expect(button.title).toBe('You do not have the right to acknowledge any of these alarms.');
     }
   });
+
+  it('UIO-U-132 what is not current says so directly above the list, not in the part that scrolls away', async () => {
+    const h = await openConsole();
+    act(() => h.liveStatus.set('reconnecting'));
+    const note = within(screen.getByTestId('alarm-console')).getByTestId('stale-note');
+    expect(note.nextElementSibling).toBe(screen.getByTestId('alarm-list'));
+    expect(note.parentElement).toBe(screen.getByTestId('alarm-console'));
+  });
 });

@@ -334,9 +334,18 @@ EVT §7.1). History stores events, health events, system events and operator not
 | `GET /api/v1/history/commands?from=&to=` | CMD | as `GET /commands`: the caller's own, to any device; others need `commands.viewAll`, within its scope | `device`, `state`, `path`, `location`, `mine` |
 | `GET /api/v1/history/alarms?from=&to=` | ALM | `alarms.view` + ALM §13 | `device`, `state`, `rule`, `location`, `minPriority`, `maxPriority`, `falseAlarm` |
 | `GET /api/v1/history/alarms/{id}?raisedAt=` | ALM | same | One alarm with its timeline, for alarms `GET /alarms/{id}` no longer remembers (closed for 24 h) |
+| `POST /api/v1/history/series` | HIS | `operate.history.view` on each device | Body, see below |
 
-- They live in CMD and ALM, which know who may read what. Events go through EVT (`/events`). `/history/series` and `/history/counts` are
-  not served yet; property series need `operate.history.view` (the reports check it, RPT §5).
+- Commands and alarms live in CMD and ALM, which know who may read what. Events go through EVT (`/events`). `/history/counts` is not
+  served yet.
+- **Series** (T6.02b) takes `{ items: [{ device, property }], from, to, bucket }`: 1 to 100 items, `bucket` in seconds, at most 1,000
+  buckets (`history.query.too_many_points`). It answers `{ series: [{ device, property, points: [{ time, min, avg, max, count }],
+  error }] }` in the order asked. A bucket without values has no point: it is a gap, never 0. An item gets `points: null` and
+  `history.series.not_found`, the same for every cause, when the device is unknown or outside the caller's `operate.history.view`, the
+  type has no such property, it is not an integer or decimal, its history is not kept (mode `none`), or it may hold personal data.
+  The range limits below and the licence's history window hold for the request as a whole, and more than 10 items are read for at most
+  2 days (`history.query.range_too_large` with `maxDays`). At most 4 series are read at a time, and `History:QueryTimeout` is the time
+  limit of the whole request (`history.query.timeout`).
 - **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
   Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
   `raisedAt` is the range of the single read.
