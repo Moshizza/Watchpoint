@@ -71,11 +71,11 @@ public sealed class ConnectorContextTests
         observations[2].Server.ShouldBe(server.Id);
 
         // Nothing imported them in time: unknown.
-        h.Clock.Advance(h.Options.UnknownDeviceHold);
+        await h.AdvanceAsync(h.Options.UnknownDeviceHold);
         h.Manager.GetStatus(id).Counters.UnknownDevices.ShouldBe(2);
 
         // Unknown devices are logged at most once a minute, with the count.
-        h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await h.AdvanceAsync(TimeSpan.FromMinutes(1));
         sink.ReportProperty(new DeviceKey("root", "unknown"), "doorPosition.position", WpValue.Enum("open"));
         ((long)h.Logs.WithEventId(1840).ShouldHaveSingleItem().Properties["Count"]!).ShouldBe(3);
     }
@@ -96,7 +96,7 @@ public sealed class ConnectorContextTests
         await Eventually.UntilAsync(() => sink.Buffered == 100, because: "the rest waits", ct: Ct);
         h.Ingest.Calls.ShouldBe(1, "no flush before 50 ms");
 
-        h.Clock.Advance(TimeSpan.FromMilliseconds(50));
+        await h.AdvanceAsync(TimeSpan.FromMilliseconds(50));
 
         await Eventually.UntilAsync(() => h.Ingest.Calls == 2, because: "the remaining 100 within 50 ms", ct: Ct);
         h.Ingest.Batches[1].Count.ShouldBe(100);
@@ -229,7 +229,7 @@ public sealed class ConnectorContextTests
         h.Host.Configure = c => c.OnStart = (_, _) => ValueTask.CompletedTask;
         var id = await h.StartedAsync(ConnectionState.Starting);
         var runtime = h.Manager.Runtime(id)!;
-        await Eventually.UntilAsync(() => runtime.Current?.Services is not null, because: "the connector is initialised", ct: Ct);
+        await h.SettledAsync(); // started, not connected yet
 
         // The transition reads the counters right after it published the status: hold it there.
         bool accepts;
@@ -583,7 +583,7 @@ public sealed class ConnectorContextTests
         counters.Snapshot().SourceTimesBack.ShouldBe(2);
         h.Logs.WithEventId(1899).Count().ShouldBe(1);
 
-        h.Clock.Advance(TimeSpan.FromHours(1));
+        await h.AdvanceAsync(TimeSpan.FromHours(1));
         sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now.AddSeconds(-40));
 
         counters.Snapshot().SourceTimesBack.ShouldBe(3);
@@ -714,7 +714,7 @@ public sealed class ConnectorContextTests
         counters.Unknown.ShouldBe(0, "held: a reconcile may still import them (IRT-U-070)");
         sink.Buffered.ShouldBe(2);
 
-        h.Clock.Advance(h.Options.UnknownDeviceHold);
+        await h.AdvanceAsync(h.Options.UnknownDeviceHold);
 
         counters.Unknown.ShouldBe(2, "the hold ended without an import: dropped as unknown");
         counters.Rejected.ShouldBe(0);
@@ -799,15 +799,15 @@ public sealed class ConnectorContextTests
         Rebuild(h, map, id);
 
         sink.ReportEvent(_d1, "doorPosition.forced");
-        h.Clock.Advance(TimeSpan.FromSeconds(10));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(10));
         sink.ReportEvent(new DeviceKey("root", "d2"), "doorPosition.forced");
-        h.Clock.Advance(h.Options.UnknownDeviceHold - TimeSpan.FromSeconds(11));
+        await h.AdvanceAsync(h.Options.UnknownDeviceHold - TimeSpan.FromSeconds(11));
         counters.Unknown.ShouldBe(0);
 
         // Only the clock moves: no further report, no rebuild. Each report waits its own full time.
-        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(1));
         (counters.Unknown, sink.Buffered).ShouldBe((1, 1));
-        h.Clock.Advance(TimeSpan.FromSeconds(10));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(10));
         (counters.Unknown, sink.Buffered).ShouldBe((2, 0));
 
         // Known to be unknown: counted at once.
@@ -868,7 +868,7 @@ public sealed class ConnectorContextTests
         var reported = 5 + ObservationSink.MaxHeldPerTarget + (ObservationSink.MaxHeld - ObservationSink.MaxHeldPerTarget);
         for (var round = 0; round < 3; round++)
         {
-            h.Clock.Advance(h.Options.UnknownDeviceHold);
+            await h.AdvanceAsync(h.Options.UnknownDeviceHold);
             (counters.Unknown, sink.Buffered).ShouldBe((reported, 0));
             sink.RememberedUnknown.ShouldBeLessThanOrEqualTo(ObservationSink.MaxHeld);
             for (var i = 0; i < ObservationSink.MaxHeld; i++)
@@ -920,7 +920,7 @@ public sealed class ConnectorContextTests
 
         (counters.Unknown, counters.Rejected, sink.Buffered).ShouldBe((2, 0, 0));
         ((int)h.Logs.WithEventId(1849).ShouldHaveSingleItem().Properties["Count"]!).ShouldBe(2, "the loss is visible");
-        h.Clock.Advance(h.Options.UnknownDeviceHold);
+        await h.AdvanceAsync(h.Options.UnknownDeviceHold);
         Rebuild(h, map, id);
         sink.ReportEvent(_d1, "doorPosition.forced");
         (counters.Unknown, sink.Buffered).ShouldBe((2, 0), "a closed sink neither holds nor counts");
@@ -956,7 +956,7 @@ public sealed class ConnectorContextTests
 
         // Never imported: dropped when the hold ends, and the flush completes. The source is acknowledged, else it would send
         // the report of an unknown device for ever.
-        h.Clock.Advance(h.Options.UnknownDeviceHold);
+        await h.AdvanceAsync(h.Options.UnknownDeviceHold);
         (await unknown.WaitAsync(TimeSpan.FromSeconds(10), Ct)).UnknownDevices.ShouldBe(1);
     }
 
@@ -1014,7 +1014,7 @@ public sealed class ConnectorContextTests
         sink.ReportServerHealth("dynamic", Connectivity.Online);
         sink.ReportServerProperty("dynamic", "analogValue.value", WpValue.Int(1));
 
-        h.Clock.Advance(TimeSpan.FromSeconds(20));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(20));
         h.Registry.AddDevice(server, "d1");
         h.Registry.AddServer(id, "dynamic");
         Rebuild(h, map, id);
