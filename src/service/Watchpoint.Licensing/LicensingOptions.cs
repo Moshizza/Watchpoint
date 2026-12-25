@@ -32,6 +32,12 @@ public sealed class LicensingOptions
     /// <summary>The id of the site (<c>Site:Id</c>), the installation id of spec LIC §4.</summary>
     public Guid SiteId { get; set; }
 
+    /// <summary>The licensing portal (<c>Licensing:PortalUrl</c>, <c>https</c> only); empty: nothing is ever called.</summary>
+    public string PortalUrl { get; set; } = string.Empty;
+
+    /// <summary>Base64 SHA-256 of the portal's public key (<c>Licensing:PortalKeyPin</c>), checked on top of the system's trust.</summary>
+    public string PortalKeyPin { get; set; } = string.Empty;
+
     /// <summary>The file in which older versions kept a per-node installation id; only read.</summary>
     public string InstallationIdFilePath => Path.Join(DataDirectory, "licensing", "installation-id");
 }
