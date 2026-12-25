@@ -124,6 +124,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private readonly Action<InventorySnapshot> _onInventory;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly InstanceEnd? _end;
     private readonly int _capacity;
     private readonly TimeSpan _holdTime;
     private readonly Lock _lock = new();
@@ -170,13 +171,14 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private long _lastReport;
 
     public ObservationSink(ConnectionId connection, IObservationIngest ingest, DeviceMap map, ConnectionCounterSource counters,
-        Action<InventorySnapshot> onInventory, int bufferSize, TimeSpan holdTime, TimeProvider time, ILogger logger)
+        Action<InventorySnapshot> onInventory, int bufferSize, TimeSpan holdTime, TimeProvider time, ILogger logger, InstanceEnd? end = null)
     {
         _connection = connection;
         _ingest = ingest;
         _map = map;
         _counters = counters;
         _onInventory = onInventory;
+        _end = end;
         _time = time;
         _logger = logger;
         _holdTime = holdTime;
@@ -357,7 +359,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     public void ReportInventoryChanged(InventorySnapshot partialOrComplete)
     {
         ArgumentNullException.ThrowIfNull(partialOrComplete);
-        if (!Volatile.Read(ref _closed))
+        if (_end?.Refuses() != true && !Volatile.Read(ref _closed))
         {
             _onInventory(partialOrComplete);
         }
@@ -589,6 +591,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private bool TryDevice(DeviceKey device, Action retry, out DeviceId id)
     {
         var target = new Target(device.ServerNativeId, device.NativeId);
+        if (_end?.Refuses() == true)
+        {
+            id = default;
+            return false;
+        }
+
         if (_map.Snapshot.Ids.TryGetValue(device, out id))
         {
             ReplayHeldBefore(target);
@@ -617,6 +625,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private bool TryServer(string nativeId, Action retry, out MappedServer server)
     {
         var target = new Target(nativeId, null);
+        if (_end?.Refuses() == true)
+        {
+            server = null!;
+            return false;
+        }
+
         if (_map.Snapshot.Servers.TryGetValue(nativeId, out server!))
         {
             ReplayHeldBefore(target);

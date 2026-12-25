@@ -37,6 +37,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(settings ?? new ConfigurationSettings());
+        services.TryAddSingleton<DraftFiles>();
         services.TryAddSingleton<IDraftRepository, InMemoryDraftRepository>();
         services.TryAddSingleton<IApprovalPolicy>(sp => new SettingsApprovalPolicy(sp.GetRequiredService<ConfigurationSettings>()));
         services.AddSingleton<ObjectTypeRegistry>();
