@@ -69,4 +69,39 @@ public class LicenceDocumentTests
         result.IsSuccess.ShouldBeFalse();
         result.Error.Code.Value.ShouldBe(LicenceFormatErrors.FormatUnsupported);
     }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("1")]
+    [InlineData("null")]
+    [InlineData("\"text\"")]
+    [InlineData("{\"format\":\"watchpoint-licence/1\",\"payload\":{},\"signature\":{\"alg\":1,\"keyId\":2,\"value\":3}}")]
+    [InlineData("{\"format\":\"watchpoint-licence/1\",\"format\":\"watchpoint-licence/1\",\"payload\":{},\"signature\":{}}")]
+    [InlineData("{\"format\":\"watchpoint-licence/1\",\"payload\":{\"n\":1e400},\"signature\":{\"alg\":\"Ed25519\",\"keyId\":\"lic-test-1\",\"value\":\"AA==\"}}")]
+    public void LIC_U_096_Any_other_content_is_refused_without_an_exception(string content)
+    {
+        var result = LicenceDocument.Parse(content, LicenceFixtures.Trusted);
+
+        result.IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void LIC_U_097_A_file_above_the_size_limit_is_refused_before_it_is_parsed()
+    {
+        var result = LicenceDocument.Parse(new string(' ', LicenceDocument.MaxLength + 1), LicenceFixtures.Trusted);
+
+        result.Error.Code.Value.ShouldBe(LicenceFormatErrors.TooLarge);
+    }
+
+    [Fact]
+    public void LIC_U_098_Nothing_of_the_payload_is_read_before_its_signature_verified()
+    {
+        // A payload that cannot be read, not signed by anyone we trust: the answer is about the signature, not about the payload.
+        var content = """{"format":"watchpoint-licence/1","payload":{"nodes":7},"signature":{"alg":"Ed25519","keyId":"lic-test-1","value":"AAAA"}}""";
+
+        var result = LicenceDocument.Parse(content, LicenceFixtures.Trusted);
+
+        result.Error.Code.Value.ShouldBe(LicenceFormatErrors.InvalidSignature);
+        result.Error.Args["reason"].ShouldBe("mismatch");
+    }
 }

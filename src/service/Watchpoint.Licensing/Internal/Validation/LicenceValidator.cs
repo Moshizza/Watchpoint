@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Footprints;
@@ -93,6 +94,54 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
+    /// <summary>Gets the row of the licence the cached status was computed from; another node may have imported a newer one.</summary>
+    public Guid? EvaluatedLicence { get; private set; }
+
+    /// <summary>
+    /// Checks a verified document against this installation before it is accepted (spec LIC §9): the nodes' footprints or
+    /// the installation id, and its dates.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <returns>The refusal, or <see langword="null"/> when the document may become the current licence.</returns>
+    public Error? CheckImport(LicenceDocument document)
+    {
+        var payload = document.Payload;
+        if (payload.Type == LicenceType.OnlineValidated)
+        {
+            var licensed = payload.Site.InstallationId;
+            if (!string.Equals(licensed, _installationId.Current, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(licensed, _installationId.ReadLegacy(), StringComparison.OrdinalIgnoreCase))
+            {
+                return Error.Create(ErrorKind.Unprocessable, LicensingErrors.InstallationMismatch);
+            }
+        }
+        else
+        {
+            if (!_footprintCollector.Collect().TryGetValue(out var current, out var failed))
+            {
+                return failed;
+            }
+
+            var best = payload.Nodes.Select(n => (n.NodeId, FootprintMatcher.Match(n.Footprint, current).MatchedCount))
+                .OrderByDescending(m => m.MatchedCount).FirstOrDefault();
+            if (best.MatchedCount < FootprintMatcher.RequiredMatches)
+            {
+                return Error.Create(ErrorKind.Unprocessable, LicensingErrors.FootprintMismatch, ("node", best.NodeId), ("matched", best.MatchedCount));
+            }
+        }
+
+        return EndOf(payload.Model) is { } end && _time.GetUtcNow() > end
+            ? Error.Create(ErrorKind.Unprocessable, LicensingErrors.Expired)
+            : null;
+    }
+
+    private static DateTimeOffset? EndOf(LicenceModel model) => model.Kind switch
+    {
+        LicenceModelKind.Subscription => model.TermEnd,
+        LicenceModelKind.Trial or LicenceModelKind.Demo or LicenceModelKind.Developer => model.ExpiresAt,
+        _ => null,
+    };
+
     /// <summary>Raised when the computed <see cref="LicenceStatus"/> differs from the previously cached one.</summary>
     public event Action<LicenceStatus>? StatusChanged;
 
@@ -144,6 +193,7 @@ internal sealed class LicenceValidator : IDisposable
             }
         }
 
+        EvaluatedLicence = licenceRow?.Id;
         LicenceSummary? summary = null;
         if (document is not null)
         {
@@ -254,12 +304,7 @@ internal sealed class LicenceValidator : IDisposable
             }
         }
 
-        DateTimeOffset? validUntil = payload.Model.Kind switch
-        {
-            LicenceModelKind.Subscription => payload.Model.TermEnd,
-            LicenceModelKind.Trial or LicenceModelKind.Demo or LicenceModelKind.Developer => payload.Model.ExpiresAt,
-            _ => null,
-        };
+        var validUntil = EndOf(payload.Model);
 
         if (validUntil is { } end && now > end)
         {
