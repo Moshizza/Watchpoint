@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -69,11 +70,12 @@ internal sealed class RuntimeCommandConnections : ICommandConnections, IDisposab
 /// Step-up proofs for commands (CMD §5 step 8): valid for IDN and used once. A proof that already authorised a command
 /// is refused (<c>identity.stepup.invalid</c>); used proofs are remembered for a day, longer than any proof lives.
 /// </summary>
-internal sealed class StepUpGuard(IStepUpValidator validator)
+internal sealed class StepUpGuard(IStepUpValidator validator) : IStepUpProofs
 {
     private static readonly TimeSpan _remember = TimeSpan.FromDays(1);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _used = new(StringComparer.Ordinal);
 
+    /// <inheritdoc />
     public Result Consume(string? token, SessionId session, DateTimeOffset now)
     {
         if (string.IsNullOrEmpty(token))

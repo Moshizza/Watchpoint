@@ -10,6 +10,7 @@ export { ProcedureRunner, type ProcedureRunnerProps } from './alarms/ProcedureRu
 export type { Procedure, ProcedureAnswers, ProcedureStep } from './alarms/procedure.ts';
 export { StepUpDialog, type StepUpDialogProps } from './commands/StepUpDialog.tsx';
 export * from './journals/extension.tsx';
+export * from './synoptics/extension.tsx';
 export * from './reports/extension.tsx';
 export { useEventTitle } from './events/EventRow.tsx';
 export type { JournalEventDto } from './events/model.ts';
@@ -32,3 +33,4 @@ export {
   type ReportParameter,
   type ReportTemplate,
 } from './reports/model.ts';
+export { typeInfoOf, type TypeDefinition } from './shared/typeInfo.ts';

@@ -111,7 +111,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             // Text, not jsonb: the signature covers these very bytes.
             b.Property(e => e.Document).HasColumnName("document").IsRequired();
             b.Property(e => e.Sha256).HasColumnName("sha256").IsRequired();
-            b.Property(e => e.Status).HasColumnName("status").IsRequired();
+            // The poll and a user ending the wait can meet: the second writer reads again.
+            b.Property(e => e.Status).HasColumnName("status").IsRequired().IsConcurrencyToken();
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
             b.Property(e => e.CreatedBy).HasColumnName("created_by");
             b.Property(e => e.Message).HasColumnName("message");

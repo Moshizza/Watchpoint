@@ -24,6 +24,8 @@ internal sealed class PackageWatcher(PackageCatalog catalog, IntegrationsOptions
     private IFolderChangeSource? _source;
     private ITimer? _debounce;
     private ITimer? _periodic;
+    private ITimer? _follow;
+    private Task _sync = Task.CompletedTask;
     private Task _scan = Task.CompletedTask;
     private bool _scanRequested;
     private bool _scanRunning;
@@ -44,6 +46,9 @@ internal sealed class PackageWatcher(PackageCatalog catalog, IntegrationsOptions
         Interlocked.Increment(ref _scans);
         lock (_lock)
         {
+            // In the background: what this node has starts without waiting for what it still has to fetch.
+            _sync = Task.Run(() => SyncAsync(), CancellationToken.None);
+            _follow = time.CreateTimer(_ => OnFollow(), null, FollowInterval, FollowInterval);
             ObjectDisposedException.ThrowIf(_disposed, this);
             _debounce = time.CreateTimer(_ => RequestScan(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _periodic = time.CreateTimer(_ => OnPeriodic(), null, options.RescanInterval, options.RescanInterval);
@@ -58,6 +63,7 @@ internal sealed class PackageWatcher(PackageCatalog catalog, IntegrationsOptions
     public async ValueTask DisposeAsync()
     {
         Task scan;
+        Task sync;
         lock (_lock)
         {
             if (_disposed)
@@ -69,19 +75,50 @@ internal sealed class PackageWatcher(PackageCatalog catalog, IntegrationsOptions
             _source?.Dispose();
             _debounce?.Dispose();
             _periodic?.Dispose();
+            _follow?.Dispose();
             scan = _scan;
+            sync = _sync;
         }
 
         await _stop.CancelAsync().ConfigureAwait(false);
         try
         {
-            await scan.ConfigureAwait(false);
+            await Task.WhenAll(scan, sync).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
         }
 
         _stop.Dispose();
+    }
+
+    /// <summary>How often a node looks for what other nodes installed, disabled or removed.</summary>
+    public static readonly TimeSpan FollowInterval = TimeSpan.FromSeconds(2);
+
+    private void OnFollow()
+    {
+        lock (_lock)
+        {
+            if (!_disposed && _sync.IsCompleted)
+            {
+                _sync = Task.Run(() => SyncAsync(), CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task SyncAsync()
+    {
+        try
+        {
+            await catalog.SyncAsync(_stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            IntegrationLog.ScanFailed(logger, ex);
+        }
     }
 
     private void OnChanged()

@@ -3,7 +3,7 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { lazy, Suspense, useState } from 'react';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
@@ -64,7 +64,7 @@ export function PackageDocs(props: { record: PackageDetailsRecord }) {
   );
 }
 
-/** Every version of the package with its state and enable/disable. */
+/** Every version of the package with its state, enable/disable and removal. */
 function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] }) {
   const t = useT('app');
   const integrations = useIntegrationsApi();
@@ -72,7 +72,9 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
   const connections = useConnections().data ?? [];
   const install = usePermission('config.integrations.install');
   const [disabling, setDisabling] = useState<PackageRecord | undefined>(undefined);
+  const [removing, setRemoving] = useState<PackageRecord | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
+  const navigate = useNavigate();
   const versions = props.all
     .filter((other) => other.id === props.record.id)
     .sort((a, b) => compareVersions(b.version, a.version));
@@ -87,6 +89,18 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
       queryClient.invalidateQueries({ queryKey: integrationKeys.packages }),
       queryClient.invalidateQueries({ queryKey: integrationKeys.connections }),
     ]);
+  };
+  const remove = async (record: PackageRecord) => {
+    setError(undefined);
+    try {
+      await integrations.removePackage(record.id, record.version);
+      if (record.version === props.record.version) {
+        await navigate('/config/integrations/packages');
+      }
+    } catch (failure) {
+      setError(failure);
+    }
+    await queryClient.invalidateQueries({ queryKey: integrationKeys.packages });
   };
   return (
     <section aria-label={t('config.integrations.packages.versions')} className="flex flex-col gap-2">
@@ -132,6 +146,18 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
                 {t('config.integrations.packages.enable')}
               </button>
             ) : null}
+            {!install.allowed || version.source !== 'user' ? null : (
+              <button
+                type="button"
+                className={buttonClass}
+                aria-label={t('config.integrations.packages.removeVersion', { version: version.version })}
+                onClick={() => {
+                  setRemoving(version);
+                }}
+              >
+                {t('config.integrations.packages.remove')}
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -154,6 +180,24 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
           count: disabling === undefined ? 0 : connectionsOf(disabling, connections).length,
         })}
         confirmLabel={t('config.integrations.packages.disable')}
+      />
+      <ConfirmDialog
+        isDestructive
+        open={removing !== undefined}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRemoving(undefined);
+          }
+        }}
+        onConfirm={() => {
+          if (removing !== undefined) {
+            void remove(removing);
+          }
+          setRemoving(undefined);
+        }}
+        title={t('config.integrations.packages.removeTitle')}
+        description={t('config.integrations.packages.removeText', { version: removing?.version ?? '' })}
+        confirmLabel={t('config.integrations.packages.remove')}
       />
     </section>
   );

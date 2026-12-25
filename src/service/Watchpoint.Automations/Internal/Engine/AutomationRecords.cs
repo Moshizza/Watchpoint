@@ -10,13 +10,24 @@ using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Automations.Internal.Engine;
 
-/// <summary>Body of <c>automation.startRequested</c>: a trigger that matched (spec AUT §6). The record's id is the id of the run.</summary>
+/// <summary>
+/// Body of <c>automation.startRequested</c> (spec AUT §6): a trigger that matched, in <c>WP_LOG</c>, or somebody who starts it, in <c>WP_AUT</c>. The record's id is the id
+/// of the run.
+/// </summary>
 /// <param name="Automation">The automation.</param>
 /// <param name="Version">The version whose trigger matched.</param>
 /// <param name="At">When the reason happened, for the age of the start.</param>
 /// <param name="Trigger">The values of <c>trigger</c>.</param>
 /// <param name="Cause">The run whose command led here, if one did.</param>
-internal sealed record StartRequestedBody(AutomationId Automation, long Version, DateTimeOffset At, IReadOnlyDictionary<string, WpValue> Trigger, AutomationRunId? Cause = null);
+/// <param name="By">Who starts it by hand.</param>
+/// <param name="ClientKey">What the client calls this start: asked for twice, it runs once.</param>
+internal sealed record StartRequestedBody(AutomationId Automation, long Version, DateTimeOffset At, IReadOnlyDictionary<string, WpValue> Trigger, AutomationRunId? Cause = null,
+    UserId? By = null, string? ClientKey = null);
+
+/// <summary>Body of <c>automation.cancelRequested</c>: somebody ends a run, or a start that waits.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="By">Who.</param>
+internal sealed record CancelRequestedBody(AutomationRunId Run, UserId By);
 
 /// <summary>What a run starts with.</summary>
 /// <param name="Run">The run.</param>
@@ -85,18 +96,22 @@ internal sealed record StepCompletedBody(AutomationRunId Run, int Number, string
 /// <param name="Error">Why it did not succeed.</param>
 /// <param name="Message">What the flow says.</param>
 /// <param name="Step">The step it ended at.</param>
-internal sealed record RunFinishedBody(AutomationRunId Run, RunStatus Status, string? Error, string? Message, string? Step);
+/// <param name="Personal">Whether the message can hold personal data: then it is not kept longer than the log (§7.1).</param>
+internal sealed record RunFinishedBody(AutomationRunId Run, RunStatus Status, string? Error, string? Message, string? Step, bool Personal = false);
 
 /// <summary>Body of <c>automation.requestsRead</c>: how far the requests were looked at, when no start says so.</summary>
 /// <param name="Request">The sequence in <c>WP_LOG</c>.</param>
 /// <param name="Generation">Which <c>WP_LOG</c> it is (PIP §5.6).</param>
 internal sealed record RequestsReadBody(long Request, int Generation);
 
-/// <summary>The records of the automations: the request in <c>WP_LOG</c>, all others in <c>WP_AUT</c>.</summary>
+/// <summary>The records of the automations: the request of a trigger in <c>WP_LOG</c>, all others in <c>WP_AUT</c>.</summary>
 internal static class AutomationRecords
 {
-    /// <summary>A trigger matched.</summary>
+    /// <summary>A trigger matched, or somebody starts it.</summary>
     public const string StartRequested = "automation.startRequested";
+
+    /// <summary>Somebody ends a run.</summary>
+    public const string CancelRequested = "automation.cancelRequested";
 
     /// <summary>A run started.</summary>
     public const string RunStarted = "automation.runStarted";
@@ -131,6 +146,7 @@ internal static class AutomationRecords
     {
         ArgumentNullException.ThrowIfNull(registry);
         registry.Register(StartRequested, 1, Info<StartRequestedBody>());
+        registry.Register(CancelRequested, 1, Info<CancelRequestedBody>());
         registry.Register(RunStarted, 1, Info<RunStartedBody>());
         registry.Register(RunQueued, 1, Info<RunQueuedBody>());
         registry.Register(StartSkipped, 1, Info<StartSkippedBody>());
@@ -173,6 +189,7 @@ internal static class AutomationRecords
 
 /// <summary>Source-generated JSON of the automation records.</summary>
 [JsonSerializable(typeof(StartRequestedBody))]
+[JsonSerializable(typeof(CancelRequestedBody))]
 [JsonSerializable(typeof(RunStartedBody))]
 [JsonSerializable(typeof(RunQueuedBody))]
 [JsonSerializable(typeof(StartSkippedBody))]

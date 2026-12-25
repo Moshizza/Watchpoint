@@ -78,7 +78,7 @@ internal static class RunLogic
                 return Sets(compiled, run, s, compiled.Expressions[s.Path + "/value"].Evaluate(context));
             case Step.End s:
                 return new RunMove.Happens(new RunEvent.Finished(s.Failed ? RunStatus.Failed : RunStatus.Succeeded, s.Failed ? AutomationErrors.FlowFailed : null,
-                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, id));
+                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, id, CanBePersonal(run, s.Message)));
             case Step.Command s:
                 return Target(s.Target, context) is { } target
                     ? new RunMove.Sends(s, new CommandRequest(target, s.CommandPath, context.Fill(s.Arguments),
@@ -140,6 +140,12 @@ internal static class RunLogic
         ArgumentNullException.ThrowIfNull(run);
         return new(StringComparer.Ordinal) { ["trigger"] = new ValueBag(run.Trigger), ["vars"] = new ValueBag(run.Vars), ["steps"] = new ValueBag(run.Results) };
     }
+
+    /// <summary>Whether a text of the flow can hold personal data: it passes on, directly or through a variable, what an event or a person gave.</summary>
+    private static bool CanBePersonal(RunState run, TextTemplate? text) =>
+        text is not null && run.Trigger.Keys.Any(k => k.StartsWith("payload.", StringComparison.Ordinal) || k.StartsWith("parameters.", StringComparison.Ordinal))
+        && text.Placeholders.Any(p => p.StartsWith("trigger.payload.", StringComparison.Ordinal) || p.StartsWith("trigger.parameters.", StringComparison.Ordinal)
+            || p.StartsWith("vars.", StringComparison.Ordinal));
 
     private static RunMove.Happens Ends(RunStatus status, string? error, string? step) => new(new RunEvent.Finished(status, error, null, step));
 

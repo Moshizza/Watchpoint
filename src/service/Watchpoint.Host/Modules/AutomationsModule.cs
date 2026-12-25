@@ -27,9 +27,7 @@ public sealed class AutomationsModule : IWatchpointModule
     }
 
     /// <inheritdoc />
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
-    {
-    }
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapAutomationEndpoints();
 
     private sealed class Calendars(ICalendarService calendars) : IActiveCalendars
     {
