@@ -961,8 +961,11 @@
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.14, )",
           "NATS.Net": "[3.3.2, )",
           "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
-          "Watchpoint.Pipeline": "[1.0.0, )"
+          "Watchpoint.Pipeline": "[1.0.0, )",
+          "Watchpoint.Secrets": "[1.0.0, )"
         }
       },
       "watchpoint.commands": {
