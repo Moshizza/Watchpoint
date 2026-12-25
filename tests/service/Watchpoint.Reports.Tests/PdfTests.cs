@@ -80,7 +80,7 @@ public sealed class PdfTests
         text.ShouldNotContain("After");
         text.ShouldNotContain("root:");
         called.IsCompleted.ShouldBeFalse();
-        PdfBrowser.Arguments("x").ShouldAllBe(a => !a.Contains("sandbox"));
+        PdfBrowser.Arguments("x").ShouldAllBe(a => !a.Contains("sandbox") && !a.Contains("debugging-port"));
         browser.ShouldNotBeEmpty();
     }
 
@@ -227,6 +227,10 @@ public sealed class PdfTests
     private static string Letters(UglyToad.PdfPig.Content.Page page) => string.Concat(page.Letters.Select(l => l.Value).Where(v => v.Trim().Length > 0));
 
     /// <summary>The processes were killed; the system needs a moment to end them.</summary>
-    private static Task EndedAsync(string path) => Eventually.UntilAsync(
-        () => Process.GetProcessesByName(Path.GetFileName(path)[..Math.Min(15, Path.GetFileName(path).Length)]).Length == 0, TimeSpan.FromSeconds(10), "the browser has ended");
+    private static Task EndedAsync(string path)
+    {
+        // Linux keeps 15 characters of a name.
+        var name = OperatingSystem.IsWindows() ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)[..Math.Min(15, Path.GetFileName(path).Length)];
+        return Eventually.UntilAsync(() => Process.GetProcessesByName(name).Length == 0, TimeSpan.FromSeconds(10), "the browser has ended");
+    }
 }

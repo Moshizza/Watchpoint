@@ -49,6 +49,38 @@ public sealed partial class HtmlTests
         html.ShouldContain("default-src &#39;none&#39;");
     }
 
+    /// <summary>One text for each kind that the pipeline reads; <c>§</c> is where a text of the author stands.</summary>
+    private static readonly Dictionary<string, string> _kinds = new()
+    {
+        ["ThematicBreakParser"] = "a\n\n---\n\n§", ["HeadingBlockParser"] = "# §\n\n§\n===\n", ["QuoteBlockParser"] = "> §", ["ListBlockParser"] = "- §\n- b\n\n3. §\n4. b",
+        ["HtmlBlockParser"] = "<div>§</div>", ["FencedCodeBlockParser"] = "```§\n§\n```", ["IndentedCodeBlockParser"] = "a\n\n    §", ["ParagraphBlockParser"] = "§",
+        ["HtmlEntityParser"] = "&lt;b&gt; &#60;b&#62; &#x3c;b&#x3e; &LT;b&GT; &quot;&amp;§", ["LinkInlineParser"] = "[§](https://a.example/§ \"§\") ![§](§) [§][r]\n\n[r]: https://a.example/§ '§'",
+        ["EscapeInlineParser"] = "\\<b\\> \\§ a\\\nb", ["EmphasisInlineParser"] = "*§* **§** ***§***", ["CodeInlineParser"] = "`§` ``a`§``", ["AutolinkInlineParser"] = "<https://a.example/?§> <a@a.example>",
+        ["LineBreakInlineParser"] = "§  \n§", ["LiteralInlineParser"] = "§",
+    };
+
+    [Fact]
+    public void RPT_U_014_Every_kind_of_Markdown_writes_only_its_own_tags()
+    {
+        // A kind that is added to the pipeline must be added here.
+        MarkdownText.Kinds().BlockParsers.Select(p => p.GetType().Name).Concat(MarkdownText.Kinds().InlineParsers.Select(p => p.GetType().Name)).ShouldBeSubsetOf(_kinds.Keys);
+
+        foreach (var (kind, sample) in _kinds)
+        {
+            foreach (var text in new[] { "<img src=x onerror=y>", "&lt;img src=x&gt;", "&#60;img src=x&#62;", "&#x3C;img src=x&#x3E;", "\\<img src=x\\>", "\"><img src=x>", "{{param.note}}", "&#60;{{param.note}}&#62;" })
+            {
+                var html = MarkdownText.ToHtml(sample.Replace("§", text, StringComparison.Ordinal), _ => "&lt;b&gt;<img src=x>");
+                Tag().Replace(html, string.Empty).ShouldNotContain('<', $"{kind}: {text} gave {html}");
+                Tag().Replace(html, string.Empty).ShouldNotContain('>', $"{kind}: {text} gave {html}");
+            }
+        }
+
+        MarkdownText.ToHtml("&lt;b&gt; &amp;lt; &eacute;", _ => null).ShouldBe("<p>&lt;b&gt; &amp;lt; é</p>\n");
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("""</?(p|h[1-6]|ul|ol( start="[0-9]+")?|li|em|strong|code|pre|blockquote|br /|hr /)>""")]
+    private static partial System.Text.RegularExpressions.Regex Tag();
+
     [Fact]
     public void RPT_U_014_Characters_no_document_may_hold_are_replaced() =>
         Html.Encode("a\0b\u001b[1m\u0085" + "c\ud800d" + "\ud83d\ude80\tx").ShouldBe("a\ufffdb\ufffd[1m\ufffdc\ufffdd\ud83d\ude80\tx");

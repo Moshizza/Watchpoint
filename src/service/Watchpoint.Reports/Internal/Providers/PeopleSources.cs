@@ -46,7 +46,7 @@ internal sealed class CommandListSource(ICommandHistoryReader commands, IUserNam
     // Nobody needs a permission to see the own commands (CMD §9).
     public DataSourceDescriptor Descriptor { get; } = new("commands.list", [], [SourceArguments.Range, SourceArguments.Locations],
         [
-            new("time", DataType.Time), new("source", DataType.Text), new("command", DataType.Term), new("user", DataType.Text), new("reason", DataType.Text),
+            new("time", DataType.Time), new("source", DataType.Text), new("command", DataType.Term), new("user", DataType.Text, Person: true), new("reason", DataType.Text),
             new("state", DataType.Term, [.. Enum.GetNames<CommandHistoryState>().Select(State)]), new("completedAt", DataType.Time), new("count", DataType.WholeNumber),
         ]);
 
@@ -105,7 +105,7 @@ internal sealed class CommandStatsSource(ICommandHistoryReader commands, IUserNa
             new(SourceArguments.ThenByName, ParameterKind.Enum, Options: _groups),
         ],
         [
-            new("command", DataType.Term), new("source", DataType.Text), new("user", DataType.Text), new("state", DataType.Term, [.. Enum.GetNames<CommandHistoryState>().Select(CommandListSource.State)]),
+            new("command", DataType.Term), new("source", DataType.Text), new("user", DataType.Text, Person: true), new("state", DataType.Term, [.. Enum.GetNames<CommandHistoryState>().Select(CommandListSource.State)]),
             new("count", DataType.WholeNumber), new("failed", DataType.WholeNumber), new("unverified", DataType.WholeNumber),
         ], Aggregated: true);
 

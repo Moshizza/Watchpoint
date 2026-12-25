@@ -39,7 +39,7 @@ internal sealed class EventListSource(IEventReader events, LocationNames locatio
 internal sealed class NotesSource(IEventReader events, LocationNames locations, IUserNames users) : IReportDataSource
 {
     public DataSourceDescriptor Descriptor { get; } = new("notes.list", [EventPermissions.View], [SourceArguments.Range, SourceArguments.Locations],
-        [new("time", DataType.Time), new("author", DataType.Text), new("source", DataType.Text), new("location", DataType.Text), new("note", DataType.Text)]);
+        [new("time", DataType.Time), new("author", DataType.Text, Person: true), new("source", DataType.Text), new("location", DataType.Text), new("note", DataType.Text)]);
 
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct)
     {

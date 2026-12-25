@@ -12,6 +12,9 @@ internal static partial class LicensingLog
     [LoggerMessage(EventId = 3401, Level = LogLevel.Warning, Message = "Licence issue {Kind}: grace until {GraceUntil}")]
     public static partial void IssueGrace(ILogger logger, LicenceIssueKind kind, DateTimeOffset? graceUntil);
 
+    [LoggerMessage(EventId = 3411, Level = LogLevel.Information, Message = "Licence {LicenceId} v{Version} imported by {User}")]
+    public static partial void LicenceImported(ILogger logger, string licenceId, int version, Guid user);
+
     [LoggerMessage(EventId = 3420, Level = LogLevel.Warning, Message = "Clock rollback detected: now {Now}, max seen {MaxSeen}")]
     public static partial void ClockRollback(ILogger logger, DateTimeOffset now, DateTimeOffset maxSeen);
 

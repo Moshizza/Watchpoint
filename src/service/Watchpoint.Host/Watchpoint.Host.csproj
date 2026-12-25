@@ -41,6 +41,7 @@
     <ProjectReference Include="../Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
     <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
+    <ProjectReference Include="../Watchpoint.Synoptics/Watchpoint.Synoptics.csproj" />
   </ItemGroup>
 
   <ItemGroup>

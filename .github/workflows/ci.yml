@@ -344,7 +344,7 @@ jobs:
   # Windows-only code paths: SEC §6.2 DPAPI master key (SEC-U-015); HST §7.3 supervisor on Windows (Job Object,
   # CTRL_BREAK, bundled nats-server: HST-I-005, HST-I-006) and the host unit tests.
   dotnet-windows:
-    name: Windows-only tests (secrets, supervisor)
+    name: Windows-only tests (secrets, supervisor, PDF)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
     runs-on: windows-latest
@@ -374,6 +374,22 @@ jobs:
 
       - name: Host unit tests
         run: dotnet test --project tests/service/Watchpoint.Hosting.Tests --configuration Release
+
+      - name: Cache the browser of the PDF tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/chromium/*.zip
+          key: chromium-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      - name: Pinned browser of the PDF tests
+        shell: bash
+        run: tools/ci/fetch-chromium.sh win64 ci-output/chromium
+
+      # The pipe to the browser and its sandbox are others on Windows (RPT §6.3).
+      - name: PDF tests
+        env:
+          WATCHPOINT_PDF_BROWSER: ${{ github.workspace }}\ci-output\chromium\chrome-headless-shell-win64\chrome-headless-shell.exe
+        run: dotnet test --project tests/service/Watchpoint.Reports.Tests --configuration Release -- --filter-class "*PdfTests"
 
       # Real processes, no container: the pinned nats-server release comes from the step above and is checked by the tests.
       - name: Supervisor integration tests

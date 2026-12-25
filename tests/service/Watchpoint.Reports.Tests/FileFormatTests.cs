@@ -124,7 +124,7 @@ public sealed class FileFormatTests
     [Fact]
     public async Task RPT_U_022_A_large_workbook_is_cut_and_ends_in_time()
     {
-        // 50,000 rows of 6 columns in four sheets are more than a workbook takes.
+        // 50,000 rows of 6 columns in several sheets are more than a workbook takes.
         var source = new FakeSource("test", R.Columns) { Rows = [.. Enumerable.Range(0, 50_000).Select(i => new object?[] { _day.AddMinutes(i), "Door " + (i % 900), "alarms.bands.low", (long)i, 2L, 12.5 })] };
         var template = R.Template([.. Enumerable.Range(0, 4).Select(i => new TableBlock("t" + i, R.Data(arguments: $$$"""{"range":"{{param.range}}","top":{{{i}}}}""")))]);
         var data = await DataAsync(template, source, rows: 50_000);
@@ -141,7 +141,8 @@ public sealed class FileFormatTests
             rows += System.Text.RegularExpressions.Regex.Count(await reader.ReadToEndAsync(R.Ct), "<x:row |<row ");
         }
 
-        ((rows - 5) * R.Columns.Count).ShouldBeInRange(XlsxRenderer.MaxCells - 6, XlsxRenderer.MaxCells);
+        // Each sheet has a head and a line that says it was cut.
+        ((rows - 8) * R.Columns.Count).ShouldBeInRange(XlsxRenderer.MaxCells - 6, XlsxRenderer.MaxCells);
     }
 
     [Fact]

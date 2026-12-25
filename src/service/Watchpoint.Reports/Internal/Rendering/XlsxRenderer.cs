@@ -12,7 +12,7 @@ namespace Watchpoint.Reports.Internal.Rendering;
 internal sealed class XlsxRenderer(ReportTexts texts)
 {
     /// <summary>The most values of a workbook, which is held in memory: later rows are left out and it says so.</summary>
-    public const int MaxCells = 1_000_000;
+    public const int MaxCells = 250_000;
 
     /// <summary>The longest text Excel can hold in a cell.</summary>
     private const int MaxText = 32_767;

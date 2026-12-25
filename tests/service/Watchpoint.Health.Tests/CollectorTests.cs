@@ -80,6 +80,22 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_092_A_replaced_event_log_is_shown_also_while_the_log_does_not_answer()
+    {
+        var sample = new EventLogSample(1, 1, 1, 100, [], 100, null, TimeSpan.FromDays(7), TimeSpan.FromSeconds(5), false);
+        foreach (var source in (IEventLogHealthSource[])[new ReplacedEventLog(sample), new ReplacedEventLog(null)])
+        {
+            var items = await new EventLogCollector(source).CollectAsync(T0, TestContext.Current.CancellationToken);
+
+            var item = items.Single(i => i.ItemId == "log.replaced.WP_LOG");
+            item.State.ShouldBe(HealthStatus.Warning);
+            item.Message!.Key.ShouldBe("health.messages.eventLogReplaced");
+            item.Message.Args!["had"].ShouldBe(T0.AddHours(-1));
+            item.Message.Args["now"].ShouldBe(T0);
+        }
+    }
+
+    [Fact]
     public async Task HLT_U_004_Event_log()
     {
         var source = new FakeEventLog(new EventLogSample(2, 3, 95, 100, [new ConsumerLagSample("history", 20_000), new ConsumerLagSample("alarms", 10)],
@@ -303,6 +319,13 @@ public sealed class CollectorTests
     private sealed class FakeEventLog(EventLogSample sample) : IEventLogHealthSource
     {
         public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(sample);
+    }
+
+    private sealed class ReplacedEventLog(EventLogSample? sample) : IEventLogHealthSource
+    {
+        public IReadOnlyList<ReplacedStreamSample> Replaced => [new("WP_LOG", 1, T0.AddHours(-1), T0)];
+
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
     }
 
     private sealed class SilentEventLog : IEventLogHealthSource

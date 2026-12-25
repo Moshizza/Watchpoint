@@ -105,6 +105,18 @@ internal sealed class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConn
         }
     }
 
+    public Task<bool> AbandonAsync(RemoteConnector instance, NodeHostSession? session)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        Detach(instance);
+        if (session is not null)
+        {
+            HostingLog.OldInstanceMayRun(env.Logger, instance.Spec.ConnectionId, Id);
+        }
+
+        return Task.FromResult(session is null);
+    }
+
     /// <summary>An instance stopped answering: a remote host cannot be killed, so its session is renewed (it stops and re-initializes its instances).</summary>
     public void ReportHung(string reason)
     {

@@ -246,6 +246,11 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
 
             if (!enabled)
             {
+                if (_connections.IsRollbackTarget(id, version))
+                {
+                    return Error.Conflict(IntegrationErrors.PackageInUpgrade, ("package", id.Value), ("version", version.ToString()));
+                }
+
                 // Connections first: once the state is published nothing may start on this version.
                 await _connections.StopForPackageAsync(id, version, "packageDisabled", ct).ConfigureAwait(false);
             }

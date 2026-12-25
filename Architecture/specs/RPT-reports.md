@@ -116,7 +116,8 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 - A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
   record there is no report.
-- `alarms.list` names who acknowledged and closed an alarm, as the history does. A template that **groups, splits or charts by** such a column is a
+- `alarms.list` names who acknowledged and closed an alarm, `commands.list` who gave a command, and notes and arming their author, as the history does. A template that **groups,
+  splits or charts by** such a column, or asks `commands.stats` for numbers per user (also by a parameter), is a
   report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
   `reports.operators`, and each run is audited.
 - `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
@@ -167,11 +168,14 @@ size and margins of the template, site and title above, the template's footer (e
 never higher than a page. Tables repeat their head.
 
 - **PDF is optional.** The browser is not part of the service: `Reports:Pdf:Browser` names it, `<install>/chromium/` otherwise. Without it there
-  is no PDF (`reports.pdf.unavailable`, reason `not_installed`), and `GET /report-formats` says why. The version is pinned in
-  `deploy/versions.env`.
+  is no PDF (`reports.pdf.unavailable`, reason `not_installed`), and `GET /report-formats` says why.
+- **We ship no browser**; the administrator installs one. The builds that Google offers for automation (Chrome for Testing) come under Google's
+  Terms of Service, not under a licence that lets us give them on, and a browser needs its security updates sooner than our releases come. The
+  tests download the version pinned in `deploy/versions.env`.
 - **The browser runs in its sandbox or not at all.** When it cannot start with it, there is no PDF (reason `sandbox`; `not_started` for
   anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work.
 - **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
+- The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
 - Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
 - It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
   `memory` or `browser`. The time limit of the run (§5) counts as well.
@@ -183,7 +187,7 @@ Every data set is there once, whatever shows it, with the columns that have valu
 
 - XLSX: a sheet with the parameters and a sheet per data set (names from the titles, ≤ 31 characters, different), frozen header, filter, right
   to left for Arabic. Numbers, times (in the report's zone) and durations are values with a format. **Text is always text**, whatever it begins
-  with. At most 1,000,000 values, because a workbook is held in memory (about 200 MB, 5 s): what is left out is said.
+  with. At most 250,000 values, because a workbook is held in memory (about 50 MB): what is left out is said.
 - CSV: a file per data set, a ZIP file for several; RFC 4180, UTF-8 with BOM, written row by row. For programs: numbers with a point,
   durations in seconds, shares from 0 to 1, ISO 8601 times with offset. Text that a spreadsheet would run as a formula gets an apostrophe
   (`CsvText.Field` in Kernel, also used by the exports of events and audit).

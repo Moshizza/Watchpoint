@@ -41,7 +41,8 @@ public sealed class HealthModule : IWatchpointModule
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
         services.AddSingleton<IEventLogHealthSource>(sp => new EventLogSource(sp.GetRequiredService<IEventLogStatistics>(), snapshotInterval,
-            () => bundled ? sp.GetService<NatsProcessSpecFactory>()?.MaxFileStoreBytes : null));
+            () => bundled ? sp.GetService<NatsProcessSpecFactory>()?.MaxFileStoreBytes : null,
+            sp.GetService<Watchpoint.State.Contracts.ILostRecordsStatus>(), sp.GetService<IEventLogIdentity>()));
         services.AddSingleton<IPipelineHealthSource>(sp => new PipelineSource(sp.GetRequiredService<IPipelineStatistics>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISecurityHealthSource>(sp => new SecuritySource(
             () => Program.ServerCertificate(node, sp), () => sp.GetRequiredService<ISiteCertificateService>().GetCaCertificate(),
@@ -133,11 +134,16 @@ public sealed class HealthModule : IWatchpointModule
             var status = gate.Status;
             var state = status.State switch
             {
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Tampered) => LicenceHealthState.Tampered,
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Unverifiable) => LicenceHealthState.Unverifiable,
                 LicenceState.Grace => LicenceHealthState.Grace,
+                LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => LicenceHealthState.TrialEnding,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
                 _ => LicenceHealthState.Valid,
             };
-            var graceUntil = status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
+            var graceUntil = state == LicenceHealthState.TrialEnding
+                ? status.Licence?.ValidUntil ?? default
+                : status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
             var quotas = Enum.GetValues<QuotaName>()
                 .Select(q => gate.CheckQuota(q, 0))
                 .Where(c => c.Limit is > 0)
@@ -161,8 +167,14 @@ public sealed class HealthModule : IWatchpointModule
 
     /// <summary>The event log (spec PIP §5.1) as the event log collector reads it.</summary>
     internal sealed class EventLogSource(IEventLogStatistics statistics, TimeSpan snapshotInterval, Func<long?> bundledStoreLimit,
-        Watchpoint.State.Contracts.ILostRecordsStatus? lost = null) : IEventLogHealthSource
+        Watchpoint.State.Contracts.ILostRecordsStatus? lost = null, IEventLogIdentity? identity = null) : IEventLogHealthSource
     {
+        public IReadOnlyList<ReplacedStreamSample> Replaced =>
+            identity is null ? [] : [.. identity.Unacknowledged.Select(r => new ReplacedStreamSample(r.Stream, r.Generation, r.NewestHad, r.NewestNow))];
+
+        public Task<bool> AcknowledgeReplacedAsync(string stream, int generation, string by, CancellationToken ct) =>
+            identity?.AcknowledgeAsync(stream, generation, by, ct) ?? Task.FromResult(false);
+
         public async ValueTask<EventLogSample?> SampleAsync(CancellationToken ct)
         {
             if (await statistics.ReadAsync(ct).ConfigureAwait(false) is not { } s)

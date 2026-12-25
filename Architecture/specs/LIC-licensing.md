@@ -69,15 +69,21 @@ Watchpoint.Licensing/
     "features": ["int.salto", "int.milestone", "int.spc", "opt.scripting", "opt.reports.scheduled"],
     "constraints": { "maxVersion": null, "countries": null }
   },
-  "signature": { "alg": "Ed25519", "keyId": "lic-2026-1", "value": "base64…" }
+  "signature": { "alg": "Ed25519", "keyId": "lic-2027-1", "value": "base64…" }
 }
 ```
 
 - Signature over `CanonicalJson(payload)` (RFC 8785). Public keys embedded in
   `Licensing.Format` (`EmbeddedKeys`, with ids and validity periods); unknown key id →
   `licensing.licence.unknown_key`. The developer build additionally trusts a test key **only** when
-  compiled with `WATCHPOINT_DEV_KEYS` (never in release builds; CI check).
+  compiled with `WATCHPOINT_DEV_KEYS` (Debug only: any other build configuration fails with it).
+- **The company's signing key**: made offline on a machine of its own and kept there or in a hardware token, with an offline
+  backup; never in this repository, in CI or on a build machine. Only the public key and its id are added to `EmbeddedKeys`.
+  Until then the release set is empty and a licence is refused (`licensing.licence.no_release_key`); `RetiredKeyIds` are
+  refused always and never used again. No setting, environment variable or table adds a key; tests use keys made in the run.
 - Unknown payload fields are ignored (forward compatibility); `format` major version must be 1.
+- The file is untrusted: at most 256 Ki characters, no duplicate properties, and the order is format, signature over the
+  payload as it is, then the payload's content.
 - Edition defaults (limits, included seats/integrations, options) are a table in
   `Licensing.Format/Editions.cs`; explicit quotas in the payload override them.
 
@@ -160,7 +166,7 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
 6. **Clock guard**: persist the maximum observed UTC time, signed (HMAC-SHA256, the key kept with the value), in the DB
    (one row, shared by the nodes) and in a file of each node. The two differ on a second node, after a restore of the
    database and after a stop between the writes, so they are merged: the larger value that verifies counts. A record that
-   does not verify → `Tampered`. Current time earlier than max − 24 h → `clockRollback` flag (grace then restricted);
+   does not verify → `Tampered`. Signed times are cut to the microsecond, which is what the database keeps. Current time earlier than max − 24 h → `clockRollback` flag (grace then restricted);
    moving forward is always accepted.
 7. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
@@ -194,6 +200,14 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 
 ## 9. Import, activation, check-in (T7.02)
 
+- A person imports with `config.licence` and a step-up proof, used once as for a critical command (CMD §5) (body `{ licence: <text of the file>, stepUpToken }`); every
+  accepted and refused import is audited (`licence.activated`, `licence.importRefused`). A version earlier than the
+  highest ever accepted of the same licence id is refused (`licensing.licence.superseded`), also when another licence was
+  imported since; that highest version may be imported again. One row is current (unique index). Every node looks every 15 s
+  whether the current row is the one it evaluated, and evaluates again when not.
+- A clock that jumped ahead and was corrected: an imported licence issued after every one accepted so far, and not after
+  the server's time, starts the clock guard again from now. The guard counts its resets, so the older records of the
+  other nodes no longer count; the row is written only if its count is the one that was read.
 - Import (`POST /api/v1/licensing/licence` with `.wplic`, or automatic from the portal): validate
   (§7 steps 2–5 against the current node set) → on success store as current (previous kept in
   history), audit `licence.activated`, notify configurators, `licensing.statusChanged`.
@@ -206,11 +220,13 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   licenceId, version, usage, nodePublicKey, signature }`; response may carry a newer licence
   (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
   check-in, then restricted mode (grace banners from day 23).
-- **Trial** (`TrialService`): on first start without licence, a trial record (start time,
-  installation id, signed by node key) is created: Professional features, 50 units, 2
-  integrations, 30 days; watermark banner. A second trial on the same installation is refused;
-  removing the record (DB reset) is detected by the clock-guard file and the node key history →
-  `licensing.trial.already_used`.
+- **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
+  features, 50 units, 2 integrations, 30 days; watermark banner. Its start is kept in the database and in a file of each
+  node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
+  second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
+  over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
+  trial licences only. A record that does not verify is
+  a `Tampered` finding.
 
 ## 10. Enforcement (T7.02)
 
@@ -218,7 +234,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed | Unknown */,
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
-    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing }
+    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -230,9 +246,23 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | OnlineValidationOverdue | until day 30 | Banner from day 23 | Restricted |
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
 | NodeNotLicensed (cluster member, M9) | 14 days | Node standby-only (CLU) | Node refused from cluster |
-| Missing / Tampered | none (after trial) | — | Restricted |
+| Missing | none (after trial) | — | Restricted |
+| Tampered | 3 days | Banner, health error; the limits last known | Restricted |
 | ClockRollback | 3 days | Banner | Restricted |
 | FeatureMissing (package/option) | — | New connections of the package and option use refused (`licensing.feature.missing`); existing connections keep running with a banner (they were licensed before or under trial) | — |
+
+**Findings**: each issue is stored as a finding with its start (`licence_findings`), so a grace period starts once,
+whichever node evaluates and however often it restarts. `FootprintMismatch` and `ClockRollback` belong to the node they
+are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
+closes (the edit that was found has been written over by then).
+
+`Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
+signature under a known key or cannot be read as a licence at all;
+a clock guard record (row or file) or a trial record does not verify its signature. A key this build does not know or
+has retired, and a newer format, are `Unverifiable` instead (14 days with the limits last known, then restricted;
+closed by itself): update the product or import a current licence. A database that does not answer, a
+row or file that cannot be read for a moment, two records that differ, and a restored backup of the database raise
+nothing: they fail the evaluation, or are merged.
 
 **Restricted mode** (`ILicenceGate.Status.State == Restricted`): supervision continues (connections,
 events, states, alarms, notifications, commands, live video); **blocked**: CFG publish (except
@@ -263,7 +293,7 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/licensing/status` | authenticated (summary) / `config.licence` (details) | Status, usage |
+| `GET /api/v1/licensing/status` | authenticated (summary) / `config.licence` on the desktop client (details) | Status, usage |
 | `GET /api/v1/licensing/footprints` | `config.licence` | Hashed footprints per node + match |
 | `POST /api/v1/licensing/requests` | `config.licence` | Create request; `submit: online|file` → JSON status or `.wprq` download |
 | `GET /api/v1/licensing/requests` | `config.licence` | History |
@@ -276,19 +306,22 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
 imported_by, current bool, accepted_installation_id), `requests` (id, kind, document jsonb, status, portal_request_id,
-submitted_at, updated_at, message), `trial` (installation_id, started_at, signature),
-`clock_guard` (max_seen_utc, signature), `status_history` (at, state, issues jsonb).
+submitted_at, updated_at, message), `trial` (installation_id, started_at, signature, signing_key),
+`licence_findings` (kind, node, since, cleared_at; one open per kind and node),
+`clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
 
 | Key | Default |
 |---|---|
 | `Licensing:PortalUrl` | `https://licensing.watchpoint.example` (placeholder until the company domain exists) |
 | `Licensing:PortalKeyPin` | SHA-256 of the portal TLS public key (shipped) |
 | `Licensing:ValidationInterval` | 10 min |
+| `Licensing:CurrentLicenceCheckInterval` | 15 s |
 | `Licensing:RequestPollInterval` | 15 min |
 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
-`licensing.licence.format_unsupported`, `licensing.licence.footprint_mismatch` (args node,
+`licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
 matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
+`licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,

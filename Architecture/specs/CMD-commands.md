@@ -298,7 +298,8 @@ unless they end before the records the log still has and the ones held here are 
   3. Check connection status: not `Connected`/`Degraded` → keep queued until expiry, unless
      `Commands:FailFastWhenDisconnected` (default **true** for user commands): then
      `command.failed` with `ConnectionDown` immediately (operators must know now), key
-     `errors.commands.connection.down` (arg `state`). The setting applies to commands of people (issuer `User` or
+     `errors.commands.connection.down` (arg `state`; while the connection's package is being upgraded, IRT §11,
+     `errors.commands.connection.upgrading`, also in state `Configured` or `Starting`). The setting applies to commands of people (issuer `User` or
      `Federation`); automations, scripts and alarm actions always wait until expiry (or the connection comes back).
      A connection about to run (`Configured` before the `Connections` start-up phase, `Starting`) is not down: its
      commands wait, so commands requeued by the recovery (§8, which runs before the connections start) are dispatched
@@ -349,6 +350,18 @@ outage of the database must not stop it.
   (`command.queued` record with attempt); otherwise `command.failed` with category `Conflict` and
   key `errors.commands.outcome_unknown` ("The outcome is unknown after a restart; check the device
   state").
+
+### 8.1 The commands of other nodes (T9.02b)
+
+Every node shows every command, whichever node runs its partition (PIP §7.5). `CommandSubscriber.OnFollowed` applies the records of §6 like a
+recovery: the live topics `commands` and `approvals`, `Get` and the lists cover them, and a group counts its children wherever they run.
+
+- **Showing only.** Nothing is dispatched, expired or verified, and no record is written. Metrics and transition logs come from the node that
+  runs the partition, once.
+- **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
+- **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
+  the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
+- Requests and approvals for a partition that runs elsewhere, and the queue of a connection there, follow in part 4 of T9.02b.
 
 ## 9. Verification (T2.03)
 
@@ -498,7 +511,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
 `commands.requester_right_lost`, `commands.approver_right_lost`,
-`commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
+`commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connection.upgrading`, `commands.connector.failed`,
 `commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):

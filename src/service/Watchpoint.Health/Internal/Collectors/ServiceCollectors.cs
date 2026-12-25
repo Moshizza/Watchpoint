@@ -208,7 +208,7 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
         }
 
         var s = source.Sample();
-        var status = s.State switch { LicenceHealthState.Grace => HealthStatus.Warning, LicenceHealthState.Restricted => HealthStatus.Error, _ => HealthStatus.Ok };
+        var status = s.State switch { LicenceHealthState.Grace or LicenceHealthState.TrialEnding or LicenceHealthState.Unverifiable => HealthStatus.Warning, LicenceHealthState.Restricted or LicenceHealthState.Tampered => HealthStatus.Error, _ => HealthStatus.Ok };
         IReadOnlyList<HealthReading> readings =
         [
             new("licence", Category, Texts.Item("licence"),
@@ -218,6 +218,9 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
                 {
                     LicenceHealthState.Grace => Texts.Says("licenceGrace", ("until", s.GraceUntil)),
                     LicenceHealthState.Restricted => Texts.Says("licenceRestricted"),
+                    LicenceHealthState.Unverifiable => Texts.Says("licenceUnverifiable", ("until", s.GraceUntil)),
+                    LicenceHealthState.TrialEnding => Texts.Says("licenceTrialEnding", ("until", s.GraceUntil)),
+                    LicenceHealthState.Tampered => Texts.Says("licenceTampered", ("until", s.GraceUntil)),
                     _ => null,
                 },
                 "health.licence"),

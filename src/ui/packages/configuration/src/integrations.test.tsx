@@ -791,6 +791,22 @@ describe('connection wizard', () => {
     ]);
   });
 
+  it('UIF-U-131 says why the import was refused, and keeps the selection', async () => {
+    const user = userEvent.setup();
+    const { review } = await toReview(user, {
+      routes: {
+        'POST /api/v1/connections/{id}/discovered/import': () =>
+          problem(403, 'config.approval.required', { args: { types: ['registry.device'] } }),
+      },
+    });
+    await user.click(within(review).getByRole('checkbox', { name: named('Select Entrance') }));
+    await user.click(await button('Import 1 device'));
+    expect(plain((await within(review).findByRole('alert')).textContent)).toContain(
+      'These changes need approval before they are published.',
+    );
+    expect(plain(within(review).getByTestId('review-count').textContent)).toBe('1 of 4 selected');
+  });
+
   it('UIF-U-043 import applies at once to exactly the selection; summary', async () => {
     const user = userEvent.setup();
     let imported = false;

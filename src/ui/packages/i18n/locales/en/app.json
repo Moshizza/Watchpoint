@@ -173,6 +173,10 @@
       },
       "reports": {
         "run": "Report created"
+      },
+      "licence": {
+        "activated": "Licence imported",
+        "importRefused": "Licence import refused"
       }
     }
   },
@@ -470,6 +474,20 @@
             "label": "Edit automations",
             "description": "Create and change automations."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "View synoptic configuration",
+            "description": "See plans and smart symbols in the configuration."
+          },
+          "edit": {
+            "label": "Edit synoptic configuration",
+            "description": "Change plans and smart symbols."
+          }
+        },
+        "licence": {
+          "label": "Manage the licence",
+          "description": "See the licence panel, request a licence and import one."
         }
       },
       "reports": {
@@ -705,6 +723,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "Records of the event log are missing"
+      },
+      "replaced": {
+        "title": "The event log was replaced"
       }
     },
     "history": {
@@ -2088,7 +2109,8 @@
         "integrations": "Integrations",
         "privacy": "Privacy",
         "audit": "Audit",
-        "reports": "Reports"
+        "reports": "Reports",
+        "licence": "Licence"
       },
       "columns": {
         "occurredAt": "When",
@@ -2514,7 +2536,10 @@
         "degraded": "Working with limits",
         "initializeRefused": "The connector refused to start ({code})",
         "faulted": "The connector failed ({operation}: {exception})",
-        "reconnectTimeout": "No connection for too long; still trying"
+        "reconnectTimeout": "No connection for too long; still trying",
+        "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
+        "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",
@@ -2891,7 +2916,9 @@
       "pipelineSideEffects": "Side-effect queues on {node}",
       "runtime": "Runtime of {node}",
       "scriptHost": "Script host",
-      "calendars": "Calendars in use"
+      "calendars": "Calendars in use",
+      "eventLogReplaced": "Event log {stream} was replaced",
+      "historyArchiveNode": "Archive of old history on {node}"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2919,7 +2946,15 @@
       "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
       "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
       "scriptHostDown": "The script host is down.",
-      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
+      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
+      "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
+      "eventLogReplacedEmpty": "Records of {stream} may be missing: the newest one known was of {had}, the stream is empty now.",
+      "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
+      "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
+      "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
     },
     "recommendations": {
       "pipeline": {
@@ -3018,7 +3053,8 @@
       "history": {
         "jobFailures": "Consecutive failures",
         "jobHoursSinceSuccess": "Hours since the last success",
-        "jobMissedRuns": "Missed runs"
+        "jobMissedRuns": "Missed runs",
+        "sizeBytes": "Size of the history"
       }
     },
     "ui": {

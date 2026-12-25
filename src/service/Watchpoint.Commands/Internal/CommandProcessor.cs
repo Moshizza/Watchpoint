@@ -53,9 +53,9 @@ internal sealed class CommandProcessor
     /// <summary>
     /// Applies the records of a batch. <paramref name="emitter"/> takes the verification records (CMD §9); without one
     /// (or while recovering) watchers are registered but nothing is emitted: the deadline tick and the end of the recovery
-    /// settle them.
+    /// settle them. <paramref name="followed"/>: another node runs the partition, it counts and logs the transitions.
     /// </summary>
-    public void OnRecords(int partition, IReadOnlyList<LogRecord> records, bool recovering = false, ICommandEmitter? emitter = null)
+    public void OnRecords(int partition, IReadOnlyList<LogRecord> records, bool recovering = false, ICommandEmitter? emitter = null, bool followed = false)
     {
         var store = _stores[partition];
         var live = recovering ? null : emitter;
@@ -66,7 +66,7 @@ internal sealed class CommandProcessor
             {
                 if (record.Envelope.Kind.StartsWith("command.", StringComparison.Ordinal) && _codec.Registry.CanRead(record))
                 {
-                    var changed = Apply(store, record);
+                    var changed = Apply(store, record, followed);
                     if (changed is { State: CommandState.Queued } queued && !recovering)
                     {
                         Sink?.Queued(queued);
@@ -116,10 +116,23 @@ internal sealed class CommandProcessor
             EmitVerification(store, watch, CommandRecordKinds.Unverified, _state?.Current(watch.Device, watch.Effect.Property), emitter);
         }
 
+        Forget(emitter.Partition, now);
+    }
+
+    /// <summary>The tick of a partition another node runs: retention only. What left the store is remembered for a day, for the case that this node gains the partition and keeps its memory (STA §8.3).</summary>
+    public void OnFollowedTick(int partition, DateTimeOffset now)
+    {
+        Forget(partition, now);
+        _stores[partition].ForgetRemovedBefore(now - CommandsOptions.ReadCacheRetention);
+    }
+
+    private void Forget(int partition, DateTimeOffset now)
+    {
+        var store = _stores[partition];
         foreach (var finished in store.FinishedBefore(now - CommandsOptions.TerminalRetention))
         {
-            store.Remove(finished.Id);
-            Verifier.Remove(emitter.Partition, finished.Id, finished.Target);
+            store.Remove(finished.Id, now);
+            Verifier.Remove(partition, finished.Id, finished.Target);
             _directory.Retire(finished, now);
         }
 
@@ -134,7 +147,7 @@ internal sealed class CommandProcessor
         var restored = commands.ToList();
         foreach (var held in store.Commands.ToList())
         {
-            store.Remove(held.Id);
+            store.Remove(held.Id, now);
             Verifier.Remove(partition, held.Id, held.Target);
             if (!restored.Exists(c => c.Id == held.Id))
             {
@@ -229,7 +242,7 @@ internal sealed class CommandProcessor
     }
 
     /// <summary>Applies one record; returns the command it changed, if any.</summary>
-    private Command? Apply(PendingCommandStore store, LogRecord record)
+    private Command? Apply(PendingCommandStore store, LogRecord record, bool followed)
     {
         var envelope = record.Envelope;
         var kind = envelope.Kind;
@@ -245,7 +258,7 @@ internal sealed class CommandProcessor
             store.Put(requested, at);
             _directory.Publish(requested);
             Remember(requested);
-            Log(requested);
+            Log(requested, followed);
             return null;
         }
 
@@ -256,7 +269,11 @@ internal sealed class CommandProcessor
             if (kind == CommandRecordKinds.Rejected && _codec.Body<CommandRejectedBody>(record) is { Path: { } path } refused)
             {
                 // A request refused by validation: there is no command to update.
-                CommandsLog.Transition(_logger, refused.Id.Value, path.Value, envelope.Dev?.Value ?? Guid.Empty, new IssuerText(refused.Issuer), CommandState.Rejected);
+                if (!followed)
+                {
+                    CommandsLog.Transition(_logger, refused.Id.Value, path.Value, envelope.Dev?.Value ?? Guid.Empty, new IssuerText(refused.Issuer), CommandState.Rejected);
+                }
+
                 if (refused.GroupId is { } group)
                 {
                     GroupSink?.ChildRefused(group, refused.Id, envelope.Dev);
@@ -265,7 +282,7 @@ internal sealed class CommandProcessor
                 return null;
             }
 
-            Ignore(kind, id?.Value ?? Guid.Empty, "unknown");
+            Ignore(kind, id?.Value ?? Guid.Empty, "unknown", followed);
             return null;
         }
 
@@ -273,23 +290,52 @@ internal sealed class CommandProcessor
         {
             if (kind != CommandRecordKinds.Requested)
             {
-                Ignore(kind, command.Id.Value, command.State.ToString());
+                Ignore(kind, command.Id.Value, command.State.ToString(), followed);
             }
 
             return null;
+        }
+
+        if (!followed)
+        {
+            Count(command, record);
         }
 
         var updated = Update(command, next, record) with { State = next };
         store.Expiring.Remove(updated.Id);
         store.Put(updated, at);
         _directory.Publish(updated);
-        Log(updated);
-        if (CommandStateMachine.IsTerminal(updated))
+        Log(updated, followed);
+        if (!followed && CommandStateMachine.IsTerminal(updated))
         {
             _metrics.Finished(updated.Path.Value, updated.State, at - updated.RequestedAt);
         }
 
         return updated;
+    }
+
+    /// <summary>The metrics and logs of an outcome, on the node that runs the partition.</summary>
+    private void Count(Command command, LogRecord record)
+    {
+        switch (record.Envelope.Kind)
+        {
+            case CommandRecordKinds.Failed:
+                var failure = _codec.Body<CommandFailedBody>(record).Failure;
+                CommandsLog.Failed(_logger, command.Id.Value, failure.Category.ToString(), failure.VendorCode);
+                break;
+            case CommandRecordKinds.TimedOut:
+                CommandsLog.TimedOut(_logger, command.Id.Value, (long)command.Timeout.TotalMilliseconds);
+                break;
+            case CommandRecordKinds.Verified:
+                _metrics.Verification("verified");
+                break;
+            case CommandRecordKinds.Unverified:
+                _metrics.Verification("unverified");
+                CommandsLog.NotVerified(_logger, command.Id.Value);
+                break;
+            default:
+                break;
+        }
     }
 
     private Command Update(Command command, CommandState next, LogRecord record)
@@ -322,21 +368,13 @@ internal sealed class CommandProcessor
             case CommandRecordKinds.Succeeded:
                 return command with { CompletedAt = at };
             case CommandRecordKinds.Failed:
-                var failed = _codec.Body<CommandFailedBody>(record);
-                CommandsLog.Failed(_logger, command.Id.Value, failed.Failure.Category.ToString(), failed.Failure.VendorCode);
-                return command with { CompletedAt = at, Failure = failed.Failure };
+                return command with { CompletedAt = at, Failure = _codec.Body<CommandFailedBody>(record).Failure };
             case CommandRecordKinds.TimedOut:
-                CommandsLog.TimedOut(_logger, command.Id.Value, (long)command.Timeout.TotalMilliseconds);
-                return command with { CompletedAt = at };
             case CommandRecordKinds.Expired:
             case CommandRecordKinds.Cancelled:
                 return command with { CompletedAt = at };
             case CommandRecordKinds.Verified:
-                _metrics.Verification("verified");
-                return command with { VerifiedAt = at };
             case CommandRecordKinds.Unverified:
-                _metrics.Verification("unverified");
-                CommandsLog.NotVerified(_logger, command.Id.Value);
                 return command with { VerifiedAt = at };
             default:
                 throw new InvalidOperationException($"No update for {record.Envelope.Kind} to {next}.");
@@ -354,14 +392,24 @@ internal sealed class CommandProcessor
         }
     }
 
-    private void Ignore(string kind, Guid commandId, string state)
+    private void Ignore(string kind, Guid commandId, string state, bool followed)
     {
+        if (followed)
+        {
+            return;
+        }
+
         _metrics.Ignored(kind);
         CommandsLog.IgnoredTransition(_logger, kind, commandId, state);
     }
 
-    private void Log(Command command) =>
-        CommandsLog.Transition(_logger, command.Id.Value, command.Path.Value, command.Target.Value, new IssuerText(command.Issuer), command.State);
+    private void Log(Command command, bool followed)
+    {
+        if (!followed)
+        {
+            CommandsLog.Transition(_logger, command.Id.Value, command.Path.Value, command.Target.Value, new IssuerText(command.Issuer), command.State);
+        }
+    }
 
 }
 

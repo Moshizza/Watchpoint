@@ -1,9 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.RegularExpressions;
+using System.IO.Pipes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PuppeteerSharp;
+using PuppeteerSharp.Transport;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Reports.Contracts;
 
@@ -85,25 +86,32 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         try
         {
             var words = new List<string>();
+            IBrowser? connected = null;
             try
             {
-                process = Start(folder.FullName);
+                (process, var pipe) = Start(folder.FullName);
+                connected = await ConnectAsync(process, pipe, words, limit.Token).ConfigureAwait(false);
             }
             catch (System.ComponentModel.Win32Exception e)
             {
                 // Not a program, or not allowed to run it.
-                words.Add(e.Message);
+                Say(words, e.Message);
             }
 
-            if (process is null || await EndpointAsync(process, words, limit.Token).ConfigureAwait(false) is not { } endpoint)
+            if (connected is not { } browser || process is null)
             {
-                _unavailable = words.Any(w => w.Contains("sandbox", StringComparison.OrdinalIgnoreCase)) ? NoSandbox : NotStarted;
-                LogNotStarted(_unavailable, string.Join(" | ", words.TakeLast(5)));
+                string[] said;
+                lock (words)
+                {
+                    said = [.. words.Select(w => w.Replace(Path, "browser", StringComparison.Ordinal))];
+                }
+
+                _unavailable = said.Any(w => w.Contains("sandbox", StringComparison.OrdinalIgnoreCase)) ? NoSandbox : NotStarted;
+                LogNotStarted(_unavailable, string.Join(" | ", said.TakeLast(5)));
                 return ReportErrors.PdfUnavailable(_unavailable);
             }
 
             _unavailable = null;
-            var browser = await Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = endpoint, DefaultViewport = null }).WaitAsync(limit.Token).ConfigureAwait(false);
             await using (browser.ConfigureAwait(false))
             {
                 using var done = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
@@ -141,7 +149,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
 
     internal static IReadOnlyList<string> Arguments(string profile) =>
     [
-        "--headless", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", "--user-data-dir=" + profile, "--disk-cache-dir=" + System.IO.Path.Combine(profile, "cache"),
+        "--headless", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--disk-cache-dir=" + System.IO.Path.Combine(profile, "cache"),
         "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-sync",
         "--disable-breakpad", "--metrics-recording-only", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb",
 
@@ -199,15 +207,32 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
     }
 
-    [GeneratedRegex(@"^DevTools listening on (ws://127\.0\.0\.1:\d+/\S+)$")]
-    private static partial Regex Listening();
-
-    private Process Start(string profile)
+    /// <summary>
+    /// Starts the browser with a pipe that only this process and the browser hold: another program of the machine cannot ask it for the page, as
+    /// it could on a port. On Windows the browser is given the two ends; elsewhere they are its files 3 and 4, which a shell sets before it
+    /// becomes the browser.
+    /// </summary>
+    private (Process Process, PipeTransport Pipe) Start(string profile)
     {
-        var start = new ProcessStartInfo(Path) { RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profile };
+        var windows = OperatingSystem.IsWindows();
+        var toBrowser = windows ? new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable) : null;
+        var fromBrowser = windows ? new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable) : null;
+        var start = new ProcessStartInfo(windows ? Path : "/bin/sh") { RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profile };
+        if (!windows)
+        {
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("exec \"$0\" \"$@\" 3<&0 4>&1 </dev/null >/dev/null");
+            start.ArgumentList.Add(Path);
+        }
+
         foreach (var argument in Arguments(profile))
         {
             start.ArgumentList.Add(argument);
+        }
+
+        if (windows)
+        {
+            start.ArgumentList.Insert(0, $"--remote-debugging-io-pipes={toBrowser!.GetClientHandleAsString()},{fromBrowser!.GetClientHandleAsString()}");
         }
 
         // Nothing of the service's environment (it may name secrets) goes to the browser.
@@ -223,38 +248,84 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             start.Environment[name] = profile;
         }
 
-        return Process.Start(start) ?? throw new InvalidOperationException("The browser did not start.");
-    }
-
-    /// <summary>Waits until the browser listens.</summary>
-    /// <returns>Its address, or <see langword="null"/> when it ended or said nothing in time.</returns>
-    private async Task<string?> EndpointAsync(Process process, List<string> words, CancellationToken ct)
-    {
-        _ = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None);
-        using var clock = new CancellationTokenSource(_startTimeout, time);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, clock.Token);
         try
         {
-            while (await process.StandardError.ReadLineAsync(limit.Token).ConfigureAwait(false) is { } line)
+            var process = Process.Start(start) ?? throw new InvalidOperationException("The browser did not start.");
+            if (windows)
             {
-                if (Listening().Match(line) is { Success: true } found)
-                {
-                    _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None);
-                    return found.Groups[1].Value;
-                }
-
-                if (words.Count < 100)
-                {
-                    words.Add(line);
-                }
+                _ = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None);
             }
+
+            return (process, new PipeTransport((Stream?)toBrowser ?? process.StandardInput.BaseStream, (Stream?)fromBrowser ?? process.StandardOutput.BaseStream));
+        }
+        catch
+        {
+            toBrowser?.Dispose();
+            fromBrowser?.Dispose();
+            throw;
+        }
+        finally
+        {
+            // The browser has its own; ours would keep the pipe open when the browser is gone.
+            toBrowser?.DisposeLocalCopyOfClientHandle();
+            fromBrowser?.DisposeLocalCopyOfClientHandle();
+        }
+    }
+
+    /// <summary>Waits until the browser answers.</summary>
+    /// <returns>The browser, or <see langword="null"/> when it ended or said nothing in time; <paramref name="words"/> is what it said.</returns>
+    private async Task<IBrowser?> ConnectAsync(Process process, PipeTransport pipe, List<string> words, CancellationToken ct)
+    {
+        using var clock = new CancellationTokenSource(_startTimeout, time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, clock.Token);
+        var ended = ReadAsync(process.StandardError, words);
+        var connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, TransportFactory = (_, _, _) => Task.FromResult<IConnectionTransport>(pipe) });
+        pipe.Start();
+        try
+        {
+            if (await Task.WhenAny(connected, ended).WaitAsync(limit.Token).ConfigureAwait(false) == connected)
+            {
+                return await connected.ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is PuppeteerException or IOException or ObjectDisposedException)
+        {
+            // It is going; what it says last is why.
+            await Task.WhenAny(ended, Task.Delay(TimeSpan.FromSeconds(2), time, ct)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            words.Add("no answer in time");
+            Say(words, "no answer in time");
         }
 
+        _ = connected.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         return null;
+    }
+
+    private static async Task ReadAsync(StreamReader from, List<string> words)
+    {
+        try
+        {
+            while (await from.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is { } line)
+            {
+                Say(words, line);
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The browser was ended.
+        }
+    }
+
+    private static void Say(List<string> words, string line)
+    {
+        lock (words)
+        {
+            if (words.Count < 100)
+            {
+                words.Add(line);
+            }
+        }
     }
 
     /// <summary>Ends the browser when it and its processes take too much memory together.</summary>
