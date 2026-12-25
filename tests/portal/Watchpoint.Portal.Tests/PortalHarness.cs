@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,7 @@ internal sealed class PortalHarness : IAsyncDisposable
             builder.Configuration.AddInMemoryCollection(settings);
             builder.Services.AddSingleton<TimeProvider>(Time);
             builder.Services.AddSingleton<IMailSender>(Mails);
+            builder.Services.AddSingleton<IStartupFilter, PeerFilter>();
             services?.Invoke(builder.Services);
         });
     }
@@ -68,7 +70,9 @@ internal sealed class PortalHarness : IAsyncDisposable
         return harness;
     }
 
-    public Browser Browser() => new(_app.GetTestServer().CreateHandler());
+    public HttpMessageHandler Server => _app.GetTestServer().CreateHandler();
+
+    public Browser Browser() => new(Server);
 
     /// <summary>Works on the database with the portal's own login.</summary>
     public async Task<T> WithDbAsync<T>(Func<PortalDbContext, Task<T>> work)
@@ -148,8 +152,11 @@ internal sealed class Browser(HttpMessageHandler server) : IDisposable
 
     public CookieContainer Cookies { get; } = new();
 
-    /// <summary>The address the requests come from, for a portal behind the proxy 127.0.0.1.</summary>
-    public string? From { get; init; }
+    /// <summary>The address the requests come from.</summary>
+    public string Peer { get; init; } = "192.0.2.1";
+
+    /// <summary>What a proxy says about where the request came from.</summary>
+    public string? ForwardedFor { get; init; }
 
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null, bool csrf = true)
     {
@@ -159,9 +166,10 @@ internal sealed class Browser(HttpMessageHandler server) : IDisposable
             request.Headers.Add("X-Csrf-Token", (await JsonAsync(HttpMethod.Get, "session")).GetProperty("csrfToken").GetString());
         }
 
-        if (From is not null)
+        request.Headers.Add(PeerFilter.Header, Peer);
+        if (ForwardedFor is not null)
         {
-            request.Headers.Add("X-Forwarded-For", From);
+            request.Headers.Add("X-Forwarded-For", ForwardedFor);
         }
 
         request.Content = body is null ? null : JsonContent.Create(body);
@@ -228,4 +236,20 @@ internal sealed class MailBox : IMailSender
         var parts = new Uri(link).Fragment.TrimStart('#').Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
         return (mail, Guid.Parse(parts["user"]), parts["token"]);
     }
+}
+
+/// <summary>Gives the requests of the in-memory server the address that a test wants.</summary>
+internal sealed class PeerFilter : IStartupFilter
+{
+    public const string Header = "X-Test-Peer";
+
+    public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+    {
+        app.Use((context, rest) =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse(context.Request.Headers[Header].ToString());
+            return rest(context);
+        });
+        next(app);
+    };
 }
