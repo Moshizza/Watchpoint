@@ -30,6 +30,7 @@
     <ProjectReference Include="../../../src/service/Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../../src/service/Watchpoint.Storage/Watchpoint.Storage.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Licensing/Watchpoint.Licensing.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Registry/Watchpoint.Registry.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Rights/Watchpoint.Rights.csproj" />

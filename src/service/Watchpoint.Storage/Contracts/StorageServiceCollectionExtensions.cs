@@ -38,6 +38,11 @@ public static class StorageServiceCollectionExtensions
             var inner = connections.GetProvider(StoreKind.State).CreateStateStore(connections.GetDatabase(StoreKind.State));
             return ActivatorUtilities.CreateInstance<InstrumentedStateStore>(sp, inner);
         });
+        services.AddSingleton<IEventLogIdentityStore>(sp =>
+        {
+            var connections = sp.GetRequiredService<IStoreConnectionFactory>();
+            return (IEventLogIdentityStore)connections.GetProvider(StoreKind.State).CreateStateStore(connections.GetDatabase(StoreKind.State));
+        });
         services.AddHostedService<DatabaseSizePoller>();
         services.AddHealthChecks().AddCheck<StorageHealthCheck>(HealthCheckName, tags: ["ready"]);
         return services;

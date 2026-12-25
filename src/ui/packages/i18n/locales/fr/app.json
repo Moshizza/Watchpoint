@@ -170,6 +170,10 @@
         "checkpointCreated": "Point de contrôle d’audit créé",
         "retentionPurged": "Enregistrements d’audit purgés",
         "exported": "Journal d’audit exporté"
+      },
+      "licence": {
+        "activated": "Licence importée",
+        "importRefused": "Importation de licence refusée"
       }
     }
   },
@@ -467,6 +471,10 @@
             "label": "Modifier la configuration des synoptiques",
             "description": "Modifier les plans et les symboles intelligents."
           }
+        },
+        "licence": {
+          "label": "Gérer la licence",
+          "description": "Consulter la page de licence, demander une licence et en importer une."
         }
       },
       "automations": {
@@ -688,6 +696,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "Des enregistrements du journal d'événements manquent"
+      },
+      "replaced": {
+        "title": "Le journal d'événements a été remplacé"
       }
     },
     "history": {
@@ -2070,7 +2081,8 @@
         "maintenance": "Maintenance",
         "integrations": "Intégrations",
         "privacy": "Confidentialité",
-        "audit": "Audit"
+        "audit": "Audit",
+        "licence": "Licence"
       },
       "columns": {
         "occurredAt": "Date",
@@ -2852,6 +2864,7 @@
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
+      "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
       "failedSignIns": "Connexions échouées sur {node}",
@@ -2892,6 +2905,8 @@
       "databaseUnreachable": "La base de données est injoignable.",
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
       "eventLogRecordsLost": "Le journal d'événements a été perdu ou restauré ; des enregistrements peuvent manquer",
+      "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
+      "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
       "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",

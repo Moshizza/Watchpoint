@@ -437,6 +437,51 @@ registry's transactional outbox (REG §6, §10, `IRegistryOutbox`) to `WP_CFG`:
   Until M9 the revision-derived ids make an accidental double publisher harmless within the duplicate
   window.
 
+### 5.6 A lost or restored log (T9.02o, #511)
+
+A stream can be emptied, lost or put back from an older backup under a running node. Each node looks at the three streams every 2 s
+(`IEventLogIdentity`) and keeps what it saw of each in the database (`wp_state.log_streams`, STO §7.3): the generation, the creation
+time, and the sequence, message id and time of the newest record. A node that was off reads the same row at its start, before anything
+goes on from a position (start-up phase `Recovery`, before the handshake of §7.4).
+
+The stream was **replaced** when its creation time differs, when it ends before the stored sequence, or when it holds another message id
+at it (a restore of the server's files keeps the creation time, and the stream may already have passed the old number). The same is asked
+of a record a reader saw, before it drops a delivery as already acknowledged. A record that retention removed proves nothing, nor does a
+hole. Only answers of the stream's leader count: no answer decides nothing, so an outage is never taken for a replaced log.
+
+The first node to see it raises the generation, and one system event is written (`eventLog.replaced`: stream, time of the newest record
+known, time of the newest one there is now). The health item `log.replaced.<stream>` (HLT §5) says the same on every node until an
+operator acknowledges it. A **durable consumer** carries the generation of its stream (consumer metadata `wp.generation`); one of an
+earlier generation is deleted and reads the stream from its start. History writes by record id, so a record read again adds no row.
+
+**Reading again, consumer by consumer.** The durable consumers are the six of history (HIS §5); they only write history tables.
+
+| Consumer | Reading a record a second time |
+|---|---|
+| `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
+| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer sequence (part 3 of T9.02o: the sequences of a replaced stream) |
+| `his-commands` | As the alarms |
+| `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
+
+A record of a day that the archive already holds (HIS §11) waits and is dropped by id when the day is taken again: no second row and no
+second file (HIS-I-038).
+
+None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
+(a system event that rules act on). The lag metric of the consumers shows the re-reading.
+
+**Followers** (live views, followed partitions, system alarms, groups of commands) do not start again yet: part 2 of T9.02o. A restored
+log must not show old alarms or popups on the nodes that follow.
+
+**Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
+2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
+
+**A missing stream.** A node creates the streams at its start (§5.1). A running node creates a stream it knew again only after the leader
+has said without a break for `Log:RecreateMissingAfter` that it does not exist, and only one node of a cluster does it.
+
+**Restoring a backup of the log** (operations): stop the nodes, restore, start them. A stream restored while nodes run must be back within
+`Log:RecreateMissingAfter` of its removal. A restore that comes after a node created the stream again is refused by the server (the
+stream exists): delete the new stream and restore, which is noticed as another replacement; what was written to the deleted one is lost.
+
 ## 6. Ingest contract (used by IRT)
 
 ```csharp
@@ -850,6 +895,7 @@ public interface ISideEffectQueue
 |---|---|---|
 | `Log:Retention` | `P7D` | P1D–P30D (privacy purge completes after this window, HIS §12) |
 | `Log:MaxBytes` | 20 GB | ≥ 1 GB (bytes, or a number with `MB`, `GB`, `TB`) |
+| `Log:RecreateMissingAfter` | `PT30S` | PT0S–PT1H (§5.6) |
 | `Log:SubjectPrefix` | `wp` | `^[a-z0-9]{1,16}(\.[a-z0-9]{1,16})?$` |
 | `Log:StreamPrefix` | empty | `^[A-Z0-9_]{0,16}$` |
 | `Log:Replicas` | 1 | 1, 3, 5 |
@@ -931,6 +977,9 @@ contracts return values, not `Result`.
 | 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
 | 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
+| 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
+| 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
+| 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.
