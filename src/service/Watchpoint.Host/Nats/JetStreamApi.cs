@@ -112,6 +112,9 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
             || (stream.MaxAge > TimeSpan.Zero && message.GetProperty("time").GetDateTimeOffset() < now - stream.MaxAge + TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>A consumer has its name at the top, a stream in its configuration.</summary>
+    private static string NameOf(JsonElement item) => (item.TryGetProperty("name", out var name) ? name : item.GetProperty("config").GetProperty("name")).GetString()!;
+
     /// <summary>The leader, and the others that have everything.</summary>
     private static int UpToDate(JsonElement info) => 1 + (info.TryGetProperty("cluster", out var cluster) && cluster.TryGetProperty("replicas", out var others) && others.ValueKind == JsonValueKind.Array
         ? others.EnumerateArray().Count(o => o.TryGetProperty("current", out var current) && current.GetBoolean() && !(o.TryGetProperty("offline", out var offline) && offline.GetBoolean()))
@@ -126,7 +129,8 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
             config.GetProperty("num_replicas").GetInt32(), config, UpToDate(info));
     }
 
-    private async Task<List<JsonElement>> PagesAsync(string subject, string property, CancellationToken ct)
+    /// <summary>All pages. A list that changes between two of them names an item twice (measured, while a restore puts consumers in their place): the later one counts.</summary>
+    private async Task<IEnumerable<JsonElement>> PagesAsync(string subject, string property, CancellationToken ct)
     {
         var all = new List<JsonElement>();
         while (true)
@@ -136,7 +140,7 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
             all.AddRange(items);
             if (items.Count == 0 || all.Count >= page.GetProperty("total").GetInt32())
             {
-                return all;
+                return all.GroupBy(NameOf, StringComparer.Ordinal).Select(g => g.Last());
             }
         }
     }

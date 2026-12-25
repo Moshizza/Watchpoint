@@ -50,7 +50,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CLU_I_023_The_event_log_of_a_single_node_goes_on_in_the_cluster_it_founds()
+    public async Task CLU_I_027_The_event_log_of_a_single_node_goes_on_in_the_cluster_it_founds()
     {
         var a = await CreateAsync(0);
         await a.StartAsync(cluster: false);
@@ -167,6 +167,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         var before = await ReadAsync(a);
         await a.StopAsync();
         await a.StartAsync(cluster: true);
+        a.First.Problem.ShouldBeNull(WhyNot());
         await a.StopAsync();
 
         var nats = a.Factory.StorePath;
@@ -234,7 +235,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         a.Factory.ChecksPeers.ShouldBeTrue();
     }
 
-    private string WhyNot() => string.Join("; ", _logs.WithEventId(1166).Select(e => e.Exception?.ToString()));
+    private string WhyNot() => string.Join("; ", _logs.Entries.Where(e => e.EventId is 1166 or 1172 or 1173).Select(e => e.RenderedMessage + " " + e.Exception));
 
     /// <summary>Records with holes, a front that is gone, a consumer in the middle, a bucket, and a stream with nothing in it.</summary>
     private static async Task FillAsync(Node node)
