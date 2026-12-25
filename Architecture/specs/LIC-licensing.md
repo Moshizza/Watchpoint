@@ -292,6 +292,9 @@ known** before its first evaluation and while the last one failed (database away
 
 UIF page *Configuration → System → Licence* (`config.licence`):
 
+The page shows the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `grace`, `restricted`,
+`unlicensed`.
+
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (units by
   class and by category, seats in use by kind, mobile users, remote hosts) with a draft forecast
