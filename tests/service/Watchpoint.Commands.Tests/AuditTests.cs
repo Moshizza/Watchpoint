@@ -25,7 +25,7 @@ public sealed class AuditTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _h.DisposeAsync();
 
     [Fact]
-    public async Task CMD_U_095_A_request_is_in_the_audit_with_who_what_and_why_but_no_text_that_was_typed()
+    public async Task CMD_U_103_A_request_is_in_the_audit_with_who_what_and_why_but_no_text_that_was_typed()
     {
         _h.StepUp.Valid.Add(("proof", _h.Session));
         var request = _h.Request(CommandsHarness.UnlockFor, """{"duration":30,"mode":"emergency"}""", _h.User(_h.Supervisor), "fire in hall 3", "proof");
