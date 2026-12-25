@@ -1275,6 +1275,7 @@
     "sections": {
       "integrations": "Integrations",
       "devices": "Devices",
+      "customFields": "Custom fields",
       "locations": "Locations",
       "tags": "Tags",
       "alarmRules": "Alarm rules",
@@ -1466,14 +1467,17 @@
       "maxLength": "At most {limit} characters.",
       "enum": "Choose one of the allowed values.",
       "pattern": "The value has the wrong format.",
-      "invalid": "The value is not valid."
+      "invalid": "The value is not valid.",
+      "above": "Must be more than {limit}.",
+      "below": "Must be less than {limit}."
     },
     "registry": {
       "types": {
         "device": "Device",
         "location": "Location",
         "tag": "Tag",
-        "link": "Link"
+        "link": "Link",
+        "customField": "Custom field"
       },
       "columns": {
         "name": "Name",
@@ -1516,9 +1520,13 @@
         "orphanedDelete": "Delete device",
         "orphanedKeep": "Keep",
         "orphanedDeleted": "Removed from source: deletion added to the draft.",
-        "notInDocument": "Read-only: not saved through configuration yet.",
         "latitude": "Latitude",
-        "longitude": "Longitude"
+        "longitude": "Longitude",
+        "yes": "Yes",
+        "no": "No",
+        "azimuth": "Direction (degrees from north)",
+        "fieldOfView": "Field of view (degrees)",
+        "range": "Range (metres)"
       },
       "links": {
         "title": "Links",
@@ -1641,6 +1649,24 @@
         "key": "Key",
         "familyId": "Family",
         "color": "Colour"
+      },
+      "customFields": {
+        "new": "New custom field",
+        "none": "There are no custom fields yet.",
+        "intro": "Information of your own about every device, such as an inventory number or an installation date.",
+        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device sees its values.",
+        "key": "Key",
+        "kind": "Kind",
+        "required": "Required",
+        "options": "Choices (one per line)",
+        "kinds": {
+          "string": "Text",
+          "integer": "Whole number",
+          "decimal": "Decimal number",
+          "boolean": "Yes or no",
+          "date": "Date",
+          "enum": "Choice from a list"
+        }
       }
     },
     "workstations": {

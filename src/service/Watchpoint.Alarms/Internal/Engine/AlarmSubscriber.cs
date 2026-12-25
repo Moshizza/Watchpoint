@@ -248,6 +248,9 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     }
 
     /// <inheritdoc />
+    public void OnLogReplaced(int partition, long position) => _shown[partition] = position;
+
+    /// <inheritdoc />
     public void OnFollowedTick(PartitionContext context) => sink.FollowedTick(context);
 
     /// <inheritdoc />

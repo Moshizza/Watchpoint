@@ -17,4 +17,9 @@ if ! { [ -f "$file" ] && echo "${!pin} *$file" | sha256sum --check --status; }; 
   echo "${!pin} *$file" | sha256sum --check
 fi
 rm -rf "chrome-headless-shell-$platform"
-unzip -q "$file"
+if [ "$platform" = win64 ]; then
+  # Git Bash has no unzip, and its own tar does not read ZIP files; the one of Windows does.
+  /c/Windows/System32/tar.exe -xf "$file"
+else
+  unzip -q "$file"
+fi

@@ -224,6 +224,39 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
         _state.Sequences(_q).Count.ShouldBe(2 * InTheLog(_q).Count, "followed once, replayed once");
     }
 
+    [Fact]
+    public async Task PIP_U_102_Followed_partitions_of_a_restored_log_start_again_and_show_only_what_is_new()
+    {
+        await StartAsync();
+        await WriteAsync(_a, _doorQ, 0);
+        _a.Time.Advance(TimeSpan.FromMinutes(1));
+        await SeenAsync(2);
+        var shown = InTheLog(_q);
+        var backup = _b.Log.Broker.Take(_b.Log.LogStreamName);
+        for (var i = 1; i < 4; i++)
+        {
+            await WriteAsync(_a, _doorQ, i);
+        }
+
+        await SeenAsync(8);
+        await _b.Watcher.CheckAllAsync(Ct);
+        var before = InTheLog(_q);
+        var seen = _view.Sequences(_q).Count;
+
+        _b.Log.Broker.Restore(backup);
+        _a.Time.Advance(TimeSpan.FromMinutes(1));
+        await _b.Watcher.CheckAllAsync(Ct);
+        await PumpUntilAsync(() => _state.Replaced.ContainsKey(_q));
+        await WriteAsync(_a, _doorQ, 4);
+        await PumpUntilAsync(() => _view.Sequences(_q).Count == seen + 2);
+
+        // The two records that were in the restored stream are not handed out again; the new ones take their place in it.
+        InTheLog(_q)[..shown.Count].ShouldBe(shown);
+        _view.Sequences(_q)[seen..].ShouldBe(InTheLog(_q)[shown.Count..]);
+        _view.Sequences(_q)[seen..].ShouldAllBe(s => before.Contains(s), "the numbers were in use before: a follower by number would drop them");
+        _state.Replaced[_q].ShouldBe(shown[^1]);
+    }
+
     private static async Task WriteAsync(IngestHarness node, DeviceId door, int n) =>
         (await node.IngestAsync(node.PositionOf(door, n % 2 == 0 ? "open" : "closed"), node.Event(door)).WaitAsync(TestTimeouts.Default, Ct)).Rejected.ShouldBeEmpty();
 
@@ -260,6 +293,14 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
         public bool KeepsPosition { get; init; }
 
         public Dictionary<int, long> Positions { get; } = [];
+
+        public System.Collections.Concurrent.ConcurrentDictionary<int, long> Replaced { get; } = new();
+
+        public void OnLogReplaced(int partition, long position)
+        {
+            Positions.Remove(partition);
+            Replaced[partition] = position;
+        }
 
         public Task? Loading { get; set; }
 

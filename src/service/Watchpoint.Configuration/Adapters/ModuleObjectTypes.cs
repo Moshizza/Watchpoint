@@ -43,7 +43,7 @@ public static class ModuleObjectTypes
     private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal)
         .Replace("@DAYS", """{"type":"integer"}""", StringComparison.Ordinal).Replace("@DATE", Date, StringComparison.Ordinal).Replace("@DAYMODE", DayMode, StringComparison.Ordinal).Replace("@RANGES", Ranges, StringComparison.Ordinal);
 
-    /// <summary>The registry types (REG): site, location, tag family, tag, server, device, link, custom field.</summary>
+    /// <summary>The registry types (REG): site, location, tag family, tag, server, custom field, device, link.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
         new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500}}}"""), []),
@@ -62,7 +62,9 @@ public static class ModuleObjectTypes
         },
         new("registry.server", "Registry", _registry, S("""{"type":"object","required":["type","connectionId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"connectionId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true}}}"""),
             [new("/connectionId", "integrations.connection"), new("/locationId", "registry.location"), new("/tags", "registry.tag")]),
-        new("registry.device", "Registry", _registry, S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false},"attributes":{"type":"object"}}}"""),
+        // Before the devices: a publish can define a field and give it values.
+        new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","date","enum"]},"options":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
+        new("registry.device", "Registry", _registry, S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false},"attributes":{"type":"object"},"customFields":{"type":"object"},"geometry":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"},"azimuth":{"type":"number"},"fieldOfView":{"type":"number"},"range":{"type":"number"}}}}}"""),
             [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")])
         {
             Tabular = true,
@@ -74,7 +76,6 @@ public static class ModuleObjectTypes
             ]),
         },
         new("registry.link", "Registry", _registry, S("""{"type":"object","required":["from","to","kind"],"additionalProperties":false,"properties":{"from":@UUID,"to":@UUID,"kind":{"type":"string","enum":["cameraViews","memberOf","controls","powers","partOf"]}}}"""), [new("/from", "registry.device"), new("/to", "registry.device")]),
-        new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","enum"]}}}"""), []) { MatchKey = "/key" },
     ];
 
     /// <summary>The integration runtime types (IRT).</summary>
