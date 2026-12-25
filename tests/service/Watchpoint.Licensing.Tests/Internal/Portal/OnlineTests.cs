@@ -143,6 +143,21 @@ public sealed class OnlineTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_140_Waiting_for_an_answer_can_be_ended()
+    {
+        var prepared = await SubmittedAsync();
+        (await _online.StopWaitingAsync(prepared.Id, _user, Ct)).IsSuccess.ShouldBeTrue();
+        _node.Time.Advance(TimeSpan.FromDays(1));
+
+        await _online.PollDueAsync(Ct);
+
+        _portal.Calls.ShouldBeEmpty();
+        (await OneAsync()).Status.ShouldBe("abandoned");
+        (await _online.StopWaitingAsync(prepared.Id, _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.RequestNotOpen);
+        _node.Audit.Records.Select(r => r.Action.Value).ShouldContain("licence.requestClosed");
+    }
+
+    [Fact]
     public async Task LIC_U_048_An_answer_is_looked_for_until_the_licence_is_imported()
     {
         var prepared = await SubmittedAsync();

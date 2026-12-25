@@ -76,6 +76,30 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
         return Result.Success();
     }
 
+    /// <summary>Ends the waiting for a request the portal never answers: it is asked about no more.</summary>
+    public async Task<Result> StopWaitingAsync(Guid id, UserId user, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var row = await db.Requests.AsTracking().FirstOrDefaultAsync(r => r.Id == id, ct).ConfigureAwait(false);
+        if (row is null)
+        {
+            return Error.Create(ErrorKind.NotFound, LicensingErrors.RequestNotFound);
+        }
+
+        if (row.Status != LicenceRequests.Submitted)
+        {
+            return Error.Create(ErrorKind.Conflict, LicensingErrors.RequestNotOpen);
+        }
+
+        row.Status = LicenceRequests.Abandoned;
+        row.NextPollAt = null;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await audit.WriteAsync(new AuditRecord(new AuditAction("licence.requestClosed"), AuditOutcome.Success,
+            AuditActor.User(user.Value, user.ToString()), [], null, LicenceRequests.Element(new JsonObject { ["requestId"] = id }),
+            AuditSeverity.Sensitive), CancellationToken.None).ConfigureAwait(false);
+        return Result.Success();
+    }
+
     public async Task PollDueAsync(CancellationToken ct)
     {
         List<Guid> due;

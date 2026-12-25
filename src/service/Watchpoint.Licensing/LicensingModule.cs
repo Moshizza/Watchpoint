@@ -83,6 +83,7 @@ public static class LicensingModule
             sp.GetRequiredService<IAuditSink>()));
         services.TryAddSingleton<NodeFootprints>();
         services.TryAddSingleton<LicenceRequests>();
+        services.TryAddSingleton<DraftForecast>();
 
         // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
         services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),

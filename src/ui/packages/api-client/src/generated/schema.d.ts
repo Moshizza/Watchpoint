@@ -3079,6 +3079,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licensing/requests/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop waiting for the portal's answer */
+        post: operations["Licensing_CloseRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licensing/forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Device units after publishing a draft */
+        get: operations["Licensing_Forecast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/messages": {
         parameters: {
             query?: never;
@@ -4957,6 +4991,7 @@ export interface components {
             evaluatedAt: unknown;
             licence: null | components["schemas"]["LicenceSummary"];
             usage: null | components["schemas"]["Usage"];
+            quotas: null | components["schemas"]["UsageQuotas"];
         };
         LicenceSummary: {
             licenceId: string;
@@ -5559,6 +5594,16 @@ export interface components {
             group: null | string;
             message: null | string;
         };
+        UnitsForecastDto: {
+            /** Format: double */
+            current: number;
+            /** Format: double */
+            added: number;
+            /** Format: double */
+            projected: number;
+            /** Format: double */
+            limit: null | number;
+        };
         UploadDto: {
             /** Format: uuid */
             uploadId: string;
@@ -5588,6 +5633,20 @@ export interface components {
             features: string[];
             /** Format: date-time */
             evaluatedAt: unknown;
+        };
+        UsageQuotas: {
+            /** Format: double */
+            deviceUnits: null | number;
+            /** Format: int32 */
+            desktopSeats: null | number;
+            /** Format: int32 */
+            webSeats: null | number;
+            /** Format: int32 */
+            mobileUsers: null | number;
+            /** Format: int32 */
+            nodes: null | number;
+            /** Format: int32 */
+            remoteHosts: null | number;
         };
         UserId: unknown;
         UserNotificationSettings: {
@@ -19440,6 +19499,138 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_CloseRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_Forecast: {
+        parameters: {
+            query: {
+                draft: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitsForecastDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

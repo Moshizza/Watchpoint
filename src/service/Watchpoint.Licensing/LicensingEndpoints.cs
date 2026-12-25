@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -15,6 +16,8 @@ using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Internal.Validation;
 
 namespace Watchpoint.Licensing;
 
@@ -41,7 +44,10 @@ public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since
 
 /// <summary>The licence status; everyone signed in sees the state and its issues, the rest needs <c>config.licence</c>.</summary>
 public sealed record LicenceStatusDto(LicenceState State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
-    LicenceSummary? Licence, Usage? Usage);
+    LicenceSummary? Licence, Usage? Usage, UsageQuotas? Quotas);
+
+/// <summary>What publishing a draft would do to the device units.</summary>
+public sealed record UnitsForecastDto(decimal Current, decimal Added, decimal Projected, decimal? Limit);
 
 /// <summary>The hashed footprint of this node and how many components match each licensed node.</summary>
 public sealed record NodeFootprintDto(IReadOnlyDictionary<string, string?> Components, IReadOnlyList<NodeFootprintMatch> Matches);
@@ -153,12 +159,34 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .WithName("Licensing_SubmitRequest").WithSummary("Send a previewed request to the portal (step-up)");
 
+        group.MapPost("requests/{id:guid}/close", async Task<IResult> (Guid id, HttpContext http, [FromServices] OnlineRequests online) =>
+        {
+            var closed = await online.StopWaitingAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            return closed.IsSuccess ? Results.NoContent() : HttpResults.Problem(closed.Error);
+        }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_CloseRequest")
+            .WithSummary("Stop waiting for the portal's answer");
+
+        group.MapGet("forecast", async Task<IResult> (Guid draft, HttpContext http, [FromServices] IDraftService drafts,
+            [FromServices] DraftForecast forecast) =>
+        {
+            // The draft is read as its reader may see it; only the number leaves.
+            var read = await drafts.ReadAsync(DraftId.From(draft), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            if (!read.TryGetValue(out var reading, out var error))
+            {
+                return HttpResults.Problem(error);
+            }
+
+            var units = await forecast.ComputeAsync(reading.Draft.Entries, http.RequestAborted).ConfigureAwait(false);
+            return ApiResults.Ok(new UnitsForecastDto(units.Current, units.Added, units.Projected, units.Limit));
+        }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Forecast")
+            .WithSummary("Device units after publishing a draft").Produces<UnitsForecastDto>();
+
         return endpoints;
     }
 
     private static LicenceRequestDto Dto(PreparedRequest r) => new(r.Id, r.Kind, r.Document, r.Sha256, r.Status, r.CreatedAt);
 
-    private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate)
+    private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate, [FromServices] LicenceValidator validator)
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
@@ -170,6 +198,7 @@ public static class LicensingEndpoints
             [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind, i.Since, i.GraceUntil, details ? i.Details : null))],
             status.EvaluatedAt,
             details ? status.Licence : null,
-            details ? status.Usage : null));
+            details ? status.Usage : null,
+            details ? validator.CachedQuotas : null));
     }
 }

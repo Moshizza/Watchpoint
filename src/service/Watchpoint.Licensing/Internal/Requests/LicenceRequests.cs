@@ -51,6 +51,7 @@ internal sealed class LicenceRequests(
     public const string Rejected = "rejected";
     public const string NeedsCorrection = "needsCorrection";
     public const string Refused = "importRefused";
+    public const string Abandoned = "abandoned";
 
     private static readonly string _version =
         typeof(LicenceRequests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
