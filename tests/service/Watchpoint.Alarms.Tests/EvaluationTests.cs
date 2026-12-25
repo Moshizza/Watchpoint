@@ -110,7 +110,7 @@ public sealed class EvaluationTests
         var state = new DeviceState(Guid.CreateVersion7(), EntityKind.Device, new TypeRef(TypeId.FromTrusted("generic.analog-input"), SemVersion.Parse("1.0.0").Value),
             new Dictionary<PropertyPath, PropertyState>(), HealthState.Unknown, new StateSummary(OverallState.NormalActive, OverallState.NormalActive, null,
             new Dictionary<PropertyPath, Severity>()), false, new Dictionary<EventPath, LastEvent>(), 1, Ids.T0);
-        new DeviceStateObject(state).TryGetMember("overall", out var overall).ShouldBeTrue();
+        new DeviceStateObject(state, null, null!, null!, Ids.T0).TryGetMember("overall", out var overall).ShouldBeTrue();
         overall.ShouldBe(WpValue.String("normalActive"));
     }
 
