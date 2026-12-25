@@ -211,7 +211,7 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 
 | Module | Types |
 |---|---|
-| REG | `registry.site`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.device`, `registry.link`, `registry.customField` |
+| REG | `registry.site`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.customField`, `registry.device`, `registry.link` (custom fields before devices: one publish can define a field and give it values) |
 | IRT | `integrations.connection` (secrets handled as write-only fields, §6.3) |
 | ALM | `alarms.rule`, `alarms.override`, `alarms.procedure`, `alarms.settings` |
 | SCH | `scheduling.calendar`, `scheduling.holidaySet` |
@@ -223,8 +223,20 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
 device, a live attribute the document no longer has is removed, and a document without `attributes` leaves them as they are; T3.12);
-a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12). Custom field values and geometry are not
-in the device document yet (read-only in the UI, UIF §8).
+`customFields` (values by the key of their definition) and `geometry` (`latitude`, `longitude`, `azimuth`, `fieldOfView`, `range`) are each the
+whole of it: a value or member left out is removed, `{}` clears, a document without the member leaves the device's as they are (T3.12c);
+a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12).
+
+A `registry.customField` document has `key`, `name`, `target`, `valueType` (`string`, `integer`, `decimal`, `boolean`, `date`, `enum`), `options` (`enum`
+only) and `required`. The draft checks what REG §4 and §6 step 9 demand, against the definitions as the draft leaves them (T3.12c):
+
+- a value that changes against its definition, at `/customFields/<key>`; the geometry when it changes, at `/geometry/<member>`;
+- a required field without a value: an error (`common.value.required`) when the entry changes the custom fields of the device, a warning otherwise, so
+  that nobody has to know the value to move a device or put it in maintenance;
+- a changed definition: `registry.custom_field.in_use` (`key`, `devices`), devices the draft itself changes not counted; a key another definition of the
+  target has, also one this draft deletes, is `common.value.duplicate`;
+- a deleted definition: the warning `registry.custom_field.values_deleted` (`key`, `devices`). The values go with the publish and a rollback does not bring
+  them back; the audit record of the publish has the number per definition (`customFieldValuesDeleted`).
 
 Modules that previously applied changes directly (REG `ApplyAsync`, IRT `CreateAsync`, ALM rule
 CRUD) refactor their write path into `PrepareApply` + `CompleteApply`; their direct REST endpoints

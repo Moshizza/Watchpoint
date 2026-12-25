@@ -18,6 +18,7 @@ import { DeviceEditor } from '../registry/DeviceEditor.tsx';
 import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
 import { registryObjectTypes } from '../registry/registryTypes.ts';
+import { CustomFieldEditor, CustomFieldsPage } from '../registry/CustomFieldsEditor.tsx';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { HealthPage } from '../system/health/HealthPage.tsx';
 import { HealthLink, operationHealthPath } from '../system/health/operationSide.tsx';
@@ -66,6 +67,8 @@ const builtSections: RouteObject[] = [
   { path: 'config/devices/:id', element: <DeviceEditor /> },
   { path: 'config/locations', element: <LocationsPage /> },
   { path: 'config/locations/:id', element: <LocationEditor /> },
+  { path: 'config/custom-fields', element: <CustomFieldsPage /> },
+  { path: 'config/custom-fields/:id', element: <CustomFieldEditor /> },
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
   ...integrationRoutes,
@@ -87,6 +90,7 @@ const built = new Set([
   'drafts',
   'versions',
   'devices',
+  'customFields',
   'locations',
   'tags',
   'integrations',
