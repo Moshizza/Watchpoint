@@ -123,6 +123,17 @@ internal sealed class FakeHistoryStore : IHistoryStore
         return Task.FromResult(SeriesQuery?.Invoke(request) ?? []);
     }
 
+    public List<HistoryAlarmStatsRequest> AlarmStatsRequests { get; } = [];
+
+    public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct)
+    {
+        AlarmStatsRequests.Add(request);
+        return Task.FromResult<IReadOnlyList<HistoryAlarmStatsRow>>([]);
+    }
+
+    public Task<IReadOnlyList<HistoryEventStatsRow>> EventStatsAsync(HistoryEventStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<HistoryEventStatsRow>>([]);
+
     public Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)
     {
         CountRequests.Add(request);

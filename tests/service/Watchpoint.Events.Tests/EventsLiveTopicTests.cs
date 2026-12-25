@@ -134,7 +134,7 @@ public sealed class EventsLiveTopicTests
         sink.Snapshots.ShouldHaveSingleItem().ShouldHaveSingleItem();
     }
 
-    private sealed class User(IVisibleScope scope, bool systemEvents, bool personalData) : ICurrentUser
+    internal sealed class User(IVisibleScope scope, bool systemEvents, bool personalData) : ICurrentUser
     {
         public IVisibleScope Scope { get; set; } = scope;
 
