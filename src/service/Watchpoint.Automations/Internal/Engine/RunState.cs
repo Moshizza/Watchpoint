@@ -142,7 +142,9 @@ internal sealed record RunState(AutomationRunId Id, AutomationId Automation, lon
                 return With(asks.Key, asks.Value with { Current = current with { Answer = s.Answer } });
             case RunEvent.RoundStarted s when Strands.GetValueOrDefault(s.Strand) is { Next: null, Current: null, Parent: not null } strand && s.Round == strand.Round + 1:
                 return With(s.Strand, strand with { Next = s.First, Round = s.Round });
-            case RunEvent.StepCompleted s when Strands.GetValueOrDefault(s.Strand) is { } strand && strand.Next == s.Step && s.Number == (strand.Current?.Number ?? Steps + 1):
+            case RunEvent.StepCompleted s when Strands.GetValueOrDefault(s.Strand) is { } strand && strand.Next == s.Step && s.Number == (strand.Current?.Number ?? Steps + 1)
+                && (strand.Current?.Answer is null || s.Results.TryGetValue("answered", out var answered) && answered.AsBool()):
+                // An answer that came just before the time was over counts: the engine looks again.
                 var strands = strand.Current is null || !Strands.Values.Any(x => x.Parent == s.Strand) ? new Dictionary<string, Strand>(Strands, StringComparer.Ordinal) : Without(s.Strand);
                 strands[s.Strand] = strand with { Next = s.Next, Current = null, Sent = null };
                 return this with
@@ -160,7 +162,7 @@ internal sealed record RunState(AutomationRunId Id, AutomationId Automation, lon
                 // The time counts from the first hold to the end of the last one.
                 return left.Count > 0 ? this with { Holds = [.. left.Select(l => l with { Since = HeldSince!.Value < l.Since ? HeldSince.Value : l.Since })] }
                     : this with { Holds = null, HeldFor = HeldFor + (at - HeldSince!.Value) };
-            case RunEvent.Finished f:
+            case RunEvent.Finished f when f.Error != Contracts.AutomationErrors.StepNotAnswered || !Strands.Values.Any(s => s.Next == f.Step && s.Current?.Answer is not null):
                 return this with { Status = f.Status, Error = f.Error, Message = f.Message };
             default:
                 throw new InvalidOperationException($"{happened.GetType().Name} does not follow in run {Id.Value} at step {string.Join(", ", Places)}.");

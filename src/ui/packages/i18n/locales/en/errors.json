@@ -1121,7 +1121,11 @@
       "outcome_unknown": "The service stopped while this step was under way. Whether the command was sent is not known, so it was not sent again.",
       "effect_unknown": "It is not known whether this was done: no answer came in time.",
       "text_empty": "The text came out empty: what its placeholders name has no value.",
+      "not_answered": "Nobody answered in time, and no answer is set for that case.",
       "nobody_notified": "The message reached nobody: no recipient has a channel that can be used."
+    },
+    "task": {
+      "over": "This question is no longer open: somebody has answered it, or its time is over."
     },
     "run": {
       "maintenance": "Maintenance held this run too long, so it was ended instead of resumed. What it had begun is not finished.",

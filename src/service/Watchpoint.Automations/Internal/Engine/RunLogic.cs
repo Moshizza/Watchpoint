@@ -188,7 +188,7 @@ internal static class RunLogic
                 return Sets(compiled, run, key, s, compiled.Expressions[s.Path + "/value"].Evaluate(context));
             case Step.End s:
                 return new RunMove.Happens(new RunEvent.Finished(s.Failed ? RunStatus.Failed : RunStatus.Succeeded, s.Failed ? AutomationErrors.FlowFailed : null,
-                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, s.Id, CanBePersonal(run, s.Message)), Begins: true);
+                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, s.Id, CanBePersonal(compiled, run, s.Message)), Begins: true);
             case Step.Command s:
                 return Request(compiled, run, key, s, context) is { } request ? new RunMove.Sends(key, s, request)
                     : new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)), Begins: true);
@@ -399,11 +399,22 @@ internal static class RunLogic
         return new(StringComparer.Ordinal) { ["trigger"] = new ValueBag(run.Trigger), ["vars"] = new ValueBag(run.Vars), ["steps"] = new ValueBag(run.Results) };
     }
 
-    /// <summary>Whether a text of the flow can hold personal data: it passes on, directly or through a variable, what an event or a person gave.</summary>
-    private static bool CanBePersonal(RunState run, TextTemplate? text) =>
-        text is not null && run.Trigger.Keys.Any(k => k.StartsWith("payload.", StringComparison.Ordinal) || k.StartsWith("parameters.", StringComparison.Ordinal))
-        && text.Placeholders.Any(p => p.StartsWith("trigger.payload.", StringComparison.Ordinal) || p.StartsWith("trigger.parameters.", StringComparison.Ordinal)
-            || p.StartsWith("vars.", StringComparison.Ordinal));
+    /// <summary>
+    /// Whether a text of the flow can hold personal data: it passes on, directly or through a variable, what an event or a person gave, or who answered a question.
+    /// </summary>
+    private static bool CanBePersonal(CompiledAutomation compiled, RunState run, TextTemplate? text)
+    {
+        if (text is null)
+        {
+            return false;
+        }
+
+        var given = run.Trigger.Keys.Any(k => k.StartsWith("payload.", StringComparison.Ordinal) || k.StartsWith("parameters.", StringComparison.Ordinal));
+        var asked = compiled.Automation.Steps.OfType<Step.AskOperator>().Where(s => run.Results.ContainsKey(s.Id + ".answer")).ToList();
+        return text.Placeholders.Any(p => (given && (p.StartsWith("trigger.payload.", StringComparison.Ordinal) || p.StartsWith("trigger.parameters.", StringComparison.Ordinal)))
+            || ((given || asked.Count > 0) && p.StartsWith("vars.", StringComparison.Ordinal))
+            || asked.Exists(s => p == $"steps.{s.Id}.answeredBy" || (s.Kind == QuestionKind.Text && p == $"steps.{s.Id}.answer")));
+    }
 
     private static RunMove.Happens Ends(RunStatus status, string? error, string? step) => new(new RunEvent.Finished(status, error, null, step));
 

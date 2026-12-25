@@ -126,6 +126,11 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                         Problem(CommonErrorCodes.ValueOutOfRange.Value, s.Path + "/duration", ("min", "PT1S"), ("max", XmlConvert.ToString(_automation.Limits.MaxDuration)));
                         break;
                     case Step.AskOperator s:
+                        if (s.Timeout >= _automation.Limits.MaxDuration)
+                        {
+                            Problem(CommonErrorCodes.ValueOutOfRange.Value, s.Path + "/timeout", ("min", "PT1S"), ("max", XmlConvert.ToString(_automation.Limits.MaxDuration)));
+                        }
+
                         Placeholders(s.Text, s.Path + "/text/default", names, expected: null);
                         foreach (var (culture, text) in s.Translations)
                         {
