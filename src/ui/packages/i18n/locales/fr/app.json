@@ -1060,7 +1060,8 @@
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
       "closed": "Fermée",
-      "loadMore": "Charger plus"
+      "loadMore": "Charger plus",
+      "limited": "Le site est restreint : seules les alarmes depuis le {date} sont affichées. Les plus anciennes sont conservées."
     },
     "console": "Console d'alarmes",
     "tab": "Alarmes",
@@ -3188,6 +3189,7 @@
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
+      "recordsAside": "Enregistrements d’appareils inconnus sur {node}",
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
@@ -3224,6 +3226,8 @@
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
       "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
+      "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
+      "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
@@ -3295,6 +3299,7 @@
       "pipeline": {
         "ingestRate": "Débit d’ingestion",
         "latencyP95": "Latence du pipeline (p95)",
+        "aside": "Enregistrements d’appareils inconnus",
         "backlog": "File en attente",
         "coalesced": "Fusionnés",
         "quotaDropped": "Abandonnés (quota)",

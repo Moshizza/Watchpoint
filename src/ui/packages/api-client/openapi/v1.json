@@ -7613,7 +7613,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/commands/{id}/approve": {
@@ -7662,7 +7663,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/commands/{id}/reject": {
@@ -7727,7 +7729,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/command-groups/{id}": {

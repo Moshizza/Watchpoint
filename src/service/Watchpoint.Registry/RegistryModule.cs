@@ -59,6 +59,7 @@ public static class RegistryModule
         services.TryAddSingleton<IRegistryWriter>(sp => sp.GetRequiredService<RegistryWriter>());
         services.TryAddSingleton<RegistryFollower>();
         services.TryAddSingleton<IRegistryCatchUp>(sp => sp.GetRequiredService<RegistryFollower>());
+        services.AddSingleton<Watchpoint.Storage.Contracts.ISelfRevisionedPart>(sp => sp.GetRequiredService<RegistryFollower>());
         services.AddHostedService(sp => sp.GetRequiredService<RegistryFollower>());
         services.TryAddSingleton(sp => sp.GetRequiredService<IRegistryWriter>() as IRegistryTransactionalWriter
             ?? throw new InvalidOperationException("The registry writer does not write in a caller's transaction."));

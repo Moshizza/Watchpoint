@@ -1,17 +1,18 @@
+using EventQuery = Watchpoint.Events.Contracts.EventQuery;
+using JournalEvent = Watchpoint.Events.Contracts.JournalEvent;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Storage.Contracts;
-using EventQuery = Watchpoint.Events.Contracts.EventQuery;
-using JournalEvent = Watchpoint.Events.Contracts.JournalEvent;
 
 namespace Watchpoint.Events.Internal;
 
 /// <inheritdoc cref="IEventReader"/>
-internal sealed class EventReader(IEventJournal journal, IHistoryQueries history) : IEventReader
+internal sealed class EventReader(IEventJournal journal, IHistoryQueries history, IHistoryWindow? window = null) : IEventReader
 {
     public async Task<EventQuery> WithinAsync(ICurrentUser reader, EventQuery query, CancellationToken ct)
     {
@@ -25,6 +26,11 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
 
     public async Task<Result<Page<JournalEvent>>> QueryAsync(ICurrentUser reader, EventQuery query, PageRequest page, CancellationToken ct)
     {
+        if (window.Refuse(query.From) is { } refused)
+        {
+            return refused;
+        }
+
         query = await WithinAsync(reader, query, ct).ConfigureAwait(false);
         var result = await journal.QueryAsync(query, page, ct).ConfigureAwait(false);
         return result.TryGetValue(out var rows, out var error)
@@ -35,6 +41,11 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
     public async Task<Result<IReadOnlyList<HistoryEventStatsRow>>> StatsAsync(ICurrentUser reader, EventQuery query, string? period, string timeZone,
         IReadOnlyList<HistoryEventGroup> groupBy, int limit, CancellationToken ct)
     {
+        if (window.Refuse(query.From) is { } refused)
+        {
+            return refused;
+        }
+
         query = await WithinAsync(reader, query, ct).ConfigureAwait(false);
         if (query.PersonRef is not null && !query.CanViewPersonalData)
         {

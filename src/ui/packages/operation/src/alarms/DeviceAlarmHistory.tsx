@@ -18,6 +18,7 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
   const { siteZone, open } = useAlarms();
   const history = useDeviceAlarmHistory(deviceId);
   const alarms = history.data?.pages.flatMap((page) => page.items);
+  const limitedFrom = history.data?.pages[0]?.limitedFrom;
   const missing = alarms !== undefined && justClosed.some((id) => alarms.every((alarm) => alarm.id !== id));
   useFollowHistory(missing, justClosed.join(','), history.refetch);
 
@@ -29,6 +30,11 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
     >
       <h3 className="text-sm font-semibold">{t('alarms.history.title')}</h3>
       {history.outdated ? <StaleNote /> : null}
+      {limitedFrom === undefined ? null : (
+        <p role="note" className="text-sm text-wp-text-muted">
+          {t('alarms.history.limited', { date: time(limitedFrom, siteZone) })}
+        </p>
+      )}
       {history.error === null ? null : (
         <p role="alert" className="text-sm text-wp-state-alarm">
           {errorText(history.error).title}

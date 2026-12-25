@@ -57,6 +57,30 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
     /// <inheritdoc />
     public long Dropped => Volatile.Read(ref _dropped);
 
+    /// <inheritdoc />
+    public DateTimeOffset? WaitingSince
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _count == 0 ? null : _entries.Where(p => p.Count > 0).Min(p => p.First!.Value.Since);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsFull
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _full;
+            }
+        }
+    }
+
     /// <summary>Sets what hands the records of a partition out where it runs (<see cref="Take"/>); <see langword="false"/> while it moves.</summary>
     /// <param name="deliver">The delivery.</param>
     /// <param name="identity">Which log it is: what waited while it was replaced must not raise a position past the new one.</param>
@@ -290,7 +314,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
                 GiveWay(target, path);
             }
 
-            var entry = new Entry(partition, target, path, record, ++_ticket, _identity?.Generation(LogStream.Log) ?? 0);
+            var entry = new Entry(partition, target, path, record, ++_ticket, _identity?.Generation(LogStream.Log) ?? 0, _time.GetUtcNow());
             entry.InPartition = _entries[partition].AddLast(entry);
             entry.InKind = (path is null ? _facts : _values).AddLast(entry);
             if (path is not null)
@@ -393,7 +417,7 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
         return all;
     }
 
-    private sealed class Entry(int partition, Guid target, string? path, LogRecord record, long ticket, int generation)
+    private sealed class Entry(int partition, Guid target, string? path, LogRecord record, long ticket, int generation, DateTimeOffset since)
     {
         public int Partition { get; } = partition;
 
@@ -405,6 +429,8 @@ internal sealed class RecordsAside : IRecordsAside, IAsyncDisposable
         public LogRecord Record { get; } = record;
 
         public long Ticket { get; } = ticket;
+
+        public DateTimeOffset Since { get; } = since;
 
         /// <summary>The generation of the log its number belongs to.</summary>
         public int Generation { get; } = generation;
