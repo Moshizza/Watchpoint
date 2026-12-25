@@ -84,6 +84,54 @@ public static class AutomationErrors
     /// <summary>A placeholder in the target of a step gave no device, place, server or tag.</summary>
     public const string StepTargetInvalid = "aut.step.target_invalid";
 
+    /// <summary>The devices of a step did not answer within its time.</summary>
+    public const string StepTimedOut = "aut.step.timed_out";
+
+    /// <summary>A device did not carry out the command.</summary>
+    public const string StepCommandFailed = "aut.step.command_failed";
+
+    /// <summary>The node stopped while a step was under way, and nothing says that its command was sent: it is not sent again.</summary>
+    public const string StepOutcomeUnknown = "aut.step.outcome_unknown";
+
+    /// <summary>The automation of a run or start was deleted.</summary>
+    public const string AutomationDeleted = "aut.run.automation_deleted";
+
+    /// <summary>A newer run of the automation took the place of this one.</summary>
+    public const string RunReplaced = "aut.run.replaced";
+
+    /// <summary>The log of the runs was lost, restored or full: what this run did last is not known.</summary>
+    public const string RunInterrupted = "aut.run.interrupted";
+
+    /// <summary>The run met an error of the program; the node's log has it.</summary>
+    public const string RunFailed = "aut.run.internal";
+
+    /// <summary>The version of the run is not there any more, or cannot run.</summary>
+    public const string RunVersionGone = "aut.run.version_gone";
+
+    /// <summary>A start was too old to run.</summary>
+    public const string StartTooOld = "aut.start.too_old";
+
+    /// <summary>The automation was switched off meanwhile.</summary>
+    public const string StartDisabled = "aut.start.disabled";
+
+    /// <summary>The automation runs already, and is to run once at a time.</summary>
+    public const string StartRunning = "aut.start.running";
+
+    /// <summary>As many runs of the automation as it allows run already.</summary>
+    public const string StartParallelLimit = "aut.start.parallel_limit";
+
+    /// <summary>Too many starts waited; this one was the oldest.</summary>
+    public const string StartQueueFull = "aut.start.queue_full";
+
+    /// <summary>More starts within a minute than the automation allows.</summary>
+    public const string StartRateLimit = "aut.start.rate_limit";
+
+    /// <summary>More starts within a minute, or more runs at once, than the site allows.</summary>
+    public const string StartSiteLimit = "aut.start.site_limit";
+
+    /// <summary>The automation led to this start itself, directly or through others.</summary>
+    public const string StartLoop = "aut.start.loop";
+
     /// <summary>The value for a variable is unknown or of another type.</summary>
     public const string StepValueUnknown = "aut.step.value_unknown";
 

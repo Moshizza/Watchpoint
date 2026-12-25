@@ -40,6 +40,7 @@ internal sealed class PipelineNode : IAsyncDisposable
     {
         LogStream.Log => "WP_LOG",
         LogStream.Cfg => "WP_CFG",
+        LogStream.Aut => "WP_AUT",
         _ => "WP_SYS",
     };
 

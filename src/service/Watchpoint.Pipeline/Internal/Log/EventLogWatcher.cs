@@ -108,7 +108,7 @@ internal sealed class EventLogWatcher(
 
     internal async Task CheckAllAsync(CancellationToken ct)
     {
-        foreach (var stream in (LogStream[])[LogStream.Log, LogStream.Cfg, LogStream.Sys])
+        foreach (var stream in (LogStream[])[LogStream.Log, LogStream.Cfg, LogStream.Sys, LogStream.Aut])
         {
             await CheckAsync(stream, null, ct).ConfigureAwait(false);
         }

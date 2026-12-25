@@ -1,5 +1,7 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
 using Watchpoint.Automations.Internal.Engine;
@@ -7,6 +9,7 @@ using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.State.Contracts;
@@ -44,6 +47,17 @@ public static class AutomationsModule
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());
         services.AddSingleton<Func<ICommandService>>(sp => sp.GetRequiredService<ICommandService>);
         services.AddSingleton<IPartitionSubscriber, AutomationSubscriber>();
+
+        // The engine (AUT §7): on the node that holds the lease; the runs are known on every node.
+        services.AddSingleton(sp => AutomationsOptions.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.AddSingleton<RunStore>();
+        services.AddSingleton<AutomationMetrics>();
+        services.AddSingleton<IEngineSnapshotStore, EngineSnapshotStore>();
+        services.AddSingleton<RunJournal>();
+        services.AddSingleton<AutomationEngine>();
+        services.AddSingleton<IAutomationFaults, AutomationFaultFinder>();
+        services.AddHostedService<AutomationService>();
         return services;
     }
 
