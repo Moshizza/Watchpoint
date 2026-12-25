@@ -49,4 +49,7 @@ internal static partial class ConfigurationLog
 
     [LoggerMessage(EventId = 1333, Level = LogLevel.Error, Message = "Could not settle interrupted publishes; tried again in a minute")]
     public static partial void RecoveryFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1337, Level = LogLevel.Error, Message = "Could not settle the interrupted publish of draft {DraftId}; tried again in a minute")]
+    public static partial void RecoveryOfDraftFailed(ILogger logger, Exception exception, Guid draftId);
 }

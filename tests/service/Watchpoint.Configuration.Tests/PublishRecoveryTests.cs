@@ -120,6 +120,69 @@ public sealed class PublishRecoveryTests : IDisposable
         await service.StopAsync(Ct);
     }
 
+    [Fact]
+    public async Task CFG_U_125_An_interrupted_quick_edit_is_discarded_and_an_approved_one_waits_for_its_approval_again()
+    {
+        var plain = await HiddenAsync(1);
+        await LeftAsync(plain, null, null);
+        var approved = await HiddenAsync(2);
+        var asked = _h.Time.GetUtcNow();
+        await LeftAsync(approved, null, new ApprovalInfo(Alice, asked) { ApprovedBy = Bob, ApprovedAt = asked, Comment = "please" });
+
+        await _h.Recovery.RunAsync(Ct);
+
+        (await _h.ReloadAsync(plain)).Status.ShouldBe(DraftStatus.Discarded);
+        var waiting = await _h.ReloadAsync(approved);
+        (waiting.Status, waiting.Problems.Single().Code).ShouldBe((DraftStatus.AwaitingApproval, ConfigurationErrors.PublishInterrupted));
+        waiting.Approval.ShouldBe(new ApprovalInfo(Alice, asked) { Comment = "please" });
+        _h.Store.Versions.ShouldBeEmpty();
+
+        // Approved once more, it is published as asked for.
+        (await _h.Publisher.ApproveAsync(approved.Id, Bob, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Published);
+        _h.Store.Versions.ShouldHaveSingleItem().Version.Comment.ShouldBe("please");
+    }
+
+    [Fact]
+    public async Task CFG_U_126_A_draft_that_fails_holds_up_no_other_one_and_is_tried_in_the_next_round()
+    {
+        var now = _h.Time.GetUtcNow();
+        var unreadable = await LeftAsync(await DraftAsync(1), null, null);
+        var refusedNow = await LeftAsync(await DraftAsync(2), now, new ApprovalInfo(Bob, now));
+        var byHand = await LeftAsync(await DraftAsync(3), null, null);
+        var scheduled = await LeftAsync(await DraftAsync(4), now, new ApprovalInfo(Alice, now));
+        _h.Store.Unreadable.Add(unreadable.Id);
+        _h.Config.Authorizer.Unreadable.Add(Bob);
+
+        await _h.Recovery.RunAsync(Ct);
+
+        (await StatusesAsync(unreadable, refusedNow, byHand, scheduled))
+            .ShouldBe([DraftStatus.Publishing, DraftStatus.Scheduled, DraftStatus.Open, DraftStatus.Published]);
+        _h.Logs.WithEventId(1337).Select(e => e.Properties["DraftId"]).ShouldBe([unreadable.Id.Value, refusedNow.Id.Value], ignoreOrder: true);
+
+        _h.Store.Unreadable.Clear();
+        _h.Config.Authorizer.Unreadable.Clear();
+        await _h.Recovery.RunAsync(Ct);
+        (await StatusesAsync(unreadable, refusedNow)).ShouldBe([DraftStatus.Open, DraftStatus.Published]);
+    }
+
+    private async Task<List<DraftStatus>> StatusesAsync(params Draft[] drafts)
+    {
+        var statuses = new List<DraftStatus>();
+        foreach (var draft in drafts)
+        {
+            statuses.Add((await _h.ReloadAsync(draft)).Status);
+        }
+
+        return statuses;
+    }
+
+    /// <summary>The draft of a quick edit.</summary>
+    private async Task<Draft> HiddenAsync(long n)
+    {
+        var draft = (await _h.Config.Drafts.CreateCoreAsync(Json.Name("Quick edit"), Alice, hidden: true, Ct)).Value;
+        return await _h.Config.SetAsync(draft, LocationType, n, EntryOperation.Create, LocationJson("Room " + n), null);
+    }
+
     private Task OpenAsync(Draft draft) =>
         Watchpoint.Testing.Async.Eventually.UntilAsync(async () => (await _h.ReloadAsync(draft)).Status == DraftStatus.Open, because: "the first round", ct: Ct);
 

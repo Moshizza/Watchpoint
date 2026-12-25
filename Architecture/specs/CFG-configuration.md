@@ -436,9 +436,11 @@ it. Every node looks at its start (phase `Runtime`) and then every minute (`Publ
 - a version of the draft exists → step 6 is made up for on this node: audit, `ReloadAsync` of the modules, `config.published`, the draft `Published`, its secrets deleted (1331). A
   node that stopped between two of these steps did the first ones already; the audit or the `config.published` record then exists twice, with the same version, rather than not at all;
 - none, and it was scheduled → `Scheduled` again and tried at once through the normal way, with all its checks (1332);
-- none otherwise → `Open` with the warning `config.publish.interrupted` (1332).
+- none otherwise → `Open` with the warning `config.publish.interrupted` (1332). The hidden draft of a quick edit (§6.4), which nobody would find open, is `Discarded` with its secrets instead: its
+  author got an error and still has the change in the editor. One that had been approved is `AwaitingApproval` again with the warning, where its approvers see it.
 
-A node that was only slow changes nothing any more: its connection is gone, and with it its transaction, and the draft has another version. Round failed: 1333.
+A node that was only slow changes nothing any more: its connection is gone, and with it its transaction, and the draft has another version. A draft that fails (1337) holds up
+neither the others nor the rest of the round, and is tried again in the next one. Round failed: 1333.
 
 Atomicity relies on all configuration stores being in the **same database** (STO default; the
 store mapping keeps Configuration in one database by design).
@@ -640,6 +642,7 @@ in en, fr and ar (CFG-U-018).
 | 1331 | Warning | The publish of draft {DraftId} as version {Version} was interrupted by the stop of its node, and is finished now |
 | 1332 | Warning | The publish of draft {DraftId} was interrupted by the stop of its node before anything was applied; the draft is {Status} again |
 | 1333 | Error | Could not settle interrupted publishes; tried again in a minute |
+| 1337 | Error | Could not settle the interrupted publish of draft {DraftId}; tried again in a minute |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.

@@ -38,7 +38,7 @@ internal sealed class PublishHarness : IDisposable
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
         { Node = Node };
         Publisher = NewPublisher(Scheduler);
-        Recovery = new PublishRecovery(Config.Stored, Store, Orchestrator, Publisher, Time, _loggers.CreateLogger<PublishRecovery>());
+        Recovery = new PublishRecovery(Config.Stored, Config.Drafts, Store, Orchestrator, Publisher, Time, _loggers.CreateLogger<PublishRecovery>());
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
@@ -288,7 +288,11 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         return new FakeTransaction(this);
     }
 
-    public Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct) => Task.FromResult(Versions.FirstOrDefault(v => v.Version.Draft == draft));
+    /// <summary>Drafts whose version cannot be read.</summary>
+    public HashSet<DraftId> Unreadable { get; } = [];
+
+    public Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct) => Unreadable.Contains(draft)
+        ? throw new InvalidOperationException("planned read failure") : Task.FromResult(Versions.FirstOrDefault(v => v.Version.Draft == draft));
 
     public Task<VersionRecord?> GetAsync(long version, CancellationToken ct) => Task.FromResult(Versions.FirstOrDefault(v => v.Version.Version == version));
 

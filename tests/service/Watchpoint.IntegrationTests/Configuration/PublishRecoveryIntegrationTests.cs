@@ -99,11 +99,14 @@ public sealed class PublishRecoveryIntegrationTests(PostgresContainerFixture pos
     {
         await using var node = await StartAsync("i021", null);
         var draft = await DraftAsync(node, Guid.CreateVersion7());
-        await node.ScalarAsync<object>("UPDATE wp_config.drafts SET status = 'Publishing' WHERE id = @id", Ct, ("id", draft.Id.Value));
+        var quick = await DraftAsync(node, Guid.CreateVersion7());
+        await node.ScalarAsync<object>("UPDATE wp_config.drafts SET status = 'Publishing', hidden = (id = @quick) WHERE id IN (@id, @quick)", Ct,
+            ("id", draft.Id.Value), ("quick", quick.Id.Value));
 
         await node.RestartAsync(Ct);
 
         await Eventually.UntilAsync(async () => await StatusAsync(node, draft) == DraftStatus.Open, TestTimeouts.Container, "the first round", ct: Ct);
+        await Eventually.UntilAsync(async () => await StatusAsync(node, quick) == DraftStatus.Discarded, TestTimeouts.Container, "a quick edit nobody sees", ct: Ct);
     }
 
     private static async Task<Draft> LoadAsync(ConnectionNode node, Draft draft) => (await node.Services.GetRequiredService<IDraftRepository>().GetAsync(draft.Id, Ct))!;
