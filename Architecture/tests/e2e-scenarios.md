@@ -185,11 +185,11 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` creates draft "Night rules", edits forced-door rule priority to Critical and adds condition `prop("door.statee") == "open"` | Problem shown in plain language at the field ("Property 'door.statee' does not exist. Did you mean 'door.state'?") with Fix button |
-| 2 | Click Fix | Expression corrected; problems 0 |
-| 3 | Delete location Building C in the draft | Error "Building C still contains 24 devices" with fix "move contents to parent" |
-| 4 | Revert that entry, Publish with comment | Version v(n+1); rule effective: next forced door alarm is Critical |
-| 5 | Versions page → roll back v(n+1) → publish | Rule priority back to High; both versions in audit viewer with diffs |
+| 1 | `config1` creates draft "Night rules", edits forced-door rule priority to Critical and adds condition `device.doorPosition.positin == "forced"` | Problem shown in plain language at the field ("There is no property doorPosition.positin here. Did you mean doorPosition.position?") with a button "Use doorPosition.position" |
+| 2 | Click it | Expression corrected; problems 0; saved in the draft |
+| 3 | Delete location Building C | Refused before it enters the draft: "Building C is not empty (0 sub-locations, 24 devices)" with fix "move contents to parent" |
+| 4 | Publish with comment | Version v(n+1); rule effective: next forced door alarm is Critical |
+| 5 | Versions page → v(n+1) with its diff → roll back → publish | Rule priority back to High for the next alarm; both versions in the audit viewer with comment and version |
 
 ### E-023 — Soft lock, concurrent drafts and merge
 

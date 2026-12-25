@@ -141,6 +141,6 @@ async function expectPublished(page: Page, comment: string, version: number): Pr
   await page.getByTestId('audit-grid').getByRole('button', { name: 'Configuration published' }).click();
   const detail = page.getByTestId('audit-detail');
   await expect(detail.getByTestId('audit-reason')).toHaveText(comment);
-  await expect(detail.getByTestId('json-tree')).toContainText(new RegExp(`version\\W+${version}\\b`));
+  await expect(detail.getByTestId('json-tree')).toContainText(new RegExp(`version\\W+${version}(?!\\d)`));
   await detail.getByRole('button', { name: 'Close' }).click();
 }
