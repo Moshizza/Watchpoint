@@ -164,7 +164,9 @@ Rules: the ceiling is wide enough for shared-runner CPU and disk I/O noise (abou
 limit) and narrow enough to catch a broken implementation (an order of magnitude slower). The test
 writes the measured value and the limit applied to the test output, so CI runs still record the
 numbers. Only the timing limit changes: correctness assertions are identical in every environment.
-Unit tests never measure wall-clock time: they use `TestClock`. Timeouts that only bound a wait
+Unit tests never measure wall-clock time: they use `TestClock`. A performance row of layer U checks a count that is
+the same on every machine (bytes allocated, calls) and its time only with `WATCHPOINT_STRICT_TIMING=1` (STA-U-031). No
+workflow sets that variable: the strict limits are checked by whoever runs a benchmark by hand. Timeouts that only bound a wait
 (`Eventually`, polling deadlines followed by a correctness assertion) are not timing limits.
 
 ### 4.8 `TestPorts`

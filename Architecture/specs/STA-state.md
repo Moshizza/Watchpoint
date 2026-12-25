@@ -236,7 +236,7 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 
 - `Query` asks REG for device ids matching `Devices` (with `Within` for rights), then filters
   by state/condition in memory and pages. For `States`/`Where`-only queries over all devices,
-  scanning 50,000 states takes < 20 ms (STA-U-031).
+  a query over 50,000 entities takes < 20 ms and allocates < 128 bytes for each (STA-U-031).
 - `Query` returns `Result<Page<DeviceState>>`, not a bare `Page` (fixed in T1.11: §5's sketch
   returned a bare `Page<DeviceState>`, but `state.query.invalid_condition` — raised when `Where`
   names a property no known type declares — has nowhere else to surface from an `IStateReader`
@@ -503,7 +503,7 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-028 | U | Query by state | 5 forced among 100 → `States=[alarm]` returns 5 |
 | STA-U-029 | U | Query by property condition | `doorPosition.position == forced` |
 | STA-U-030 | U | Query invalid condition | Unknown path → `state.query.invalid_condition` |
-| STA-U-031 | U | Query performance | 50,000 entities scan with condition → < 20 ms (benchmark test, warning threshold) |
+| STA-U-031 | U | Query performance | 50,000 entities, query with a condition → < 128 bytes allocated for each entity; < 20 ms with `WATCHPOINT_STRICT_TIMING=1` only (TST §4.7) |
 | STA-U-032 | U | Concurrent reads during writes are consistent | Readers on 4 threads while writer updates → every read state internally consistent (sequence matches property sequences) |
 | STA-U-033 | U | JSON form | State → JSON matches §7.1 snapshot |
 | STA-U-034 | U | Effective quality stale when server unavailable | Stored good, server offline → JSON quality `stale` |
