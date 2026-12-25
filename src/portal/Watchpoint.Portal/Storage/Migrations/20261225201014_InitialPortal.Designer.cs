@@ -13,7 +13,7 @@ using Watchpoint.Portal.Storage;
 namespace Watchpoint.Portal.Storage.Migrations
 {
     [DbContext(typeof(PortalDbContext))]
-    [Migration("20261225154529_InitialPortal")]
+    [Migration("20261225201014_InitialPortal")]
     partial class InitialPortal
     {
         /// <inheritdoc />
@@ -172,6 +172,11 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)")
                         .HasColumnName("language");
+
+                    b.PrimitiveCollection<List<DateTimeOffset>>("LinksSentAt")
+                        .IsRequired()
+                        .HasColumnType("timestamp with time zone[]")
+                        .HasColumnName("links_sent_at");
 
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("boolean")

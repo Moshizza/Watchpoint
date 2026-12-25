@@ -192,6 +192,100 @@ public sealed class SignInTests(PortalDatabase database)
         (await signedIn.StageAsync()).ShouldBe("none");
     }
 
+    [Fact]
+    public async Task LPT_U_086_After_a_reset_of_the_second_factor_the_old_password_opens_nothing()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var partner = await portal.AddOrganisationAsync(OrganisationKind.Partner);
+        var user = await portal.AddUserAsync(partner, Roles.PartnerUser);
+        using var admin = await portal.SignedInAsync(partner, Roles.PartnerAdmin);
+        (await admin.RefusalAsync(HttpMethod.Delete, $"users/{user.Id}/second-factor")).ShouldBe((HttpStatusCode.Conflict, "portal.secondFactor.not_open"));
+
+        using var browser = portal.Browser();
+        await PasswordAsync(browser, user);
+        var secret = (await browser.JsonAsync(HttpMethod.Post, "session/second-factor/setup")).GetProperty("secret").GetString()!;
+        await browser.JsonAsync(HttpMethod.Post, "session/second-factor/confirm", new { code = Code(portal, secret) });
+
+        // A link that was sent before the reset is over with it.
+        await browser.StatusAsync(HttpMethod.Post, "session/password/forgotten", new { email = user.Email });
+        var before = portal.Mails.Next();
+        (await admin.StatusAsync(HttpMethod.Delete, $"users/{user.Id}/second-factor")).ShouldBe(HttpStatusCode.NoContent);
+        (await browser.StageAsync()).ShouldBe("none");
+        (await browser.StatusAsync(HttpMethod.Post, "session", new { email = user.Email, password = PortalHarness.Password })).ShouldBe(HttpStatusCode.Unauthorized);
+        (await browser.StatusAsync(HttpMethod.Post, "session/password", new { userId = user.Id, token = before.Token, password = "a new long password" })).ShouldBe(HttpStatusCode.BadRequest);
+
+        var (mail, id, token) = portal.Mails.Next();
+        (mail.To, id).ShouldBe((user.Email, user.Id));
+        (await browser.StatusAsync(HttpMethod.Post, "session/password", new { userId = id, token, password = "a new long password" })).ShouldBe(HttpStatusCode.NoContent);
+        (await browser.JsonAsync(HttpMethod.Post, "session", new { email = user.Email, password = "a new long password" })).GetProperty("stage").GetString().ShouldBe("secondFactorSetup");
+    }
+
+    [Fact]
+    public async Task LPT_U_087_When_an_organisation_asks_for_the_second_factor_sessions_without_one_end()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        using var without = await portal.SignedInAsync(bank, Roles.CustomerUser);
+        using var with = await portal.SignedInAsync(bank, Roles.CustomerUser);
+        var secret = (await with.JsonAsync(HttpMethod.Post, "session/second-factor/setup")).GetProperty("secret").GetString()!;
+        await with.JsonAsync(HttpMethod.Post, "session/second-factor/confirm", new { code = Code(portal, secret) });
+        using var elsewhere = await portal.SignedInAsync(await portal.AddOrganisationAsync(OrganisationKind.Customer), Roles.CustomerUser);
+
+        using var sales = await portal.SignedInAsync(null, Roles.StaffSales);
+        await sales.JsonAsync(HttpMethod.Put, $"organisations/{bank.Id}", new { name = "Bank", requireSecondFactor = true, disabled = false });
+        (await without.StageAsync()).ShouldBe("none");
+        (await with.StageAsync()).ShouldBe("complete");
+        (await elsewhere.StageAsync()).ShouldBe("complete");
+
+        // A sign-in that read the old setting and ended just after the change opens nothing either.
+        using var late = await portal.SignedInAsync(bank, Roles.CustomerUser);
+        (await late.StageAsync()).ShouldBe("none");
+
+        // Taking it back does not bring an ended session back.
+        await sales.JsonAsync(HttpMethod.Put, $"organisations/{bank.Id}", new { name = "Bank", requireSecondFactor = false, disabled = false });
+        (await without.StageAsync()).ShouldBe("none");
+    }
+
+    [Fact]
+    public async Task LPT_U_088_An_account_gets_one_link_in_five_minutes_and_five_a_day()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        var user = await portal.AddUserAsync(bank, Roles.CustomerUser);
+        var marker = await portal.AddUserAsync(bank, Roles.CustomerUser);
+        using var browser = portal.Browser();
+        Task<HttpStatusCode> AskAsync(PortalUser who) => browser.StatusAsync(HttpMethod.Post, "session/password/forgotten", new { email = who.Email });
+
+        // Ten at the same moment: every answer is the same and one e-mail goes out. The marker's comes after all of them.
+        (await Task.WhenAll(Enumerable.Range(0, 10).Select(async _ =>
+        {
+            using var other = portal.Browser();
+            return await other.StatusAsync(HttpMethod.Post, "session/password/forgotten", new { email = user.Email });
+        }))).ShouldAllBe(status => status == HttpStatusCode.Accepted);
+        await AskAsync(marker);
+        portal.Mails.Next().UserId.ShouldBe(user.Id);
+        portal.Mails.Next().UserId.ShouldBe(marker.Id);
+
+        for (var sent = 2; sent <= 5; sent++)
+        {
+            portal.Time.Advance(TimeSpan.FromMinutes(5));
+            await AskAsync(user);
+            portal.Mails.Next().UserId.ShouldBe(user.Id);
+        }
+
+        // The sixth of the day is not sent. An administrator is told so; whoever is not signed in is not.
+        portal.Time.Advance(TimeSpan.FromMinutes(5));
+        (await AskAsync(user)).ShouldBe(HttpStatusCode.Accepted);
+        using var admin = await portal.SignedInAsync(bank, Roles.CustomerAdmin);
+        (await admin.RefusalAsync(HttpMethod.Post, $"users/{user.Id}/invitation")).ShouldBe((HttpStatusCode.TooManyRequests, "portal.user.too_many_links"));
+        await AskAsync(marker);
+        portal.Mails.Next().UserId.ShouldBe(marker.Id);
+
+        portal.Time.Advance(TimeSpan.FromHours(24));
+        await AskAsync(user);
+        portal.Mails.Next().UserId.ShouldBe(user.Id);
+    }
+
     // RFC 6238, appendix B (SHA-1), the last six of the eight digits.
     [Theory]
     [InlineData(59, "287082")]

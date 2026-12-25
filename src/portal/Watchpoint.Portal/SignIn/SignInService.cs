@@ -34,7 +34,7 @@ internal sealed partial class SignInService(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var name = users.NormalizeName(email);
-        var user = await LockAsync(u => u.NormalizedUserName == name, ct);
+        var user = await db.LockUserAsync(u => u.NormalizedUserName == name, ct);
         var usable = user is { PasswordHash: not null, OrganisationId: not null, DisabledAt: null, Organisation.DisabledAt: null } && !await users.IsLockedOutAsync(user);
         var correct = users.PasswordHasher.VerifyHashedPassword(user!, usable ? user!.PasswordHash! : _nobody, password) != PasswordVerificationResult.Failed;
         if (!usable || !correct)
@@ -124,7 +124,7 @@ internal sealed partial class SignInService(
     public async Task<Outcome<None>> SetPasswordAsync(Guid userId, string token, string password, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var user = await LockAsync(u => u.Id == userId, ct);
+        var user = await db.LockUserAsync(u => u.Id == userId, ct);
         if (user is not { OrganisationId: not null, DisabledAt: null, Organisation.DisabledAt: null })
         {
             return Problems.LinkInvalid;
@@ -156,15 +156,8 @@ internal sealed partial class SignInService(
         LogSignedIn(user.Id);
     }
 
-    // The row stays locked until the transaction ends: many attempts at the same moment count one after the other.
-    private async Task<PortalUser?> LockAsync(System.Linq.Expressions.Expression<Func<PortalUser, bool>> which, CancellationToken ct)
-    {
-        var id = await db.Users.Where(which).Select(u => (Guid?)u.Id).SingleOrDefaultAsync(ct);
-        return id is null ? null : await db.Users.FromSql($"SELECT * FROM portal.users WHERE id = {id} FOR UPDATE").Include(u => u.Organisation).SingleAsync(ct);
-    }
-
     private async Task<PortalUser?> PendingAsync(HttpContext context, SessionStage stage, CancellationToken ct) =>
-        context.Features.Get<CurrentSession>() is { } session && session.Stage == stage ? await LockAsync(u => u.Id == session.UserId, ct) : null;
+        context.Features.Get<CurrentSession>() is { } session && session.Stage == stage ? await db.LockUserAsync(u => u.Id == session.UserId, ct) : null;
 
     // During a sign-in that needs it, or by choice of somebody who is signed in and has none. An existing one is only reset by an administrator.
     private async Task<PortalUser?> SetupUserAsync(HttpContext context, CancellationToken ct)

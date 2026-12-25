@@ -26,6 +26,8 @@ internal sealed record UserChange(string DisplayName, string Language, IReadOnly
 internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser> users, SessionStore sessions, MailQueue mails, TimeProvider time)
 {
     private const int PageSize = 100;
+    private const int LinksPerDay = 5;
+    private static readonly TimeSpan _linkEvery = TimeSpan.FromMinutes(5);
 
     public async Task<IReadOnlyList<OrganisationView>> OrganisationsAsync(Actor actor, Guid? after, CancellationToken ct) =>
         await ViewsAsync(db.OrganisationsOf(actor).Where(o => after == null || o.Id > after).OrderBy(o => o.Id).Take(PageSize), actor, ct);
@@ -75,11 +77,18 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
             return Problems.NotFound;
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         organisation.Name = request.Name.Trim();
         organisation.RequireSecondFactor = request.RequireSecondFactor;
         organisation.DisabledAt = request.Disabled ? organisation.DisabledAt ?? time.GetUtcNow() : null;
         db.Record(time.GetUtcNow(), actor.UserId, "organisation.changed", id, id, new { request.RequireSecondFactor, request.Disabled });
         await db.SaveChangesAsync(ct);
+        if (request.RequireSecondFactor)
+        {
+            await sessions.EndWithoutSecondFactorAsync(id, ct);
+        }
+
+        await transaction.CommitAsync(ct);
         return await OrganisationAsync(actor, id, ct);
     }
 
@@ -144,6 +153,7 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
             DisplayName = request.DisplayName.Trim(),
             Language = request.Language,
             CreatedAt = time.GetUtcNow(),
+            LinksSentAt = [time.GetUtcNow()],
             Roles = [.. request.Roles.Select(role => new UserRole { Role = role })],
         };
         db.Record(time.GetUtcNow(), actor.UserId, "account.created", user.Id, organisation.Id, new { request.Roles });
@@ -217,22 +227,33 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
     /// <summary>Sends the invitation again.</summary>
     public async Task<Outcome<None>> InviteAsync(Actor actor, Guid id, CancellationToken ct)
     {
-        if (await WritableAsync(actor, id, ct) is not { OrganisationId: not null, DisabledAt: null } user)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await LockWritableAsync(actor, id, ct) is not { OrganisationId: not null, DisabledAt: null } user)
         {
             return Problems.NotFound;
         }
 
+        if (!CountLink(user))
+        {
+            return Problems.TooManyLinks;
+        }
+
         db.Record(time.GetUtcNow(), actor.UserId, "account.invited", id, user.OrganisationId);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await SendLinkAsync(user, MailKind.Invitation);
         return default(None);
     }
 
-    /// <summary>For somebody who lost the app and the recovery codes: the next sign-in sets up a new second factor.</summary>
+    /// <summary>
+    /// For somebody who lost the app and the recovery codes. The password goes too: it alone must not be enough to set up a new second
+    /// factor, so the person starts again with a link by e-mail. The link is sent whatever was sent before; there is no second reset
+    /// until a new second factor is on.
+    /// </summary>
     public async Task<Outcome<None>> ResetSecondFactorAsync(Actor actor, Guid id, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await WritableAsync(actor, id, ct) is not { OrganisationId: not null } user)
+        if (await LockWritableAsync(actor, id, ct) is not { OrganisationId: not null } user)
         {
             return Problems.NotFound;
         }
@@ -242,26 +263,58 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
             return Problems.OwnAccount;
         }
 
+        if (!user.TwoFactorEnabled)
+        {
+            return Problems.SecondFactorNotOpen;
+        }
+
         user.TwoFactorEnabled = false;
         user.AuthenticatorSecret = null;
         user.RecoveryCodes = [];
+        user.PasswordHash = null;
         db.Record(time.GetUtcNow(), actor.UserId, "account.secondFactorReset", id, user.OrganisationId);
-        await db.SaveChangesAsync(ct);
+
+        // Saves the user, and a link that was sent before is over with the old stamp.
+        if (!(await users.UpdateSecurityStampAsync(user)).Succeeded)
+        {
+            throw new InvalidOperationException("The reset of a second factor was not saved.");
+        }
+
         await sessions.EndAllAsync(id, ct);
         await transaction.CommitAsync(ct);
+        if (user.DisabledAt is null)
+        {
+            await SendLinkAsync(user, MailKind.SecondFactorReset);
+        }
+
         return default(None);
     }
 
-    /// <summary>Sends a link for a new password when the address has an account that can use one. The caller learns nothing.</summary>
+    /// <summary>Sends a link for a new password when the address has an account that can use one, and not too many were sent.</summary>
     public async Task ForgottenAsync(string email, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var name = users.NormalizeName(email);
-        var user = await db.Users.SingleOrDefaultAsync(
-            u => u.NormalizedUserName == name && u.OrganisationId != null && u.DisabledAt == null && u.Organisation!.DisabledAt == null, ct);
-        if (user is not null)
+        if (await db.LockUserAsync(u => u.NormalizedUserName == name, ct) is { OrganisationId: not null, DisabledAt: null, Organisation.DisabledAt: null } user && CountLink(user))
         {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             await SendLinkAsync(user, MailKind.PasswordForgotten);
         }
+    }
+
+    // Nobody's mailbox is filled: one link in five minutes, five in 24 hours.
+    private bool CountLink(PortalUser user)
+    {
+        var now = time.GetUtcNow();
+        var sent = user.LinksSentAt.Where(at => now - at < TimeSpan.FromHours(24)).ToList();
+        if (sent.Count >= LinksPerDay || sent.Any(at => now - at < _linkEvery))
+        {
+            return false;
+        }
+
+        user.LinksSentAt = [.. sent, now];
+        return true;
     }
 
     // Behind the #: a browser does not send this part to a server, so the token is in no log on the way.
@@ -270,6 +323,9 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
 
     private async Task<PortalUser?> WritableAsync(Actor actor, Guid id, CancellationToken ct) =>
         await db.UsersOf(actor).Include(u => u.Organisation).SingleOrDefaultAsync(u => u.Id == id, ct) is { } user && MayWrite(actor, user.OrganisationId) ? user : null;
+
+    private async Task<PortalUser?> LockWritableAsync(Actor actor, Guid id, CancellationToken ct) =>
+        await db.UsersOf(actor).AsNoTracking().AnyAsync(u => u.Id == id, ct) && await db.LockUserAsync(u => u.Id == id, ct) is { } user && MayWrite(actor, user.OrganisationId) ? user : null;
 
     // Sales writes the accounts of customers and partners, staff.admin those of the staff, the others those of their own organisation.
     private static bool MayWrite(Actor actor, Guid? organisationId) => organisationId is null

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,15 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<PortalSession> Sessions => Set<PortalSession>();
 
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
+
+    /// <summary>Reads a person and locks the row until the transaction ends: what comes at the same moment counts one after the other.</summary>
+    public async Task<PortalUser?> LockUserAsync(Expression<Func<PortalUser, bool>> which, CancellationToken ct)
+    {
+        var id = await Users.Where(which).Select(u => (Guid?)u.Id).SingleOrDefaultAsync(ct);
+        return id is null
+            ? null
+            : await Users.FromSql($"SELECT * FROM portal.users WHERE id = {id} FOR UPDATE").Include(u => u.Organisation).Include(u => u.Roles).SingleAsync(ct);
+    }
 
     /// <summary>The settings that the portal, the migrations and the tests share.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString) => options

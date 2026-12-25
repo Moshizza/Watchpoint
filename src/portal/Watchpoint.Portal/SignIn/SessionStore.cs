@@ -46,6 +46,7 @@ internal sealed class SessionStore(PortalDbContext db, TimeProvider time)
             join user in db.Users.AsNoTracking() on session.UserId equals user.Id
             where session.Id == id && session.EndedAt == null && user.DisabledAt == null
                 && (user.Organisation == null || user.Organisation.DisabledAt == null)
+                && (session.Stage != SessionStage.Complete || user.TwoFactorEnabled || user.Organisation == null || !user.Organisation.RequireSecondFactor)
             select new
             {
                 session.UserId,
@@ -85,6 +86,10 @@ internal sealed class SessionStore(PortalDbContext db, TimeProvider time)
 
     /// <summary>Ends every session of a person: after a new password, a lost second factor or when the account is disabled.</summary>
     public Task EndAllAsync(Guid userId, CancellationToken ct) => EndAsync(db.Sessions.Where(s => s.UserId == userId), ct);
+
+    /// <summary>Ends the sessions of the people of an organisation who have no second factor: it asks for one from now on.</summary>
+    public Task EndWithoutSecondFactorAsync(Guid organisationId, CancellationToken ct) =>
+        EndAsync(db.Sessions.Where(s => db.Users.Any(u => u.Id == s.UserId && u.OrganisationId == organisationId && !u.TwoFactorEnabled)), ct);
 
     private async Task EndAsync(IQueryable<PortalSession> sessions, CancellationToken ct)
     {

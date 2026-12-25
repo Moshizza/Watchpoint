@@ -3,6 +3,7 @@ using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
 using MimeKit;
+using Watchpoint.Portal.Accounts;
 
 namespace Watchpoint.Portal.Notifications;
 
@@ -38,34 +39,47 @@ internal sealed class SmtpMailSender(IOptions<PortalOptions> options) : IMailSen
 }
 
 /// <summary>
-/// Sends e-mails after the answer, so that how long an answer takes does not tell whether an account exists. What waits is lost when
-/// the portal stops: whoever misses a link asks for a new one.
+/// Does what an e-mail needs after the answer, so that how long an answer takes does not tell whether an account exists. What waits is
+/// lost when the portal stops: whoever misses a link asks for a new one.
 /// </summary>
-internal sealed partial class MailQueue(IMailSender sender, IOptions<PortalOptions> options, ILogger<MailQueue> logger) : BackgroundService
+internal sealed partial class MailQueue(IServiceScopeFactory scopes, IMailSender sender, IOptions<PortalOptions> options, ILogger<MailQueue> logger) : BackgroundService
 {
-    private readonly Channel<Mail> _waiting = Channel.CreateBounded<Mail>(1000);
+    private readonly Channel<Func<CancellationToken, Task>> _waiting = Channel.CreateBounded<Func<CancellationToken, Task>>(1000);
 
     public void Send(MailKind kind, string language, string to, string pathAndQuery)
     {
         var (subject, body) = MailTexts.For(kind, language);
-        var link = options.Value.PublicUrl.TrimEnd('/') + pathAndQuery;
-        if (string.IsNullOrEmpty(options.Value.Mail.Host) || !_waiting.Writer.TryWrite(new Mail(to, subject, body.Replace("{0}", link, StringComparison.Ordinal))))
+        var mail = new Mail(to, subject, body.Replace("{0}", options.Value.PublicUrl.TrimEnd('/') + pathAndQuery, StringComparison.Ordinal));
+        if (string.IsNullOrEmpty(options.Value.Mail.Host) || !_waiting.Writer.TryWrite(ct => sender.SendAsync(mail, ct)))
         {
             LogNotSent(kind);
         }
     }
 
+    /// <summary>Looks for the account of somebody who forgot the password, and sends the link.</summary>
+    public void Forgotten(string email)
+    {
+        if (!_waiting.Writer.TryWrite(async ct =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AccountService>().ForgottenAsync(email, ct);
+        }))
+        {
+            LogNotSent(MailKind.PasswordForgotten);
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var mail in _waiting.Reader.ReadAllAsync(stoppingToken))
+        await foreach (var work in _waiting.Reader.ReadAllAsync(stoppingToken))
         {
             try
             {
-                await sender.SendAsync(mail, stoppingToken);
+                await work(stoppingToken);
             }
             catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
-                // The type only: the server's answer can hold the address.
+                // The type only: the message can hold the address.
                 LogFailed(e.GetType().Name);
             }
         }
@@ -74,6 +88,6 @@ internal sealed partial class MailQueue(IMailSender sender, IOptions<PortalOptio
     [LoggerMessage(6044, LogLevel.Warning, "An e-mail ({Kind}) was not sent: no mail server is set, or too many are waiting")]
     private partial void LogNotSent(MailKind kind);
 
-    [LoggerMessage(6045, LogLevel.Warning, "The mail server did not take an e-mail: {Error}")]
+    [LoggerMessage(6045, LogLevel.Warning, "An e-mail was not sent: {Error}")]
     private partial void LogFailed(string error);
 }

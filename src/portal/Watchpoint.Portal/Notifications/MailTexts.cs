@@ -4,6 +4,7 @@ internal enum MailKind
 {
     Invitation,
     PasswordForgotten,
+    SecondFactorReset,
 }
 
 /// <summary>The texts of the portal's e-mails in the languages of the portal; <c>{0}</c> is the link.</summary>
@@ -22,6 +23,15 @@ internal static class MailTexts
         (MailKind.Invitation, _) => (
             "Your account on the Watchpoint licensing portal",
             "Hello,\n\nAn account was created for you on the Watchpoint licensing portal. Choose your password with this link, valid for 24 hours:\n\n{0}\n\nIf you did not expect this message, ignore it."),
+        (MailKind.SecondFactorReset, "fr") => (
+            "Nouvel accès au portail de licences Watchpoint",
+            "Bonjour,\n\nUn administrateur a réinitialisé votre second facteur. Votre ancien mot de passe n'est plus valable. Choisissez-en un nouveau avec ce lien, valable 24 heures, puis configurez votre second facteur :\n\n{0}\n\nSi vous ne l'avez pas demandé, prévenez votre administrateur."),
+        (MailKind.SecondFactorReset, "ar") => (
+            "وصول جديد إلى بوابة تراخيص Watchpoint",
+            "مرحبًا،\n\nأعاد أحد المسؤولين تعيين عامل التحقق الثاني الخاص بك، ولم تعد كلمة المرور القديمة صالحة. اختر كلمة مرور جديدة من خلال هذا الرابط الصالح لمدة 24 ساعة، ثم قم بإعداد عامل التحقق الثاني:\n\n{0}\n\nإذا لم تطلب ذلك فأبلغ المسؤول لديك."),
+        (MailKind.SecondFactorReset, _) => (
+            "New access to the Watchpoint licensing portal",
+            "Hello,\n\nAn administrator reset your second factor. Your old password is no longer valid. Choose a new one with this link, valid for 24 hours, then set up your second factor:\n\n{0}\n\nIf you did not ask for it, tell your administrator."),
         (_, "fr") => (
             "Nouveau mot de passe du portail de licences Watchpoint",
             "Bonjour,\n\nChoisissez un nouveau mot de passe avec ce lien, valable 24 heures :\n\n{0}\n\nSi vous ne l'avez pas demandé, ignorez ce message : votre mot de passe reste inchangé."),

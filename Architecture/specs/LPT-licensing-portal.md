@@ -86,9 +86,14 @@ elsewhere is refused without that reason (`portal.user.not_created`).
 - **Customers and partners**: e-mail address and password (at least 12 characters, no other rule), then the second factor. An account is
   made by an administrator; the person sets the password with a link by e-mail (24 hours, one use; the token is behind the `#`, so no
   server sees it before it is used). "Forgot password" works the same and its answer never tells whether the account exists.
+  An account gets one link in 5 minutes and five in 24 hours; the link of a reset is always sent. Only an administrator who invites
+  again is told that there were too many.
+  *Open*: refuse the most common passwords, with a list in the program.
 - **Second factor**: mandatory for partners, and for customers when their organisation asks for it; a customer's user may turn it on by
   choice, and whoever has one always uses it. Authenticator app (RFC 6238, one step around now, no code twice) or one of ten recovery
-  codes (one use each). Somebody who must have one and has none sets it up before the first sign-in ends. An administrator can reset it.
+  codes (one use each). Somebody who must have one and has none sets it up before the first sign-in ends. An administrator can reset it: that
+  ends the password too, and the person starts again with a link by e-mail, so the old password alone never sets up a new one.
+  When an organisation starts to ask for it, the open sessions of its people who have none end.
   Passkeys (WebAuthn) come with the pages of T7.04.
 - **Staff**: only with the company's OpenID Connect provider (code flow with PKCE). The provider must say in `amr` that it checked a
   second factor. The first visit makes an account without a role; a `staff.admin` gives the roles. While there is no `staff.admin`, the
@@ -114,7 +119,7 @@ end all sessions of the person.
 | `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id |
 | `PUT`/`DELETE organisations/{partner}/customers/{customer}` | `WriteOrganisations` | Partner → customer relation |
 | `GET`/`POST users`, `PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
-| `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor |
+| `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor and the password |
 | `GET audit` | `ReadAudit` | 100 lines, newest first, `before` = last id |
 
 ## 5. Orders and activation codes (T7.03)
@@ -237,7 +242,7 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 | 6042 | Warning | A sign-in was refused at the step {Step} |
 | 6043 | Warning | A staff sign-in was refused: the provider names no person or no second factor |
 | 6044 | Warning | An e-mail ({Kind}) was not sent: no mail server is set, or too many are waiting |
-| 6045 | Warning | The mail server did not take an e-mail: {Error} |
+| 6045 | Warning | An e-mail was not sent: {Error} |
 
 Health: `/health/live`, `/health/ready` (the database answers).
 
@@ -296,5 +301,5 @@ Health: `/health/live`, `/health/ready` (the database answers).
 
 Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.04): `portal.signIn.refused`,
 `portal.secondFactor.not_open`, `portal.secondFactor.code_wrong`, `portal.password.link_invalid`, `portal.password.too_weak`,
-`portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`,
+`portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`, `portal.user.too_many_links`,
 `portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`.

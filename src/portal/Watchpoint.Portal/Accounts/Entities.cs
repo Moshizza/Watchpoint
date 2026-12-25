@@ -61,6 +61,9 @@ internal sealed class PortalUser : IdentityUser<Guid>
     /// <summary>SHA-256 of the recovery codes that are left.</summary>
     public List<byte[]> RecoveryCodes { get; set; } = [];
 
+    /// <summary>When the links of the last 24 hours were sent to this person.</summary>
+    public List<DateTimeOffset> LinksSentAt { get; set; } = [];
+
     public List<UserRole> Roles { get; init; } = [];
 }
 

@@ -31,6 +31,7 @@ internal static class Problems
     public static readonly Problem Invalid = new(StatusCodes.Status400BadRequest, "portal.invalid");
     public static readonly Problem Csrf = new(StatusCodes.Status400BadRequest, "portal.csrf");
     public static readonly Problem UserNotCreated = new(StatusCodes.Status409Conflict, "portal.user.not_created");
+    public static readonly Problem TooManyLinks = new(StatusCodes.Status429TooManyRequests, "portal.user.too_many_links");
     public static readonly Problem RoleNotAllowed = new(StatusCodes.Status400BadRequest, "portal.role.not_allowed");
     public static readonly Problem OwnAccount = new(StatusCodes.Status409Conflict, "portal.user.own_account");
     public static readonly Problem LastAdministrator = new(StatusCodes.Status409Conflict, "portal.role.last_administrator");

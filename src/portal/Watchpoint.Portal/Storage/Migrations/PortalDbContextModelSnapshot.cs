@@ -170,6 +170,11 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("character varying(2)")
                         .HasColumnName("language");
 
+                    b.PrimitiveCollection<List<DateTimeOffset>>("LinksSentAt")
+                        .IsRequired()
+                        .HasColumnType("timestamp with time zone[]")
+                        .HasColumnName("links_sent_at");
+
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("boolean")
                         .HasColumnName("lockout_enabled");

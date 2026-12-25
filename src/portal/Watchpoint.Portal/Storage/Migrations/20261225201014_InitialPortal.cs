@@ -95,6 +95,7 @@ namespace Watchpoint.Portal.Storage.Migrations
                     authenticator_secret = table.Column<byte[]>(type: "bytea", nullable: true),
                     authenticator_step = table.Column<long>(type: "bigint", nullable: false),
                     recovery_codes = table.Column<List<byte[]>>(type: "bytea[]", nullable: false),
+                    links_sent_at = table.Column<List<DateTimeOffset>>(type: "timestamp with time zone[]", nullable: false),
                     user_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     normalized_user_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                     email = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),

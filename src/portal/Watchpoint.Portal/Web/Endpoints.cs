@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Portal.Accounts;
+using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.SignIn;
 using Watchpoint.Portal.Storage;
 
@@ -68,11 +69,11 @@ internal static class Endpoints
         limited.MapPost("password", async (NewPasswordRequest request, SignInService signIn, CancellationToken ct) =>
             (TooLong(request.Token) ? Problems.LinkInvalid : TooLong(request.Password) ? Problems.PasswordWeak
                 : await signIn.SetPasswordAsync(request.UserId, request.Token, request.Password, ct)).ToResult());
-        limited.MapPost("password/forgotten", async (ForgottenRequest request, AccountService accounts, CancellationToken ct) =>
+        limited.MapPost("password/forgotten", (ForgottenRequest request, MailQueue mails) =>
         {
             if (!TooLong(request.Email))
             {
-                await accounts.ForgottenAsync(request.Email, ct);
+                mails.Forgotten(request.Email);
             }
 
             return Results.Accepted();

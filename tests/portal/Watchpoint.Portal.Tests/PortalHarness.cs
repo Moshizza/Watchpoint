@@ -228,10 +228,12 @@ internal sealed class MailBox : IMailSender
 
     public int Count => _mails.Count;
 
+    private Mail Take() => _mails.TryTake(out var mail, 10_000, PortalHarness.Ct) ? mail : throw new InvalidOperationException("No e-mail came.");
+
     /// <summary>Waits for the next e-mail and returns it with the user and the token of its link.</summary>
     public (Mail Mail, Guid UserId, string Token) Next()
     {
-        var mail = _mails.Take(PortalHarness.Ct);
+        var mail = Take();
         var link = mail.Body.Split('\n').Single(line => line.StartsWith("https://", StringComparison.Ordinal));
         var parts = new Uri(link).Fragment.TrimStart('#').Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
         return (mail, Guid.Parse(parts["user"]), parts["token"]);
