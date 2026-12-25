@@ -202,12 +202,14 @@ public interface IInventoryReconciler
     /// <param name="connection">The connection identifier.</param>
     /// <param name="request">The import request with selected IDs and optional overrides.</param>
     /// <param name="ctx">Change context metadata.</param>
+    /// <param name="publish">Set when a person asks for the import, which then is a publish, as a batch is (<see cref="IRegistryQuickEditRouter.RefuseBatchAsync"/>), and recorded.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Result of applying the import batch.</returns>
     Task<Result> ImportAsync(
         ConnectionId connection,
         ImportRequest request,
         ChangeContext ctx,
+        IRegistryQuickEditRouter? publish,
         CancellationToken ct = default);
 
     /// <summary>
