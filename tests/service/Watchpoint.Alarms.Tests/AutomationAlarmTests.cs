@@ -147,6 +147,11 @@ public sealed class AutomationAlarmTests : AlarmRig
         (await _actions.SetPriorityAsync(gate.Id, _actor, 100, Ct)).IsSuccess.ShouldBeTrue();
         (Current(gate.Id).Priority, Current(gate.Id).InitialPriority).ShouldBe((100, 250));
         _partitions.Records.Count(r => r.Kind == "alarm.priorityChanged").ShouldBe(1);
+
+        // More urgent is as to answer for it, less urgent as to close it.
+        _granted.Grants = (_, permission, _) => new AlarmRight(permission is AlarmPermissions.View or AlarmPermissions.Acknowledge);
+        (await _actions.SetPriorityAsync(gate.Id, _actor, 90, Ct)).IsSuccess.ShouldBeTrue();
+        (await _actions.SetPriorityAsync(gate.Id, _actor, 91, Ct)).Error.Args["permission"].ShouldBe(AlarmPermissions.Close);
         _granted.Grants = (_, _, _) => new AlarmRight(true);
         (await _actions.SetPriorityAsync(gate.Id, _actor, 1001, Ct)).Error.Kind.ShouldBe(ErrorKind.Validation);
     }

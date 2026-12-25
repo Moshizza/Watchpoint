@@ -16,7 +16,7 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
     /// <returns>The permission.</returns>
     public static string PermissionOf(AlarmActionVerb kind) => kind switch
     {
-        AlarmActionVerb.Acknowledge or AlarmActionVerb.AnswerStep or AlarmActionVerb.SetPriority => AlarmPermissions.Acknowledge,
+        AlarmActionVerb.Acknowledge or AlarmActionVerb.AnswerStep => AlarmPermissions.Acknowledge,
         AlarmActionVerb.Comment => AlarmPermissions.Comment,
         AlarmActionVerb.Transfer or AlarmActionVerb.Take => AlarmPermissions.Transfer,
         AlarmActionVerb.Shelve or AlarmActionVerb.Unshelve => AlarmPermissions.Shelve,
@@ -46,16 +46,17 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
             return Error.NotFound(AlarmErrors.NotFound, ("id", alarm.Id.ToString()));
         }
 
-        var permission = PermissionOf(action.Kind);
+        // A less urgent alarm can leave the sight of those who should act: that is nearly closing it. A small number is urgent.
+        var permission = action.Kind != AlarmActionVerb.SetPriority ? PermissionOf(action.Kind)
+            : action.Priority > alarm.Priority ? AlarmPermissions.Close : AlarmPermissions.Acknowledge;
         var right = Holds(actor, permission, alarm);
-        if (!right.Allowed)
+        if (!right.Allowed || (action.Kind == AlarmActionVerb.SetPriority && !Holds(actor, permission, alarm with { Priority = action.Priority!.Value }).Allowed))
         {
             return Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
         }
 
-        // Nobody lifts an alarm out of the priorities they answer for, and closing one for which nobody has answered is both.
-        if ((action.Kind == AlarmActionVerb.SetPriority && !Holds(actor, permission, alarm with { Priority = action.Priority!.Value }).Allowed)
-            || (action.Kind == AlarmActionVerb.Finish && alarm.State is AlarmState.Active or AlarmState.ActiveResolved && !Holds(actor, AlarmPermissions.Acknowledge, alarm).Allowed))
+        // Closing an alarm that nobody has answered for answers for it as well.
+        if (action.Kind == AlarmActionVerb.Finish && alarm.State is AlarmState.Active or AlarmState.ActiveResolved && !Holds(actor, AlarmPermissions.Acknowledge, alarm).Allowed)
         {
             return Error.Forbidden(AlarmErrors.Forbidden, ("permission", AlarmPermissions.Acknowledge));
         }

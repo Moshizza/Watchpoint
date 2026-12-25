@@ -261,7 +261,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         IReadOnlyList<PermissionCode> needed = step switch
         {
             Step.RaiseAlarm => [_viewAlarms],
-            Step.ChangeAlarm s => [_viewAlarms, .. s.Priority is not null || s.Closes ? [_acknowledge] : Array.Empty<PermissionCode>(), .. s.Comment is not null ? [_comment] : Array.Empty<PermissionCode>(),
+            Step.ChangeAlarm s => [_viewAlarms, .. s.Closes ? [_acknowledge] : Array.Empty<PermissionCode>(), .. s.Comment is not null ? [_comment] : Array.Empty<PermissionCode>(),
                 .. s.Closes ? [_close] : Array.Empty<PermissionCode>()],
             _ => [],
         };
@@ -272,7 +272,10 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             Step.RaiseAlarm { Device.Single: "trigger.device" } or Step.ChangeAlarm { Alarm.Single: "trigger.alarm" } when scope is not null => site.Devices(scope.Widest()),
             _ => null,
         };
-        foreach (var permission in needed)
+        // More urgent needs the one, less urgent the other (ALM §7.3): which it will be is known in a run only.
+        var either = step is Step.ChangeAlarm { Priority: not null, Closes: false } ? new[] { _acknowledge, _close } : [];
+        var none = either.Length > 0 && !either.Any(p => rights.HasPermission(automation.Identity, p, now));
+        foreach (var permission in needed.Concat(either))
         {
             // A system alarm belongs to the whole site.
             var everywhere = step is not Step.RaiseAlarm { Device: null } || Holds(permission, new AuthorizationTarget.System());
@@ -280,7 +283,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             if (!everywhere || missing.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
             {
                 // Which of the devices it will be is known in a run only.
-                var some = missing.Count > 0 && missing.Count < devices!.Count;
+                var some = either.Contains(permission) ? !none : missing.Count > 0 && missing.Count < devices!.Count;
                 problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, step.Path, ("identity", identity), ("permission", permission.Value), ("count", missing.Count), ("devices", Some(missing)))
                     with
                 { Severity = some ? ProblemSeverity.Warning : ProblemSeverity.Error });

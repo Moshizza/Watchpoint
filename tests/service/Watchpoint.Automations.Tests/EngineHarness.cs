@@ -635,12 +635,15 @@ internal sealed class EngineSite : IDisposable
         }
     }
 
-    /// <summary>Lets time go by, in steps of a second.</summary>
-    public async Task PassAsync(TimeSpan time)
+    /// <summary>
+    /// Lets time go by, in steps of a second unless the test says otherwise: where one engine waits some seconds for another one, they must have the real time to
+    /// react in as well.
+    /// </summary>
+    public async Task PassAsync(TimeSpan time, TimeSpan? step = null)
     {
         for (var end = Harness.Time.GetUtcNow() + time; Harness.Time.GetUtcNow() < end;)
         {
-            await StepAsync(TimeSpan.FromSeconds(1));
+            await StepAsync(step ?? TimeSpan.FromSeconds(1));
         }
     }
 

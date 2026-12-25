@@ -82,6 +82,13 @@ public sealed class EffectTests : IDisposable
         H.Rights.Denied.Add((H.Robot, "alarms.close", null));
         (await MissingAsync(Close, Then)).ShouldBe(["Error /nodes/1 alarms.acknowledge", "Error /nodes/1 alarms.close"]);
 
+        // Another priority needs one of two rights: which one is known in a run only.
+        const string Changes = $"{Raise},{More}";
+        const string ThenMore = """{"from":"raise","to":"more"}""";
+        (await MissingAsync(Changes, ThenMore)).ShouldBe(["Error /nodes/1 alarms.acknowledge", "Error /nodes/1 alarms.close"]);
+        H.Rights.Denied.Remove((H.Robot, "alarms.close", null));
+        (await MissingAsync(Changes, ThenMore)).ShouldBe(["Warning /nodes/1 alarms.acknowledge"]);
+
         // One of the doors that can start it: known in a run only.
         H.Rights.Denied.Add((H.Robot, "alarms.view", H.DoorA1));
         (await MissingAsync(Raise)).ShouldBe(["Warning /nodes/0 alarms.view"]);

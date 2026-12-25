@@ -90,7 +90,7 @@ public interface IAlarmService
 
     /// <summary>Gives an alarm another priority.</summary>
     /// <param name="id">The alarm.</param>
-    /// <param name="actor">The actor, who needs the right to acknowledge it with the old and the new priority.</param>
+    /// <param name="actor">The actor: a more urgent one needs the right to acknowledge, a less urgent one that to close, for the old and the new priority.</param>
     /// <param name="priority">The priority, 1 to 1000.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The outcome.</returns>

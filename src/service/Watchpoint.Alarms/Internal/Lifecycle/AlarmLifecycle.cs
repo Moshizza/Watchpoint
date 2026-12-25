@@ -441,7 +441,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
         if (priority is < 1 or > 1000)
         {
-            return Error.Validation(AlarmErrors.RulePriorityRange, [new FieldError("/priority", ErrorCode.FromTrusted(AlarmErrors.RulePriorityRange), new Dictionary<string, object?>())]);
+            return CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/priority", 1, 1000)]);
         }
 
         return alarm.Priority == priority ? Array.Empty<AlarmTransition>()

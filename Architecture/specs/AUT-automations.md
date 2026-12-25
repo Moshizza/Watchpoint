@@ -72,7 +72,7 @@ something out.
     { "id": "failed", "type": "end", "status": "failed", "message": "{{vars.failures}} doors" }
   ],
   "edges": [ { "from": "unlock", "to": "check" }, { "from": "check", "to": "failed", "branch": "then" } ],
-  "failurePolicy": "stop",                            // stop (default) | continue | stopAndAlarm (raises system alarm "Automation failed")
+  "failurePolicy": "stop",                            // stop (default) | continue | stopAndAlarm (raises the system alarm "Automation … failed", §7.7)
   "limits": { "maxDuration": "PT1H", "maxSteps": 500, "maxStartAge": "PT60S", "maxStartsPerMinute": 60 }   // these are the defaults
 }
 ```
@@ -93,12 +93,12 @@ something out.
 |---|---|
 | Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (cron, calendar edge, sunrise/sunset ± offset for a location's coordinates), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (started/ended) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
-| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm`, `updateAlarm` (priority, comment), `closeAlarm`, `comment`, `notify`, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
+| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs answer, answeredBy) |
 
-**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `manual` and the steps `command`, `if`, `switch`,
-`setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
+**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `manual` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
+`closeAlarm`, `notify`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
 a flow of which a part would silently not run.
 
 Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
@@ -108,7 +108,7 @@ one placeholder keeps the type of its value.
 |---|---|
 | `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>` |
 | `vars` | The variables |
-| `steps.<id>` | `succeeded`, `failed`, `total` of a command step that may have run **before** (not one of another branch) |
+| `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, that may have run **before** (not one of another branch) |
 | `device` | The device of the trigger as it is now, in expressions only; not with `manual`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
@@ -139,6 +139,7 @@ Every command is authorised again when it is sent (CMD §5). Publishing checks w
 | A right with a calendar holds only at certain times | `aut.identity.rights_by_calendar` (warning) |
 | A command that needs a second person (`RequireFourEyes` on a device the target can reach, also through a placeholder) cannot be published: there is no approval step yet, and no way around it | `aut.command.approval_required` |
 | **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm. Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
+| **Steps on alarms** (ALM §7.3): `alarms.view` for the place and the priority of an alarm it raises; for `closeAlarm` `alarms.close` and `alarms.acknowledge`; for a comment `alarms.comment`; for a priority `alarms.acknowledge` (more urgent) or `alarms.close` (less urgent). Checked on the device the step names, or on those of the trigger; every right is asked again when the step runs | `aut.identity.missing_rights`, a warning when only a run can tell |
 | `safety` needs `commands.priority.critical` of the **identity**, at the publish and in every run. The publisher has it too, because they hold every right of the identity; the automation goes on when that person leaves | `aut.safety.not_allowed` |
 | **Step-up** (CFG §7.1): publishing needs a fresh proof when a step can send a command of critical risk, when the right of the identity asks for it, or with `safety`. A placeholder in an argument counts as its most dangerous value | `identity.stepup.required` |
 
@@ -328,6 +329,27 @@ panel and in the related alarm details when the trigger is an alarm.
 - The lists stay readable while a node cannot confirm the sessions (`.OperationRead()`, API §4); starting and ending do not.
 - **Audit**: `automations.started`, `automations.cancelled`, `automations.held` and `automations.resumed`, with the run and who did it, without the values: the audit is never erased.
 
+### 7.7 Alarms and messages
+
+The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) with the identity of the automation.
+
+- **Once.** Each request has an id made from the run and the number of the step, so it can be asked again: after a lost answer, and by the next engine
+  for a step that was under way. An alarm that exists is not raised again (ALM §7.4), a message with a known id is not sent again (NOT §4), an action on an
+  alarm is remembered for 10 minutes (PIP §8.3); after that a priority or an end that is there already changes nothing, and a comment has the same record id.
+- **How long.** Asked every 500 ms for 30 s, by each engine. No answer until then: `aut.step.effect_unknown` when it may have been done, else the reason. A refusal
+  is not asked again. `alarms.not_found` is asked for 5 s: another node may have raised the alarm just now.
+- **`raiseAlarm`**: a new alarm each time, on a device or, without `deviceId`, a system alarm. The identity must be able to see it. It stays active until somebody
+  or `closeAlarm` closes it.
+- **`closeAlarm`** acknowledges the alarm too when nobody has. One that is closed already is fine. An alarm whose condition still holds is refused, unless its rule
+  allows it, and so is one that lacks its report or answers of its procedure.
+- **`notify`** names users, groups, contacts and rosters, no addresses: those would need `config.notifications.edit` of whoever is asked for. The recipients are part of
+  what is published, as in alarm rules; what the text passes on is what the identity may see (§5.1). Nobody can be reached: `aut.step.nobody_notified`.
+- A text is at most 200 characters (alarm, subject), 2,000 (comment, report) or 4,000 (message); the rest is cut off. An empty one fails the step (`aut.step.text_empty`).
+- **`stopAndAlarm`**: when a run ends as `failed` or `timedOut`, also through an `end` step, the alarm "Automation … failed" is raised first (priority 300, with `safety` 100),
+  then the run ends. A node that stops in between raises it again: the same one. When it cannot be raised within 30 s the run ends all the same (log 2916). A run
+  that is cancelled raises none. The failures of one automation are one alarm while it is open.
+- **No circle.** The records of what a run does to alarms name the run, so an automation that starts from its own alarm is a loop like one through commands (§7.2).
+
 ## 8. Dry run (T8.01)
 
 `POST /api/v1/automations/{id}/test { triggerPayload | sampleRecordId, mode: dryRun | realOnTestDevices, testDevices? }`:
@@ -404,7 +426,7 @@ Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the
 
 Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -424,6 +446,7 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2913 | Warning | A version of automation {Key} is not in memory and the database does not answer |
 | 2914 | Warning | The history of the automation runs could not be written; it is tried again. The runs go on |
 | 2915 | Information | Automation {Key} run {RunId} stands: maintenance pauses the automations |
+| 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
