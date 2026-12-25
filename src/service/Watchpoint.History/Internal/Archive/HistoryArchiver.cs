@@ -227,7 +227,7 @@ internal sealed class HistoryArchiver
         }
 
         var read = new Counter();
-        var rows = Unknown(session.ReadAsync(table, day, expected is null, _settings.ArchiveBatchSize, ct), source, known, read, ct).GetAsyncEnumerator(ct);
+        var rows = UnknownAsync(session.ReadAsync(table, day, expected is null, _settings.ArchiveBatchSize, ct), source, known, read, ct).GetAsyncEnumerator(ct);
         HistoryArchiveFile? file = null;
         await using (rows.ConfigureAwait(false))
         {
@@ -236,7 +236,7 @@ internal sealed class HistoryArchiver
                 var number = 1 + Math.Max(
                     _folder.Files(table, day).Select(f => f.Number).DefaultIfEmpty().Max(),
                     noted.Files.Select(f => f.Number).DefaultIfEmpty().Max());
-                file = await _folder.WriteAsync(source, day, number, Rest(rows), ct).ConfigureAwait(false);
+                file = await _folder.WriteAsync(source, day, number, RestAsync(rows), ct).ConfigureAwait(false);
                 files.Add(file);
             }
         }
@@ -260,7 +260,7 @@ internal sealed class HistoryArchiver
         }
     }
 
-    private static async IAsyncEnumerable<HistoryArchiveRows> Rest(IAsyncEnumerator<HistoryArchiveRows> rows)
+    private static async IAsyncEnumerable<HistoryArchiveRows> RestAsync(IAsyncEnumerator<HistoryArchiveRows> rows)
     {
         do
         {
@@ -269,7 +269,7 @@ internal sealed class HistoryArchiver
         while (await rows.MoveNextAsync().ConfigureAwait(false));
     }
 
-    private static async IAsyncEnumerable<HistoryArchiveRows> Unknown(
+    private static async IAsyncEnumerable<HistoryArchiveRows> UnknownAsync(
         IAsyncEnumerable<HistoryArchiveRows> rows, HistoryArchiveTable table, Dictionary<Guid, long> known, Counter read, [EnumeratorCancellation] CancellationToken ct)
     {
         var names = table.Columns.Select(c => c.Name).ToList();

@@ -151,7 +151,7 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
             var output = new FileStream(temporary, FileMode.Create, FileAccess.ReadWrite, FileShare.None, BufferSize, useAsync: true);
             await using (output.ConfigureAwait(false))
             {
-                await format.WriteAsync(output, table, Metadata(table.Table, day), Digested(rows, written), ct).ConfigureAwait(false);
+                await format.WriteAsync(output, table, Metadata(table.Table, day), DigestedAsync(rows, written), ct).ConfigureAwait(false);
                 await output.FlushAsync(ct).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
@@ -169,7 +169,7 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
         }
     }
 
-    private static async IAsyncEnumerable<HistoryArchiveRows> Digested(IAsyncEnumerable<HistoryArchiveRows> rows, ArchiveDigest digest)
+    private static async IAsyncEnumerable<HistoryArchiveRows> DigestedAsync(IAsyncEnumerable<HistoryArchiveRows> rows, ArchiveDigest digest)
     {
         await foreach (var batch in rows.ConfigureAwait(false))
         {
