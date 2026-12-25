@@ -418,6 +418,8 @@ cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nat
 - **First node** (T9.01c, CLU §4.3): with `Cluster:Enabled` and no routes the start copies the event log to the store of a cluster, once.
 - A user, not a token, since T9.01c: a token and a system user do not go together, and a client must not depend on whether the server is a member. The
   streams stay: both are the same account.
+- The token stays the same while the node runs, also after the secrets module has taken over its file (SEC §9): a new one would shut the services out when the
+  configuration is read again.
 - The token is 32 random bytes (base64url) stored in `<Data>/nats/token` (permissions
   owner-only) until SEC exists, then moved into the vault (SEC §9 migration step). `nats.conf` holds the
   token, so it is owner-only too (as is the folder); both are replaced atomically. The token is never passed on

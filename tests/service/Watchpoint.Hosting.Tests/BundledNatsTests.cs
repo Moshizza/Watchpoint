@@ -220,6 +220,24 @@ public sealed class BundledNatsTests : IDisposable
         factory.FoundsCluster.ShouldBeFalse("it joins one");
     }
 
+    [Fact]
+    public void HST_U_061_The_token_stays_the_same_while_the_node_runs_although_its_file_goes()
+    {
+        var node = Guid.Parse("01937b5e-8c00-7000-8000-000000000001");
+        var settings = new NodeSettings { Node = { Id = node, Name = "a" } };
+        var factory = new NatsProcessSpecFactory(settings, Paths(), _ => 100 * Gigabyte, new Certificates());
+        var peer = new ClusterPeer(node, "a", new string('a', 64), node.ToString());
+        factory.WritePeers([peer]);
+        factory.Create();
+        var (services, system) = (factory.Endpoint(), factory.SystemEndpoint());
+
+        // The secrets module takes the file over at every start, after the server has begun (SEC §9).
+        File.Delete(factory.TokenPath);
+        factory.WritePeers([peer, peer with { Id = Guid.CreateVersion7(), Key = new string('b', 64) }]).ShouldBeTrue();
+        File.ReadAllText(factory.ConfigPath).ShouldContain($"password: \"{services.Token}\"");
+        (factory.Endpoint(), factory.SystemEndpoint()).ShouldBe((services, system));
+    }
+
     private sealed class Certificates : ISiteCertificateService
     {
         public NodeLinkCertificate GetNodeLink() => new("CERTIFICATE", "PRIVATE", "CA");
