@@ -2,9 +2,10 @@ import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
-import { stepUpRequired, type Problem } from '../shared/configApi.ts';
+import { stepUpRequired, type DiffChange, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
@@ -70,6 +71,12 @@ export interface EditorParts {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The fields that differ between two documents, with both values. */
+const changesBetween = (before: Doc, after: Doc): DiffChange[] =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => !same(before[key], after[key]))
+    .map((key) => ({ path: `/${key}`, before: before[key], after: after[key] }));
+
 /**
  * The editor page of one object (UIF §6): title, toolbar (save, revert, delete, history), one section per schema group
  * (`x-wp-ui.groups`) rendered by `SchemaForm`, custom parts for the typed fields; client validation merged with
@@ -106,6 +113,8 @@ export function ObjectEditor(props: {
   const [value, setValue] = useState<Doc>({});
   const [serverProblems, setServerProblems] = useState<Problem[] | undefined>(undefined);
   const [status, setStatus] = useState<'saved' | 'draft' | 'conflict' | 'confirm' | undefined>(undefined);
+  // What someone else changed since this document was loaded, while that is in the way of a save.
+  const [theirs, setTheirs] = useState<readonly DiffChange[]>([]);
   const [error, setError] = useState<unknown>(undefined);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [takingOver, setTakingOver] = useState(false);
@@ -208,6 +217,8 @@ export function ObjectEditor(props: {
       const outcome = await save(operation === 'delete' ? undefined : sent, operation, loaded.data?.baseVersion);
       if (outcome.kind === 'conflict') {
         setStatus('conflict');
+        const fresh = (await loaded.refetch()).data?.content;
+        setTheirs(fresh == null ? [] : changesBetween(baseline, fresh));
         return;
       }
       setBaseline(value);
@@ -253,6 +264,7 @@ export function ObjectEditor(props: {
     setBaseline(fresh);
     setValue(merged);
     setStatus(undefined);
+    setTheirs([]);
   };
 
   const groups = schema?.['x-wp-ui']?.groups ?? [];
@@ -353,6 +365,7 @@ export function ObjectEditor(props: {
           <button type="button" className={buttonClass} onClick={() => void reload(false)}>
             {t('config.editor.reload')}
           </button>
+          {theirs.length === 0 ? null : <FieldDiff changes={theirs} />}
         </div>
       ) : null}
       {status === 'confirm' && draft === undefined && dirty ? (

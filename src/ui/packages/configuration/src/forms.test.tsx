@@ -122,6 +122,16 @@ describe('object editor', () => {
 
     const prompt = await screen.findByTestId('conflict-prompt');
     expect(prompt.textContent).toContain('Someone changed this object meanwhile.');
+
+    // What the other one changed, and nothing else; the text typed here is still there.
+    const diff = await within(prompt).findByTestId('field-diff');
+    expect(
+      within(diff)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual(['/kind"room""zone"']);
+    expect(screen.getByDisplayValue('Main lobby')).toBeTruthy();
     await user.click(within(prompt).getByRole('button', { name: 'Reload and keep my changes' }));
     await waitFor(() => expect(screen.queryByTestId('conflict-prompt')).toBeNull());
     expect((screen.getByDisplayValue('Main lobby') as HTMLInputElement).id).toBe('field-name');

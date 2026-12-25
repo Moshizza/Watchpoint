@@ -7,6 +7,9 @@ using Npgsql;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Configuration;
+using Watchpoint.Alarms.Internal.Procedures;
+using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Policies;
@@ -19,6 +22,9 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Rights.Contracts;
@@ -685,6 +691,86 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
             results.Single(r => !r.IsSuccess).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
             (await a.ScalarAsync<long>("SELECT row_version FROM wp_scheduling.calendars WHERE id = @id", Ct, ("id", office))).ShouldBe(end - 11);
         }
+    }
+
+    [Fact]
+    public async Task CFG_I_025_Two_nodes_that_write_the_same_thing_at_once_without_a_publish_lose_nothing()
+    {
+        await using var a = await StartAsync("i025", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),
+            new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule(),
+            new CommandsModule(), new AuditModule());
+        await using var b = await a.StartAnotherAsync(Ct);
+        T On<T>(ConnectionNode node)
+            where T : notnull => node.Services.GetRequiredService<T>();
+
+        // Both at once: what each answers, A first.
+        async Task<Result<T>[]> BothAsync<T>(Func<ConnectionNode, string, Task<Result<T>>> write) => await Task.WhenAll(Task.Run(() => write(a, "a"), Ct), Task.Run(() => write(b, "b"), Ct));
+        void OneRefused<T>(Result<T>[] results, long expected)
+        {
+            results.Count(r => r.IsSuccess).ShouldBe(1, a.Problems() + b.Problems());
+            var refusal = results.Single(r => !r.IsSuccess).Error;
+            (refusal.Code, refusal.Args["actual"]).ShouldBe((CommonErrorCodes.VersionConflict, (expected + 1).ToString(CultureInfo.InvariantCulture)), "it says which version is in force");
+        }
+
+        var actor = UserId.New();
+        var contact = ContactId.New();
+        var created = (await On<AlarmRuleService>(a).SaveAsync(new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "it.both",
+            Name = LocalizedName.Of("Forced door"),
+            Scope = new RuleScope { TypeKeys = ["ac.door"] },
+            Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
+            Priority = 300,
+            Lifecycle = new LifecyclePolicy(),
+        }, create: true, Ct)).Value;
+
+        // B has not read it yet: its write reads it first.
+        (await On<AlarmRuleService>(b).SaveAsync(created with { Priority = 301 }, create: false, 1, Ct)).Value.Version.ShouldBe(2);
+
+        (await On<ContactService>(a).SaveAsync(contact, Contact("first"), null, actor, Ct)).Value.Version.ShouldBe(1);
+        const int Rounds = 6;
+        for (var round = 0; round < Rounds; round++)
+        {
+            // Made on the same version: one of the two gets it back.
+            var version = 2L + (3 * round);
+            OneRefused(await BothAsync((node, _) => On<AlarmRuleService>(node).SaveAsync(created with { Priority = 400 + round }, create: false, version, Ct)), version);
+            var bands = round;
+            OneRefused(await BothAsync((node, name) => On<AlarmSettings>(node).SaveBandsAsync([new PriorityBand(name, 1, 1000)], bands, Ct)), bands);
+            OneRefused(await BothAsync((node, name) => On<ContactService>(node).SaveAsync(contact, Contact(name), round + 1, actor, Ct)), round + 1);
+
+            // Without a version: both count, one after the other.
+            var both = await BothAsync((node, name) => On<AlarmRuleService>(node).SaveAsync(created with { Priority = name == "a" ? 500 : 501 }, create: false, Ct));
+            both.Select(r => r.Value.Version).Order().ShouldBe([version + 2, version + 3]);
+
+            // A procedure is deleted while a rule starts to use it: never both.
+            var procedure = (await On<ProcedureService>(a).SaveAsync(new Procedure(default, LocalizedName.Of("Look"),
+                [new ProcedureStep("look", ProcedureStepKind.Instruction, LocalizedName.Of("Look"), false)], 0), create: true, Ct)).Value;
+            var used = Task.Run(() => On<AlarmRuleService>(b).SaveAsync(created with { Key = "it.uses." + round, Procedure = procedure.Id }, create: true, Ct), Ct);
+            var deleted = Task.Run(() => On<ProcedureService>(a).DeleteAsync(procedure.Id, On<AlarmRuleService>(a).UsingProcedure, Ct), Ct);
+            ((await used).IsSuccess, (await deleted).IsSuccess).ShouldBeOneOf((true, false), (false, true));
+        }
+
+        // The states of the templates are one document: each node dismisses one, and both stay dismissed on both.
+        var templates = On<AlarmRuleService>(a).List().Where(r => r.TemplateKey is not null).Take(2).ToList();
+        templates.Count.ShouldBe(2);
+        (await Task.WhenAll(Task.Run(() => On<AlarmRuleService>(a).DeleteAsync(templates[0].Id, Ct), Ct), Task.Run(() => On<AlarmRuleService>(b).DeleteAsync(templates[1].Id, Ct), Ct)))
+            .ShouldAllBe(r => r.IsSuccess);
+
+        foreach (var node in new[] { a, b })
+        {
+            await Eventually.UntilAsync(() => On<AlarmRuleService>(node).Get(created.Id).Value.Version == 2 + (3 * Rounds) && On<PriorityBands>(node).Version == Rounds
+                && templates.All(t => !On<AlarmRuleService>(node).Get(t.Id).IsSuccess), TimeSpan.FromSeconds(30), "both know everything", ct: Ct);
+            var states = await On<TemplateStates>(node).GetAsync(Ct);
+            templates.ShouldAllBe(t => states[t.TemplateKey!].Dismissed);
+            (await On<ContactService>(node).GetAsync(contact, Ct)).Value.Version.ShouldBe(Rounds + 1);
+        }
+
+        string RuleOn(ConnectionNode node) => AlarmDocuments.Of(On<AlarmRuleService>(node).Get(created.Id).Value).Content.GetRawText();
+        RuleOn(b).ShouldBe(RuleOn(a));
+        On<PriorityBands>(b).Bands.ShouldBe(On<PriorityBands>(a).Bands);
+
+        static ContactDocument Contact(string name) => new(name, "it@example.org", null, "en", null, [ChannelKind.Email], null);
     }
 
     private const string UserPassword = "ValidPassword123!";

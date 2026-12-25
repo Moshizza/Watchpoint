@@ -1,4 +1,5 @@
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -21,8 +22,10 @@ internal interface IProcedureCatalog
 
 /// <summary>Procedure CRUD with validation (spec ALM §12, ALM-U-098), over <see cref="IProcedureStore"/>; serves the catalog in memory.</summary>
 /// <param name="store">The store.</param>
-internal sealed class ProcedureService(IProcedureStore store) : IProcedureCatalog, IDisposable
+/// <param name="writes">The direct writes; <see langword="null"/> writes to <paramref name="store"/> alone.</param>
+internal sealed class ProcedureService(IProcedureStore store, AlarmWrites? writes = null) : IProcedureCatalog, IDisposable
 {
+    private readonly AlarmWrites _writes = writes ?? AlarmWrites.Over(null, store);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _lock = new();
     private readonly Dictionary<ProcedureId, SortedList<long, Procedure>> _versions = [];
@@ -92,44 +95,42 @@ internal sealed class ProcedureService(IProcedureStore store) : IProcedureCatalo
     /// <param name="create">Whether to create.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The stored version, or the validation errors.</returns>
-    public async Task<Result<Procedure>> SaveAsync(Procedure procedure, bool create, CancellationToken ct)
+    public Task<Result<Procedure>> SaveAsync(Procedure procedure, bool create, CancellationToken ct) => SaveAsync(procedure, create, null, ct);
+
+    /// <summary>Creates or replaces a procedure, if it still has the version the change was made on.</summary>
+    /// <param name="procedure">The procedure; its id is ignored when <paramref name="create"/>.</param>
+    /// <param name="create">Whether to create.</param>
+    /// <param name="expected">The version it must have (<c>If-Match</c>), or <see langword="null"/>.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The stored version, the validation errors, or <c>common.version.conflict</c>.</returns>
+    public Task<Result<Procedure>> SaveAsync(Procedure procedure, bool create, long? expected, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(procedure);
-        var errors = ProcedureRules.Validate(procedure);
-        if (errors.Count > 0)
+        if (ProcedureRules.Validate(procedure) is { Count: > 0 } errors)
         {
-            return Error.Validation(AlarmErrors.ProcedureInvalid, errors);
+            return Task.FromResult<Result<Procedure>>(Error.Validation(AlarmErrors.ProcedureInvalid, errors));
         }
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var id = create ? ProcedureId.New() : procedure.Id;
+        return _writes.RunAsync<Procedure>(async (commit, token) =>
         {
-            Procedure stored;
-            if (create)
+            using var lease = await LockAsync(token).ConfigureAwait(false);
+            var existing = create ? null : Current(id);
+            if (!create && existing is null)
             {
-                stored = procedure with { Id = ProcedureId.New(), Version = 1 };
-            }
-            else if (Current(procedure.Id) is { } existing)
-            {
-                stored = procedure with { Version = existing.Version + 1 };
-            }
-            else
-            {
-                return NotFound(procedure.Id);
+                return NotFound(id);
             }
 
-            await store.SaveAsync(stored, ct).ConfigureAwait(false);
-            lock (_lock)
+            if (AlarmWrites.Stale(expected, existing?.Version) is { } stale)
             {
-                Versions(stored.Id)[stored.Version] = stored;
+                return stale;
             }
 
+            var stored = procedure with { Id = id, Version = (existing?.Version ?? 0) + 1 };
+            await commit(AlarmConfigWrite.Nothing with { Procedures = [stored] }, token).ConfigureAwait(false);
+            ApplyCommitted([stored], []);
             return stored;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct);
     }
 
     /// <summary>Deletes a procedure that no rule or override uses; its versions stay for the alarms raised with them.</summary>
@@ -140,9 +141,9 @@ internal sealed class ProcedureService(IProcedureStore store) : IProcedureCatalo
     public async Task<Result> DeleteAsync(ProcedureId id, Func<ProcedureId, IReadOnlyList<string>> usedBy, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(usedBy);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var done = await _writes.RunAsync<ProcedureId>(async (commit, token) =>
         {
+            using var lease = await LockAsync(token).ConfigureAwait(false);
             if (Current(id) is null)
             {
                 return NotFound(id);
@@ -153,18 +154,11 @@ internal sealed class ProcedureService(IProcedureStore store) : IProcedureCatalo
                 return Error.Conflict(AlarmErrors.ProcedureInUse, ("rules", string.Join(",", users)));
             }
 
-            await store.DeleteAsync(id, ct).ConfigureAwait(false);
-            lock (_lock)
-            {
-                _deleted.Add(id);
-            }
-
-            return Result.Success();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await commit(AlarmConfigWrite.Nothing with { DeletedProcedures = [id] }, token).ConfigureAwait(false);
+            ApplyCommitted([], [id]);
+            return id;
+        }, ct).ConfigureAwait(false);
+        return done.IsSuccess ? Result.Success() : done.Error;
     }
 
     /// <summary>Takes the write gate; the configuration applier holds it from its prepare to its complete or abort (CFG §7.1).</summary>

@@ -24,7 +24,7 @@ public sealed class ChannelRegistryTests : IDisposable
 
     public void Dispose() => _h.Dispose();
 
-    private Task SaveAsync(string host, Guid? id = null) => _h.Config.SaveChannelAsync(id ?? _id, new ChannelDocument("hook", ChannelKind.Webhook, Webhook: new WebhookSettings("https://" + host)), Ct);
+    private Task<Watchpoint.Kernel.Results.Result> SaveAsync(string host, Guid? id = null) => _h.Config.SaveChannelAsync(id ?? _id, new ChannelDocument("hook", ChannelKind.Webhook, Webhook: new WebhookSettings("https://" + host)), Ct);
 
     private async Task<ChannelLease> LeaseAsync() => (await _registry.LeaseAsync("hook", Ct)).ShouldNotBeNull();
 

@@ -88,6 +88,8 @@ public static class AlarmsModule
         services.AddSingleton<IProcedureStore, EfProcedureStore>();
         services.RemoveAll<IAlarmConfigWriter>();
         services.AddSingleton<IAlarmConfigWriter, EfAlarmConfigWriter>();
+        services.RemoveAll<AlarmWrites>();
+        services.AddSingleton(sp => new AlarmWrites(sp.GetRequiredService<IAlarmConfigWriter>(), sp.GetRequiredService<IConfigurationWriter>()));
         services.AddConfigurationPart(ConfigurationParts.Alarms, async (sp, ct) =>
         {
             await sp.GetRequiredService<TemplateStates>().ForgetAsync(ct).ConfigureAwait(false);
@@ -131,6 +133,8 @@ public static class AlarmsModule
 
         // Configuration (CFG §4, §7.1): the alarms.* object types (registered at load, when the configuration module is installed) and their applier.
         services.TryAddSingleton<IAlarmConfigWriter, StoreAlarmConfigWriter>();
+        services.TryAddSingleton(sp => new AlarmWrites(sp.GetRequiredService<IAlarmConfigWriter>()));
+        services.TryAddSingleton<AlarmSettings>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, AlarmConfigApplier>());
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
         services.TryAddSingleton(TimeProvider.System);

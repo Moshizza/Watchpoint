@@ -281,7 +281,7 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         details.ShouldContain("\"redacted\"");
 
         // Privacy erasure: the contact goes, its addresses and bodies leave the history.
-        (await _h.Contacts.EraseAsync(id, actor, Ct)).ShouldBe(1);
+        (await _h.Contacts.EraseAsync(id, actor, Ct)).Value.ShouldBe(1);
         var erased = (await _h.MessagesAsync()).Single();
         (erased.Address, erased.RecipientLabel, erased.Body, erased.Subject).ShouldBe(("erased", "erased", string.Empty, null));
         (await _h.Contacts.GetAsync(id, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.ContactNotFound);

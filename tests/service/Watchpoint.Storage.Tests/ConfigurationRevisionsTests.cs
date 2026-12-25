@@ -185,20 +185,30 @@ public sealed class ConfigurationRevisionsTests : IDisposable
     /// <summary>Compares once. The parts of these tests are read at once, except the one that hangs: nobody waits for that one.</summary>
     private static async Task ReadAsync(ConfigurationRevisions revisions) => _ = await revisions.ReadOnceAsync(Ct);
 
-    private ConfigurationRevisions Node(bool clustered = true)
+    /// <summary>The revisions of a node with some parts, started.</summary>
+    internal static ConfigurationRevisions Node(IStoreConnectionFactory connections, FakeTimeProvider time, LogCollector logs, bool clustered, params IConfigurationPart[] parts)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IStoreConnectionFactory>(new StoreConnectionFactory(Holder(Settings(), true, _provider)));
-        services.AddSingleton<IConfigurationPart>(_calendars);
-        services.AddSingleton<IConfigurationPart>(_alarms);
+        services.AddSingleton(connections);
+        foreach (var part in parts)
+        {
+            services.AddSingleton(part);
+        }
+
         if (clustered)
         {
             services.AddSingleton<IWorkOwnership>(new Clustered());
         }
 
-        var revisions = new ConfigurationRevisions(services.BuildServiceProvider(), _time, Logger<ConfigurationRevisions>(_logs));
-        _created.Add(revisions);
+        var revisions = new ConfigurationRevisions(services.BuildServiceProvider(), time, Logger<ConfigurationRevisions>(logs));
         revisions.Start();
+        return revisions;
+    }
+
+    private ConfigurationRevisions Node(bool clustered = true)
+    {
+        var revisions = Node(new StoreConnectionFactory(Holder(Settings(), true, _provider)), _time, _logs, clustered, _calendars, _alarms);
+        _created.Add(revisions);
         return revisions;
     }
 
