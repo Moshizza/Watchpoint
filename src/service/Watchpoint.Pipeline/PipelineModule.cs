@@ -12,6 +12,7 @@ using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Pipeline.Internal.SideEffects;
 using Watchpoint.Registry.Contracts;
@@ -62,6 +63,9 @@ public static class PipelineModule
             sp.GetRequiredService<NatsLogBroker>(), sp.GetRequiredService<PipelineOptions>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IEventLogWriter, EventLogWriter>();
         services.AddSingleton<IEventLogReader, EventLogReader>();
+        services.TryAddSingleton<IEventLogIdentityStore, InMemoryEventLogIdentityStore>();
+        services.AddSingleton<EventLogWatcher>();
+        services.AddSingleton<IEventLogIdentity>(sp => sp.GetRequiredService<EventLogWatcher>());
         services.AddSingleton<ILogConsumerFactory, LogConsumerFactory>();
         services.AddSingleton<StreamProvisioner>();
         services.AddSingleton<IEventLogSetup>(sp => sp.GetRequiredService<StreamProvisioner>());
@@ -91,6 +95,7 @@ public static class PipelineModule
             sp.GetRequiredService<ILogger<DeletedTargetPurge>>()));
         services.AddHostedService(sp => sp.GetRequiredService<DeletedTargetPurge>());
         services.TryAddSingleton<IObservationTransport, NatsObservationTransport>();
+        services.TryAddSingleton<IPartitionBroadcast, NatsPartitionBroadcast>();
         services.AddSingleton<ObservationIntake>();
         services.AddSingleton<ObservationLanes>();
         services.AddSingleton(sp => new IngestService(

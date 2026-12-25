@@ -74,7 +74,7 @@ public sealed record CommandRecordFieldError(string Path, string Code);
 /// <summary>
 /// <c>command.rejected</c>. A request refused by validation has no <c>command.requested</c> record, so the body names
 /// what was requested (<paramref name="Path"/>, <paramref name="Issuer"/>, <paramref name="Reason"/>); a rejection of a
-/// recorded command (approval expired) carries only the id and the error.
+/// recorded command (approval expired, a right lost while it waited) carries only the id and the error.
 /// </summary>
 /// <param name="Id">The command id.</param>
 /// <param name="Error">Why.</param>
@@ -125,7 +125,8 @@ public sealed record CommandIdBody(CommandId Id);
 /// <summary><c>command.expired</c> / <c>command.cancelled</c>.</summary>
 /// <param name="Id">The command id.</param>
 /// <param name="By">Who cancelled (the identity), if a person or an identity did.</param>
-public sealed record CommandByBody(CommandId Id, UserId? By);
+/// <param name="Issuer">What cancelled: the person, script or automation; older records have only the identity.</param>
+public sealed record CommandByBody(CommandId Id, UserId? By, CommandIssuer? Issuer = null);
 
 /// <summary><c>command.verified</c> / <c>command.unverified</c>.</summary>
 /// <param name="Id">The command id.</param>

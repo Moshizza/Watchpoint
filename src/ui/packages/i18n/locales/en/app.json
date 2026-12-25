@@ -170,6 +170,10 @@
         "checkpointCreated": "Audit checkpoint created",
         "retentionPurged": "Audit records purged",
         "exported": "Audit trail exported"
+      },
+      "licence": {
+        "activated": "Licence imported",
+        "importRefused": "Licence import refused"
       }
     }
   },
@@ -447,6 +451,52 @@
             "label": "Edit history settings",
             "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
+        },
+        "automations": {
+          "view": {
+            "label": "View automation configuration",
+            "description": "See the automations in the configuration."
+          },
+          "edit": {
+            "label": "Edit automations",
+            "description": "Create and change automations."
+          }
+        },
+        "synoptics": {
+          "view": {
+            "label": "View synoptic configuration",
+            "description": "See plans and smart symbols in the configuration."
+          },
+          "edit": {
+            "label": "Edit synoptic configuration",
+            "description": "Change plans and smart symbols."
+          }
+        },
+        "licence": {
+          "label": "Manage the licence",
+          "description": "See the licence panel, request a licence and import one."
+        }
+      },
+      "automations": {
+        "view": {
+          "label": "View automations",
+          "description": "See automations, their runs and what they did."
+        },
+        "run": {
+          "label": "Start automations",
+          "description": "Start automations by hand."
+        },
+        "control": {
+          "label": "Control automations",
+          "description": "Pause, continue and cancel running automations."
+        },
+        "answer": {
+          "label": "Answer automations",
+          "description": "Answer the questions an automation asks operators."
+        },
+        "testReal": {
+          "label": "Test automations on real devices",
+          "description": "Let a test of an automation send commands to chosen test devices."
         }
       }
     },
@@ -455,7 +505,8 @@
         "alarms": "Alarms",
         "commands": "Commands",
         "devices": "Devices",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "automations": "Automations"
       },
       "configuration": "Configuration",
       "administration": "Administration"
@@ -645,6 +696,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "Records of the event log are missing"
+      },
+      "replaced": {
+        "title": "The event log was replaced"
       }
     },
     "history": {
@@ -1253,6 +1307,7 @@
       }
     },
     "publish": {
+      "stepUp": "Publishing this draft requires you to sign in again.",
       "title": "Publish the draft",
       "comment": "Comment",
       "when": "When",
@@ -1329,6 +1384,8 @@
       "delete": "Delete",
       "history": "History",
       "saved": "Saved and published.",
+      "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
+      "saveInNewDraft": "Save in a new draft",
       "savedInDraft": "Saved in the draft.",
       "needsDraft": "Choose a draft to change this object.",
       "conflict": "Someone changed this object meanwhile.",
@@ -2050,7 +2107,8 @@
         "maintenance": "Maintenance",
         "integrations": "Integrations",
         "privacy": "Privacy",
-        "audit": "Audit"
+        "audit": "Audit",
+        "licence": "Licence"
       },
       "columns": {
         "occurredAt": "When",
@@ -2476,7 +2534,10 @@
         "degraded": "Working with limits",
         "initializeRefused": "The connector refused to start ({code})",
         "faulted": "The connector failed ({operation}: {exception})",
-        "reconnectTimeout": "No connection for too long; still trying"
+        "reconnectTimeout": "No connection for too long; still trying",
+        "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
+        "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",
@@ -2814,6 +2875,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Audit records of {node}",
       "auditChain": "Audit chain",
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
@@ -2828,6 +2890,7 @@
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
+      "eventLogReplaced": "Event log {stream} was replaced",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
@@ -2840,6 +2903,7 @@
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
       "historyPrivacyNode": "Removal of personal data on {node}",
+      "historyArchiveNode": "Archive of old history on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
@@ -2856,6 +2920,9 @@
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
+      "auditInFiles": "{count, plural, one {# audit record is} other {# audit records are}} in a file of the node and {count, plural, one {is} other {are}} read in when the service starts next.",
+      "auditLost": "{count, plural, one {# command record is} other {# command records are}} missing in the audit: it took nothing for too long. The history of commands has them.",
+      "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
       "connectionFlooding": "The connection is flooding the pipeline.",
@@ -2864,6 +2931,8 @@
       "databaseUnreachable": "The database cannot be reached.",
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
       "eventLogRecordsLost": "The event log was lost or restored; records may be missing",
+      "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
+      "eventLogReplacedEmpty": "Records of {stream} may be missing: the newest one known was of {had}, the stream is empty now.",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
       "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
@@ -2872,13 +2941,19 @@
       "historyNoCompression": "No compression without TimescaleDB.",
       "historyNoJob": "No history job of this kind was found in the database.",
       "historyPassFailing": "This pass of the node has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
+      "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "scriptHostDown": "The script host is down.",
-      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
+      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
+      "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
+      "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
     },
     "recommendations": {
       "pipeline": {
@@ -2977,7 +3052,8 @@
       "history": {
         "jobFailures": "Consecutive failures",
         "jobHoursSinceSuccess": "Hours since the last success",
-        "jobMissedRuns": "Missed runs"
+        "jobMissedRuns": "Missed runs",
+        "sizeBytes": "Size of the history"
       }
     },
     "ui": {

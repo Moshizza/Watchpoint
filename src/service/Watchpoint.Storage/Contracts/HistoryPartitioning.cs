@@ -73,4 +73,5 @@ public static class HistoryPartitionPlanner
 
 /// <summary>The outcome of one retention pass (spec HIS §8).</summary>
 /// <param name="ChunksDropped">The number of chunks or partitions dropped, by table.</param>
-public sealed record HistoryRetentionResult(IReadOnlyDictionary<string, int> ChunksDropped);
+/// <param name="ArchivedElsewhere">Whether this node has no archive while another node has one: the archived tables were left alone.</param>
+public sealed record HistoryRetentionResult(IReadOnlyDictionary<string, int> ChunksDropped, bool ArchivedElsewhere = false);

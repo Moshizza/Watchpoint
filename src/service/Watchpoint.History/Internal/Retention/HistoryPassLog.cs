@@ -9,19 +9,39 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<HistoryJobKind, Pass> _passes = [];
+    private bool _archivedElsewhere;
+    private long? _historyBytes;
 
-    public void Succeeded(HistoryJobKind kind)
+    /// <summary>Whether this node has no archive while another one has.</summary>
+    public void ArchivedElsewhere(bool value)
     {
         lock (_gate)
         {
-            _passes[kind] = new Pass(time.GetUtcNow(), 0, null);
+            _archivedElsewhere = value;
         }
     }
 
-    public void Failed(HistoryJobKind kind, Exception error)
+    /// <summary>The size of the history, which grows while the archive waits.</summary>
+    public void Size(long bytes)
+    {
+        lock (_gate)
+        {
+            _historyBytes = bytes;
+        }
+    }
+
+    public void Succeeded(HistoryJobKind kind, TimeSpan late = default, int? days = null)
+    {
+        lock (_gate)
+        {
+            _passes[kind] = new Pass(time.GetUtcNow(), 0, null, late, days);
+        }
+    }
+
+    public void Failed(HistoryJobKind kind, Exception error, string? reason = null)
     {
         // The code only: a database message can carry row values.
-        var code = (error as DbException)?.SqlState ?? error.GetType().Name;
+        var code = (error as DbException)?.SqlState ?? reason ?? error.GetType().Name;
         lock (_gate)
         {
             var pass = _passes.TryGetValue(kind, out var last) ? last : new Pass(time.GetUtcNow(), 0, null);
@@ -30,11 +50,11 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
     }
 
     /// <summary>How long the work of a pass has been due; zero when none is.</summary>
-    public void Behind(HistoryJobKind kind, TimeSpan late)
+    public void Behind(HistoryJobKind kind, TimeSpan late, int? days = null)
     {
         lock (_gate)
         {
-            _passes[kind] = (_passes.TryGetValue(kind, out var last) ? last : new Pass(time.GetUtcNow(), 0, null)) with { Late = late };
+            _passes[kind] = (_passes.TryGetValue(kind, out var last) ? last : new Pass(time.GetUtcNow(), 0, null)) with { Late = late, Days = days };
         }
     }
 
@@ -44,7 +64,8 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
         var now = time.GetUtcNow();
         lock (_gate)
         {
-            return [.. _passes.Select(p => new HistoryJob(
+            IEnumerable<HistoryJob> elsewhere = _archivedElsewhere ? [new HistoryJob(HistoryJobKind.Archive, null, false, null, null, 0, null, null)] : [];
+            return [.. elsewhere, .. _passes.Select(p => new HistoryJob(
                 p.Key,
                 null,
                 true,
@@ -52,7 +73,9 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
                 p.Value.Failures > 0 ? now - p.Value.Since : null,
                 p.Value.Failures,
                 p.Value.Error,
-                Late(p.Value, now)))];
+                Late(p.Value, now),
+                p.Value.Days,
+                p.Key == HistoryJobKind.Archive ? _historyBytes : null))];
         }
     }
 
@@ -69,12 +92,12 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
         HistoryJobKind.Aggregates => settings.AggregateRefreshInterval,
 
         // A day becomes due per day: two missed runs are two days behind.
-        HistoryJobKind.Privacy => TimeSpan.FromDays(1),
+        HistoryJobKind.Privacy or HistoryJobKind.Archive => TimeSpan.FromDays(1),
         _ => null,
     };
 
     /// <summary><paramref name="Since"/> is the last success, or the first failure when there was none.</summary>
-    private sealed record Pass(DateTimeOffset Since, int Failures, string? Error, TimeSpan Late = default);
+    private sealed record Pass(DateTimeOffset Since, int Failures, string? Error, TimeSpan Late = default, int? Days = null);
 }
 
 /// <summary>The policy jobs of the store and the passes of this node.</summary>

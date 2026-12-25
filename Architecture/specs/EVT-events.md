@@ -141,6 +141,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `integrations.hostCrashLoop` | IHO | fault |
 | `history.lagWarning` | HIS | warning |
 | `eventLog.recordsLost` | STA (T9.02k) | fault |
+| `eventLog.replaced` | PIP (T9.02o) | fault |
 | `rights.changed` | RGT | info |
 | `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.*` | LIC (M7) | various |

@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Commands.Tests;
@@ -290,6 +291,22 @@ public sealed class RequestTests : IDisposable
         command.State.ShouldBe(CommandState.AwaitingApproval);
         command.Approval.ShouldBe(new CommandApproval(null, null, now + _h.Options.ApprovalWindow));
         command.QueuedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task CMD_U_089_A_command_whose_requester_lost_the_right_cannot_be_approved()
+    {
+        _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);
+        var id = (await _h.AcceptAsync(_h.Request())).Id;
+        _h.Authorizer.Allowed.Remove(_h.Operator);
+
+        (await _h.Service.ApproveAsync(id, _h.Supervisor, _h.Session, Ct)).ShouldFailWith("commands.requester_right_lost");
+
+        var command = _h.Service.Get(id).Value;
+        command.State.ShouldBe(CommandState.Rejected);
+        command.Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
+        await Eventually.UntilAsync(() => _h.Audit.Records.Count == 2, ct: Ct);
+        _h.Audit.Records.Select(r => r.Action.Value).ShouldBe(["commands.requested", "commands.rejected"]);
     }
 
     [Fact]

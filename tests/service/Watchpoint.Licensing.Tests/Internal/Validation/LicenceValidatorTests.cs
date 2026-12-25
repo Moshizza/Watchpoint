@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Results;
@@ -43,7 +44,7 @@ public class LicenceValidatorTests : IDisposable
         var usage = new UsageCalculator(registry, new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
             new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
         var installationId = new InstallationIdProvider(siteId, legacyIdPath ?? _installationIdPath);
-        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : IReleaseDateProvider
@@ -126,6 +127,23 @@ public class LicenceValidatorTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_095_A_build_without_a_release_key_starts_cleanly_without_a_licence()
+    {
+        var services = new ServiceCollection().AddLogging().AddWatchpointLicensing();
+        services.ShouldNotContain(s => s.ServiceType == typeof(Watchpoint.Licensing.Format.TrustedKeys));
+        typeof(LicensingOptions).GetProperties().ShouldNotContain(p => p.PropertyType == typeof(byte[]) || p.Name.Contains("LicenceKey", StringComparison.Ordinal));
+        var validator = new LicenceValidator(_dbFactory, new FakeFootprintCollector(), new ClockGuard(_dbFactory, _clockGuardPath, _time),
+            new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
+                new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time),
+            new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+
+        var status = await validator.ValidateAsync(TestContext.Current.CancellationToken);
+
+        status.State.ShouldBe(LicenceState.Unlicensed);
+        status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(LicenceIssueKind.Missing);
+    }
+
+    [Fact]
     public async Task LIC_U_033_Subscription_past_its_term_end_is_expired()
     {
         var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(modelJson: """{"kind":"subscription","termEnd":"2020-01-01T00:00:00Z"}"""));
@@ -195,7 +213,7 @@ public class LicenceValidatorTests : IDisposable
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: fullType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: fullType));
         var usage = new UsageCalculator(registry, classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
-        var validator = new LicenceValidator(_dbFactory, collector, clockGuard, usage, new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+        var validator = new LicenceValidator(_dbFactory, collector, clockGuard, usage, new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
 
         var status = await validator.ValidateAsync(CancellationToken.None);
         status.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.TemporaryOveruse);

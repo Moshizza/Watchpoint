@@ -499,7 +499,7 @@ remain for **quick edits** and internally create a draft + publish through CFG):
 Every write a user asks for needs `config.registry.edit` for the places it touches, checked by `IRegistryWriteAuthorizer` (implemented by RGT, rule in RGT §6.2): the batch and the direct
 patch before they are applied, the import when it is known where each device goes, `ignore` where the item's server is. What the node does by itself is not asked.
 With CFG on the node, a person's write is a publish too (CFG §6.4): the patch is a quick edit, and the batch takes `config.publish`, is refused where a type needs approval, and is audited.
-The import and `ignore` of discovered items take the edit permission only.
+The import of discovered items is treated like the batch; `ignore` changes no configuration and takes the edit permission only. What the node reconciles by itself is no publish.
 
 JSON shape of a device (API):
 

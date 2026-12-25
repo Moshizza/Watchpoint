@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.Api;
 using Watchpoint.Health.Internal.Bundle;
@@ -59,6 +60,26 @@ public static class HealthEndpoints
                 saved => HttpResults.Versioned(ThresholdsDto.Of(saved.Document), saved.Version));
         }).RequirePermission(HealthPermissions.ConfigureThresholds).Versioned().WithName("Health_PutThresholds").WithSummary("Replaces the thresholds document");
 
+        api.MapPost("/log-replacements/{stream}/acknowledge", async (string stream, AcknowledgeReplacementBody body, HttpContext http,
+            [FromServices] IEnumerable<IEventLogHealthSource> sources, [FromServices] IAuditSink audit, [FromServices] IUserDirectory users) =>
+        {
+            var user = http.CurrentUser().UserId;
+            foreach (var source in sources)
+            {
+                if (await source.AcknowledgeReplacedAsync(stream, body.Generation, user.ToString(), http.RequestAborted).ConfigureAwait(false))
+                {
+                    // Somebody says to know that records may be missing: that is kept.
+                    await audit.WriteAsync(new AuditRecord(new AuditAction("health.eventLogLossAcknowledged"), AuditOutcome.Success,
+                        AuditActor.User(user.Value, NameOf(users, user)), [new AuditObjectRef("eventLog.stream", null, stream)], null,
+                        JsonSerializer.SerializeToElement(new { stream, generation = body.Generation }, ApiJson.Options)), http.RequestAborted).ConfigureAwait(false);
+                    return Results.NoContent();
+                }
+            }
+
+            return HttpResults.Problem(HealthErrors.LogReplacementNotFound(stream));
+        }).RequirePermission(HealthPermissions.ConfigureThresholds).WithName("Health_AcknowledgeLogReplacement")
+            .WithSummary("Acknowledges that the event log was lost or restored");
+
         api.MapPost("/bundles", async (BundleBody body, HttpContext http, [FromServices] DiagnosticBundleBuilder bundles) =>
             HttpResults.From(await bundles.PreviewAsync(body.ToRequest(), http.CurrentUser().UserId.Value, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok))
             .RequirePermission(HealthPermissions.ExportDiagnostics).WithName("Health_PreviewBundle").WithSummary("Lists the contents of a diagnostic bundle (step 1)");
@@ -94,6 +115,10 @@ public static class HealthEndpoints
 
     private static string NameOf(IUserDirectory users, UserId user) =>
         users.Get(user).TryGetValue(out var found, out _) ? found.DisplayName : user.ToString();
+
+    /// <summary>What the operator acknowledges.</summary>
+    /// <param name="Generation">The generation shown by the health item.</param>
+    internal sealed record AcknowledgeReplacementBody(int Generation);
 
     /// <summary>One five-minute point.</summary>
     /// <param name="Node">The node.</param>

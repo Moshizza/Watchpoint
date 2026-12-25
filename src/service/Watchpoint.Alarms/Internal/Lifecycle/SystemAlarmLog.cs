@@ -21,6 +21,17 @@ internal interface ISystemAlarmLog
     /// <returns>Whether it was written here.</returns>
     bool WroteHere(Guid id);
 
+    /// <summary>Whether this process wrote the record and knows that it is in the stream.</summary>
+    /// <param name="id">The record id.</param>
+    /// <returns>Whether it is.</returns>
+    bool IsWritten(Guid id) => WroteHere(id);
+
+    /// <summary>Sets what is told about each record in turn: it is in the stream (<see langword="true"/>), or it was dropped.</summary>
+    Func<int, LogEnvelope, bool, Task>? Settled
+    {
+        set { }
+    }
+
     /// <summary>A stored snapshot replaced the state of a partition: a replay must apply the records written here since that snapshot.</summary>
     /// <param name="partition">The partition.</param>
     void Forget(int partition);
@@ -35,7 +46,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
 {
     private const int Remembered = 10_000;
 
-    private readonly ConcurrentDictionary<Guid, int> _written = new();
+    private readonly ConcurrentDictionary<Guid, (int Partition, bool Done)> _written = new();
     private readonly ConcurrentQueue<Guid> _order = new();
     private readonly IWorkOwnership _ownership = ownership ?? new SingleNodeWorkOwnership();
     private readonly ILogger _logger = logger ?? NullLogger<GlobalSystemAlarmLog>.Instance;
@@ -45,7 +56,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
     public void Append(int partition, LogEnvelope record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        _written[record.Id] = partition;
+        _written[record.Id] = (partition, false);
         _order.Enqueue(record.Id);
         while (_order.Count > Remembered && _order.TryDequeue(out var old))
         {
@@ -56,12 +67,18 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
     }
 
     /// <inheritdoc />
+    public Func<int, LogEnvelope, bool, Task>? Settled { private get; set; }
+
+    /// <inheritdoc />
     public bool WroteHere(Guid id) => _written.ContainsKey(id);
+
+    /// <inheritdoc />
+    public bool IsWritten(Guid id) => _written.TryGetValue(id, out var written) && written.Done;
 
     /// <inheritdoc />
     public void Forget(int partition)
     {
-        foreach (var (id, _) in _written.Where(w => w.Value == partition))
+        foreach (var (id, _) in _written.Where(w => w.Value.Partition == partition))
         {
             _written.TryRemove(id, out _);
         }
@@ -81,12 +98,15 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
                         // Not written here after all: a replay must apply the record of the next owner, which has the same id.
                         _written.TryRemove(record.Id, out _);
                         AlarmsLog.SystemRecordDropped(_logger, record.Id, record.Kind, partition);
+                        await SettleAsync(partition, record, false).ConfigureAwait(false);
                         break;
                     }
 
                     try
                     {
                         await writer.AppendGlobalAsync(LogStream.Sys, record, stoppingToken).ConfigureAwait(false);
+                        _written.TryUpdate(record.Id, (partition, true), (partition, false));
+                        await SettleAsync(partition, record, true).ConfigureAwait(false);
                         break;
                     }
                     catch (Exception ex) when (ex is PipelineException or InvalidOperationException)
@@ -98,6 +118,20 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+        }
+    }
+
+    private async Task SettleAsync(int partition, LogEnvelope record, bool written)
+    {
+        try
+        {
+            await (Settled?.Invoke(partition, record, written) ?? Task.CompletedTask).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // It only shows: the records after this one must be written.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // The pipeline stops.
         }
     }
 }

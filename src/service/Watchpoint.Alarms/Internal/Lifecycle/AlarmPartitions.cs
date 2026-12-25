@@ -36,6 +36,17 @@ internal interface IAlarmPartitions
     /// <param name="ct">Cancels waiting.</param>
     /// <returns>The result.</returns>
     Task<T> RunAsync<T>(int partition, Func<IAlarmEmitter, T> work, CancellationToken ct);
+
+    /// <summary>Runs work on the alarms this node holds of a partition, whichever node runs it (spec PIP §7.5); it emits nothing.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="work">The work.</param>
+    /// <param name="ct">Cancels waiting.</param>
+    /// <returns>A task.</returns>
+    Task RunLocalAsync(int partition, Action work, CancellationToken ct) => RunAsync(partition, _ =>
+    {
+        work();
+        return true;
+    }, ct);
 }
 
 /// <summary>An emitter over a pipeline partition context.</summary>
@@ -64,6 +75,14 @@ internal sealed class PipelineAlarmPartitions(IPartitionDispatcher dispatcher) :
     /// <inheritdoc />
     public async Task<T> RunAsync<T>(int partition, Func<IAlarmEmitter, T> work, CancellationToken ct) =>
         await dispatcher.InvokeAsync(partition, context => ValueTask.FromResult(work(new PartitionEmitter(context))), ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task RunLocalAsync(int partition, Action work, CancellationToken ct) =>
+        await dispatcher.PostLocalAsync(partition, _ =>
+        {
+            work();
+            return ValueTask.CompletedTask;
+        }, ct).ConfigureAwait(false);
 }
 
 /// <summary>The sink of the alarm subscriber: hands the partition worker's calls to the <see cref="AlarmRuntime"/>.</summary>
@@ -78,6 +97,18 @@ internal sealed class RuntimeSink(AlarmRuntime runtime) : IAlarmRequestSink
 
     /// <inheritdoc />
     public void Replay(PartitionContext context, LogRecord record) => runtime.Replay(context.Partition, record);
+
+    /// <inheritdoc />
+    public void Follow(PartitionContext context, LogRecord record) => runtime.Follow(context.Partition, record);
+
+    /// <inheritdoc />
+    public void Written(PartitionContext context, LogRecord record) => runtime.Written(context.Partition, record.Envelope);
+
+    /// <inheritdoc />
+    public void Following(int partition) => runtime.TakeBack(partition);
+
+    /// <inheritdoc />
+    public void FollowedTick(PartitionContext context) => runtime.Partition(context.Partition).Forget(context.Now - AlarmRuntime.ClosedCache);
 
     /// <inheritdoc />
     public void Recovered() => runtime.OnRecovered();

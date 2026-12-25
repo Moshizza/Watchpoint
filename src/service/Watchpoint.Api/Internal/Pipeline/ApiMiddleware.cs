@@ -207,6 +207,11 @@ internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApi
             return true;
         }
 
+        if (operationReadsOnly && metadata?.GetMetadata<OwnRightMarker>() is not null)
+        {
+            return true;
+        }
+
         if (operationReadsOnly && context.CurrentUser().IsAuthenticated)
         {
             // What anyone may read without a token reveals nothing to a revoked session.

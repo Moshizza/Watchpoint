@@ -37,6 +37,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(settings ?? new ConfigurationSettings());
+        services.TryAddSingleton<DraftFiles>();
         services.TryAddSingleton<IDraftRepository, InMemoryDraftRepository>();
         services.TryAddSingleton<IApprovalPolicy>(sp => new SettingsApprovalPolicy(sp.GetRequiredService<ConfigurationSettings>()));
         services.AddSingleton<ObjectTypeRegistry>();
@@ -87,6 +88,8 @@ public static class ConfigurationModule
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
+        // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
+        services.AddSingleton<Integrations.Contracts.IUpgradeApproval, UpgradeApproval>();
         services.AddSingleton<IntegrationsConfigSource>();
         if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
         {
@@ -176,6 +179,11 @@ public static class ConfigurationModule
     {
         ArgumentNullException.ThrowIfNull(provider);
         return provider.GetRequiredService<DraftPublisher>().ResumeSchedulesAsync(ct);
+    }
+
+    private sealed class UpgradeApproval(ConfigurationSettings settings) : Integrations.Contracts.IUpgradeApproval
+    {
+        public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
     }
 
     private sealed class SettingsApprovalPolicy(ConfigurationSettings settings) : IApprovalPolicy

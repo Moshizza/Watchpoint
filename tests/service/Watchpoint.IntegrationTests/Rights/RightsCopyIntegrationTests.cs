@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
@@ -10,6 +11,7 @@ using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -22,6 +24,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
+using Watchpoint.Rights.Internal.Storage;
 using Watchpoint.Testing.Containers;
 using Xunit;
 using RegistryChangeContext = Watchpoint.Registry.Contracts.ChangeContext;
@@ -286,6 +289,20 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         var record = sink.Records.Single(r => r.Action.Value == "config.changedDirectly");
         (record.Actor.Id, record.Reason, record.Objects.Single().Type, record.Objects.Single().Id).ShouldBe((publisher.Value, "works", "registry.device", site.DoorA.Value));
         sink.Records.Count(r => r.Action.Value == "config.published").ShouldBe(2);
+
+        // The import of a discovered device is asked for by a person too.
+        var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId, new InventoryReport([], [new InventoryDevice("new-1", server.NativeId, null, door, "new-1",
+            new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), [])], IsComplete: false), new ReconcileOptions(false, site.BuildingA), Ct)).IsSuccess.ShouldBeTrue();
+        string[] found = ["new-1"];
+        Task<(int Status, string Body)> ImportAsync(UserId user) => SendAsync(user, HttpMethod.Post, $"/connections/{server.ConnectionId.Value}/discovered/import", new { nativeIds = found });
+        (await ImportAsync(editor)).Status.ShouldBe(403);
+        registry.FindDeviceByNativeId(server.Id, "new-1").IsSuccess.ShouldBeFalse();
+        (await ImportAsync(publisher)).Status.ShouldBeInRange(200, 204);
+        var imported = sink.Records.Where(r => r.Action.Value == "config.changedDirectly").ToList();
+        imported.Count.ShouldBe(2, "the reconciliation of the node itself has no record");
+        imported[1].Objects.Single().Id.ShouldBe(registry.FindDeviceByNativeId(server.Id, "new-1").Value.Id.Value);
     }
 
     [Theory]
@@ -351,7 +368,47 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         new(RightGrantId.New(), user, PermissionCode.FromTrusted(permission), scope ?? GrantScope.All, null, GrantConstraints.None, new GrantSource.Manual(),
             DateTimeOffset.UtcNow, user);
 
-    private Task<ConnectionNode> StartAsync(string name, TestDirectory users, Dictionary<string, string?>? settings = null, Watchpoint.Audit.Contracts.IAuditSink? audit = null) =>
+    [Fact]
+    public async Task RGT_I_016_A_copy_or_its_undo_does_not_bring_back_what_another_node_took_away()
+    {
+        var users = new TestDirectory();
+        await using var b = await StartAsync("i016", users, after: services =>
+        {
+            services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>();
+            services.Remove(services.Single(s => s.ImplementationType == typeof(RightsRefresher))); // the seconds before the next read
+        });
+        var (actor, source, target) = (users.Add("admin", admin: true), users.Add("guard A"), users.Add("guard B"));
+        await Store(b).ReplaceAsync(source, [Grant(source, "operate.devices.view")], Ct);
+        await Store(b).ReplaceAsync(target, [Grant(target, "alarms.view")], Ct);
+        using var a = new GrantStore(new EfRightsPersistence(b.Services.GetRequiredService<IDbContextFactory<RightsDbContext>>()));
+        async Task<List<string>> StoredAsync()
+        {
+            await a.LoadAsync(Ct);
+            return [.. a.GetGrants(target).Select(g => g.Permission.Value).Order(StringComparer.Ordinal)];
+        }
+
+        async Task<Result<CopyOperation>> CopyAsync(CopyMode mode)
+        {
+            var request = new CopyRequest(source, [target], [], CopyWhat.Grants, mode, [], CopyExclusions.Default, null);
+            return await Copy(b).ApplyAsync((await Copy(b).PreviewAsync(request, actor, Ct)).Value.PreviewId, actor, null, Ct);
+        }
+
+        await a.ReplaceAsync(target, [], Ct);
+        Store(b).GetGrants(target).Count.ShouldBe(1, "B does not know it yet");
+        (await CopyAsync(CopyMode.Merge)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        (await StoredAsync()).ShouldBeEmpty();
+        (await CopyAsync(CopyMode.Merge)).IsSuccess.ShouldBeTrue("a new preview starts from what is stored");
+        (await StoredAsync()).ShouldBe(["operate.devices.view"]);
+
+        await Store(b).ReplaceAsync(target, [Grant(target, "alarms.view")], Ct);
+        var replaced = (await CopyAsync(CopyMode.Replace)).Value;
+        await a.ReplaceAsync(target, [], Ct);
+        (await Copy(b).UndoAsync(replaced.Id, actor, Ct)).IsSuccess.ShouldBeFalse();
+        (await StoredAsync()).ShouldBeEmpty();
+    }
+
+    private Task<ConnectionNode> StartAsync(string name, TestDirectory users, Dictionary<string, string?>? settings = null, Watchpoint.Audit.Contracts.IAuditSink? audit = null,
+        Action<IServiceCollection>? after = null) =>
         ConnectionNode.StartAsync(postgres, "rgt-" + name, new NodeOptions(
             [new ConfigurationModule(), new RightsModule()],
             settings ?? [],
@@ -365,7 +422,7 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
                 services.TryAddSingleton<IRightsUserLookup>(users);
                 services.TryAddSingleton<ICopyDirectory>(users);
                 services.TryAddSingleton<IUserBulkActions, NoBulkActions>();
-            }), Ct);
+            }, after), Ct);
 
     private static async Task<Site> SeedAsync(ConnectionNode node)
     {

@@ -19,6 +19,9 @@ namespace Watchpoint.Commands.Internal.Dispatch;
 /// </summary>
 internal sealed class ConnectionDispatcher : IAsyncDisposable
 {
+    /// <summary>How often a queue whose commands wait for the rights looks again.</summary>
+    private static readonly TimeSpan _rightsRetry = TimeSpan.FromSeconds(2);
+
     private readonly DispatchServices _s;
     private readonly Lock _gate = new();
     private readonly PriorityCommandQueue _queue = new();
@@ -167,6 +170,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         var now = _s.Time.GetUtcNow();
         var state = _s.Connections.State(Connection);
         var connected = state is ConnectionState.Connected or ConnectionState.Degraded;
+        var upgrading = !connected && _s.Connections.Upgrading(Connection);
         DateTimeOffset? wake = null;
         var starts = new List<Func<Task>>();
         lock (_gate)
@@ -181,10 +185,11 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
                         _queue.Remove(command.Id);
                         starts.Add(() => FinishQueuedAsync(command, CommandRecordKinds.Expired, null, ct));
                     }
-                    else if (_s.FailsFast(command, state))
+                    else if (_s.FailsFast(command, state, upgrading))
                     {
                         _queue.Remove(command.Id);
-                        var failure = DispatchServices.Failure(FailureCategory.ConnectionDown, CommandErrors.ConnectionDown(state.ToString()));
+                        var failure = DispatchServices.Failure(FailureCategory.ConnectionDown,
+                            upgrading ? CommandErrors.ConnectionUpgrading() : CommandErrors.ConnectionDown(state.ToString()));
                         starts.Add(() => FinishQueuedAsync(command, CommandRecordKinds.Failed, failure, ct));
                     }
                     else
@@ -195,8 +200,9 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             }
             else
             {
-                Start(now, starts, ct);
-                wake = NextNotBefore(now);
+                var unconfirmed = _s.Rights.Unconfirmed; // once: what waits now is looked at again
+                Start(now, unconfirmed, starts, ct);
+                wake = NextWake(now, unconfirmed);
             }
         }
 
@@ -209,9 +215,10 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         return wake;
     }
 
-    private void Start(DateTimeOffset now, List<Func<Task>> starts, CancellationToken ct)
+    private void Start(DateTimeOffset now, bool unconfirmed, List<Func<Task>> starts, CancellationToken ct)
     {
-        bool Ready(Command c) => !_locks.IsLocked(c.Target) && (c.NotBefore is not { } notBefore || notBefore <= now);
+        // One that waits for the rights still goes on when its time is over: then it expires (Begin).
+        bool Ready(Command c) => !_locks.IsLocked(c.Target) && (c.NotBefore is not { } notBefore || notBefore <= now) && (!unconfirmed || c.ExpiresAt <= now || !CommandRights.OfAPerson(c));
         while (_inFlight < _s.Options.MaxInFlightPerConnection && _queue.TakeFirst(Ready) is { } next)
         {
             _locks.TryLock(next.Target);
@@ -240,7 +247,8 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         }
     }
 
-    private DateTimeOffset? NextNotBefore(DateTimeOffset now)
+    /// <summary>When something in the queue may start that nothing signals: its <c>NotBefore</c>, or the rights that could not be read.</summary>
+    private DateTimeOffset? NextWake(DateTimeOffset now, bool unconfirmed)
     {
         DateTimeOffset? wake = null;
         foreach (var waiting in _queue.ToList())
@@ -248,6 +256,10 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             if (waiting.NotBefore is { } notBefore && notBefore > now)
             {
                 wake = Earliest(wake, notBefore);
+            }
+            else if (unconfirmed && CommandRights.OfAPerson(waiting))
+            {
+                wake = Earliest(wake, now + _rightsRetry); // nothing signals when the rights are read again
             }
         }
 
@@ -511,6 +523,12 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             return null;
         }
 
+        if (_s.Rights.RefusalOf(command) is { } refusal)
+        {
+            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(command.Id, CommandRecordCodec.ToRecord(refusal)), now));
+            return null;
+        }
+
         emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Dispatched, command, new CommandDispatchedBody(command.Id, command.Attempt, DispatchServices.Node), now));
         return new Dispatched(command, handle, now);
     }
@@ -585,12 +603,15 @@ internal sealed class DispatchServices(
     CommandsOptions options,
     TimeProvider time,
     ILogger<CommandDispatch> logger,
+    CommandRights rights,
     IWorkOwnership? ownership = null)
 {
     /// <summary>Gets the ownership: dispatch carries the connection's lease token (spec CLU §5; none on a single node).</summary>
     public IWorkOwnership Ownership { get; } = ownership ?? new SingleNodeWorkOwnership();
 
     public CommandProcessor Processor => processor;
+
+    public CommandRights Rights => rights;
 
     public ICommandPartitions Partitions => partitions;
 
@@ -620,10 +641,11 @@ internal sealed class DispatchServices(
     /// phase, <see cref="ConnectionState.Starting"/>) is not down: its commands wait, so commands requeued by the recovery
     /// (which runs before the connections start) are dispatched once the connection is up.
     /// </remarks>
-    public bool FailsFast(Command command, ConnectionState state) =>
+    /// <remarks>During an upgrade no state counts as about to run: a door that opens minutes later is worse than a refusal.</remarks>
+    public bool FailsFast(Command command, ConnectionState state, bool upgrading = false) =>
         options.FailFastWhenDisconnected
         && command.Issuer is CommandIssuer.User or CommandIssuer.Federation
-        && state is not (ConnectionState.Configured or ConnectionState.Starting);
+        && (upgrading || state is not (ConnectionState.Configured or ConnectionState.Starting));
 
     /// <summary>Whether the command's definition is batchable (CMD §10).</summary>
     public bool Batchable(Command command) =>

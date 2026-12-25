@@ -5894,6 +5894,117 @@
         "x-wp-permission": "config.integrations.view"
       }
     },
+    "/api/v1/connections/{id}/upgrade": {
+      "get": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "The newest upgrade of the connection",
+        "operationId": "Connections_GetUpgrade",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.view"
+      },
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Upgrade to another package version; rolls back when it does not prove itself",
+        "operationId": "Connections_StartUpgrade",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.edit",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/connections/test": {
       "post": {
         "tags": [
@@ -6452,6 +6563,63 @@
           }
         },
         "x-wp-permission": "config.integrations.operate",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/connections/{id}/upgrade/cancel": {
+      "post": {
+        "tags": [
+          "Connections"
+        ],
+        "summary": "Give up the upgrade under way: the connection goes back",
+        "operationId": "Connections_CancelUpgrade",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.edit",
         "x-wp-config": true
       }
     },
@@ -10601,6 +10769,205 @@
         }
       }
     },
+    "/api/v1/licensing/status": {
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Licence state; details with config.licence",
+        "operationId": "Licensing_Status",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceStatusDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/licensing/footprints": {
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "operationId": "Licensing_Footprints",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeFootprintDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/licences": {
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Licence history",
+        "operationId": "Licensing_Licences",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/licence": {
+      "post": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Import a licence (step-up)",
+        "operationId": "Licensing_Import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportLicenceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/notifications/messages": {
       "get": {
         "tags": [
@@ -12257,6 +12624,71 @@
             }
           },
           "428": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.system.health"
+      }
+    },
+    "/api/v1/health/log-replacements/{stream}/acknowledge": {
+      "post": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Acknowledges that the event log was lost or restored",
+        "operationId": "Health_AcknowledgeLogReplacement",
+        "parameters": [
+          {
+            "name": "stream",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeReplacementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": { }
@@ -14515,6 +14947,18 @@
           }
         }
       },
+      "AcknowledgeReplacementBody": {
+        "required": [
+          "generation"
+        ],
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AggregatesBody": {
         "required": [
           "scopes"
@@ -16185,6 +16629,27 @@
           }
         }
       },
+      "ImportLicenceBody": {
+        "required": [
+          "licence",
+          "stepUpToken"
+        ],
+        "type": "object",
+        "properties": {
+          "licence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stepUpToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ImportOverridesBody": {
         "required": [
           "name",
@@ -16383,6 +16848,148 @@
         ],
         "description": "Transport security of an LDAP provider (spec IDN §8)."
       },
+      "LicenceIssueDto": {
+        "required": [
+          "kind",
+          "since",
+          "graceUntil",
+          "details"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LicenceIssueKind"
+          },
+          "since": {
+            "format": "date-time"
+          },
+          "graceUntil": {
+            "format": "date-time"
+          },
+          "details": {
+            "type": [
+              "null",
+              "object"
+            ]
+          }
+        }
+      },
+      "LicenceIssueKind": {
+        "enum": [
+          "quotaExceeded",
+          "temporaryOveruse",
+          "supportExpired",
+          "termExpired",
+          "onlineValidationOverdue",
+          "footprintMismatch",
+          "nodeNotLicensed",
+          "missing",
+          "tampered",
+          "clockRollback",
+          "featureMissing",
+          "trialEnding",
+          "unverifiable"
+        ]
+      },
+      "LicenceModelKind": {
+        "enum": [
+          "perpetual",
+          "subscription",
+          "trial",
+          "demo",
+          "nfr",
+          "developer"
+        ]
+      },
+      "LicenceState": {
+        "enum": [
+          "trial",
+          "licensed",
+          "grace",
+          "restricted",
+          "unlicensed",
+          "unknown"
+        ]
+      },
+      "LicenceStatusDto": {
+        "required": [
+          "state",
+          "issues",
+          "evaluatedAt",
+          "licence",
+          "usage"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/LicenceState"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenceIssueDto"
+            }
+          },
+          "evaluatedAt": {
+            "format": "date-time"
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LicenceSummary"
+              }
+            ]
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Usage"
+              }
+            ]
+          }
+        }
+      },
+      "LicenceSummary": {
+        "required": [
+          "licenceId",
+          "version",
+          "edition",
+          "modelKind",
+          "validUntil",
+          "nodeMatches"
+        ],
+        "type": "object",
+        "properties": {
+          "licenceId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "modelKind": {
+            "$ref": "#/components/schemas/LicenceModelKind"
+          },
+          "validUntil": {
+            "format": "date-time"
+          },
+          "nodeMatches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeFootprintMatch"
+            }
+          }
+        }
+      },
       "LifecyclePolicy": {
         "type": "object",
         "properties": {
@@ -16487,6 +17094,43 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "NodeFootprintDto": {
+        "required": [
+          "components",
+          "matches"
+        ],
+        "type": "object",
+        "properties": {
+          "components": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeFootprintMatch"
+            }
+          }
+        }
+      },
+      "NodeFootprintMatch": {
+        "required": [
+          "nodeId",
+          "matchedCount"
+        ],
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "matchedCount": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -18183,6 +18827,54 @@
           }
         }
       },
+      "Usage": {
+        "required": [
+          "deviceUnits",
+          "desktopSeats",
+          "webSeats",
+          "mobileUsers",
+          "nodes",
+          "remoteHosts",
+          "features",
+          "evaluatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceUnits": {
+            "type": "number",
+            "format": "double"
+          },
+          "desktopSeats": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "webSeats": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mobileUsers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nodes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remoteHosts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evaluatedAt": {
+            "format": "date-time"
+          }
+        }
+      },
       "UserId": { },
       "UserNotificationSettings": {
         "type": "object",
@@ -18376,6 +19068,9 @@
     },
     {
       "name": "Maintenance"
+    },
+    {
+      "name": "Licensing"
     },
     {
       "name": "Notifications"

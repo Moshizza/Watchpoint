@@ -10,7 +10,7 @@ namespace Watchpoint.Commands.Internal;
 /// service graph acyclic; it registers itself as the processor's sink before any record is applied. Without a dispatch
 /// (a composition that only keeps the pending store), records are applied and nothing is dispatched.
 /// </summary>
-internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProvider services) : IPartitionSubscriber
+internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProvider services) : IPartitionFollower
 {
     private readonly Lazy<CommandDispatch?> _dispatch = new(services.GetService<CommandDispatch>);
 
@@ -25,6 +25,19 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
         ArgumentNullException.ThrowIfNull(context);
         _ = _dispatch.Value;
         processor.OnRecords(context.Partition, records, context.IsRecovering, new PartitionEmitter(context));
+    }
+
+    /// <summary>The commands of a partition that another node runs, for the lists and group counters of this one (spec CMD §8.1); that node acts on them.</summary>
+    public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        processor.OnRecords(context.Partition, records, recovering: true, followed: true);
+    }
+
+    public void OnFollowedTick(PartitionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        processor.OnFollowedTick(context.Partition, context.Now);
     }
 
     /// <summary>The sequence of the restored snapshot (STA §8.2): records after it are replayed.</summary>
