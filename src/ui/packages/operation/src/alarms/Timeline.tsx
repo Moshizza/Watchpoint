@@ -9,6 +9,26 @@ const field = (body: Record<string, unknown> | null, name: string): string | und
   return value === undefined || value === null || value === '' ? undefined : String(value);
 };
 
+/** What a transition says beyond the state after it: the server puts it under `detail`; other entries are the body itself. */
+const detailOf = (body: Record<string, unknown> | null): Record<string, unknown> | null => {
+  const detail = body?.['detail'];
+  return detail !== null && typeof detail === 'object' ? (detail as Record<string, unknown>) : body;
+};
+
+const channelKeys: Record<string, string> = { email: 'email', sms: 'sms', webhook: 'webhook', push: 'push' };
+const statusKeys: Record<string, string> = {
+  sent: 'sent',
+  delivered: 'delivered',
+  failed: 'failed',
+  nobodyReached: 'nobodyReached',
+};
+const reasonKeys: Record<string, string> = {
+  noRecipient: 'noRecipient',
+  noAddress: 'noAddress',
+  noChannel: 'noChannel',
+  notDelivered: 'notDelivered',
+};
+
 /** Payload fields of the event that raised the alarm; personal fields stay hidden when the server masked them. */
 function Payload({ body }: { body: Record<string, unknown> | null }) {
   const { t } = useAlarmText();
@@ -32,8 +52,8 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
   const { t, time } = useAlarmText();
   const { siteZone } = useAlarms();
   const short = entry.kind.startsWith('alarm.') ? entry.kind.slice('alarm.'.length) : entry.kind;
-  const label = translateOr(t, `alarms.timeline.kinds.${short}`, entry.kind);
-  const body = entry.body;
+  let label = translateOr(t, `alarms.timeline.kinds.${short}`, entry.kind);
+  const body = detailOf(entry.body);
   const workstation = entry.actorWorkstationName ?? undefined;
   let detail: string | undefined;
   switch (short) {
@@ -60,6 +80,25 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
           : t('alarms.timeline.answer', { step: stepLabel(step), value: field(body, 'answer') ?? '' });
       break;
     }
+    case 'notificationStatus': {
+      const status = statusKeys[field(body, 'status') ?? ''];
+      if (status !== undefined) {
+        label = t(`alarms.timeline.notification.${status}`);
+      }
+      if (status === 'nobodyReached') {
+        const reason = reasonKeys[field(body, 'error') ?? ''];
+        detail = reason === undefined ? undefined : t(`alarms.timeline.notification.reasons.${reason}`);
+      } else {
+        const channel = channelKeys[field(body, 'channel') ?? ''];
+        detail = [
+          field(body, 'recipientLabel'),
+          channel === undefined ? undefined : t(`alarms.timeline.notification.channels.${channel}`),
+        ]
+          .filter((part) => part !== undefined)
+          .join(' · ');
+      }
+      break;
+    }
     default:
       detail = undefined;
   }
@@ -80,7 +119,7 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
           {detail}
         </span>
       )}
-      {short === 'raised' ? <Payload body={body} /> : null}
+      {short === 'raised' ? <Payload body={entry.body} /> : null}
     </li>
   );
 }

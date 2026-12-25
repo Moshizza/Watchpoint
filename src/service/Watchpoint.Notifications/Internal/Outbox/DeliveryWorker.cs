@@ -18,6 +18,7 @@ internal sealed class DeliveryWorker(
     RetryPolicy policy,
     FallbackRouter fallback,
     AlarmTimeline timeline,
+    UnreachedReport unreached,
     NotificationsMetrics metrics,
     Microsoft.Extensions.Options.IOptions<NotificationsOptions> options,
     TimeProvider time,
@@ -30,7 +31,11 @@ internal sealed class DeliveryWorker(
         var batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), options.Value.BatchSize, options.Value.ClaimLease, ct).ConfigureAwait(false);
         foreach (var message in batch)
         {
-            await DeliverAsync(instance, message, ct).ConfigureAwait(false);
+            if (await outbox.RenewAsync(message.Id, message.ClaimedUntil, time.GetUtcNow(), options.Value.ClaimLease, ct).ConfigureAwait(false) is { } claim)
+            {
+                message.ClaimedUntil = claim;
+                await DeliverAsync(instance, message, ct).ConfigureAwait(false);
+            }
         }
 
         return batch.Count;
@@ -61,10 +66,15 @@ internal sealed class DeliveryWorker(
         var priority = (NotificationPriority)message.Priority;
         var fallbackChannels = message.FallbackChannels is { } f ? NotificationsJson.Deserialize<List<ChannelKind>>(f) ?? [] : [];
         var decision = policy.Decide(result.Outcome, attempts, priority, fallbackChannels.Count > 0, now);
-        await outbox.CompleteAsync(message.Id, decision.Status, attempts, decision.NextAttemptAt, result.ProviderMessageId ?? message.ProviderMessageId,
-            result.Error, now, ct).ConfigureAwait(false);
+        var recorded = await outbox.CompleteAsync(message.Id, message.ClaimedUntil, decision.Status, attempts, decision.NextAttemptAt,
+            result.ProviderMessageId ?? message.ProviderMessageId, result.Error, now, ct).ConfigureAwait(false);
         var label = ((ChannelKind)message.Channel).ToString().ToLowerInvariant();
         metrics.Outcome(label, result.Outcome.ToString().ToLowerInvariant());
+        if (!recorded)
+        {
+            return; // Another worker has the message: what becomes of it is its business.
+        }
+
         message.Error = result.Error;
         switch (decision.Status)
         {
@@ -90,6 +100,12 @@ internal sealed class DeliveryWorker(
         if (decision.FallBack)
         {
             await fallback.FallBackAsync(message, fallbackChannels, ct).ConfigureAwait(false);
+        }
+
+        if (decision.Status is MessageStatus.Failed or MessageStatus.DeadLetter && message.AlarmId is { } alarm && new NotificationKind(message.Kind).IsAlarm
+            && await outbox.MarkUnreachedAsync(message.RequestId, UnreachedReport.NotDelivered, ct).ConfigureAwait(false))
+        {
+            await unreached.PostAsync(AlarmId.From(alarm), message.DeviceId is { } d ? DeviceId.From(d) : null, UnreachedReport.NotDelivered, ct).ConfigureAwait(false);
         }
     }
 

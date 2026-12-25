@@ -290,6 +290,18 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_097_Alarm_messages_that_reached_nobody()
+    {
+        var source = new FakeNotifications();
+        (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new NotificationSample(3, At(0).AddHours(-2));
+        var item = (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldBe("health.messages.notificationsUnreached");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["count"] = 3, ["latest"] = At(0).AddHours(-2) }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
     {
         var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));
@@ -396,6 +408,13 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeNotifications : INotificationHealthSource
+    {
+        public NotificationSample Sample { get; set; } = new(0, null);
+
+        public ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct) => ValueTask.FromResult(Sample);
     }
 
     private sealed class FakeCalendarFaults(CalendarFaultsSample sample) : ICalendarHealthSource

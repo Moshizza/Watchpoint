@@ -170,6 +170,43 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task NOT_I_007_A_node_whose_claim_ended_while_it_sent_does_not_undo_what_the_other_node_wrote()
+    {
+        // A clock with 100 ns ticks: PostgreSQL keeps microseconds, and a claim must still be recognised.
+        var clock = new TestClock(DateTimeOffset.UtcNow.AddTicks(7));
+        var db = await DatabaseAsync(nameof(NOT_I_007_A_node_whose_claim_ended_while_it_sent_does_not_undo_what_the_other_node_wrote));
+        var one = await Own(await NotificationsNode.StartAsync(db, clock, Ct));
+        var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct));
+        await one.AddWebhookAsync("ops-hook", new Uri("http://127.0.0.1:9/"), null, Ct);
+        await one.Notifications.SendAsync(Hook("ops-hook"), Ct);
+        var lease = TimeSpan.FromSeconds(30);
+
+        var first = (await one.Outbox.ClaimAsync("ops-hook", clock.GetUtcNow(), 5, lease, Ct)).ShouldHaveSingleItem();
+        (await two.Outbox.ClaimAsync("ops-hook", clock.GetUtcNow(), 5, lease, Ct)).ShouldBeEmpty("the first node holds it");
+        clock.Advance(TimeSpan.FromSeconds(20));
+        var renewed = (await one.Outbox.RenewAsync(first.Id, first.ClaimedUntil, clock.GetUtcNow(), lease, Ct)).ShouldNotBeNull();
+        clock.Advance(TimeSpan.FromSeconds(20));
+        (await two.Outbox.ClaimAsync("ops-hook", clock.GetUtcNow(), 5, lease, Ct)).ShouldBeEmpty("the claim was renewed");
+
+        // The first node hangs; its claim ends and the second one takes the message.
+        clock.Advance(TimeSpan.FromSeconds(11));
+        var second = (await two.Outbox.ClaimAsync("ops-hook", clock.GetUtcNow(), 5, lease, Ct)).ShouldHaveSingleItem();
+        second.Id.ShouldBe(first.Id);
+
+        // The first comes back: it must not send, and a failure it reports late changes nothing.
+        (await one.Outbox.RenewAsync(first.Id, renewed, clock.GetUtcNow(), lease, Ct)).ShouldBeNull();
+        (await one.Outbox.CompleteAsync(first.Id, renewed, MessageStatus.Queued, 1, clock.GetUtcNow(), null, "timeout", clock.GetUtcNow(), Ct)).ShouldBeFalse();
+        (await RowsAsync(one)).Single().ClaimedUntil.ShouldBe(second.ClaimedUntil);
+        (await two.Outbox.CompleteAsync(second.Id, second.ClaimedUntil, MessageStatus.Sent, 1, null, "p-2", null, clock.GetUtcNow(), Ct)).ShouldBeTrue();
+        (await one.Outbox.CompleteAsync(first.Id, renewed, MessageStatus.Failed, 1, null, null, "timeout", clock.GetUtcNow(), Ct)).ShouldBeFalse();
+
+        var row = (await RowsAsync(two)).Single();
+        ((MessageStatus)row.Status, row.ProviderMessageId, row.Error).ShouldBe((MessageStatus.Sent, "p-2", null));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        (await one.Outbox.ClaimAsync("ops-hook", clock.GetUtcNow(), 5, lease, Ct)).ShouldBeEmpty("it is sent");
+    }
+
+    [Fact]
     public async Task NOT_I_005_Two_concurrent_workers_on_the_same_channel_never_send_a_message_twice()
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);
