@@ -28,7 +28,8 @@ import { createDrawSchedule } from './drawRate.ts';
 import { createEvaluator } from './expressions.ts';
 import { looksOf, type LiveLook } from './looks.ts';
 import type { Pyramid } from './tiles.ts';
-import { place, wantedIn, type Wanted } from './visible.ts';
+import { useTrends } from './trends.ts';
+import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
 /** `/synoptics/:id`: one plan. It follows the `synoptics` topic: read again when that says so, closed when it says so. */
 export function PlanPage() {
@@ -239,6 +240,7 @@ function PlanView({ plan }: { plan: Plan }) {
   const followed = useMemo(() => new Set(wanted.devices), [wanted.devices]);
   const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
   const aggregates = useAggregates(scopes);
+  const { trends, show: showTrends } = useTrends(items, devices, !stale);
   const evaluatorFor = useExpressions(items, devices);
   const looks = useMemo(
     () =>
@@ -248,12 +250,13 @@ function PlanView({ plan }: { plan: Plan }) {
           devices,
           counts: new Map([...aggregates.values()].map((c) => [c.scopeId, c])),
           connected: !stale,
+          trends,
           culture,
           counted: (state, count) => t(state === 'alarm' ? 'synoptics.alarms' : 'synoptics.faults', { count }),
         },
         evaluatorFor,
       ),
-    [items, devices, aggregates, stale, culture, evaluatorFor, t],
+    [items, devices, aggregates, stale, trends, culture, evaluatorFor, t],
   );
 
   useEffect(() => {
@@ -318,21 +321,18 @@ function PlanView({ plan }: { plan: Plan }) {
       // Before the plan has its place there is no view; a plan that is followed as a whole needs none.
       const seen = stage.view() ?? { x: 0, y: 0, scale: 0 };
       const scale = seen.scale === 0 ? 1 : seen.scale;
-      const next = wantedIn(
-        placed,
-        {
-          left: -seen.x / scale,
-          top: -seen.y / scale,
-          right: (stage.konva.width() - seen.x) / scale,
-          bottom: (stage.konva.height() - seen.y) / scale,
-        },
-        seen.scale,
-        plan.symbolsFrom,
-      );
+      const box = {
+        left: -seen.x / scale,
+        top: -seen.y / scale,
+        right: (stage.konva.width() - seen.x) / scale,
+        bottom: (stage.konva.height() - seen.y) / scale,
+      };
+      showTrends(trendsIn(placed, box, scale));
+      const next = wantedIn(placed, box, seen.scale, plan.symbolsFrom);
       setWanted((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     onView.current();
-  }, [stage, placed, plan.symbolsFrom]);
+  }, [stage, placed, plan.symbolsFrom, showTrends]);
 
   useEffect(() => {
     stage?.apply(looks);
