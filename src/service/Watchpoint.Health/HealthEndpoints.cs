@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.Api;
 using Watchpoint.Health.Internal.Bundle;
@@ -60,12 +61,17 @@ public static class HealthEndpoints
         }).RequirePermission(HealthPermissions.ConfigureThresholds).Versioned().WithName("Health_PutThresholds").WithSummary("Replaces the thresholds document");
 
         api.MapPost("/log-replacements/{stream}/acknowledge", async (string stream, AcknowledgeReplacementBody body, HttpContext http,
-            [FromServices] IEnumerable<IEventLogHealthSource> sources) =>
+            [FromServices] IEnumerable<IEventLogHealthSource> sources, [FromServices] IAuditSink audit, [FromServices] IUserDirectory users) =>
         {
+            var user = http.CurrentUser().UserId;
             foreach (var source in sources)
             {
-                if (await source.AcknowledgeReplacedAsync(stream, body.Generation, http.CurrentUser().UserId.ToString(), http.RequestAborted).ConfigureAwait(false))
+                if (await source.AcknowledgeReplacedAsync(stream, body.Generation, user.ToString(), http.RequestAborted).ConfigureAwait(false))
                 {
+                    // Somebody says to know that records may be missing: that is kept.
+                    await audit.WriteAsync(new AuditRecord(new AuditAction("health.eventLogLossAcknowledged"), AuditOutcome.Success,
+                        AuditActor.User(user.Value, NameOf(users, user)), [new AuditObjectRef("eventLog.stream", null, stream)], null,
+                        JsonSerializer.SerializeToElement(new { stream, generation = body.Generation }, ApiJson.Options)), http.RequestAborted).ConfigureAwait(false);
                     return Results.NoContent();
                 }
             }

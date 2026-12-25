@@ -239,7 +239,7 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
 | `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
 | `POST /api/v1/health/bundles/{id}/confirm` | `admin.diagnostics.export` | Builds the previewed bundle (job) |
-| `POST /api/v1/health/log-replacements/{stream}/acknowledge` | `config.system.health` | `{ generation }`: the operator has seen that the event log was lost or restored (PIP §5.6); `health.log_replacement.not_found` when there is none of that generation left |
+| `POST /api/v1/health/log-replacements/{stream}/acknowledge` | `config.system.health` | `{ generation }`: the operator has seen that the event log was lost or restored (PIP §5.6); `health.log_replacement.not_found` when there is none of that generation left; audit `health.eventLogLossAcknowledged` (stream, generation) |
 | `GET /api/v1/health/bundles/{id}` / `GET …/{id}/download` | `admin.diagnostics.export` | Bundle info / zip |
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
