@@ -10,8 +10,12 @@ using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Passwords;
+using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Pipeline;
+using Watchpoint.IntegrationTests.Rights;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance;
@@ -178,6 +182,79 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
         // ALM's own reaction (losing live alarms for Building C) is ALM's integration test's concern, not MNT's: ALM has no
         // dependency on MNT today (spec MNT §2 lists it only as a future "used by", via NOT in M5).
         node.Sink.Calls.ShouldContain(c => c.Contains(operatorId));
+    }
+
+    [Fact]
+    public async Task MNT_I_005_Two_nodes_know_the_same_periods_and_start_only_one()
+    {
+        var events = new RecordingEventPublisher();
+        await using var a = await ConnectionNode.StartAsync(postgres, "mnt-i005", new NodeOptions(
+            [new Watchpoint.Host.Modules.StateModule(), new Watchpoint.Host.Modules.HistoryModule(), new Watchpoint.Host.Modules.EventsModule(), new Watchpoint.Host.Modules.IdentityModule(), new Watchpoint.Host.Modules.RightsModule(), new Watchpoint.Host.Modules.MaintenanceModule()],
+            new Dictionary<string, string?>(), services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),
+            services =>
+            {
+                services.AddSingleton<ISystemEventPublisher>(events);
+
+                // Not the stand-ins of the test API: these nodes sign users in and end their sessions.
+                services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<Watchpoint.Identity.Internal.Sessions.SessionRegistry>());
+                services.AddSingleton<ITokenService, Watchpoint.Identity.Internal.Tokens.JwtTokenService>();
+            }), Ct);
+        T On<T>(ConnectionNode node)
+            where T : notnull => node.Services.GetRequiredService<T>();
+        var admin = (await On<IUserDirectory>(a).CreateAsync(new NewUser("chief", "chief", Administrator: true), Password, SystemCtx, Ct)).Value;
+        (await On<IUserDirectory>(a).CreateAsync(new NewUser("guard", "guard"), Password, SystemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        await using var b = await a.StartAnotherAsync(Ct);
+        var client = new ClientContext(ClientKind.Web, "guard", Side: SessionSide.Operation);
+        Task<Result<SignInOutcome>> SignInOnBAsync() => On<IAuthenticationService>(b).SignInLocalAsync(new SignInRequest("guard", Password, client), Ct);
+        async Task<Result<MaintenancePeriod>> StartOnAsync(ConnectionNode node, MaintenanceScope scope)
+        {
+            var end = On<TimeProvider>(node).GetUtcNow().AddHours(1);
+            var preview = (await On<IMaintenanceService>(node).PreviewImpactAsync(scope, admin, Ct)).Value;
+            return await On<IMaintenanceService>(node).StartAsync(new StartMaintenanceRequest(scope, "Core switch", end, ImpactConfirmationToken: preview.ConfirmationToken), admin, Ct);
+        }
+
+        async Task KnownAsync(ConnectionNode node, Func<IMaintenanceStatus, bool> known, string what) =>
+            await Eventually.UntilAsync(() => known(On<IMaintenanceStatus>(node)), TimeSpan.FromSeconds(30), what, ct: Ct);
+        var session = ((SignInOutcome.Signed)(await SignInOnBAsync()).Value).Tokens.Session;
+
+        // Started on A: B refuses who may not operate now, and the session it gave is over.
+        var site = (await StartOnAsync(a, MaintenanceScope.Site)).Value;
+        await KnownAsync(b, s => s.IsSiteWide, "the period on B: " + b.Problems());
+        (await SignInOnBAsync()).Error.Code.Value.ShouldBe("maintenance.active");
+        await Eventually.UntilAsync(() => On<ISessionRegistry>(b).IsRevoked(session), TimeSpan.FromSeconds(30), "the session on B", ct: Ct);
+
+        // Extended and ended on B: A follows.
+        var extended = (await On<IMaintenanceService>(b).ExtendAsync(site.Id, site.ExpectedEnd.AddHours(1), null, admin, site.Version, Ct)).Value;
+        await KnownAsync(a, s => s.Active.Single().Version == extended.Version, "the new end on A");
+        (await On<IMaintenanceService>(b).EndAsync(site.Id, admin, Ct)).IsSuccess.ShouldBeTrue();
+        await KnownAsync(a, s => s.Active.Count == 0, "the end on A");
+        (await SignInOnBAsync()).IsSuccess.ShouldBeTrue();
+
+        // Both at once: one of them, every time.
+        for (var round = 0; round < 5; round++)
+        {
+            var results = await Task.WhenAll(new[] { a, b }.Select(n => StartOnAsync(n, MaintenanceScope.Site)));
+            results.Count(r => r.IsSuccess).ShouldBe(1);
+            results.Single(r => !r.IsSuccess).Error.Code.Value.ShouldBe("maintenance.already_active");
+            var started = results.Single(r => r.IsSuccess).Value;
+            var ends = await Task.WhenAll(new[] { a, b }.Select(n => On<IMaintenanceService>(n).EndAsync(started.Id, admin, Ct)));
+            ends.Count(e => e.IsSuccess).ShouldBe(1);
+        }
+
+        // Sent once, though both nodes hold the timers (the lease has its own tests), and no reason to read the periods again.
+        var last = (await StartOnAsync(a, MaintenanceScope.Site)).Value;
+
+        // The new one comes into force before the ended one goes (§5.1): for a moment B may have both.
+        await KnownAsync(b, s => s.Active.Select(p => p.Id).SequenceEqual([last.Id]), "only the last period on B");
+        var revision = await RevisionAsync();
+        var soon = last with { ExpectedEnd = On<TimeProvider>(a).GetUtcNow().AddMinutes(4) };
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => On<Watchpoint.Maintenance.Internal.MaintenanceService>(i % 2 == 0 ? a : b).HandleTimeAsync(soon, Ct)));
+        events.Kinds.Count(k => k == "maintenance.reminder").ShouldBe(1);
+        events.Kinds.Count(k => k == "maintenance.ended").ShouldBe(6);
+        (await RevisionAsync()).ShouldBe(revision);
+        On<IConfigurationRevisions>(b).Behind.ShouldBeEmpty();
+
+        Task<long> RevisionAsync() => a.ScalarAsync<long>("SELECT revision FROM wp_config.module_revisions WHERE module = 'Maintenance'", Ct);
     }
 
     private static RightGrant Grant(UserId user, string permission, GrantScope? scope = null) =>
@@ -444,14 +521,16 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
 
     private sealed class RecordingEventPublisher : ISystemEventPublisher
     {
-        public List<string> Kinds { get; } = [];
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _kinds = new();
+
+        public IReadOnlyList<string> Kinds => [.. _kinds];
 
         public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
             PublishAsync(kind, payload, relatedEntity, origin, ct);
 
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {
-            Kinds.Add(kind);
+            _kinds.Enqueue(kind);
             return ValueTask.CompletedTask;
         }
     }
