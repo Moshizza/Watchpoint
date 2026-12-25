@@ -207,6 +207,26 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
     }
 
+    public async ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
+            var request = new StreamMsgGetRequest { Seq = checked((ulong)sequence), NextBySubj = ">" };
+            var message = (await handle.GetAsync(request, timeout.Token).ConfigureAwait(false)).Message;
+            return (checked((long)message.Seq), new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time));
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
     public async IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, [EnumeratorCancellation] CancellationToken ct)
     {

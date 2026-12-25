@@ -189,6 +189,25 @@ public sealed class ReplacedLogTests : IAsyncDisposable
         left.Properties["Count"].ShouldBe(5L);
     }
 
+    [Fact]
+    public async Task PIP_U_103_A_hole_in_the_log_does_not_move_the_resume_point_past_newer_records()
+    {
+        var watcher = Watcher();
+        await AppendAsync(3);
+        var backup = _harness.Broker.Take(Stream);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(1);
+        await watcher.CheckAllAsync(Ct);
+
+        _harness.Broker.Restore(backup);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(7); // 4 to 10, all new
+        _harness.Broker.Remove(Stream, 6); // the first place the search looks at
+        await watcher.CheckAllAsync(Ct);
+
+        watcher.ResumeFrom(LogStream.Log).ShouldBe(4);
+    }
+
     /// <summary>Reads until <paramref name="count"/> records came.</summary>
     private async Task<List<LogRecord>> ReadAsync(IAsyncEnumerator<LogFollowerBatch> batches, int count)
     {

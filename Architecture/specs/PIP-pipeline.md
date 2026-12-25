@@ -477,6 +477,10 @@ writes the replacement says once how many records that leaves out, and which (16
 says the generation of its position; the positions of followed partitions and of the system alarms start again with it
 (`IPartitionFollower.OnLogReplaced`), and what is shown is kept. A stream of its own (`WP_AUT`) gets the same by following it.
 
+The ids are remembered by the running follower only. One that starts anew at a replacement hands out the records of the margin (5 s, plus up
+to 2 s by which the stored newest record lags) once more: a view shows a line twice, and a system alarm that counts events may count those
+few twice, which raises too early rather than not at all.
+
 **Not yet** (part 2b of T9.02o): the positions of the partitions a node runs itself and their snapshots, and STA §8.4, which still uses its
 own comparison.
 
@@ -991,7 +995,7 @@ contracts return values, not `Result`.
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
-| 1680 | Warning | Followers of stream {Stream} do not show {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
+| 1680 | Warning | Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.

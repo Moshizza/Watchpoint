@@ -244,14 +244,15 @@ internal sealed class EventLogWatcher(
         while (low < high)
         {
             var middle = low + ((high - low) / 2);
-            var message = await broker.GetMessageAsync(name, middle, ct).ConfigureAwait(false);
-            if (message is not null && message.Time > cut - Margin)
+            // Sequences have holes: the next message that exists from here tells. None before the upper end: what is newer is before.
+            var next = await broker.GetNextMessageAsync(name, middle, ct).ConfigureAwait(false);
+            if (next is { } found && found.Sequence < high && found.Message.Time <= cut - Margin)
             {
-                high = middle;
+                low = found.Sequence + 1;
             }
             else
             {
-                low = middle + 1;
+                high = middle;
             }
         }
 
