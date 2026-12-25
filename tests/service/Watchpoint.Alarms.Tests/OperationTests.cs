@@ -62,9 +62,10 @@ public sealed class OperationTests : AlarmRig
         (await _alarms.CommentAsync(alarm.Id, actor, "door is open", null, Ct)).IsSuccess.ShouldBeTrue();
         _partitions.Records.Count.ShouldBe(before + 1);
 
-        // Another request says it a second time.
+        // Another request says it a second time, and another text under the same id is not taken for done.
         (await _alarms.CommentAsync(alarm.Id, _op, "door is open", null, Ct)).IsSuccess.ShouldBeTrue();
-        _partitions.Records.Count.ShouldBe(before + 2);
+        (await _alarms.CommentAsync(alarm.Id, actor, "door is shut", null, Ct)).IsSuccess.ShouldBeTrue();
+        _partitions.Records.Count.ShouldBe(before + 3);
     }
 
     [Fact]

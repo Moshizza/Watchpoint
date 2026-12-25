@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
@@ -52,11 +53,10 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
         }
 
         // One operation per partition: a partition whose node does not answer fails alone.
-        var operation = actor.Request ?? Guid.NewGuid();
         await Task.WhenAll(allowed.GroupBy(a => a.Partition, a => a.Index).Select(async group =>
         {
             int[] indexes = [.. group];
-            var outcome = await SendAsync(group.Key, operation, new AlarmAction(AlarmActionVerb.Acknowledge, [.. indexes.Select(i => ids[i])], actor), ct).ConfigureAwait(false);
+            var outcome = await SendAsync(group.Key, new AlarmAction(AlarmActionVerb.Acknowledge, [.. indexes.Select(i => ids[i])], actor), ct).ConfigureAwait(false);
             for (var i = 0; i < indexes.Length; i++)
             {
                 errors[indexes[i]] = outcome[i];
@@ -113,14 +113,22 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
             return error;
         }
 
-        return (await SendAsync(alarm.Partition, actor.Request ?? Guid.NewGuid(), action(alarm), ct).ConfigureAwait(false))[0] is { } refused
+        return (await SendAsync(alarm.Partition, action(alarm), ct).ConfigureAwait(false))[0] is { } refused
             ? Result.Failure(refused)
             : Result.Success();
     }
 
+    /// <summary>The same request for the same thing has the same id. Another thing under the id of an earlier request is not taken for done.</summary>
+    private static Guid OperationId(Guid request, AlarmAction action) => PartitionOperation.RecordId(
+        request,
+        new Guid(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            action with { Actor = AlarmActor.System, MaxShelve = null, MayCloseWithoutReport = false }, AlarmJson.Info<AlarmAction>())).AsSpan(0, 16)),
+        0);
+
     /// <summary>Has the owner of the partition do it; one entry per alarm, <see langword="null"/> when it was done.</summary>
-    private async Task<IReadOnlyList<Error?>> SendAsync(int partition, Guid operation, AlarmAction action, CancellationToken ct)
+    private async Task<IReadOnlyList<Error?>> SendAsync(int partition, AlarmAction action, CancellationToken ct)
     {
+        var operation = action.Actor.Request is { } request ? OperationId(request, action) : Guid.NewGuid();
         using var shown = runtime.Shown.Expect(action.Alarms.Select(a => PartitionOperation.RecordId(operation, a.Value, 0)));
         PartitionOperationResult result;
         try
