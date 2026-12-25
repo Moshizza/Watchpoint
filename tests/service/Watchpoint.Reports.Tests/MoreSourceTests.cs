@@ -257,7 +257,7 @@ public sealed class MoreSourceTests
         ]);
         set.Rows[0][2].ShouldBe("capabilities.temperature.properties.value.name");
         set.Periods.ShouldNotBeNull().Count.ShouldBe(3);
-        set.BlockNotes.ShouldBeNull();
+        set.BlockNotes.ShouldBe([new BlockNote("reports.notes.recordedMean", "mean")]);
         _series.Asked.ShouldAllBe(q => q.Bucket == TimeSpan.FromHours(1) && q.Path == FakeTypes.Temperature);
 
         // In a chart the day without a value is empty, not 0.
@@ -295,7 +295,7 @@ public sealed class MoreSourceTests
         const string Week = """{"relative":"previousDays:7"}""";
         var set = (await SeriesAsync(Week, "week", reader: new Reader { VisibleDevices = [TestIds.Device(1)] })).ShouldBeSuccess();
         set.Rows.ShouldAllBe(r => (string)r[1]! == "Cold room");
-        set.BlockNotes.ShouldBe(["reports.notes.hiddenDevices"]);
+        set.BlockNotes.ShouldNotBeNull().Select(n => n.Key).ShouldBe(["reports.notes.hiddenDevices", "reports.notes.recordedMean"]);
         _series.Asked.ShouldAllBe(q => q.Device == TestIds.Device(1));
 
         // One that was removed reads the same: the report does not say which it is.
@@ -312,6 +312,9 @@ public sealed class MoreSourceTests
                 new Reader("operate.history.view") { VisibleDevices = [TestIds.Device(1)] }, R.Ct)).ShouldBeSuccess(), R.Ct);
             html.Split(note).Length.ShouldBe(4);
             html.ShouldNotContain("Archive");
+
+            // The table and the chart show the mean and say what it is; the largest value needs no word.
+            html.Split(Html.Encode(new ReportTexts().For(culture).Of("reports.notes.recordedMean"))).Length.ShouldBe(3);
         }
 
         var asked = _series.Asked.Count;

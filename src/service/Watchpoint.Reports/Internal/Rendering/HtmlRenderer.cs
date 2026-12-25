@@ -156,7 +156,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             _html.Append("</section>\n");
 
             // Below the figures, not as one more of them.
-            NotesOf(kpi.Items.Select(i => View(i.Data)));
+            NotesOf(kpi.Items.Select(i => (View(i.Data), (IEnumerable<string>)[i.Column])));
         }
 
         private void Table(TableBlock table)
@@ -226,7 +226,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
                 Note(format.Texts.Of("reports.truncated", ("rows", format.Number(rows, DataType.WholeNumber))));
             }
 
-            NotesOf(data);
+            NotesOf((data, columns.Select(c => data.Columns[c.At].Name)));
             _html.Append("</section>\n");
         }
 
@@ -257,7 +257,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
                 Numbers(model);
             }
 
-            NotesOf(data);
+            NotesOf((data, block.Series));
             _html.Append("</figure></section>\n");
         }
 
@@ -334,9 +334,10 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             _html.Append("</td>");
         }
 
-        private void NotesOf(params IEnumerable<DataSet> data)
+        /// <summary>The notes of the data of a block, each once, for the columns it shows.</summary>
+        private void NotesOf(params IEnumerable<(DataSet Data, IEnumerable<string> Columns)> shown)
         {
-            foreach (var note in data.SelectMany(d => d.BlockNotes ?? []).Distinct(StringComparer.Ordinal))
+            foreach (var note in shown.SelectMany(s => (s.Data.BlockNotes ?? []).Where(n => n.Column is null || s.Columns.Contains(n.Column, StringComparer.Ordinal))).Select(n => n.Key).Distinct(StringComparer.Ordinal))
             {
                 Note(format.Texts.Of(note));
             }

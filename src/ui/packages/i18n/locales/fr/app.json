@@ -3605,7 +3605,8 @@
     "valueBefore": "Période précédente",
     "notes": {
       "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses.",
-      "hiddenDevices": "Certains des équipements choisis ne sont pas inclus."
+      "hiddenDevices": "Certains des équipements choisis ne sont pas inclus.",
+      "recordedMean": "La moyenne est celle des valeurs enregistrées, sans tenir compte de la durée de chacune."
     }
   },
   "reportPages": {

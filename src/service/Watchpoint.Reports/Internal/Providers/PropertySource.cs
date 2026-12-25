@@ -26,6 +26,9 @@ internal sealed class PropertySeriesSource(IHistoryQueries history, IRegistryRea
     /// <summary>The note that devices are left out.</summary>
     public const string Hidden = "reports.notes.hiddenDevices";
 
+    /// <summary>The note on what the mean is.</summary>
+    public const string RecordedMean = "reports.notes.recordedMean";
+
     /// <summary>The numbers per hour of the last hours may not be there yet (HIS §10): these are read from the values themselves, for which any shorter width does.</summary>
     public static readonly TimeSpan Fresh = TimeSpan.FromHours(3);
 
@@ -84,7 +87,7 @@ internal sealed class PropertySeriesSource(IHistoryQueries history, IRegistryRea
         }
 
         return new DataSet(Descriptor.Columns, [.. rows.OrderBy(r => r.Period).ThenBy(r => r.Device).Take(MaxRows).Select(r => r.Row)], rows.Count > MaxRows, periods,
-            BlockNotes: devices.Count < wanted.Count ? [Hidden] : null);
+            BlockNotes: devices.Count < wanted.Count ? [new(Hidden), new(RecordedMean, "mean")] : [new(RecordedMean, "mean")]);
     }
 
     private static DateTimeOffset HourOf(DateTimeOffset time) => new(time.UtcTicks - (time.UtcTicks % _hour.Ticks), TimeSpan.Zero);

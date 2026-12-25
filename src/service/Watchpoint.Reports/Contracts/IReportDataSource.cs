@@ -98,9 +98,9 @@ public sealed record ReportContext(ICurrentUser Reader, string Culture, string T
 /// <param name="Truncated">Whether there were more; the report says so.</param>
 /// <param name="Periods">The start of every period of the range when the rows are per period, also of those without a row: a chart shows them empty.</param>
 /// <param name="Notes">Translation keys of what the reader must know about the rows; the report says each once.</param>
-/// <param name="BlockNotes">The same, said at each block that shows the rows.</param>
+/// <param name="BlockNotes">What is said at each block that shows the rows.</param>
 public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false, IReadOnlyList<DateTimeOffset>? Periods = null, IReadOnlyList<string>? Notes = null,
-    IReadOnlyList<string>? BlockNotes = null)
+    IReadOnlyList<BlockNote>? BlockNotes = null)
 {
     /// <summary>The position of a column.</summary>
     /// <param name="name">Its name.</param>
@@ -118,3 +118,8 @@ public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<ob
         return -1;
     }
 }
+
+/// <summary>What the reader must know about rows, said at a block.</summary>
+/// <param name="Key">The translation key.</param>
+/// <param name="Column">Only a block that shows this column says it; <see langword="null"/> for every block.</param>
+public sealed record BlockNote(string Key, string? Column = null);

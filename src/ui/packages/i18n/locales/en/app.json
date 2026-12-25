@@ -3605,7 +3605,8 @@
     "valueBefore": "Period before",
     "notes": {
       "deletedRules": "Alarms of deleted rules are not included.",
-      "hiddenDevices": "Some of the chosen devices are not included."
+      "hiddenDevices": "Some of the chosen devices are not included.",
+      "recordedMean": "The mean is that of the recorded values, not weighted by how long each lasted."
     }
   },
   "reportPages": {

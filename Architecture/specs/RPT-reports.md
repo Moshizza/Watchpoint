@@ -129,7 +129,7 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 - `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
 - `property.series`: 1 to 8 `devices`, one `property`, a `range` and a `period`. A device whose history the reader may not see is left out, and
   each block with this data says that some are missing, without a name or a number; a deleted one reads the same. **A period without a value is a
-  gap, never 0.** The mean is that of the recorded values, not weighted by how long each lasted. It reads the numbers per hour (HIS §10), and
+  gap, never 0.** The mean is that of the recorded values, not weighted by how long each lasted, and a block that shows it says so. It reads the numbers per hour (HIS §10), and
   the last 3 hours from the values themselves, because those numbers come later. The hour in which the range starts counts in whole; in a time zone with half hours an
   hour belongs to the period it starts in. The window of a restricted site applies (LIC §10).
 - `operators.performance`, `commands.list` and `commands.stats` take `users` and `userGroups`: only the work of these people, both together. The
