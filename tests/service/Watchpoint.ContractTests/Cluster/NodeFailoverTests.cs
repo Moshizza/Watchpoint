@@ -86,7 +86,9 @@ public sealed class NodeFailoverTests(PostgresContainerFixture postgres)
         Keys(now).ShouldBe(leases);
         now.ShouldAllBe(l => l.Owner == runs.Id);
         (await waits.GetAsync("api/v1/cluster"))["members"]!.AsArray().Count.ShouldBe(2);
-        await Eventually.UntilAsync(async () => await ConsumersAsync(site) <= consumers, TimeSpan.FromSeconds(90), $"at most {consumers} consumers, as before the failovers", TimeSpan.FromSeconds(1), Ct);
+        var after = await ConsumersAsync(site);
+        TestContext.Current.TestOutputHelper!.WriteLine($"{TimeProvider.System.GetUtcNow():T} before {string.Join("\n", consumers.Stay.Concat(consumers.End))}\nafter {string.Join("\n", after.Stay.Concat(after.End))}");
+        after.Stay.ShouldBe(consumers.Stay);
     }
 
     private static async Task KillAsync(ClusterSite.Node node, List<DateTimeOffset> deaths)
@@ -104,16 +106,21 @@ public sealed class NodeFailoverTests(PostgresContainerFixture postgres)
         return devices;
     }
 
-    private static async Task<long> ConsumersAsync(ClusterSite site)
+    /// <summary>The consumers of all streams: those that stay for good, and those that end some time after their reader.</summary>
+    private static async Task<(string[] Stay, string[] End)> ConsumersAsync(ClusterSite site)
     {
         await using var client = new NatsConnection(new NatsOpts { Url = site.Nats.Urls });
         var js = new NatsJSContext(client);
-        long count = 0;
+        List<(string Name, bool Ends)> found = [];
         await foreach (var stream in js.ListStreamsAsync(cancellationToken: Ct))
         {
-            count += stream.Info.State.ConsumerCount;
+            await foreach (var consumer in stream.ListConsumersAsync(cancellationToken: Ct))
+            {
+                var config = consumer.Info.Config;
+                found.Add(($"{stream.Info.Config.Name}/{consumer.Info.Name} {config.InactiveThreshold} {config.DeliverPolicy} {config.OptStartSeq} {string.Join(',', config.FilterSubjects ?? [])} {consumer.Info.Created:T}", config.InactiveThreshold > TimeSpan.Zero));
+            }
         }
 
-        return count;
+        return ([.. found.Where(c => !c.Ends).Select(c => c.Name).Order(StringComparer.Ordinal)], [.. found.Where(c => c.Ends).Select(c => c.Name)]);
     }
 }

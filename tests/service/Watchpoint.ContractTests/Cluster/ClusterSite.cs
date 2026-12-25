@@ -66,7 +66,7 @@ internal sealed class ClusterSite : IAsyncDisposable
         return new ClusterSite(db, nats, sim, package) { Connects = connects };
     }
 
-    /// <summary>Starts a node on a NATS server. The first one makes the site; the others have its master key, as an installation of a second node does.</summary>
+    /// <summary>Starts a node on a NATS server. The first one makes the site; the others have its secrets and its certificate authority, as a node that joins (CLU §4.1).</summary>
     public async Task<Node> StartNodeAsync(string name, int nats, string? data = null)
     {
         var folder = data ?? HostProcess.NewDataDirectory(name);
@@ -76,6 +76,10 @@ internal sealed class ClusterSite : IAsyncDisposable
             if (_nodes.Count > 0)
             {
                 Copy(Path.Combine(_nodes[0].Data, "secrets"), Path.Combine(folder, "secrets"));
+                var authority = Directory.EnumerateFiles(_nodes[0].Data, "site-ca.crt", SearchOption.AllDirectories).Single();
+                var target = Path.Combine(folder, Path.GetRelativePath(_nodes[0].Data, authority));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(authority, target);
             }
         }
 
@@ -254,7 +258,7 @@ internal sealed class ClusterSite : IAsyncDisposable
         public async Task SignInAsync()
         {
             using var response = await Http.PostAsJsonAsync("api/v1/auth/sign-in",
-                new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "web", clientInstanceId = "cluster-tests-" + Guid.NewGuid().ToString("N") }, Ct);
+                new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = "cluster-tests-" + Guid.NewGuid().ToString("N") }, Ct);
             var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!;
             Token = body["accessToken"]?.GetValue<string>() ?? throw new InvalidOperationException("Sign-in did not return tokens: " + body.ToJsonString());
             Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Token);

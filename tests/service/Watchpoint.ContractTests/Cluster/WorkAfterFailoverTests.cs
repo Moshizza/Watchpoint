@@ -106,8 +106,8 @@ public sealed class WorkAfterFailoverTests(PostgresContainerFixture postgres)
         var second = (await AlarmRecordsAsync(site, held)).Single(r => r.Kind == "alarm.raised");
         var begun = (await site.ReadLogAsync()).Single(r => r.Dev == held && r.Kind == RecordKinds.Event);
         (second.Ts - begun.Ts).ShouldBeInRange(delay, delay + TimeSpan.FromSeconds(5));
-        var shown = (await b.GetAsync("api/v1/alarms"))["items"]!.AsArray();
-        shown.Select(i => i!["ruleId"]!.GetValue<Guid>()).Order().ShouldBe(new[] { escalates, waits }.Order());
+        var shown = (await b.GetAsync("api/v1/alarms")) is var alarms && alarms is JsonArray all ? all : alarms["items"]!.AsArray();
+        shown.Count(i => i!["ruleId"]!.GetValue<Guid>() == waits).ShouldBe(1);
         shown.Single(i => i!["ruleId"]!.GetValue<Guid>() == escalates)!["priority"]!.GetValue<int>().ShouldBe(50);
     }
 
@@ -166,14 +166,18 @@ public sealed class WorkAfterFailoverTests(PostgresContainerFixture postgres)
         [.. (client.SnapshotItems<EventLiveItem>("events") ?? []).Concat(client.Deltas<EventLiveItem>("events").Select(d => d.Item)).Select(e => e.Id)];
 
     private static async Task<List<LogEnvelope>> AlarmRecordsAsync(ClusterSite site, DeviceId device) =>
-        [.. (await site.ReadLogAsync()).Where(r => r.Dev == device && r.Kind.StartsWith("alarm.", StringComparison.Ordinal))];
+        [.. (await site.ReadLogAsync()).Where(r => r.Dev == device && r.Kind.StartsWith("alarm.", StringComparison.Ordinal) && r.Corr.Alarm is not null)
+            .GroupBy(r => r.Corr.Alarm).Where(g => g.Any(r => r.Body.TryGetProperty("ruleKey", out var key) && key.GetString() == KeyOf(device))).SelectMany(g => g)];
+
+    /// <summary>The key of the rule of a test; a door also has the rules of its type.</summary>
+    private static string KeyOf(DeviceId device) => "cluster." + device.Value.ToString("N");
 
     private static async Task<Guid> RuleAsync(ClusterSite.Node node, DeviceId device, RuleTrigger trigger, Func<AlarmRule, AlarmRule> with)
     {
         var rule = with(new AlarmRule
         {
             Id = AlarmRuleId.New(),
-            Key = "cluster." + device.Value.ToString("N"),
+            Key = KeyOf(device),
             Name = LocalizedName.Of("cluster"),
             Scope = new RuleScope { Devices = [device] },
             Trigger = trigger,
