@@ -105,9 +105,14 @@ public sealed class SharingTests : IAsyncDisposable
         c.State.Apply(newer);
         c.Own(Partition, 2);
         await TickAsync(c);
-        a.State.Time.Advance(_staleAfter + TimeSpan.FromSeconds(1));
+        a.State.Time.Advance(_staleAfter - TimeSpan.FromSeconds(5));
+        var seen = Touch(c);
+        await TickAsync(c);
+        a.State.Time.Advance(TimeSpan.FromSeconds(10));
         await TickAsync(a);
-        Shown(b).Quality.ShouldBe(Quality.Good);
+        Shown(a).Quality.ShouldBe(Quality.Stale);
+        Shown(b).ShouldBe((Quality.Good, seen));
+        a.State.Time.Advance(_staleAfter);
         await TickAsync(c);
         Shown(b).Quality.ShouldBe(Quality.Stale);
 
@@ -157,6 +162,27 @@ public sealed class SharingTests : IAsyncDisposable
         await TickAsync(a, partition: partition);
 
         b.State.Store.Get(server.Id.Value).Value.Health.LastContact.ShouldBe(seen);
+    }
+
+    [Fact]
+    public async Task STA_U_096_A_lower_lease_counts_again_when_the_higher_one_is_silent()
+    {
+        // The store of the leases was restored: the tokens start lower than before.
+        var (a, b) = await StartAsync();
+        Report("closed", a, b);
+        a.Own(Partition, 90);
+        await TickAsync(a);
+        a.Ownership.Lose(Partition);
+        a.Own(Partition, 2);
+
+        a.State.Time.Advance(3 * StateSharing.Interval - TimeSpan.FromSeconds(1));
+        var seen = Touch(a);
+        await TickAsync(a);
+        Shown(b).LastSeen.ShouldNotBe(seen, "the owner with the higher one may be there still");
+
+        a.State.Time.Advance(StateSharing.Interval);
+        await TickAsync(a);
+        Shown(b).LastSeen.ShouldBe(seen);
     }
 
     [Fact]

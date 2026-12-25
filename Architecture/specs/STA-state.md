@@ -405,6 +405,8 @@ cover every device on every node.
   is announced in the change feed, a time alone is not.
 - A property is only touched when both nodes hold the value of the same record. After a lost message the next complete one is right again: a value
   seen again after it was stale has a later `LastSeen` than its record, so it is always in it.
+- Of two owners the one with the higher lease token is right. When nothing with it came for 30 s, a lower one counts again: the tokens start
+  lower after the lease store was lost or restored.
 - A node that takes a partition over goes on from the times it was told, so a value that came in unchanged does not become stale by the move,
   also when the database is away.
 - **Not covered yet**: devices registered on another node since the start (#386): a node shows the devices it knows.

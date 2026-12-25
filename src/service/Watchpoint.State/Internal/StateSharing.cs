@@ -22,6 +22,10 @@ internal sealed class StateSharing(StateStore store, IPartitionWork work, IWorkO
     /// <summary>How often a partition is told completely.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
+    // Without a message for this long, the lease with the highest token is gone, and a lower one counts: the tokens start lower when the lease
+    // store was lost or restored.
+    private static readonly TimeSpan _silence = 3 * Interval;
+
     /// <summary>The topic of the messages.</summary>
     public const string Topic = "state";
 
@@ -34,10 +38,10 @@ internal sealed class StateSharing(StateStore store, IPartitionWork work, IWorkO
     private readonly Channel<(int Partition, byte[] Message)> _outgoing =
         Channel.CreateBounded<(int, byte[])>(new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
 
-    // Per partition, in turn with its records: the lease and the time of the last complete message, and the highest lease heard of.
+    // Per partition, in turn with its records: the lease and the time of the last complete message, and the lease that counts with its last message.
     private readonly ulong[] _told = new ulong[Partitioning.PartitionCount];
     private readonly DateTimeOffset[] _due = new DateTimeOffset[Partitioning.PartitionCount];
-    private readonly ulong[] _highest = new ulong[Partitioning.PartitionCount];
+    private readonly (ulong Fence, DateTimeOffset At)[] _heard = new (ulong, DateTimeOffset)[Partitioning.PartitionCount];
 
     /// <summary>Time passed on a partition of this node.</summary>
     /// <param name="partition">The partition.</param>
@@ -49,7 +53,7 @@ internal sealed class StateSharing(StateStore store, IPartitionWork work, IWorkO
             return;
         }
 
-        _highest[partition] = Math.Max(_highest[partition], fence);
+        Counts(partition, fence, now);
         var changed = store.TakeStaleChanges(partition);
         if (_told[partition] != fence || now >= _due[partition])
         {
@@ -121,6 +125,18 @@ internal sealed class StateSharing(StateStore store, IPartitionWork work, IWorkO
         }
     }
 
+    private bool Counts(int partition, ulong fence, DateTimeOffset now)
+    {
+        var (highest, at) = _heard[partition];
+        if (fence < highest && now - at < _silence)
+        {
+            return false;
+        }
+
+        _heard[partition] = (fence, now);
+        return true;
+    }
+
     private void Send(int partition, IEnumerable<byte[]> messages)
     {
         foreach (var message in messages)
@@ -137,10 +153,10 @@ internal sealed class StateSharing(StateStore store, IPartitionWork work, IWorkO
         {
             await work.RunAsync(partition, () =>
             {
-                if (shared.Fence >= _highest[partition])
+                var now = time.GetUtcNow();
+                if (Counts(partition, shared.Fence, now))
                 {
-                    _highest[partition] = shared.Fence;
-                    store.ApplyShared(partition, shared, time.GetUtcNow());
+                    store.ApplyShared(partition, shared, now);
                 }
             }, limit.Token).ConfigureAwait(false);
         }

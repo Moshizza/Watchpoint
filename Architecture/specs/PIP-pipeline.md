@@ -939,7 +939,7 @@ contracts return values, not `Result`.
 | 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
 | 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
-| 1680 | Warning | A message of another node on {Subject} could not be handled |
+| 1681 | Warning | A message of another node on {Subject} could not be handled |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.
