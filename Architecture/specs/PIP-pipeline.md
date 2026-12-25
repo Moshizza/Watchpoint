@@ -484,8 +484,16 @@ The ids are remembered by the running follower only. One that starts anew at a r
 to 2 s by which the stored newest record lags) once more: a view shows a line twice, and a system alarm that counts events may count those
 few twice, which raises too early rather than not at all.
 
-**Not yet** (part 2b of T9.02o): the positions of the partitions a node runs itself and their snapshots, and STA §8.4, which still uses its
-own comparison.
+**A node's own partitions.** When the generation changes, each partition worker tells its subscribers on the worker
+(`IPartitionSubscriber.OnLogReplaced(partition, position)`, position = the record before the resume point): no position of the partition,
+in memory or in a snapshot, stays past it; the state stays, nothing is emitted and no command is sent. STA moves its own positions and
+those of the snapshot participants and replaces the stored ones at the next snapshot (STA §8.4). A command that waited for its result
+ends by its time limit as always. A worker takes the generation before the positions of its partition are read, so a replacement it recovered
+from is not told again. At the start of a node the state restores its snapshots before the pipeline does this: a replacement seen in that
+moment is found by the next recovery only. A worker does not wait for the tick: before it applies records appended just now it takes the
+generation, and when one of them has a number the partition is already past, it looks at the log itself, with the last record it applied.
+Such a record is either one sent again (skipped, IHO §10) or the first of a log nobody has looked at since it was replaced; without the
+look the owner's subscribers would never get it.
 
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.

@@ -1,5 +1,7 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
@@ -42,7 +44,7 @@ internal sealed class MaintenanceHarness : IDisposable
         Live = new RecordingLiveHubControl();
 
         _connection.Open();
-        DbFactory = new SqliteFactory(_connection, Clock);
+        DbFactory = new SqliteFactory(_connection, Clock, new CommitWatcher(this));
         using (var db = DbFactory.CreateDbContext())
         {
             db.Database.EnsureCreated();
@@ -65,6 +67,9 @@ internal sealed class MaintenanceHarness : IDisposable
         var sessions = new FakeSessionRegistry();
         return (new MaintenanceService(DbFactory, status, Impact, sessions, Users, live, Events, Audit, Clock, NullLogger<MaintenanceService>.Instance), status, live, sessions);
     }
+
+    /// <summary>What happens right after a transaction is committed, before the service that wrote goes on.</summary>
+    public Func<Task>? AfterCommit { get; set; }
 
     /// <summary>The lease of the timers; the node of the harness has it from the start.</summary>
     public ManualLease Lease { get; }
@@ -116,11 +121,17 @@ internal sealed class MaintenanceHarness : IDisposable
         _connection.Dispose();
     }
 
-    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock) : IDbContextFactory<MaintenanceDbContext>
+    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, IInterceptor commits) : IDbContextFactory<MaintenanceDbContext>
     {
         public MaintenanceDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
+            new(new DbContextOptionsBuilder().UseSqlite(connection).AddInterceptors(commits).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
                 new StorageContextInfo(MaintenanceDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
+    }
+
+    private sealed class CommitWatcher(MaintenanceHarness harness) : DbTransactionInterceptor
+    {
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            harness.AfterCommit?.Invoke() ?? Task.CompletedTask;
     }
 }
 

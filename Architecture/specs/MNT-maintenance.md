@@ -99,7 +99,8 @@ public sealed record MaintenanceImpact(int OperationSessionsToClose, IReadOnlyLi
    audit `maintenance.started` (Sensitive), notify `NotifyGroup` (NOT hook; M5 — before M5 the
    system event is the notification).
 5. This node's `IMaintenanceStatus` applies the change at once. The other nodes of a cluster read the periods again within 2 s (the part
-   `Maintenance`, STO §7.4; log 3754), extensions and ends too; what was read never replaces a newer version. Each node then:
+   `Maintenance`, STO §7.4; log 3754), extensions and ends too; what was read never replaces a newer version. A new period
+   comes into force before an ended one goes, so a node may have both for a moment. Each node then:
    - **Site-wide**: `RevokeWhereAsync(s => s.Side == Operation && !Exempt(s.User))` with reason
      `maintenance`; API sends `Closing("maintenance")` to those live connections. A node that learns of the period does the same, for its own live
      connections and for the sessions it let in before it knew; what fails is tried again.

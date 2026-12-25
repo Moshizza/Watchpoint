@@ -49,6 +49,8 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Context).HasColumnName("context").HasColumnType(json).IsRequired();
             b.Property(e => e.DedupKey).HasColumnName("dedup_key");
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.Property(e => e.Unreached).HasColumnName("unreached");
+            b.HasIndex(e => e.CreatedAt, "ix_requests_unreached").HasDatabaseName("ix_requests_unreached").HasFilter("unreached IS NOT NULL");
             b.HasIndex(e => new { e.DedupKey, e.CreatedAt }).HasFilter("dedup_key IS NOT NULL");
             b.HasIndex(e => e.CreatedAt);
         });
@@ -196,6 +198,9 @@ internal sealed class RequestRecord
     public string? DedupKey { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Gets or sets why a message about an alarm reached nobody; <see langword="null"/> when it did, or still may.</summary>
+    public string? Unreached { get; set; }
 }
 
 internal sealed class MessageRecord

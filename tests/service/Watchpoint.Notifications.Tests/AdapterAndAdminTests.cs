@@ -64,7 +64,7 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         request.Model.GetProperty("alarm").GetProperty("priorityBand").GetString().ShouldBe("critical");
         request.Model.GetProperty("alarm").GetProperty("id").GetString().ShouldBe(alarm.Id.Value.ToString());
         request.DeduplicationKey.ShouldBe(hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: parameters))!.DeduplicationKey);
-        hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: JsonOf("{}"))).ShouldBeNull(); // nobody to notify
+        hook.ToRequest(new AlarmNotification(alarm, "escalated", [])).ShouldBeNull(); // a step without groups only raises the level
 
         hook.Notify(null!); // never throws
         await hook.ProcessAsync(new AlarmNotification(alarm, "action", [], Parameters: parameters), Ct);
@@ -505,24 +505,5 @@ public sealed partial class AdapterAndAdminTests : IDisposable
 
         public SystemEventDefinition? Find(string kind) =>
             Definitions.GetValueOrDefault(kind) ?? (TryGetValue(kind, out var s) ? new SystemEventDefinition(kind, s, new Model.Documents.ParameterSchema(JsonOf("{}")), kind + ".title", [], false) : null);
-    }
-
-    private sealed class RecordingPublisher : ISystemEventPublisher
-    {
-        public List<string> Kinds { get; } = [];
-
-        public List<Guid> Ids { get; } = [];
-
-        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
-        {
-            Ids.Add(eventId);
-            return PublishAsync(kind, payload, relatedEntity, origin, ct);
-        }
-
-        public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
-        {
-            Kinds.Add(kind);
-            return ValueTask.CompletedTask;
-        }
     }
 }

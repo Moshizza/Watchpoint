@@ -243,7 +243,9 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
 
         // Sent once, though both nodes hold the timers (the lease has its own tests), and no reason to read the periods again.
         var last = (await StartOnAsync(a, MaintenanceScope.Site)).Value;
-        await KnownAsync(b, s => s.Active.SingleOrDefault()?.Id == last.Id, "the last period on B");
+
+        // The new one comes into force before the ended one goes (§5.1): for a moment B may have both.
+        await KnownAsync(b, s => s.Active.Select(p => p.Id).SequenceEqual([last.Id]), "only the last period on B");
         var revision = await RevisionAsync();
         var soon = last with { ExpectedEnd = On<TimeProvider>(a).GetUtcNow().AddMinutes(4) };
         await Task.WhenAll(Enumerable.Range(0, 8).Select(i => On<Watchpoint.Maintenance.Internal.MaintenanceService>(i % 2 == 0 ? a : b).HandleTimeAsync(soon, Ct)));
