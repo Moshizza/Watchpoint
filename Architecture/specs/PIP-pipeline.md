@@ -463,6 +463,9 @@ earlier generation is deleted and reads the stream from its start. History write
 | `his-commands` | As the alarms |
 | `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
 
+A record of a day that the archive already holds (HIS §11) waits and is dropped by id when the day is taken again: no second row and no
+second file (HIS-I-038).
+
 None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
