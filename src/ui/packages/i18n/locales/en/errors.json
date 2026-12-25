@@ -881,7 +881,9 @@
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
     },
-    "restricted": "The site is restricted: import a valid licence before adding anything new.",
+    "restricted": {
+      "connection": "The site is restricted: import a valid licence before adding anything new."
+    },
     "feature": {
       "missing": "The licence does not include {feature}."
     },

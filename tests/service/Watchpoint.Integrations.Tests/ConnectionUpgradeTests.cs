@@ -77,7 +77,7 @@ public sealed class ConnectionUpgradeTests
         public bool Refuse { get; set; }
 
         public Result Admit(PackageInfo package, string serverType) =>
-            Refuse ? Error.Create(ErrorKind.Unprocessable, "licensing.restricted") : Result.Success();
+            Refuse ? Error.Create(ErrorKind.Unprocessable, "licensing.restricted.connection") : Result.Success();
     }
 
     [Fact]

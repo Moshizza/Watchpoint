@@ -31,7 +31,7 @@ public static class LicensingErrors
     public const string Superseded = "licensing.licence.superseded";
 
     /// <summary>The site is restricted: nothing new until a valid licence is imported.</summary>
-    public const string Restricted = "licensing.restricted";
+    public const string Restricted = "licensing.restricted.connection";
 
     /// <summary>The licence does not include the feature (args: <c>feature</c>).</summary>
     public const string FeatureMissing = "licensing.feature.missing";

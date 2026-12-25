@@ -881,7 +881,9 @@
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
     },
-    "restricted": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",
+    "restricted": {
+      "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit."
+    },
     "feature": {
       "missing": "La licence n'inclut pas {feature}."
     },

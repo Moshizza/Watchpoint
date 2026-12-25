@@ -279,7 +279,7 @@ known** before its first evaluation and while the last one failed (database away
   `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
   notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
   limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
-- **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted`) or without
+- **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted.connection`) or without
   the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
   upgrades never ask.
 - **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
@@ -337,7 +337,7 @@ Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
-`licensing.feature.missing` (args feature), `licensing.restricted.history`,
+`licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
 `licensing.portal.unreachable`, `licensing.request.rejected`.
 
