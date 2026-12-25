@@ -231,6 +231,25 @@ internal sealed partial class ConnectionManager
     public async Task<IReadOnlyList<UpgradeBatch>> ListBatchesAsync(UpgradeBatchStatus? status, CancellationToken ct) =>
         _batches is null ? [] : [.. (await _batches.ListBatchRunsAsync(status, ct).ConfigureAwait(false)).Select(b => b.ToBatch())];
 
+    public async Task<IReadOnlyList<UpgradeBatch>> ListApprovableAsync(UserId user, CancellationToken ct)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        var found = new List<UpgradeBatch>();
+        foreach (var batch in await ListBatchesAsync(UpgradeBatchStatus.AwaitingApproval, ct).ConfigureAwait(false))
+        {
+            foreach (var item in batch.Items)
+            {
+                if (await MayAsync(user, item.Connection, UpgradeRight.Approve, ct).ConfigureAwait(false))
+                {
+                    found.Add(batch);
+                    break;
+                }
+            }
+        }
+
+        return found;
+    }
+
     public async Task<IReadOnlyList<UpgradeChange>> GetChangesAsync(Guid id, UserId user, CancellationToken ct)
     {
         await LoadAsync(ct).ConfigureAwait(false);
@@ -255,7 +274,7 @@ internal sealed partial class ConnectionManager
             var checkedNow = Validate(current, batch.To, given);
             JsonElement? next = checkedNow.IsSuccess ? checkedNow.Value.Settings : null;
             var differs = item.Requested is { } asked && (next is not { } now || !JsonElement.DeepEquals(now, JsonElement.Parse(asked)));
-            changes.Add(new UpgradeChange(connection, current.Settings, next, checkedNow.IsSuccess ? null : ProblemCode(checkedNow.Error),
+            changes.Add(new UpgradeChange(connection, current.Name, current.PackageId.ToString(), current.ServerType, current.Settings, next, checkedNow.IsSuccess ? null : ProblemCode(checkedNow.Error),
                 [.. item.Secrets.Keys.Order(StringComparer.Ordinal)], differs));
         }
 

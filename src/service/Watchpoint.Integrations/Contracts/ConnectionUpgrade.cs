@@ -160,12 +160,15 @@ public sealed record UpgradeBatch(Guid Id, SemVersion ToVersion, UpgradeBatchSta
 
 /// <summary>What the upgrade would change for one connection of a batch, as the server checks it now (IRT §11). Settings only.</summary>
 /// <param name="Connection">The connection.</param>
+/// <param name="Name">Its name, for who may approve but not read connections.</param>
+/// <param name="PackageId">The package that provides its connector.</param>
+/// <param name="ServerType">The server type.</param>
 /// <param name="Current">Its settings.</param>
 /// <param name="Next">The settings the new version would get; <see langword="null"/> when it would be refused.</param>
 /// <param name="Problem">The code of that refusal.</param>
 /// <param name="NewSecrets">The secret fields a new value is given for; never a value.</param>
 /// <param name="ChangedSinceRequest">Whether <paramref name="Next"/> differs from what was asked for.</param>
-public sealed record UpgradeChange(ConnectionId Connection, JsonElement Current, JsonElement? Next, string? Problem, IReadOnlyList<string> NewSecrets, bool ChangedSinceRequest);
+public sealed record UpgradeChange(ConnectionId Connection, LocalizedName Name, string PackageId, string ServerType, JsonElement Current, JsonElement? Next, string? Problem, IReadOnlyList<string> NewSecrets, bool ChangedSinceRequest);
 
 /// <summary>Bulk upgrades and the approval of upgrades (IRT §11).</summary>
 public interface IUpgradeBatches
@@ -183,6 +186,12 @@ public interface IUpgradeBatches
     /// <returns>The batch, or why it is refused.</returns>
     Task<Result<UpgradeBatch>> CreateBatchAsync(SemVersion toVersion, IReadOnlyList<ConnectionId> connections, ConnectionId? canary,
         IReadOnlyDictionary<string, string> secretValues, ChangeContext ctx, CancellationToken ct);
+
+    /// <summary>The waiting requests that hold at least one connection <paramref name="user"/> may approve, newest first.</summary>
+    /// <param name="user">The person who reads.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The requests.</returns>
+    Task<IReadOnlyList<UpgradeBatch>> ListApprovableAsync(UserId user, CancellationToken ct);
 
     /// <summary>A second person approves a waiting request.</summary>
     /// <param name="id">The batch.</param>

@@ -23,7 +23,13 @@ export function Dialog(props: {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const first = panel.current?.querySelector<HTMLElement>('input, textarea, select, button:not([data-close])');
     (first ?? panel.current)?.focus();
-    return () => previous?.focus();
+    return () => {
+      previous?.focus();
+      // What opened the dialog may be gone or disabled by now: the page's title rather than nowhere.
+      if (document.activeElement === null || document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('[data-page-title]')?.focus();
+      }
+    };
   }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

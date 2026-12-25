@@ -39,9 +39,13 @@ export function usePackage(id: string, version: string) {
   return useQuery({ queryKey: integrationKeys.package(id, version), queryFn: () => integrations.package(id, version) });
 }
 
-export function useConnections() {
+export function useConnections(options: { enabled?: boolean } = {}) {
   const integrations = useIntegrationsApi();
-  return useQuery({ queryKey: integrationKeys.connections, queryFn: integrations.connections });
+  return useQuery({
+    queryKey: integrationKeys.connections,
+    queryFn: integrations.connections,
+    enabled: options.enabled ?? true,
+  });
 }
 
 export function useConnection(id: string, options: { pollMs?: number } = {}) {

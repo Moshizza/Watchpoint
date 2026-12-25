@@ -14,6 +14,25 @@ import { useIntegrationTexts } from './texts.ts';
 const connected = (connection: ConnectionRecord) =>
   connection.status.state === 'connected' || connection.status.state === 'degraded';
 
+/** How many connections the server is asked about at the same time. */
+const checksAtOnce = 6;
+
+/** `work` for every item, at most `limit` running; the results in the items' order. */
+async function fewAtATime<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  const queue = items.entries();
+  const worker = async () => {
+    for (const [index, item] of queue) {
+      results[index] = await work(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+const filled = (values: Record<string, string>) =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));
+
 /**
  * Upgrade of one or several connections of a package (IRT §11): the server checks each one before anything can be
  * started; secrets only for a single one; the first of several is chosen among the connected ones.
@@ -44,6 +63,8 @@ export function UpgradeDialog(props: {
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const version = picked ?? versions[0];
   const [secrets, setSecrets] = useState<Record<string, string>>({});
+  // What the server has checked: taken over when a field is left, so that it is not asked at every character.
+  const [entered, setEntered] = useState<{ round: number; values: Record<string, string> }>({ round: 0, values: {} });
   const [canary, setCanary] = useState<string | undefined>(undefined);
   const [anyway, setAnyway] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,26 +75,35 @@ export function UpgradeDialog(props: {
       : undefined,
   );
   const needed = (schema.data?.secrets ?? []).filter((s) => s.required && first?.secrets[s.id] === undefined);
-  const given = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value !== ''));
-  const ready = version !== undefined && needed.every((s) => given[s.id] !== undefined);
+  const given = filled(secrets);
+  const checked = filled(entered.values);
+  const unchecked =
+    Object.keys(given).length !== Object.keys(checked).length ||
+    Object.entries(given).some(([id, value]) => checked[id] !== value);
+  const ready = version !== undefined && needed.every((s) => checked[s.id] !== undefined);
+  const leave = () => {
+    if (unchecked) {
+      setEntered({ round: entered.round + 1, values: secrets });
+    }
+  };
   const checks = useQuery({
-    queryKey: ['integrations', 'upgradeCheck', version, props.connections.map((c) => c.id), Object.keys(given)],
+    // The round stands for the secrets: their values are never part of a key.
+    queryKey: ['integrations', 'upgradeCheck', version, props.connections.map((c) => c.id), entered.round],
     enabled: ready && (!single || schema.data !== undefined),
     retry: false,
+    gcTime: 0,
     queryFn: () =>
-      Promise.all(
-        props.connections.map(async (connection) => {
-          try {
-            const checked = await api.checkUpgrade(connection.id, version ?? '', given);
-            return { connection, settings: checked.settings, refused: undefined };
-          } catch (failure) {
-            if (!(failure instanceof ApiError)) {
-              throw failure;
-            }
-            return { connection, settings: undefined, refused: failure };
+      fewAtATime(props.connections, checksAtOnce, async (connection) => {
+        try {
+          const answer = await api.checkUpgrade(connection.id, version ?? '', checked);
+          return { connection, settings: answer.settings, refused: undefined };
+        } catch (failure) {
+          if (!(failure instanceof ApiError)) {
+            throw failure;
           }
-        }),
-      ),
+          return { connection, settings: undefined, refused: failure };
+        }
+      }),
   });
   const approval = useQuery({ queryKey: ['config', 'approvalForConnections'], queryFn: api.approvalRequired });
   const batches = useQuery({ queryKey: integrationKeys.batches, queryFn: api.batches, enabled: single });
@@ -91,9 +121,12 @@ export function UpgradeDialog(props: {
   const blocked =
     busy ||
     !ready ||
+    unchecked ||
     checks.data === undefined ||
+    // Until it is known, the button could offer to upgrade what needs a second person.
+    approval.data === undefined ||
     // Until the batches are known, a running one cannot be warned about.
-    (single && batches.isPending) ||
+    (single && batches.data === undefined) ||
     refused.length > 0 ||
     (batchRuns && !anyway) ||
     (!single && tried === undefined);
@@ -186,6 +219,12 @@ export function UpgradeDialog(props: {
             onChange={(event) => {
               setSecrets({ ...secrets, [secret.id]: event.target.value });
             }}
+            onBlur={leave}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                leave();
+              }
+            }}
           />
         </label>
       ))}
@@ -213,6 +252,8 @@ export function UpgradeDialog(props: {
         </p>
       ) : null}
       {checks.error === null ? null : <PageError error={checks.error} />}
+      {approval.error === null ? null : <PageError error={approval.error} />}
+      {batches.error === null ? null : <PageError error={batches.error} />}
       {(checks.data ?? []).map((check) =>
         check.refused !== undefined ? (
           <div key={check.connection.id} role="alert" className="text-sm" data-testid="upgrade-refused">

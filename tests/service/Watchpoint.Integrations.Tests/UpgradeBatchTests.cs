@@ -327,7 +327,7 @@ public sealed class UpgradeBatchTests
         (await h.Manager.GetChangesAsync(request.Id, _bob.Actor!.Value, Ct)).ShouldBeEmpty("neither to view nor to approve");
     }
 
-    private sealed class Policy : IUpgradePolicy
+    internal sealed class Policy : IUpgradePolicy
     {
         public bool RequiresApproval { get; set; }
 

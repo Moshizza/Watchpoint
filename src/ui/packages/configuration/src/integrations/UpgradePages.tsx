@@ -21,13 +21,17 @@ const batchPollMs = 3_000;
 
 const open = (batch: UpgradeBatch) => batch.status === 'running' || batch.status === 'awaitingApproval';
 
-function useShown() {
+/** Names and packages of connections: from the connections where they may be read, else from a request's changes. */
+function useShown(changes: readonly UpgradeChange[] = []) {
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
   const nameText = useNameText();
-  const connections = useConnections();
-  const find = (id: string) => connections.data?.find((c) => c.id === id);
+  const view = usePermission('config.integrations.view');
+  const connections = useConnections({ enabled: view.allowed });
+  const find = (id: string) =>
+    connections.data?.find((c) => c.id === id) ?? changes.find((change) => change.connectionId === id);
   return {
+    view: view.allowed,
     find,
     name: (id: string) => {
       const connection = find(id);
@@ -114,7 +118,6 @@ export function BatchPage() {
   const api = useIntegrationsApi();
   const queryClient = useQueryClient();
   const { auth } = useOperation();
-  const shown = useShown();
   const reason = useUpgradeReason();
   const approve = usePermission('config.approve');
   const edit = usePermission('config.integrations.edit');
@@ -128,6 +131,7 @@ export function BatchPage() {
     refetchInterval: (q) => (q.state.data !== undefined && open(q.state.data) ? batchPollMs : false),
   });
   const batch = query.data;
+  const shown = useShown(batch?.changes);
   const act = async (action: () => Promise<unknown>) => {
     setError(undefined);
     try {
@@ -141,7 +145,8 @@ export function BatchPage() {
   const waiting = batch?.status === 'awaitingApproval';
   return (
     <ConfigPage
-      path="/config/integrations"
+      // Who only approves reaches this page from the drafts.
+      path={shown.view ? '/config/integrations' : '/config/drafts'}
       title={
         batch === undefined
           ? t('config.integrations.upgrades.title')
@@ -149,7 +154,7 @@ export function BatchPage() {
       }
       error={query.error ?? undefined}
     >
-      <IntegrationTabs current="upgrades" />
+      {shown.view ? <IntegrationTabs current="upgrades" /> : null}
       {batch === undefined ? null : (
         <div className="flex flex-col gap-3 text-sm">
           <dl className="flex flex-wrap gap-4">
@@ -178,9 +183,13 @@ export function BatchPage() {
           <ul data-testid="batch-items">
             {batch.items.map((item) => (
               <li key={item.connectionId} className="flex gap-3">
-                <TabLink to={`/config/integrations/connections/${item.connectionId}`} className="underline">
-                  {shown.name(item.connectionId)}
-                </TabLink>
+                {shown.view ? (
+                  <TabLink to={`/config/integrations/connections/${item.connectionId}`} className="underline">
+                    {shown.name(item.connectionId)}
+                  </TabLink>
+                ) : (
+                  <span>{shown.name(item.connectionId)}</span>
+                )}
                 <span>{t(`config.integrations.upgrades.items.${item.status}`)}</span>
               </li>
             ))}

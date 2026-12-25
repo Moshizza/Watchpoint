@@ -70,7 +70,7 @@ packages/configuration/src/
 | Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
-| Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit` |
+| Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit`; Drafts also `config.approve` |
 
 - `usePermission(code, target?)` hook: uses `/me/permissions` for "anywhere" checks; editors
   that depend on scope ask the API (`/users/{myId}/effective`, RGT §12) lazily, and server errors remain the

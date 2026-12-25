@@ -135,8 +135,17 @@ public static class ConnectionEndpoints
                 .ConfigureAwait(false);
             return rejected.IsSuccess ? Results.NoContent() : EndpointResults.Problem(rejected.Error);
         }).WithName("Connections_RejectUpgradeBatch").WithSummary("Refuse a requested upgrade");
-        view.MapGet("upgrades", async (string? status, IUpgradeBatches batches, CancellationToken ct) =>
+        // Those who see integrations read every request; those who only approve read the waiting ones that are theirs to answer.
+        group.MapGroup(string.Empty).RequireAuthentication().MapGet("upgrades", async (string? status, HttpContext http, IUpgradeBatches batches,
+            IPermissionEvaluator permissions, CancellationToken ct) =>
         {
+            var user = http.CurrentUser();
+            var views = await permissions.HasPermissionAsync(user, PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+            if (!views && !await permissions.HasPermissionAsync(user, PermissionCode.FromTrusted(ApprovePermission), ct).ConfigureAwait(false))
+            {
+                return EndpointResults.Problem(Error.Forbidden("common.forbidden"));
+            }
+
             UpgradeBatchStatus? wanted = null;
             if (status is not null)
             {
@@ -148,7 +157,9 @@ public static class ConnectionEndpoints
                 wanted = parsed;
             }
 
-            var found = await batches.ListBatchesAsync(wanted, ct).ConfigureAwait(false);
+            var found = views
+                ? await batches.ListBatchesAsync(wanted, ct).ConfigureAwait(false)
+                : [.. (await batches.ListApprovableAsync(user.UserId, ct).ConfigureAwait(false)).Where(b => wanted is null || b.Status == wanted)];
             return EndpointResults.Json(StatusCodes.Status200OK, writer =>
             {
                 writer.WriteStartObject();
@@ -455,6 +466,9 @@ public static class ConnectionEndpoints
             {
                 writer.WriteStartObject();
                 writer.WriteString("connectionId", change.Connection.Value.ToString("D"));
+                WriteName(writer, change.Name);
+                writer.WriteString("packageId", change.PackageId);
+                writer.WriteString("serverType", change.ServerType);
                 writer.WritePropertyName("current");
                 change.Current.WriteTo(writer);
                 writer.WritePropertyName("next");
@@ -786,20 +800,25 @@ public static class ConnectionEndpoints
         }
     }
 
-    private static void Write(Utf8JsonWriter writer, Connection connection, ConnectionStatus status)
+    private static void WriteName(Utf8JsonWriter writer, LocalizedName name)
     {
-        writer.WriteStartObject();
-        writer.WriteString("id", connection.Id.Value.ToString("D"));
         writer.WriteStartObject("name");
-        writer.WriteString("default", connection.Name.Default);
+        writer.WriteString("default", name.Default);
         writer.WriteStartObject("translations");
-        foreach (var (culture, text) in connection.Name.Translations)
+        foreach (var (culture, text) in name.Translations)
         {
             writer.WriteString(culture, text);
         }
 
         writer.WriteEndObject();
         writer.WriteEndObject();
+    }
+
+    private static void Write(Utf8JsonWriter writer, Connection connection, ConnectionStatus status)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", connection.Id.Value.ToString("D"));
+        WriteName(writer, connection.Name);
         writer.WriteString("packageId", connection.PackageId.Value);
         writer.WriteString("packageVersion", connection.PackageVersion.ToString());
         writer.WriteString("updateAvailable", status.UpdateAvailable?.ToString());

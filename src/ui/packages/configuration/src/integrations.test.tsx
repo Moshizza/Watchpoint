@@ -1256,6 +1256,10 @@ describe('package upgrades', () => {
       toVersion: '2.0.0',
       connectionIds: expect.arrayContaining(['c1', 'c2']) as unknown,
     });
+    // The button that opened the dialog is disabled now: the keyboard goes to the page's title, not to nowhere.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    });
   });
 
   it('UIF-U-142 a bulk upgrade that needs a new secret says to upgrade the connection on its own', async () => {
@@ -1317,6 +1321,173 @@ describe('package upgrades', () => {
       expect(document.activeElement).toBe(open);
     });
     expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
+  });
+
+  const keySchema = {
+    'GET /api/v1/packages/{id}/versions/{version}/connectors/{type}/settings-schema': () => ({
+      serverType: 'acme.nvr',
+      settings: {},
+      secrets: [{ id: 'apiKey', kind: 'token', required: true }],
+      uiHints: null,
+    }),
+  };
+
+  it('UIF-U-144 who may approve but not view integrations finds the request and reads what it changes', async () => {
+    const batch = {
+      id: 'b1',
+      toVersion: '2.0.0',
+      status: 'awaitingApproval',
+      items: [{ connectionId: 'c1', status: 'pending' }],
+      requestedBy: 'u2',
+      requestedByName: 'Alice',
+      requestedAt: '2026-10-05T10:00:00Z',
+      expiresAt: '2026-10-06T10:00:00Z',
+      approvedBy: null,
+      stoppedAt: null,
+      reason: null,
+      nextAt: null,
+      finishedAt: null,
+      changes: [
+        {
+          connectionId: 'c1',
+          name: { default: 'Lobby recorder', translations: {} },
+          packageId: acme,
+          serverType: 'acme.nvr',
+          current: { host: 'old.local' },
+          next: { host: 'new.local' },
+          problem: null,
+          newSecrets: [],
+          changedSinceRequest: false,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    const h = await renderIntegrations({
+      initialEntries: ['/config/drafts'],
+      permissions: ['config.approve'],
+      routes: {
+        ...settingsRoutes(true),
+        'GET /api/v1/config/drafts': () => ({ items: [] }),
+        'GET /api/v1/connections': () => problem(403, 'common.forbidden'),
+        'GET /api/v1/connections/upgrades': () => ({ items: [batch] }),
+        'GET /api/v1/connections/upgrades/{id}': () => batch,
+      },
+    });
+    const waiting = await screen.findByTestId('waiting-upgrades');
+    await user.click(within(waiting).getByRole('link'));
+    const change = await screen.findByTestId('upgrade-change');
+    expect(change.textContent).toContain('Lobby recorder');
+    expect(screen.getByTestId('batch-items').textContent).toContain('Lobby recorder');
+    expect(screen.queryByTestId('config-forbidden')).toBeNull();
+    // No link to pages this person may not open.
+    expect(within(screen.getByTestId('batch-items')).queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Packages' })).toBeNull();
+    expect(await button('Approve')).toBeTruthy();
+    expect(sent(h, 'GET', '/api/v1/connections')).toHaveLength(0);
+  });
+
+  it('UIF-U-145 a new secret is checked when its field is left, and again after a correction', async () => {
+    const user = userEvent.setup();
+    const h = await renderIntegrations({
+      initialEntries: [connectionPage],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: [updatable({ secrets: {} })],
+      routes: {
+        ...settingsRoutes(),
+        ...keySchema,
+        'GET /api/v1/connections/{id}/upgrade': () => new Response(null, { status: 204 }),
+        'GET /api/v1/connections/upgrades': () => ({ items: [] }),
+        'POST /api/v1/connections/{id}/upgrade/check': ({ body }) =>
+          (body as { secrets: Record<string, string> }).secrets['apiKey'] === 'right'
+            ? { settings: {} }
+            : problem(400, 'common.validation.failed', {
+                errors: [{ path: '/secrets/apiKey', code: 'common.value.invalid_format', args: {} }],
+              }),
+      },
+    });
+    const checks = () => sent(h, 'POST', '/api/v1/connections/c1/upgrade/check');
+    await user.click(await button('Upgrade to 2.0.0'));
+    const dialog = await screen.findByTestId('upgrade-dialog');
+    const start = within(dialog).getByRole<HTMLButtonElement>('button', { name: named('Upgrade') });
+    const key = await waitFor(() => {
+      const input = dialog.querySelector<HTMLInputElement>('input[type="password"]');
+      expect(input).not.toBeNull();
+      return input as HTMLInputElement;
+    });
+    await user.type(key, 'wrong');
+    expect(checks()).toHaveLength(0);
+    await user.tab();
+    await within(dialog).findByTestId('upgrade-refused');
+    expect(checks()).toHaveLength(1);
+    await user.clear(key);
+    await user.type(key, 'right');
+    expect(start.disabled).toBe(true);
+    await user.tab();
+    await waitFor(() => {
+      expect(start.disabled).toBe(false);
+    });
+    expect(checks()).toHaveLength(2);
+    expect(within(dialog).queryByTestId('upgrade-refused')).toBeNull();
+  });
+
+  it('UIF-U-146 nothing is offered until it is known whether approval is needed and what else runs', async () => {
+    const user = userEvent.setup();
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: [updatable()],
+      routes: {
+        'GET /api/v1/config/settings': () => problem(503, 'common.unavailable'),
+        'GET /api/v1/connections/{id}/upgrade': () => new Response(null, { status: 204 }),
+        'GET /api/v1/connections/upgrades': () => problem(503, 'common.unavailable'),
+        'POST /api/v1/connections/{id}/upgrade/check': () => ({ settings: { host: 'new.local' } }),
+      },
+    });
+    await user.click(await button('Upgrade to 2.0.0'));
+    const dialog = await screen.findByTestId('upgrade-dialog');
+    await within(dialog).findByTestId('settings-change');
+    await waitFor(
+      () => {
+        expect(within(dialog).getAllByTestId('config-error')).toHaveLength(2);
+      },
+      { timeout: 10_000 },
+    );
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: named('Upgrade') }).disabled).toBe(true);
+  });
+
+  it('UIF-U-147 many connections are checked a few at a time', async () => {
+    const user = userEvent.setup();
+    let running = 0;
+    let most = 0;
+    const h = await renderIntegrations({
+      initialEntries: ['/config/integrations'],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: Array.from({ length: 15 }, (_, i) =>
+        updatable({ id: `c${String(i + 1)}`, name: { default: `Site ${String(i + 1)}`, translations: {} } }),
+      ),
+      routes: {
+        ...settingsRoutes(),
+        'GET /api/v1/connections/upgrades': () => ({ items: [] }),
+        'POST /api/v1/connections/{id}/upgrade/check': async () => {
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          running -= 1;
+          return { settings: {} };
+        },
+      },
+    });
+    for (const box of await screen.findAllByRole('checkbox')) {
+      await user.click(box);
+    }
+    await user.click(await button('Upgrade chosen (15)'));
+    await waitFor(() => {
+      expect(h.server.requests.filter((r) => r.url.pathname.endsWith('/upgrade/check'))).toHaveLength(15);
+    });
+    expect(most).toBe(6);
   });
 
   it('UIF-U-139 a single upgrade by hand warns while a batch of the package runs, and asks for approval where needed', async () => {

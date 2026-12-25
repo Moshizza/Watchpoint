@@ -579,8 +579,8 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `POST /api/v1/connections/upgrades` | `config.integrations.edit` and `config.publish` | Bulk upgrade or request (§11) → `202` |
 | `POST /api/v1/connections/upgrades/{id}/cancel` | same | → `204` |
 | `POST /api/v1/connections/upgrades/{id}/approve` / `reject` `{ reason? }` | `config.approve` | Second person |
-| `GET /api/v1/connections/upgrades?status=` | `config.integrations.view` | |
-| `GET /api/v1/connections/upgrades/{id}` | `config.integrations.view` or `config.approve` | With `changes` (§11) |
+| `GET /api/v1/connections/upgrades?status=` | `config.integrations.view` or `config.approve` | With `config.approve` only: the waiting requests that hold a connection the caller may approve |
+| `GET /api/v1/connections/upgrades/{id}` | `config.integrations.view` or `config.approve` | With `changes` (§11), each with the connection's `name`, `packageId` and `serverType` |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
 | `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |

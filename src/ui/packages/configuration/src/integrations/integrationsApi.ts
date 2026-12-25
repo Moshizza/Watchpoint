@@ -133,6 +133,10 @@ export type BatchStatus =
   'awaitingApproval' | 'running' | 'completed' | 'stopped' | 'cancelled' | 'rejected' | 'expired';
 
 export interface UpgradeChange {
+  /** The connection, for who may approve it but not read connections. */
+  name: ConnectionRecord['name'];
+  packageId: string;
+  serverType: string;
   connectionId: string;
   current: Record<string, unknown>;
   next: Record<string, unknown> | null;
