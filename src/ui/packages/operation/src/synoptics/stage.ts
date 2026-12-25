@@ -403,7 +403,13 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   };
 
   /** What an item shows now, and what was added to show it. */
-  const shown = new Map<string, { key: string; added: Konva.Node[]; release: (() => void) | undefined }>();
+  interface Dressed {
+    added: Konva.Node[];
+    release: (() => void) | undefined;
+    /** Puts back what the look changed of the item's own drawing. */
+    restore: (() => void) | undefined;
+  }
+  const shown = new Map<string, Dressed & { key: string }>();
   const blinking = new Set<Konva.Group>();
   let looks: ReadonlyMap<string, LiveLook> = new Map();
   // One animation for everything that blinks: 1 Hz, between full and faint.
@@ -414,6 +420,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
 
   const clear = (id: string) => {
     const was = shown.get(id);
+    was?.restore?.();
     was?.added.forEach((node) => node.destroy());
     was?.release?.();
     shown.delete(id);
@@ -424,6 +431,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const painted = (value: string | undefined) => (value === 'state' ? colour : value);
     const added: Konva.Node[] = [];
     let release: (() => void) | undefined;
+    const restores: (() => void)[] = [];
     const still = look.blink && options.reducedMotion === true;
     const symbol = item.shapes.find((s) => s.draw === 'symbol');
     if (symbol !== undefined) {
@@ -481,6 +489,14 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     } else {
       const own = node.getChildren()[0];
       if (own instanceof Konva.Shape) {
+        const before = {
+          fill: own.getAttr('fill') as unknown,
+          stroke: own.getAttr('stroke') as unknown,
+          dash: own.getAttr('dash') as unknown,
+        };
+        restores.push(() => {
+          own.setAttrs(before as Konva.ShapeConfig);
+        });
         const fill = painted(look.fill);
         const stroke = painted(look.stroke);
         if (fill !== undefined) {
@@ -488,6 +504,10 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
         }
         if (stroke !== undefined) {
           own.stroke(stroke);
+        }
+        // Without a current reading the box is dashed: seen without colour.
+        if (look.noReading) {
+          own.setAttr('dash', [4, 3]);
         }
       }
     }
@@ -499,7 +519,14 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
           new Konva.Text({ x: (at?.[0] ?? 0) + 4, y: (at?.[1] ?? 0) + 4, text: look.text, fontSize: 16, fill: colour }),
         );
       } else {
-        node.findOne<Konva.Text>('Text')?.text(look.text);
+        const reading = node.findOne<Konva.Text>('Text');
+        if (reading !== undefined) {
+          const before = reading.text();
+          restores.push(() => {
+            reading.text(before);
+          });
+          reading.text(look.text);
+        }
       }
     }
     if (look.badge !== undefined) {
@@ -508,7 +535,12 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     added.forEach((child) => {
       node.add(child as Konva.Shape);
     });
-    return { added, release };
+    const restore = () => {
+      restores.forEach((undo) => {
+        undo();
+      });
+    };
+    return { added, release, restore };
   };
 
   const apply = (next: ReadonlyMap<string, LiveLook>) => {
@@ -529,7 +561,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
           shown.set(item.id, { key, ...dress(item, node, look) });
         } catch (cause) {
           options.onBroken(item.id, cause);
-          shown.set(item.id, { key, added: [], release: undefined });
+          shown.set(item.id, { key, added: [], release: undefined, restore: undefined });
         }
         if (look.blink && options.reducedMotion !== true) {
           blinking.add(node);

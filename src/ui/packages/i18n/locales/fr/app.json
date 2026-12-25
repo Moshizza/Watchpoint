@@ -3779,6 +3779,7 @@
     "zoomOut": "Zoom arrière",
     "fit": "Plan entier",
     "plan": "Plan",
-    "zoomForDevices": "Zoomez pour voir les équipements"
+    "zoomForDevices": "Zoomez pour voir les équipements",
+    "noReading": "pas de valeur actuelle"
   }
 }

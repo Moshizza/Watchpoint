@@ -16,6 +16,8 @@ export interface LiveLook {
   readonly symbol: string | undefined;
   /** The reading of a value, or the counts of a zone. */
   readonly text: string | undefined;
+  /** Of a value: there is no current reading (unknown, bad or stale). */
+  readonly noReading: boolean;
 }
 
 export interface LiveData {
@@ -74,8 +76,13 @@ export function looksOf(
       continue;
     }
     const own = device(item.device);
+    // A device that cannot be reached is not calm, whatever it last said.
     let state: OverallState = own?.overall ?? 'unknown';
+    if (own?.isStale === true && calm.has(state)) {
+      state = 'unknown';
+    }
     let text: string | undefined;
+    let noReading = false;
     if (item.members.length > 0) {
       state = together(item.members.map((m) => device(m)?.overall ?? 'unknown'));
     } else if (item.location !== undefined) {
@@ -93,6 +100,7 @@ export function looksOf(
       const { property, decimals, prefix, suffix } = item.value;
       const value = own === undefined ? undefined : current(own, property);
       // No current reading is a dash, never a zero or the last number.
+      noReading = value === undefined;
       text =
         value === undefined
           ? '—'
@@ -112,6 +120,7 @@ export function looksOf(
       visible: look.visible,
       symbol: item.symbol ?? own?.typeId,
       text,
+      noReading,
     });
   }
   return looks;

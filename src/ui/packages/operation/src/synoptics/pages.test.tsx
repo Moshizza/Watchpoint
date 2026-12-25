@@ -15,6 +15,19 @@ const document = (name: string) => ({
   elements: [
     { id: 'e', type: 'device', layer: 'l', device: 'd1', label: { en: 'Front door' } },
     { id: 'b', type: 'commandButton', layer: 'l', device: 'd1', command: 'lock.unlock', text: { en: 'Unlock' } },
+    { id: 'v', type: 'value', layer: 'l', device: 'd1', property: 'a.b', label: { en: 'Temperature' } },
+    {
+      id: 'z',
+      type: 'zone',
+      layer: 'l',
+      location: 'loc-1',
+      label: { en: 'Hall' },
+      points: [
+        [0, 0],
+        [9, 0],
+        [9, 9],
+      ],
+    },
   ],
 });
 
@@ -37,6 +50,12 @@ const open = (path: string, extra: Record<string, Handler> = {}) =>
     extensions: [synopticsExtension],
   });
 
+/** The list's entry of the door device. */
+const door = () =>
+  within(screen.getByRole('navigation', { name: 'On this plan' }))
+    .getByRole('link', { name: /Front door|Door 1/ })
+    .closest('li') as HTMLElement;
+
 const item = (view: string, removed = false) => ['p1', 1, view, removed];
 
 describe('plan pages', () => {
@@ -49,7 +68,7 @@ describe('plan pages', () => {
     expect(await screen.findByRole('heading', { name: 'Ground floor 1' })).toBeDefined();
     const list = screen.getByRole('navigation', { name: 'On this plan' });
     expect(within(list).getByRole('link', { name: 'Front door' })).toBeDefined();
-    expect(within(list).getByLabelText(/unknown/i)).toBeDefined();
+    expect(within(door()).getByLabelText(/unknown/i)).toBeDefined();
 
     // A button that commands a device is not the device: no link, no state.
     expect(within(list).getAllByRole('link')).toHaveLength(1);
@@ -95,7 +114,7 @@ describe('plan pages', () => {
     const app = await open('/synoptics/p1');
     await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
     act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
-    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    await screen.findByRole('navigation', { name: 'On this plan' });
     await waitFor(() => expect(app.live.subscriptions.get('devices')?.filter).toEqual({ ids: ['d1'] }));
 
     const state = {
@@ -108,13 +127,29 @@ describe('plan pages', () => {
       properties: {},
     };
     act(() => app.live.emitSnapshot('devices', [state], 1));
-    expect(await within(list).findByLabelText(/alarm/i)).toBeDefined();
+    expect(await within(door()).findByLabelText(/alarm/i)).toBeDefined();
 
     act(() => app.liveStatus.set('disconnected'));
-    await waitFor(() => expect(within(list).queryByLabelText(/alarm/i)).toBeNull());
-    expect(within(list).getByLabelText(/unknown/i)).toBeDefined();
+    await waitFor(() => expect(within(door()).queryByLabelText(/alarm/i)).toBeNull());
+    expect(within(door()).getByLabelText(/unknown/i)).toBeDefined();
     width.mockRestore();
     height.mockRestore();
+    app.unmount();
+  });
+
+  it('SYN-U-165 says in the list that a value is not current and the state of a zone, not by colour alone', async () => {
+    const app = await open('/synoptics/p1');
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    expect(
+      within(list)
+        .getByText(/Temperature/)
+        .closest('li')?.textContent,
+    ).toContain('no current value');
+    expect(
+      within(within(list).getByText(/Hall/).closest('li') as HTMLElement).getByLabelText(/unknown/i),
+    ).toBeDefined();
     app.unmount();
   });
 

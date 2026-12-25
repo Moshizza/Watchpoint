@@ -392,10 +392,19 @@ function ElementList(props: {
         {listed.map((item) => {
           const look = props.looks.get(item.id);
           const name = item.label || props.devices.get(item.device ?? '')?.displayName || '';
+          const zone = item.location !== undefined || item.members.length > 0;
           if (item.type !== 'device' || item.device === undefined) {
             return (
-              <li key={item.id}>
-                {name} {look?.text}
+              <li key={item.id} className="flex items-center justify-between gap-1">
+                <span>
+                  {name}{' '}
+                  {item.value === undefined
+                    ? look?.text
+                    : look?.noReading === false
+                      ? look.text
+                      : t('synoptics.noReading')}
+                </span>
+                {zone ? <StateBadge state={toBadgeState(look?.state)} /> : null}
               </li>
             );
           }

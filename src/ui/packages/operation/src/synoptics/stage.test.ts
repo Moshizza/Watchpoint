@@ -221,6 +221,7 @@ describe('plan stage', () => {
       visible: true,
       symbol: 'ac.door',
       text: undefined,
+      noReading: false,
     };
     const looks = new Map([
       ['e0', look],
@@ -246,6 +247,7 @@ describe('plan stage', () => {
       visible: true,
       symbol: undefined,
       text: undefined,
+      noReading: false,
     };
     const ring = (reducedMotion: boolean) => {
       const { stage } = setup({ width: 800, height: 600 }, undefined, reducedMotion);
@@ -258,5 +260,35 @@ describe('plan stage', () => {
     };
     expect(ring(false)).toBe(3);
     expect(ring(true)).toBe(6);
+  });
+
+  it('SYN-U-163 takes back what a look changed, and draws a value without a current reading dashed', () => {
+    const { stage } = setup();
+    stage.show(scene(items([{ type: 'value', device: 'd', property: 'a.b' }])));
+    const box = () =>
+      stage.konva.findOne('#e0') as unknown as { findOne: (s: string) => { getAttr: (n: string) => unknown } };
+    const attr = (shape: string, name: string) => box().findOne(shape).getAttr(name);
+    const stroke = attr('Rect', 'stroke');
+    const look: LiveLook = {
+      state: 'normal',
+      fill: '#ff0000',
+      stroke: '#00ff00',
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: undefined,
+      text: '21',
+      noReading: false,
+    };
+    stage.apply(new Map([['e0', look]]));
+    expect([attr('Rect', 'fill'), attr('Text', 'text')]).toEqual(['#ff0000', '21']);
+
+    stage.apply(new Map([['e0', { ...look, fill: undefined, stroke: undefined, text: '—', noReading: true }]]));
+    expect([attr('Rect', 'stroke'), attr('Text', 'text'), attr('Rect', 'dash')]).toEqual([stroke, '—', [4, 3]]);
+    expect(attr('Rect', 'fill')).not.toBe('#ff0000');
+
+    stage.apply(new Map());
+    expect([attr('Text', 'text'), attr('Rect', 'dash') ?? []]).toEqual(['—', []]);
+    stage.destroy();
   });
 });

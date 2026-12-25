@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { lookOf, type Known } from './appearance.ts';
 import { readPlan } from './document.ts';
+import { toView } from '@watchpoint/live';
+import type { DeviceState } from '@watchpoint/model';
 import { drawList, type DrawItem } from './drawList.ts';
+import { looksOf } from './looks.ts';
 import { boundsOf, maxDevices, place, wantedIn } from './visible.ts';
 
 const known = (state: Known['state'], properties: Record<string, string | number> = {}): Known => ({
@@ -162,5 +165,34 @@ describe('what is in view', () => {
       0.25,
     );
     expect(wanted).toEqual({ devices: [], locations: ['loc'], tooMany: true });
+  });
+});
+
+describe('what is not current', () => {
+  const state = (over: object) =>
+    toView({
+      id: 'd',
+      displayName: 'D',
+      typeId: 't',
+      overall: 'normal',
+      serverUnavailable: false,
+      health: { connectivity: 'online' },
+      properties: { 'a.b': { value: { k: 'int', v: 5 }, quality: 'good' } },
+      ...over,
+    } as unknown as DeviceState);
+
+  it('SYN-U-164 never shows a stale device as calm, nor its last value', () => {
+    const drawn = items([
+      { type: 'device', device: 'd' },
+      { type: 'value', device: 'd', property: 'a.b' },
+    ]);
+    const looks = (over: object) =>
+      looksOf(drawn, { devices: new Map([['d', state(over)]]), counts: new Map(), connected: true, culture: 'en' });
+    expect(looks({}).get('e1')).toMatchObject({ text: '5', noReading: false });
+
+    const stale = looks({ serverUnavailable: true });
+    expect(stale.get('e0')?.state).toBe('unknown');
+    expect(stale.get('e1')).toMatchObject({ text: '—', noReading: true });
+    expect(looks({ serverUnavailable: true, overall: 'alarm' }).get('e0')?.state).toBe('alarm');
   });
 });

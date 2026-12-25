@@ -3779,6 +3779,7 @@
     "zoomOut": "Zoom out",
     "fit": "Whole plan",
     "plan": "Plan",
-    "zoomForDevices": "Zoom in to see the devices"
+    "zoomForDevices": "Zoom in to see the devices",
+    "noReading": "no current value"
   }
 }
