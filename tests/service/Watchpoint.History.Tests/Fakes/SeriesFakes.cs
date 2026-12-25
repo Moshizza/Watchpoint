@@ -16,10 +16,18 @@ internal sealed class SeriesHistory : IHistoryQueries
 
     public IReadOnlyList<SeriesPoint> Points { get; set; } = [];
 
-    public Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct)
+    /// <summary>What a query waits for before it answers.</summary>
+    public Func<CancellationToken, Task> Before { get; set; } = _ => Task.CompletedTask;
+
+    public async Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct)
     {
-        Asked.Add(query);
-        return Task.FromResult(Result.Success(Points));
+        lock (Asked)
+        {
+            Asked.Add(query);
+        }
+
+        await Before(ct);
+        return Result.Success(Points);
     }
 
     public Task<Result<Page<JournalEvent>>> QueryEventsAsync(EventQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();

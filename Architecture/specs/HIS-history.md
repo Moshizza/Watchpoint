@@ -343,7 +343,9 @@ EVT §7.1). History stores events, health events, system events and operator not
   error }] }` in the order asked. A bucket without values has no point: it is a gap, never 0. An item gets `points: null` and
   `history.series.not_found`, the same for every cause, when the device is unknown or outside the caller's `operate.history.view`, the
   type has no such property, it is not an integer or decimal, its history is not kept (mode `none`), or it may hold personal data.
-  The range limits below and the licence's history window hold for the request as a whole.
+  The range limits below and the licence's history window hold for the request as a whole, and more than 10 items are read for at most
+  2 days (`history.query.range_too_large` with `maxDays`). At most 4 series are read at a time, and `History:QueryTimeout` is the time
+  limit of the whole request (`history.query.timeout`).
 - **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
   Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
   `raisedAt` is the range of the single read.

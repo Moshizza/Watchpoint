@@ -61,6 +61,69 @@ public sealed class HistorySeriesTests
         world.History.Asked.ShouldBeEmpty();
     }
 
+    [Fact(DisplayName = "HIS_U_077: at most four series are read at a time, the whole request has one time limit, and a caller that goes away stops it")]
+    public async Task HIS_U_077_cost()
+    {
+        using var world = new World();
+        var running = 0;
+        var most = 0;
+        var four = new TaskCompletionSource();
+        world.History.Before = async ct =>
+        {
+            var now = Interlocked.Increment(ref running);
+            most = Math.Max(most, now);
+            if (now == 4)
+            {
+                four.TrySetResult();
+            }
+
+            try
+            {
+                await new TaskCompletionSource().Task.WaitAsync(ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        };
+        var wanted = Enumerable.Repeat((HistoryHarness.Door.Value, Kept), 60).ToArray();
+
+        var read = world.Read(wanted);
+        await four.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        world.History.Asked.Count.ShouldBe(4);
+        world.Harness.Time.Advance(world.Harness.Settings.QueryTimeout);
+
+        (await read).ShouldFailWith(HistoryErrors.TimeoutCode);
+        most.ShouldBe(4);
+
+        using var gone = new CancellationTokenSource();
+        var left = world.Reader.ReadAsync(world.User, wanted, At(0), At(10), 60, gone.Token);
+        await gone.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => left);
+    }
+
+    [Theory(DisplayName = "HIS_U_078: more than two days are read for ten items at most")]
+    [InlineData(100, 2, true)]
+    [InlineData(10, 3, true)]
+    [InlineData(11, 3, false)]
+    public async Task HIS_U_078_items_times_range(int items, int days, bool answered)
+    {
+        using var world = new World();
+        var wanted = Enumerable.Repeat((HistoryHarness.Door.Value, Kept), items).ToArray();
+
+        var read = await world.Reader.ReadAsync(world.User, wanted, At(0).AddDays(-days), At(0), 3600, TestContext.Current.CancellationToken);
+
+        if (answered)
+        {
+            read.ShouldBeSuccess().Count.ShouldBe(items);
+        }
+        else
+        {
+            read.ShouldFailWith(HistoryErrors.RangeTooLargeCode).Args["maxDays"].ShouldBe(2);
+        }
+    }
+
     private sealed class World : IDisposable
     {
         private readonly HistoryHarness _h = new(null,
@@ -69,11 +132,13 @@ public sealed class HistorySeriesTests
 
         public World()
         {
-            Reader = new HistorySeriesReader(History, new SeriesRegistry(), _h.Catalog, _h.Policies, new PersonalFields(_h.Catalog), _h.Time);
+            Reader = new HistorySeriesReader(History, new SeriesRegistry(), _h.Catalog, _h.Policies, new PersonalFields(_h.Catalog), _h.Settings, _h.Time);
             User = new SeriesUser(HistoryHarness.Door);
         }
 
         public SeriesHistory History { get; } = new();
+
+        public HistoryHarness Harness => _h;
 
         public HistorySeriesReader Reader { get; }
 
