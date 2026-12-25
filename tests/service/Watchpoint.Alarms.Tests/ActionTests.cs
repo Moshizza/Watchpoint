@@ -135,6 +135,7 @@ public sealed class ActionTests : IDisposable
         sent.Reason.ShouldBe("action");
         sent.Alarm.Id.ShouldBe(alarm.Id);
         sent.Alarm.State.ShouldBe(AlarmState.Acknowledged);
+        (sent.On, sent.At).ShouldBe((AlarmActionOn.Acknowledged, sent.Alarm.AcknowledgedAt));
         sent.Parameters!.Value.GetProperty("template").GetString().ShouldBe("alarm");
         Executed().ShouldHaveSingleItem().GetProperty("on").GetString().ShouldBe("acknowledged");
     }
@@ -194,7 +195,7 @@ public sealed class ActionTests : IDisposable
 
         // A system alarm has no source: a command on "source" fails without reaching CMD.
         var handler = new CommandActionHandler(new FixedIdentity(), _commands);
-        var none = await handler.ExecuteAsync(new AlarmActionRequest(alarm with { Source = new AlarmSource(null) }, rule, rule.Actions[0], 0), Ct);
+        var none = await handler.ExecuteAsync(new AlarmActionRequest(alarm with { Source = new AlarmSource(null) }, rule, rule.Actions[0], 0, alarm.RaisedAt), Ct);
         none.Error.Code.Value.ShouldBe(AlarmErrors.ActionNoSource);
         _commands.Requests.Count.ShouldBe(2);
     }
