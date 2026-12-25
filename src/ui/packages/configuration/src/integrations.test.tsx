@@ -216,7 +216,11 @@ describe('packages', () => {
     const user = userEvent.setup();
     await user.click(await button('Remove version 1.10.0'));
     expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(0);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('removed from every node');
+    const confirm = within(dialog).getByRole('button', { name: 'Remove' });
+    expect(confirm.className).toContain('bg-wp-state-alarm');
+    await user.click(confirm);
     expect(await screen.findByText(/used by 2 connections and cannot be removed/)).toBeTruthy();
     expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(1);
   });

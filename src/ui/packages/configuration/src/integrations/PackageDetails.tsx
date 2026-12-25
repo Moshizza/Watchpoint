@@ -182,6 +182,7 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
         confirmLabel={t('config.integrations.packages.disable')}
       />
       <ConfirmDialog
+        isDestructive
         open={removing !== undefined}
         onOpenChange={(open) => {
           if (!open) {

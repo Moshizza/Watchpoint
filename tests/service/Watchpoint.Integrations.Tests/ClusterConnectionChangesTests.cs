@@ -106,6 +106,26 @@ public sealed class ClusterConnectionChangesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task IRT_U_145_An_upgrade_whose_target_never_arrives_is_refused_after_10_minutes()
+    {
+        var id = await KnownToBothAsync();
+        _ownsA.Gain(id, 1);
+        await _a.WaitForAsync(id, ConnectionState.Connected);
+        SemVersion next = new(1, 5, 0);
+        _a.Packages.Others[next] = new OtherVersion(State: PackageState.Invalid, Absence: new PackageAbsence(PackageAbsence.Fetching));
+        _b.Packages.Others[next] = new OtherVersion();
+        (await _b.Manager.StartUpgradeAsync(id, next, new Dictionary<string, string>(), ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+
+        await _a.AdvanceUntilAsync(() => _a.Repository.Latest(id) is { Phase: UpgradePhase.Refused }, TimeSpan.FromSeconds(30), "it is given up");
+
+        var run = _a.Repository.Latest(id)!;
+        (_a.Clock.GetUtcNow() - run.StartedAt).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(10));
+        run.Reason!.Key.ShouldBe("irt.package.not_active");
+        _a.Manager.Get(id).Value.PackageVersion.ShouldBe(ConnectionHarness.Version);
+        _a.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
+    }
+
+    [Fact]
     public async Task IRT_U_102_An_upgrade_asked_on_another_node_is_carried_out_by_the_owner()
     {
         var id = await KnownToBothAsync();
