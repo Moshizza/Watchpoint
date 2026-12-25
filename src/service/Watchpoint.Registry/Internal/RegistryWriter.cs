@@ -201,7 +201,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var touchedDevices = new Dictionary<DeviceId, Device>();
 
         // 2. Validate optimistic concurrency and apply to staged dictionaries
-        var attributeErrors = new List<FieldError>();
+        var fieldErrors = new List<FieldError>();
         for (var index = 0; index < batch.Changes.Count; index++)
         {
             var change = batch.Changes[index];
@@ -217,7 +217,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 customFields,
                 touchedLocationPaths,
                 touchedServers,
-                touchedDevices);
+                touchedDevices,
+                fieldErrors,
+                index);
 
             if (!stepResult.IsSuccess)
             {
@@ -226,15 +228,23 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 return stepResult.Error;
             }
 
-            ValidateAttributes(change, index, devices, attributeErrors);
+            ValidateAttributes(change, index, devices, fieldErrors);
         }
 
-        // R8: attributes valid for the device type (MOD), every faulty change of the batch reported at its own path.
-        if (attributeErrors.Count > 0)
+        // R8: attributes valid for the device type (MOD), custom fields for their definitions, the geometry in its bounds:
+        // every faulty change of the batch reported at its own path.
+        DeviceFieldRules.Check(batch, currentSnapshot, devices, customFields, fieldErrors);
+        if (fieldErrors.Count > 0)
         {
-            var invalid = CommonErrors.ValidationFailed(attributeErrors);
-            RegistryLog.InvariantViolation(_logger, invalid.Code.Value, $"{attributeErrors.Count} invalid device attribute(s)");
+            var invalid = CommonErrors.ValidationFailed(fieldErrors);
+            RegistryLog.InvariantViolation(_logger, invalid.Code.Value, $"{fieldErrors.Count} invalid field(s)");
             return invalid;
+        }
+
+        if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, customFields) is { } inUse)
+        {
+            RegistryLog.InvariantViolation(_logger, inUse.Code.Value, "custom field definition in use");
+            return inUse;
         }
 
         // 3. Validate business invariants R1-R10
@@ -401,7 +411,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<CustomFieldId, CustomFieldDefinition> customFields,
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
-        Dictionary<DeviceId, Device> touchedDevices)
+        Dictionary<DeviceId, Device> touchedDevices,
+        List<FieldError> fieldErrors,
+        int index)
     {
         switch (change)
         {
@@ -576,11 +588,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 {
                     if (udev.ExpectedVersion.HasValue && currentDev.Version != udev.ExpectedVersion.Value)
                         return RegistryErrors.VersionConflict("device", dev2.Id.Value.ToString(), currentDev.Version, udev.ExpectedVersion);
-                    devices[dev2.Id] = dev2 with { Version = currentDev.Version + 1, CreatedAt = currentDev.CreatedAt };
+                    devices[dev2.Id] = dev2 with { Geometry = DeviceGeometries.Normalize(dev2.Geometry), Version = currentDev.Version + 1, CreatedAt = currentDev.CreatedAt };
                 }
                 else
                 {
-                    devices[dev2.Id] = dev2 with { Version = 1, CreatedAt = dev2.CreatedAt == default ? _clock.GetUtcNow() : dev2.CreatedAt };
+                    devices[dev2.Id] = dev2 with { Geometry = DeviceGeometries.Normalize(dev2.Geometry), Version = 1, CreatedAt = dev2.CreatedAt == default ? _clock.GetUtcNow() : dev2.CreatedAt };
                 }
                 break;
 
@@ -612,12 +624,20 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     patchedAttributes = merged;
                 }
 
+                var patchedFields = targetDev.CustomFields;
+                if (p.CustomFieldsMerge.IsSpecified)
+                {
+                    patchedFields = DeviceFieldRules.Merge(targetDev.CustomFields, p.CustomFieldsMerge.Value!, customFields, $"/changes/{index}/device", fieldErrors);
+                }
+
                 devices[pdev.Id] = targetDev with
                 {
                     DisplayName = p.Name.IsSpecified ? p.Name.Value : targetDev.DisplayName,
                     LocationId = p.Location.IsSpecified ? p.Location.Value : targetDev.LocationId,
                     Tags = patchedTags,
                     Attributes = patchedAttributes,
+                    CustomFields = patchedFields,
+                    Geometry = p.GeometryMerge.IsSpecified ? DeviceGeometries.Merge(targetDev.Geometry, p.GeometryMerge.Value) : targetDev.Geometry,
                     Enabled = p.Enabled.IsSpecified ? p.Enabled.Value : targetDev.Enabled,
                     Maintenance = p.Maintenance.IsSpecified ? p.Maintenance.Value : targetDev.Maintenance,
                     Version = targetDev.Version + 1
@@ -690,6 +710,19 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 if (dcf.ExpectedVersion.HasValue && exCf.Version != dcf.ExpectedVersion.Value)
                     return RegistryErrors.VersionConflict("custom_field", dcf.Id.Value.ToString(), exCf.Version, dcf.ExpectedVersion);
                 customFields.Remove(dcf.Id);
+
+                // The values go with their definition, in the same transaction.
+                foreach (var holder in devices.Values.Where(d => d.CustomFields.ContainsKey(dcf.Id)).ToList())
+                {
+                    var without = holder with
+                    {
+                        CustomFields = holder.CustomFields.Where(f => f.Key != dcf.Id).ToDictionary(),
+                        Version = holder.Version + 1
+                    };
+                    devices[holder.Id] = without;
+                    touchedDevices[holder.Id] = without;
+                }
+
                 break;
         }
 
@@ -961,22 +994,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        // R8: Custom field target+key unique; required custom fields present on devices.
+        // R8: Custom field target+key unique. A device without the value of a required field is never refused here: the
+        // publish of its document asks people for it (CFG), an integration that discovers devices cannot know it.
         var cfSeen = new HashSet<(CustomFieldTarget, string)>();
         foreach (var cf in customFields.Values)
         {
             if (!cfSeen.Add((cf.Target, cf.Key)))
                 return Error.Create(ErrorKind.Validation, CommonErrorCodes.ValueDuplicate.Value, ("value", cf.Key));
-        }
-
-        var requiredDeviceCfs = customFields.Values.Where(cf => cf.Target == CustomFieldTarget.Device && cf.Required).ToList();
-        foreach (var dev in devices.Values)
-        {
-            foreach (var reqCf in requiredDeviceCfs)
-            {
-                if (!dev.CustomFields.ContainsKey(reqCf.Id))
-                    return Error.Create(ErrorKind.Validation, CommonErrorCodes.ValueRequired.Value, ("field", reqCf.Key));
-            }
         }
 
         // R9: Link endpoints exist (checked when staged); no duplicate (kind, from, to).
@@ -1234,11 +1258,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
         await db.SaveChangesAsync(ct);
 
-        // 5. Devices: explicit upserts/patches plus devices reassigned to another location by a location delete.
+        // 5. Devices: explicit upserts/patches plus devices a location delete reassigned or a definition delete cleared,
+        // as far as the batch did not delete them afterwards.
         var deviceIdsToSave = batch.Changes.OfType<RegistryChange.UpsertDevice>().Select(c => c.Device.Id)
             .Concat(batch.Changes.OfType<RegistryChange.PatchDevice>().Select(c => c.Id))
             .Concat(touchedDevices.Keys)
-            .Distinct();
+            .Distinct()
+            .Where(devices.ContainsKey);
         foreach (var devId in deviceIdsToSave)
         {
             var dev = devices[devId];
@@ -1324,7 +1350,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
 
         // 7. Custom Fields
-        foreach (var ucf in batch.Changes.OfType<RegistryChange.UpsertCustomField>())
+        foreach (var ucf in batch.Changes.OfType<RegistryChange.UpsertCustomField>().Where(c => customFields.ContainsKey(c.Definition.Id)))
         {
             var cf = customFields[ucf.Definition.Id];
             var ecf = await db.CustomFields.AsTracking().FirstOrDefaultAsync(r => r.Id == cf.Id.Value, ct);
@@ -1338,7 +1364,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     Label = JsonSerializer.Serialize(cf.Label),
                     Kind = cf.Kind.ToString(),
                     Required = cf.Required,
-                    DefaultValue = cf.DefaultValue != null ? JsonSerializer.Serialize(cf.DefaultValue) : null,
+                    Options = cf.Options.Count > 0 ? JsonSerializer.Serialize(cf.Options) : null,
                     RowVersion = cf.Version,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -1351,7 +1377,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 ecf.Label = JsonSerializer.Serialize(cf.Label);
                 ecf.Kind = cf.Kind.ToString();
                 ecf.Required = cf.Required;
-                ecf.DefaultValue = cf.DefaultValue != null ? JsonSerializer.Serialize(cf.DefaultValue) : null;
+                ecf.Options = cf.Options.Count > 0 ? JsonSerializer.Serialize(cf.Options) : null;
                 ecf.RowVersion = cf.Version;
                 ecf.UpdatedAt = now;
                 db.CustomFields.Update(ecf);

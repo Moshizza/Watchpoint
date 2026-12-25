@@ -146,7 +146,7 @@ breadcrumb (clickable), server, flags (maintenance, disabled, orphaned, server u
 | Overview | Properties grouped by capability (capability name as section), each `PropertyValue` with quality and times; Health section (connectivity, faults with translated labels, last contact); Last events (from state `lastEvents`) |
 | Children | Child devices list (same list component) |
 | Links | Linked devices by link kind |
-| Attributes | Read-only attributes and custom fields (formatted) |
+| Attributes | Read-only attributes and custom fields (formatted; custom fields by their name, `GET /custom-fields`) |
 | Commands (M2) | Command buttons (§10) |
 | Events (M2) | Event journal filtered on this device |
 | Alarms (M2) | Open alarms of this device; below, those closed in the last 30 days (`GET /history/alarms`, HIS §7.1), paged. One that closes while the page is open appears there: the history is read again until it has it (as §8). *Open* shows the details: the server forgets a closed alarm after 24 hours, then they come from the history, without procedure, with the name of the rule as title |

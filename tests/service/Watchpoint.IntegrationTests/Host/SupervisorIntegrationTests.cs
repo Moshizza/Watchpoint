@@ -232,6 +232,10 @@ public sealed class SupervisorIntegrationTests
         }
     }
 
+    /// <summary>The open descriptors of a process and what they are, such as <c>3 -> pipe:[4711]</c>.</summary>
+    private static string[] Descriptors(int pid) =>
+        [.. new DirectoryInfo($"/proc/{pid}/fd").EnumerateFileSystemInfos().Select(d => $"{d.Name} -> {d.LinkTarget}").Order(StringComparer.Ordinal)];
+
     [Fact]
     public async Task HST_I_009_Real_child_process_on_Linux()
     {
@@ -254,7 +258,18 @@ public sealed class SupervisorIntegrationTests
             {
                 var quiet = await supervisor.StartAsync(
                     new ProcessSpec { Name = "quiet", Executable = "/bin/sleep", Arguments = ["600"] }, Ct).WaitAsync(_limit, Ct);
-                Directory.EnumerateFileSystemEntries($"/proc/{quiet.Pid}/fd").Select(Path.GetFileName).Order().ShouldBe(["0", "1", "2"]);
+
+                // While it starts, the dynamic loader has its libraries open for a moment; an inherited descriptor stays as long as the child lives.
+                string[] open = [];
+                try
+                {
+                    await Eventually.UntilAsync(() => (open = Descriptors(quiet.Pid!.Value)) is [_, _, _] && open.All(d => d[0] is '0' or '1' or '2'), _limit, ct: Ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw new Watchpoint.Testing.TestAssertionException($"The child has more than stdin, stdout and stderr: {string.Join(", ", open)}");
+                }
+
                 await quiet.StopAsync(Ct).WaitAsync(_limit, Ct);
             }
 
