@@ -115,7 +115,9 @@ public sealed class NotifierTests : IAsyncDisposable
         _log.Append(_partitions.Records);
         await WaitAsync(() => _hook.Tries >= 2);
         _time.Advance(TimeSpan.FromMinutes(5));
-        await WaitAsync(() => _hook.Tries >= 4);
+
+        // The second try counts before the notifier waits: the clock goes on until its wait has begun and ended.
+        await AdvanceUntilAsync(() => _hook.Tries >= 4);
 
         _hook.Sent.ShouldBeEmpty();
         _log.Acknowledged.ShouldBe(0);
