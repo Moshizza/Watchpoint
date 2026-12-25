@@ -168,7 +168,7 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
     }
 
     internal static IReadOnlyList<ChannelKind>? ParseChannels(JsonElement parameters) =>
-        parameters.TryGetProperty("channels", out var list) && list.ValueKind == JsonValueKind.Array
+        parameters.TryGetProperty("channels", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0
             ? [.. list.EnumerateArray().Select(c => Channel(c.GetString())).OfType<ChannelKind>()]
             : null;
 

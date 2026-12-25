@@ -21,6 +21,7 @@ export * from './shared/session.ts';
 export * from './sounds/webAudio.ts';
 export { operationSide, sideOf, useTabs, type LeaveGuard, type TabSide, type TabsApi } from './shell/tabs.tsx';
 export { TabLink } from './shell/TabLink.tsx';
+export { PickMany, type PickItem } from './reports/PickMany.tsx';
 export { ParameterField, ParameterForm } from './reports/ParameterForm.tsx';
 export { ReportPreview } from './reports/TemplatePages.tsx';
 export {
