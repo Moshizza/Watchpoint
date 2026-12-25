@@ -11,6 +11,12 @@ public interface IRecordsAside
     /// <summary>Gets the values that were given up because too many records waited, since this node started.</summary>
     long Dropped { get; }
 
+    /// <summary>Gets since when the oldest record waits; <see langword="null"/> when none does.</summary>
+    DateTimeOffset? WaitingSince { get; }
+
+    /// <summary>Gets whether values were given up since records began to wait: too many do.</summary>
+    bool IsFull { get; }
+
     /// <summary>
     /// Whether records of a partition wait. No position of the partition may be stored meanwhile: after a stop the log must give them again.
     /// </summary>

@@ -24,6 +24,9 @@ export const integrationKeys = {
   servers: (id: string) => ['integrations', 'servers', id] as const,
   job: (id: string) => ['integrations', 'job', id] as const,
   hosts: ['integrations', 'hosts'] as const,
+  upgrade: (id: string) => ['integrations', 'upgrade', id] as const,
+  batches: ['integrations', 'batches'] as const,
+  batch: (id: string) => ['integrations', 'batches', id] as const,
 };
 
 export function usePackages() {
@@ -36,9 +39,13 @@ export function usePackage(id: string, version: string) {
   return useQuery({ queryKey: integrationKeys.package(id, version), queryFn: () => integrations.package(id, version) });
 }
 
-export function useConnections() {
+export function useConnections(options: { enabled?: boolean } = {}) {
   const integrations = useIntegrationsApi();
-  return useQuery({ queryKey: integrationKeys.connections, queryFn: integrations.connections });
+  return useQuery({
+    queryKey: integrationKeys.connections,
+    queryFn: integrations.connections,
+    enabled: options.enabled ?? true,
+  });
 }
 
 export function useConnection(id: string, options: { pollMs?: number } = {}) {

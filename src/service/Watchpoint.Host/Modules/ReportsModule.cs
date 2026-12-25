@@ -38,6 +38,8 @@ public sealed class ReportsModule : IWatchpointModule
     /// <summary>Opening hours from SCH calendars.</summary>
     private sealed class SchedulingOpeningHours(ICalendarService? calendars) : IOpeningHours
     {
+        public IReadOnlyList<ReportCalendar> Calendars => [.. (calendars?.GetAll() ?? []).Select(c => new ReportCalendar(c.Key, c.Name)).OrderBy(c => c.Key, StringComparer.Ordinal)];
+
         public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) =>
             calendars?.Get(calendar).IsSuccess == true ? [.. calendars.GetPeriods(calendar, after, before).Select(p => new OpenPeriod(p.Start, p.End))] : null;
 

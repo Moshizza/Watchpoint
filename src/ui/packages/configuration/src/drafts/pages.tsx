@@ -7,6 +7,7 @@ import { nameText, type VersionDetail } from '../shared/configApi.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
+import { WaitingUpgrades } from '../integrations/WaitingUpgrades.tsx';
 import { ApprovalPanel } from './ApprovalPanel.tsx';
 import { draftRoute } from './DraftBar.tsx';
 import { draftsListKey } from './DraftPicker.tsx';
@@ -43,6 +44,7 @@ export function DraftsPage() {
         ))}
       </ul>
       {approve.allowed ? <ApprovalPanel /> : null}
+      {approve.allowed ? <WaitingUpgrades /> : null}
     </ConfigPage>
   );
 }

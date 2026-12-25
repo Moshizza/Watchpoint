@@ -7,6 +7,7 @@ using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Storage;
 using Xunit;
 using static Watchpoint.Notifications.Tests.NotificationsHarness;
 
@@ -139,6 +140,53 @@ public sealed class RoutingTests : IDisposable
         await _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [], NotificationPriority.High, AlarmModelJson(), context: context), Ct);
 
         (await _h.MessagesAsync()).Select(m => m.RecipientId).ShouldBe([all.Value, types.Value], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task NOT_U_096_Reports_and_verification_codes_are_for_their_recipients_alone()
+    {
+        await _h.AddChannelsAsync();
+        var named = await _h.VerifiedUserAsync("Named");
+        var subscriber = await _h.VerifiedUserAsync("Subscriber");
+        await _h.Config.SaveSubscriptionAsync(new Subscription(SubscriptionId.New(), subscriber, NotificationKind.All, SubscriptionFilter.All, [ChannelKind.Email], null, true), Ct);
+        NotificationKind[] own = [NotificationKind.ReportReady, NotificationKind.ReportFailed, NotificationKind.ReportStopped, NotificationKind.ContactVerification];
+        foreach (var kind in own)
+        {
+            (await _h.Router.SendAsync(Request(kind, [new RecipientRef.User(named)]), Ct)).Value.Messages.ShouldBe(1, kind.Value);
+        }
+
+        (await _h.MessagesAsync()).ShouldAllBe(m => m.RecipientId == named.Value);
+        (await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(named)]), Ct)).Value.Messages.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task NOT_U_097_A_request_with_a_known_id_is_not_sent_again_however_late()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var request = Request(NotificationKind.ReportReady, [new RecipientRef.User(user)]) with { Id = Guid.NewGuid() };
+        (await _h.Router.SendAsync(request, Ct)).Value.ShouldBe(new NotificationTicket(request.Id.Value, 1));
+        _h.Clock.Advance(TimeSpan.FromDays(2));
+        (await _h.Router.SendAsync(request, Ct)).Value.ShouldBe(new NotificationTicket(request.Id.Value, 0, Duplicate: true));
+        (await _h.MessagesAsync()).Count.ShouldBe(1);
+
+        // Two nodes at the same moment: the database lets one in.
+        (await _h.Outbox.EnqueueAsync(new RequestRecord { Id = request.Id.Value, Kind = "report.ready", CreatedAt = _h.Clock.GetUtcNow() }, [], Ct)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task NOT_U_098_The_link_opens_the_page_of_the_request_or_is_left_out()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var context = new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Reports"), Page: "/reports/runs/7");
+        const string Model = """{"report":{"name":"Night shift","period":"24 Dec 2026","generatedAt":"2026-12-25T06:00:00Z"}}""";
+        await _h.Router.SendAsync(Request(NotificationKind.ReportReady, [new RecipientRef.User(user)], model: Model, context: context), Ct);
+        await _h.Router.SendAsync(Request(NotificationKind.ReportReady, [new RecipientRef.User(user)], model: Model[..^1] + ",\"link\":{}}"), Ct);
+        var bodies = (await _h.MessagesAsync()).OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).Select(m => m.Body).ToList();
+        bodies[0].ShouldContain("href=\"https://wp.example.com/reports/runs/7\"");
+        bodies[1].ShouldNotContain("href");
+        bodies.ShouldAllBe(b => b.Contains("Night shift") && b.Contains("24 Dec 2026"));
     }
 
     [Fact]

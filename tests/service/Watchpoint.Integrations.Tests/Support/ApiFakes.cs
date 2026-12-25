@@ -11,13 +11,13 @@ internal sealed class FakeTokens : ITokenService
 {
     private readonly Dictionary<string, AccessTokenClaims> _issued = new(StringComparer.Ordinal);
 
-    public string Issue(bool admin, ClientKind kind)
+    public string Issue(bool admin, ClientKind kind, UserId? user = null)
     {
         var token = "tok-" + Guid.NewGuid().ToString("N");
         var now = TestTime.Start;
         lock (_issued)
         {
-            _issued[token] = new AccessTokenClaims(UserId.New(), SessionId.New(), kind, null, admin, "en", "urn:test", "watchpoint", now, now.AddMinutes(10), token);
+            _issued[token] = new AccessTokenClaims(user ?? UserId.New(), SessionId.New(), kind, null, admin, "en", "urn:test", "watchpoint", now, now.AddMinutes(10), token);
         }
 
         return token;
