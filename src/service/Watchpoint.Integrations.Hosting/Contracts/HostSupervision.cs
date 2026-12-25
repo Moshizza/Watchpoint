@@ -111,6 +111,12 @@ public interface IHostedInstance
     void SetProtocolTrace(DateTimeOffset? until);
 
     /// <summary>
+    /// Raised when the host of this instance may restart itself to end an instance of another connection (a remote host, IHO §9):
+    /// what happens to this one meanwhile is not its connector's doing. Handlers must not block.
+    /// </summary>
+    event EventHandler<HostRestartExpectedEventArgs>? HostRestartExpected;
+
+    /// <summary>
     /// Raised when the host said what became of an earlier instance of the connection that did not end by itself (a remote
     /// host, IHO §9): before this instance starts, or once it is known. Handlers must not block.
     /// </summary>
@@ -123,6 +129,14 @@ public interface IHostedInstance
     /// </summary>
     /// <returns>Whether the instance is certainly gone; <see langword="false"/> when it may still run (a remote host).</returns>
     Task<bool> AbandonAsync();
+}
+
+/// <summary>A restart the node allowed a host, or took back.</summary>
+/// <param name="within">How long it and the start after it may take; zero: the host does not restart after all.</param>
+public sealed class HostRestartExpectedEventArgs(TimeSpan within) : EventArgs
+{
+    /// <summary>Gets how long the restart and the start after it may take; zero: none is expected any more.</summary>
+    public TimeSpan Within { get; } = within;
 }
 
 /// <summary>What became of an earlier instance that did not end by itself.</summary>

@@ -122,6 +122,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _upgrading;
     private bool _canary;
     private bool _trialFaulted;
+    private long _hostRestartUntil;
     private TaskCompletionSource _moved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // Read from any thread.
@@ -176,6 +177,15 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     /// <summary>Gets a value indicating whether the version on trial faulted since it was resumed, even if it restarted since.</summary>
     internal bool TrialFaulted => Volatile.Read(ref _trialFaulted);
+
+    /// <summary>Gets a value indicating whether the host may be restarting for another connection (IHO §9): a version on trial is not judged.</summary>
+    internal bool HostRestartExpected => _time.GetUtcNow().UtcTicks < Interlocked.Read(ref _hostRestartUntil);
+
+    private void OnHostRestartExpected(TimeSpan within)
+    {
+        Interlocked.Exchange(ref _hostRestartUntil, within > TimeSpan.Zero ? (_time.GetUtcNow() + within).UtcTicks : 0);
+        Signal();
+    }
 
     /// <summary>Before activation: an upgrade is under way; <paramref name="held"/> keeps the connector down until it is taken up.</summary>
     internal void InitializeUpgrade(bool held)
@@ -1104,7 +1114,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void Publish(ConnectionState next, KernelMessage? reason)
     {
-        if (_canary && next == ConnectionState.Faulted)
+        if (_canary && next == ConnectionState.Faulted && !HostRestartExpected)
         {
             // Kept: the restart after a back-off may be faster than whoever judges the trial.
             Volatile.Write(ref _trialFaulted, true);
@@ -1196,6 +1206,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 if (hosted.Connector is IHostedInstance hostedInstance)
                 {
                     hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code, e.Relaunch));
+                    hostedInstance.HostRestartExpected += (_, e) => Post("host restart", () => OnHostRestartExpected(e.Within));
                     hostedInstance.PredecessorChecked += (_, e) => Post("predecessor", () => OnPredecessor(instance.Connection, e.MayRun));
                     hostedInstance.SetProtocolTrace(Trace.Until);
                 }

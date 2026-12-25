@@ -77,6 +77,10 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
 
     public event EventHandler<PredecessorCheckedEventArgs>? PredecessorChecked;
 
+    public event EventHandler<HostRestartExpectedEventArgs>? HostRestartExpected;
+
+    internal void OnHostRestartExpected(TimeSpan within) => HostRestartExpected?.Invoke(this, new HostRestartExpectedEventArgs(within));
+
     public string InstanceId { get; } = Guid.CreateVersion7().ToString("D");
 
     public IReadOnlySet<string> Features => _features;

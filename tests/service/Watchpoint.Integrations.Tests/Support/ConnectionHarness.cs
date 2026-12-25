@@ -242,6 +242,11 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
 
     public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs>? PredecessorChecked;
 
+    public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.HostRestartExpectedEventArgs>? HostRestartExpected;
+
+    /// <summary>Plays the node letting the remote host restart itself (<see cref="TimeSpan.Zero"/>: it will not after all).</summary>
+    public void RaiseHostRestartExpected(TimeSpan within) => HostRestartExpected?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostRestartExpectedEventArgs(within));
+
     /// <summary>Plays the remote host saying what became of an earlier instance of the connection.</summary>
     public void RaisePredecessorChecked(bool mayRun) => PredecessorChecked?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs(mayRun));
 

@@ -209,6 +209,12 @@ internal sealed partial class RemoteHost
             }
         }
 
+        if (allow)
+        {
+            // Said before the host is asked: what its other instances report while it stops may come before its answer.
+            ExpectRestart(end, env.Options.EndInstanceWait);
+        }
+
         var outcome = EndInstanceReply.Types.Outcome.Unspecified;
         var answered = false;
         try
@@ -228,6 +234,11 @@ internal sealed partial class RemoteHost
             return;
         }
 
+        if (allow && outcome != EndInstanceReply.Types.Outcome.Restarting)
+        {
+            ExpectRestart(end, TimeSpan.Zero);
+        }
+
         lock (_lock)
         {
             var reserved = end.Reserved;
@@ -245,6 +256,21 @@ internal sealed partial class RemoteHost
 
             // Anything but "gone" leaves it running.
             Resolve(end, outcome == EndInstanceReply.Types.Outcome.Gone);
+        }
+    }
+
+    /// <summary>Tells the other instances that the host may restart under them, or that it will not.</summary>
+    private void ExpectRestart(PendingEnd end, TimeSpan within)
+    {
+        RemoteConnector[] others;
+        lock (_lock)
+        {
+            others = [.. _instances.Where(i => i.Spec.ConnectionId != end.ConnectionId)];
+        }
+
+        foreach (var instance in others)
+        {
+            instance.OnHostRestartExpected(within);
         }
     }
 

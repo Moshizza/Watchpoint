@@ -109,6 +109,27 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
+    public async Task IRT_U_124_A_host_restarted_for_another_connection_is_not_the_new_versions_fault()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        FakeConnector? trial = null;
+        _ = Offer(h, c => trial = c);
+        await StartAsync(h, id);
+        await h.WaitForAsync(id, ConnectionState.Connected, 2);
+        await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the trial is under way", TimeSpan.FromMilliseconds(5), Ct);
+
+        // The node lets the host restart itself to end an instance of another connection.
+        trial!.RaiseHostRestartExpected(TimeSpan.FromMinutes(1));
+        trial.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        trial.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+
+        await h.AdvanceUntilAsync(() => Latest(h, id)!.FinishedAt is not null, TimeSpan.FromSeconds(5), "the trial ends");
+        Latest(h, id)!.Phase.ShouldBe(UpgradePhase.Upgraded);
+    }
+
+    [Fact]
     public async Task IRT_U_101_A_version_that_connected_keeps_its_cursors_and_is_rolled_back_when_it_drops()
     {
         await using var h = new ConnectionHarness();

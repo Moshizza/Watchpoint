@@ -495,7 +495,9 @@ before, and nothing it answers is read as "gone"; an older node sends only `disp
 
 The node allows a restart once per connection until its settings change or the node restarts, and at most once an hour per
 host, so bad connections cannot restart it in turn. It reports the restart as the host event `restartForAbandoned` (which
-connection, which others restarted with it; log 1975). After `RESTARTING`, and after any end that got no answer, the
+connection, which others restarted with it; log 1975). While the node has allowed a restart (from the request
+until another answer, at most 60 s) a version on trial on another connection of that host is not judged: its health window
+starts again afterwards (IRT §11). After `RESTARTING`, and after any end that got no answer, the
 instance counts as gone once a `Hello` carries another `process_start_id` (an end that allowed a restart and got no
 answer is then counted and told as that restart, and holds its place in both limits until an answer says otherwise); the node waits 60 s, then lets the successor
 start with "may still run". An end without an answer (host cut off) is kept and sent when the host is back, before

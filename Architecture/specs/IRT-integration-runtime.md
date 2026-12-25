@@ -626,7 +626,8 @@ Live stream topic `connections` (API §8): status changes.
   as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted),
   `connectionLost`, `cancelled` or `startedTooOften`: a third start of the trial that no orderly stop accounts for (the
   version takes the node down). A restart of the node or a failover goes on from the phase, with a fresh window; a start cut
-  short by an orderly stop (or an orderly loss of the lease) does not count.
+  short by an orderly stop (or an orderly loss of the lease) does not count. While a remote host may
+  be restarting to end another connection's instance (IHO §9) the trial is not judged, and its window starts again after.
 - **Kept**: replaced secrets are deleted. At the end of every upgrade the record drops the old settings and store; the ids
   of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
 - **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
