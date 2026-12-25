@@ -343,6 +343,9 @@
     }
   },
   "history": {
+    "series": {
+      "not_found": "Aucune valeur enregistrée à afficher."
+    },
     "query": {
       "invalid": "La requête d'historique n'est pas valide ({field} : {reason}).",
       "range_too_large": "La période est trop longue ({maxDays} jours au plus).",
@@ -878,7 +881,13 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason})."
+      "invalid": "Le contact est invalide ({reason}).",
+      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+    },
+    "roster": {
+      "not_found": "Le planning d’astreinte {id} est introuvable.",
+      "invalid": "Le planning d’astreinte est invalide ({reason}).",
+      "in_use": "Des règles d’alarme utilisent ce planning d’astreinte : {reason}. Modifiez-les d’abord."
     },
     "subscription": {
       "not_found": "L'abonnement {id} est introuvable.",

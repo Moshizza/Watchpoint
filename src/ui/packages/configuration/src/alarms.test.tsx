@@ -409,7 +409,28 @@ describe('alarm rule editor', () => {
     }),
     'GET /api/v1/users/{id}': () => ({ id: 'u1', displayName: 'Olga Operator' }),
     'GET /api/v1/notification-contacts': () => ({ items: [{ id: 'c1', name: 'Insurer' }] }),
+    'GET /api/v1/rosters': () => ({ items: [{ id: 'd1', name: 'Night watch' }] }),
   };
+
+  it('UIF-U-156 an on-call roster is chosen by name and shown by name', async () => {
+    const notify = (parameters: Record<string, unknown>) => ({ on: 'raised', kind: 'notify', parameters });
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      rules: [rule('r1', 'Door unlocked', { actions: [notify({ recipients: [{ user: 'u1' }] })] } as never)],
+      routes: people,
+    });
+    const form = await screen.findByTestId('action-0-form');
+    const user = userEvent.setup();
+    await user.type(within(form).getByRole('searchbox'), 'night');
+    await user.click(await within(form).findByRole('button', { name: /^Night watch/ }));
+    expect(await within(form).findByRole('button', { name: /^Remove .*Night watch/ })).toBeTruthy();
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }, { roster: 'd1' }] })]);
+  });
 
   it('UIF-U-152 a recipient that cannot be read is shown and can be taken away; nothing chosen is left out', async () => {
     const notify = (parameters: Record<string, unknown>) => ({ on: 'raised', kind: 'notify', parameters });

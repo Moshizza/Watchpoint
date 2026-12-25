@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -8,7 +9,9 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal.Contacts;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Notifications.Internal.Configuration;
 
@@ -22,7 +25,7 @@ internal sealed record TemplateDocument(string Key, string Kind, ChannelKind Cha
 
 /// <summary>
 /// The CFG object types of the module (spec NOT §5, §6.1, §7.1): <c>notifications.channel</c>, <c>notifications.template</c>,
-/// <c>notifications.contact</c>; permissions <c>config.notifications.view</c>/<c>edit</c> and <c>config.publish</c>.
+/// <c>notifications.contact</c>, <c>notifications.roster</c>; permissions <c>config.notifications.view</c>/<c>edit</c> and <c>config.publish</c>.
 /// </summary>
 internal abstract class NotificationObjectType(string type, NotificationConfigStore store) : IConfigurableObjectType
 {
@@ -30,6 +33,7 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
     public const string ChannelType = "notifications.channel";
     public const string TemplateType = "notifications.template";
     public const string ContactType = "notifications.contact";
+    public const string RosterType = "notifications.roster";
     public const string ViewPermission = "config.notifications.view";
     public const string EditPermission = "config.notifications.edit";
 
@@ -68,7 +72,7 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.Operation == EntryOperation.Delete)
         {
-            return [];
+            return [.. (await CheckDeleteAsync(entry.Ref.Id, draft, ct).ConfigureAwait(false)).Select(p => Problem(p.Code, p.Path, p.Reason))];
         }
 
         if (entry.Content is not { } content)
@@ -78,7 +82,7 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
 
         try
         {
-            return [.. (await CheckAsync(entry.Ref.Id, content, ct).ConfigureAwait(false)).Select(p => Problem(p.Code, p.Path, p.Reason))];
+            return [.. (await CheckAsync(entry.Ref.Id, content, draft, ct).ConfigureAwait(false)).Select(p => Problem(p.Code, p.Path, p.Reason))];
         }
         catch (JsonException)
         {
@@ -93,7 +97,9 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
 
     protected abstract Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct);
 
-    protected abstract Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, CancellationToken ct);
+    protected abstract Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct);
+
+    protected virtual Task<IReadOnlyList<DocumentProblem>> CheckDeleteAsync(Guid id, IDraftView draft, CancellationToken ct) => Task.FromResult<IReadOnlyList<DocumentProblem>>([]);
 
     private static Problem Problem(string code, string? path, string reason) =>
         new(ProblemSeverity.Error, code, new Dictionary<string, object?> { ["reason"] = reason }, null, path, []);
@@ -134,14 +140,22 @@ internal sealed class ChannelObjectType(NotificationConfigStore store, ChannelVa
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Channels.Values.Select(c =>
             new ConfigDocument(new ConfigObjectRef(ChannelType, c.Id), c.Version, NotificationsJson.ToElement(c.Document)))];
 
-    protected override async Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, CancellationToken ct)
+    protected override async Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct)
     {
         var document = NotificationsJson.Deserialize<ChannelDocument>(content);
         var problems = (await validator.ValidateAsync(document, ct).ConfigureAwait(false)).ToList();
-        if (document is not null && (await Store.GetAsync(ct).ConfigureAwait(false)).Channels.TryGetValue(document.InstanceId ?? string.Empty, out var other) && other.Id != id)
+        if (document is null)
+        {
+            return problems;
+        }
+
+        var stored = (await Store.GetAsync(ct).ConfigureAwait(false)).Channels;
+        if (stored.TryGetValue(document.InstanceId ?? string.Empty, out var other) && other.Id != id)
         {
             problems.Add(new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate"));
         }
+
+        problems.AddRange(ChannelSecrets.AskAgain(stored.Values.FirstOrDefault(c => c.Id == id)?.Document, document, []));
 
         return problems;
     }
@@ -180,7 +194,7 @@ internal sealed class TemplateObjectType(NotificationConfigStore store, ITemplat
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Templates.Values.Select(t =>
             new ConfigDocument(new ConfigObjectRef(TemplateType, t.Id), t.Template.Version, NotificationsJson.ToElement(TemplateDocument.Of(t.Template))))];
 
-    protected override Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, CancellationToken ct)
+    protected override Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct)
     {
         var d = NotificationsJson.Deserialize<TemplateDocument>(content);
         if (d is null || string.IsNullOrWhiteSpace(d.Key) || !new NotificationKind(d.Kind).IsValid || string.IsNullOrWhiteSpace(d.Culture))
@@ -193,7 +207,7 @@ internal sealed class TemplateObjectType(NotificationConfigStore store, ITemplat
     }
 }
 
-internal sealed class ContactObjectType(NotificationConfigStore store) : NotificationObjectType(ContactType, store)
+internal sealed class ContactObjectType(NotificationConfigStore store, RosterService rosters) : NotificationObjectType(ContactType, store)
 {
     public override async Task WriteAsync(NotificationsDbContext db, DraftEntry entry, CancellationToken ct)
     {
@@ -225,13 +239,60 @@ internal sealed class ContactObjectType(NotificationConfigStore store) : Notific
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Contacts.Values.Select(c => new ConfigDocument(new ConfigObjectRef(ContactType, c.Id.Value), c.Version,
             NotificationsJson.ToElement(new ContactDocument(c.Name, c.Email, c.Phone, c.Language, c.TimeZone, c.PreferredChannels, c.Notes))))];
 
-    protected override Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, CancellationToken ct) =>
+    protected override Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct) =>
         Task.FromResult(ContactService.Validate(NotificationsJson.Deserialize<ContactDocument>(content)));
+
+    protected override async Task<IReadOnlyList<DocumentProblem>> CheckDeleteAsync(Guid id, IDraftView draft, CancellationToken ct) =>
+        await rosters.UsesAsync(new ContactId(id), draft?.Entries ?? [], ct).ConfigureAwait(false) ? [new DocumentProblem(string.Empty, NotificationErrors.ContactInUse, "roster")] : [];
+}
+
+internal sealed class RosterObjectType(NotificationConfigStore store, RosterService rosters) : NotificationObjectType(RosterType, store)
+{
+    public override async Task WriteAsync(NotificationsDbContext db, DraftEntry entry, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(entry);
+        var id = entry.Ref.Id;
+        var row = await db.Rosters.AsTracking().FirstOrDefaultAsync(r => r.Id == id, ct).ConfigureAwait(false);
+        if (entry.Operation == EntryOperation.Delete)
+        {
+            if (row is not null)
+            {
+                db.Rosters.Remove(row);
+            }
+
+            return;
+        }
+
+        if (row is null)
+        {
+            row = new RosterRecord { Id = id };
+            db.Rosters.Add(row);
+        }
+
+        row.Document = NotificationsJson.Serialize(NotificationsJson.Deserialize<RosterDocument>(entry.Content!.Value)!);
+        row.RowVersion++;
+    }
+
+    protected override async Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct) =>
+        [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Rosters.Values.Select(r =>
+            new ConfigDocument(new ConfigObjectRef(RosterType, r.Id.Value), r.Version, NotificationsJson.ToElement(r.Document)))];
+
+    protected override Task<IReadOnlyList<DocumentProblem>> CheckAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct) =>
+        rosters.ValidateAsync(NotificationsJson.Deserialize<RosterDocument>(content), draft?.Entries ?? [], ct);
+
+    protected override Task<IReadOnlyList<DocumentProblem>> CheckDeleteAsync(Guid id, IDraftView draft, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<DocumentProblem>>(rosters.RulesNaming(new RosterId(id), draft?.Entries ?? []) is { Count: > 0 } rules
+            ? [new DocumentProblem(string.Empty, NotificationErrors.RosterInUse, string.Join(", ", rules))]
+            : []);
 }
 
 /// <summary>Applies published <c>notifications.*</c> entries in the publish transaction; the cache reloads after the commit.</summary>
-internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectType> types, IDbContextFactory<NotificationsDbContext> factory, NotificationConfigStore store) : IConfigApplier
+internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectType> types, IDbContextFactory<NotificationsDbContext> factory, NotificationConfigStore store,
+    RosterService rosters, ICalendarUsage? calendars = null) : IConfigApplier
 {
+    private readonly ConcurrentDictionary<ChangeSetId, IDisposable> _held = new();
+
     private readonly Dictionary<string, NotificationObjectType> _types = types.ToDictionary(t => t.Type, StringComparer.Ordinal);
 
     public string Module => NotificationObjectType.ModuleName;
@@ -240,6 +301,35 @@ internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectTy
         ConfigApplyContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(context);
+
+        // Keeps the calendars from going while this publish starts to use them.
+        var named = entries.Where(e => e.Operation != EntryOperation.Delete).SelectMany(rosters.ReferencesIn).Select(r => r.Calendar).Distinct(StringComparer.Ordinal).ToList();
+        IDisposable? lease = null;
+        if (named.Count > 0 && calendars is not null && !calendars.Begin(named, context.Entries).TryGetValue(out lease, out var missing))
+        {
+            return missing;
+        }
+
+        try
+        {
+            var result = await WriteAsync(entries, connection, transaction, ct).ConfigureAwait(false);
+            if (result.IsSuccess && lease is not null)
+            {
+                _held[context.ChangeSet] = lease;
+                lease = null;
+            }
+
+            return result;
+        }
+        finally
+        {
+            lease?.Dispose();
+        }
+    }
+
+    private async Task<Result<IReadOnlyList<AppliedEntry>>> WriteAsync(IReadOnlyList<DraftEntry> entries, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         db.Database.SetDbConnection(connection, contextOwnsConnection: false);
         await db.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
@@ -260,9 +350,33 @@ internal sealed class NotificationConfigApplier(IEnumerable<NotificationObjectTy
         return applied;
     }
 
-    public async ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct) =>
-        await store.ReloadAsync(ct).ConfigureAwait(false);
+    public async ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct)
+    {
+        try
+        {
+            await store.ReloadAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Release(context);
+        }
+    }
+
+    public ValueTask AbortApplyAsync(ConfigApplyContext context, CancellationToken ct)
+    {
+        Release(context);
+        return ValueTask.CompletedTask;
+    }
 
     public async ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) =>
         await store.ReloadAsync(ct).ConfigureAwait(false);
+
+    private void Release(ConfigApplyContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (_held.TryRemove(context.ChangeSet, out var lease))
+        {
+            lease.Dispose();
+        }
+    }
 }
