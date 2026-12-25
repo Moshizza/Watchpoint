@@ -401,14 +401,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         var partition = Partitioning.Of(queued.Target);
         try
         {
-            Error? refusal = null;
-            var begun = await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter, out refusal), ct).ConfigureAwait(false);
-            if (refusal is not null)
-            {
-                await _s.Rights.AuditAsync(queued, refusal).ConfigureAwait(false);
-            }
-
-            return begun;
+            return await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter), ct).ConfigureAwait(false);
         }
         catch (PipelineException ex) when (IsHandedOver(ex))
         {
@@ -509,9 +502,8 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         (CommandRecordKinds.Failed, new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.InternalError, CommandErrors.ConnectorFailed())));
 
     /// <summary>On the partition: re-reads the command, then expires it, fails it (target gone) or appends <c>command.dispatched</c>.</summary>
-    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter, out Error? refusal)
+    private Dispatched? Begin(int partition, CommandId id, ICommandEmitter emitter)
     {
-        refusal = null;
         if (_s.Processor.Find(partition, id) is not { State: CommandState.Queued } command)
         {
             return null; // cancelled, expired or already dispatched meanwhile
@@ -531,8 +523,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             return null;
         }
 
-        refusal = _s.Rights.RefusalOf(command);
-        if (refusal is not null)
+        if (_s.Rights.RefusalOf(command) is { } refusal)
         {
             emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Rejected, command, new CommandRejectedBody(command.Id, CommandRecordCodec.ToRecord(refusal)), now));
             return null;

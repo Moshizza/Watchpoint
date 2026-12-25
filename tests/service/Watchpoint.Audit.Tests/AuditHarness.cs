@@ -48,9 +48,9 @@ internal sealed class AuditHarness : IAsyncDisposable
     public CheckpointService Checkpoints => new(Store, Signer, Writer, Settings, Clock, _loggers.CreateLogger<CheckpointService>());
 
     public static AuditRecord Record(string action = "identity.signedIn", AuditSeverity severity = AuditSeverity.Normal, Guid? correlation = null, JsonElement? details = null,
-        string? reason = null, AuditOutcome outcome = AuditOutcome.Success, IReadOnlyList<AuditObjectRef>? objects = null, DateTimeOffset? at = null) =>
+        string? reason = null, AuditOutcome outcome = AuditOutcome.Success, IReadOnlyList<AuditObjectRef>? objects = null, DateTimeOffset? at = null, Guid? id = null) =>
         new(new AuditAction(action), outcome, AuditActor.User(Alice, "Alice", AuditClientKind.Desktop, "WS-1", "10.0.0.5"), objects ?? [new AuditObjectRef("device", Door, "Lobby door")],
-            reason, details, severity, correlation, at);
+            reason, details, severity, correlation, at, id);
 
     public static JsonElement Json(string json)
     {

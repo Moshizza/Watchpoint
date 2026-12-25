@@ -201,7 +201,7 @@ public sealed class LifecycleTests : IDisposable
         var queued = await _h.AcceptAsync(_h.Request());
         (await _h.Service.CancelAsync(queued.Id, _h.User(), Ct)).ShouldBeSuccess();
         _h.Command(queued.Id).State.ShouldBe(CommandState.Cancelled);
-        _h.Codec.Body<CommandByBody>(_h.RecordsOf(queued.Id)[^1]).ShouldBe(new CommandByBody(queued.Id, _h.Operator));
+        _h.Codec.Body<CommandByBody>(_h.RecordsOf(queued.Id)[^1]).ShouldBe(new CommandByBody(queued.Id, _h.Operator, _h.User()));
         (await _h.Service.CancelAsync(queued.Id, _h.User(), Ct)).ShouldFailWith("commands.cancel.too_late").Args["state"].ShouldBe("Cancelled");
 
         _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);

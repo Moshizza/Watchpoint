@@ -40,6 +40,8 @@ public static class CommandsModule
         services.AddSingleton<CommandDirectory>();
         services.AddSingleton<CommandRecordCodec>();
         services.TryAddSingleton<ICommandStateView>(sp => sp.GetService<IStateReader>() is { } state ? new StateReaderView(state) : new NoStateView());
+        services.AddSingleton<CommandAudit>();
+        services.AddSingleton<ICommandAuditStatistics>(sp => sp.GetRequiredService<CommandAudit>());
         services.AddSingleton<CommandProcessor>();
         services.TryAddSingleton<ICommandSysRecords, LogSysRecords>();
         services.AddSingleton<GroupCommandCoordinator>();
