@@ -58,6 +58,7 @@ Watchpoint.Storage.Migration/ (store migration engine used by wpctl and the UI w
 | Upserts (state) | Table-valued parameter + `MERGE` with `HOLDLOCK` (or `UPDATE`/`INSERT` pattern under `SERIALIZABLE`, chosen by benchmark) |
 | History time series | Monthly **partitioned tables** (partition function on `time`, sliding window maintained by the retention job: `SWITCH` out old partitions then drop — fast retention); **clustered columnstore** on closed partitions (Standard/Enterprise; Express supports columnstore since 2016 SP1 with limits) |
 | Aggregates | No continuous aggregates → HIS fallback incremental aggregate jobs (already specified, HIS §10) |
+| Revisions of the configuration (STO §7.4) | The triggers come from the same list, `ConfigurationParts.Tables` (`AFTER` triggers with `UPDATE(column)`); EF Core has to know of them (`HasTrigger`), because it writes with an `OUTPUT` clause |
 | Audit immutability | `INSTEAD OF UPDATE` trigger rejecting updates, `DENY UPDATE` to the service login, separate maintenance login for retention deletes; ledger tables (SQL Server 2022+ append-only ledger) used when available (`LEDGER = ON (APPEND_ONLY = ON)`) in addition to the hash chain |
 | Migration lock | `sp_getapplock @Resource='watchpoint-migrations', @LockMode='Exclusive', @LockOwner='Session'` |
 | HA | Availability group listener with `MultiSubnetFailover=True`; retry policy covering error numbers 4060, 40197, 40501, 40613, 49918, 49919, 49920, 1205 (deadlock), 233, -2 |

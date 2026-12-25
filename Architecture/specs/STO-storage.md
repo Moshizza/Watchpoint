@@ -133,6 +133,7 @@ public interface IStorageProvider
     IStateStore CreateStateStore(DatabaseDefinition db);
     IHistoryStore CreateHistoryStore(DatabaseDefinition db);   // T2.13 (HIS §4–§7)
     IAuditStore CreateAuditStore(DatabaseDefinition db);   // T3.06 (AUD)
+    IRevisionStore CreateRevisionStore(DatabaseDefinition db);   // T9.02m (§7.4)
 }
 
 public sealed record ProviderCapabilities(
@@ -237,7 +238,8 @@ services.AddModuleStorage<RegistryDbContext>("Registry", providers => providers
    (PostgreSQL: `pg_try_advisory_lock(hashtext('watchpoint.migrations'))` polled every 250 ms on
    a dedicated connection; timeout 10 minutes → `storage.migration.lock_timeout`, exit 70).
 2. Create schemas if missing; run provider bootstrap SQL (state tables §7.3) idempotently.
-3. For each module registration in `Order`: `context.Database.MigrateAsync()`.
+3. For each module registration in `Order`: `context.Database.MigrateAsync()`. Then, in the configuration database, the
+   revisions and their triggers (§7.4).
 4. Release the lock. Log each applied migration (`STO1210`).
 
 Rules:
@@ -375,6 +377,56 @@ to 5,000 items; larger inputs are split by the caller
 Tables are created by the provider bootstrap (§6.3 step 2), not EF migrations (they are
 provider-owned infrastructure).
 
+### 7.4 The configuration on every node (T9.02m)
+
+Modules keep their configuration in memory, so a node of a cluster has to learn what another node wrote, published or not.
+There is one mechanism for all of them, in the configuration database.
+
+- **`wp_config.module_revisions`** has one row per part: `module`, `revision`, `written_by` (the last transaction that raised it),
+  `revision_before` (the revision before that transaction).
+- **The database raises it.** Every table of the list below has a trigger `wp_module_revision` that raises the revision of its part
+  before each statement that writes. So no write can be forgotten, whatever its way. The migration runner creates the triggers from
+  the list (`ConfigurationParts.Tables`); it leaves a trigger that is as it should be, and a new or changed one raises the revision.
+- **Columns that say nothing about the configuration do not count.** The trigger names the others, so a column added later counts.
+  A migration that drops a column named there first drops the trigger; the runner creates it again.
+- **The row stays locked until the transaction ends.** A transaction that writes several parts does it in the order of the module
+  catalogue (CFG §7.1), and does nothing slow after its first write.
+- **Every 2 s** a node of a cluster compares the revisions (`ConfigurationRevisions`) and asks the modules whose part moved to read
+  it again (`IConfigurationPart`). The first comparison reads every part: what was written while the node started may have been
+  missed. A node on its own compares nothing.
+- **A part that cannot be read** keeps its last good state, is tried again every 2 s and holds up no other part (log 1222). After
+  60 s, or 60 s without the revisions, health says so (HLT §5, log 1223). Rights are stricter (RGT §11.1).
+- A publish uses the same revisions to notice what it did not know: CFG §7.1.
+
+| Part | Tables | Does not count |
+|---|---|---|
+| `Alarms` | `wp_alarms`: `rules`, `rule_overrides`, `procedures`, `settings` | |
+| `Scheduling` | `wp_scheduling`: `calendars`, `holiday_sets` | |
+| `Notifications` | `wp_notifications`: `channels`, `templates`, `contacts`, `subscriptions` | |
+| `NotificationSettings` | `wp_notifications`: `user_settings`; apart, so that no publish makes a user wait who changes their own settings | |
+| `History` | `wp_historyconfig`: `policy_overrides`, `settings` | |
+| `Health` | `wp_health`: `settings` | |
+| `Reports` | `wp_reports`: `templates` | |
+| `Automations` | `wp_automations`: `definitions` | |
+| `Identity` | `wp_identity`: `users` | `last_sign_in_at`, `row_version`, `updated_at`: a sign-in writes them |
+
+**Not in the list** (STO-I-020 fails for a table that is in neither):
+
+| Tables | Why |
+|---|---|
+| `wp_rights` | A revision of its own, raised in the same transaction, with a stricter rule when it is unread (RGT §11.1) |
+| `wp_registry` | A revision of its own with a journal of changes; the other nodes follow it with T9.02n |
+| `wp_integrations` | Connections, hosts and their settings are compared every 2 s by the runtime itself (IRT §7.6) |
+| `wp_identity`, the others | Sessions have their own comparison (IDN §6.2). Identity providers, lockouts, second factors, passwords used before, workstations and external identities are read from the database when they are needed |
+| `wp_licensing` | Every node checks the licence again every 10 min |
+| `wp_maintenance` | Maintenance periods are kept in memory and do **not** follow yet: T9.02r |
+| `wp_model`, packages in `wp_integrations` | Written when a package is installed; the other nodes know its types after a restart (#386) |
+| `wp_secrets`, `wp_files`, `wp_audit`, `wp_api`, `wp_commands` | Read from the database when they are needed |
+| `wp_config` | Drafts, versions and locks are read from the database when they are needed |
+| `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
+| `wp_history`, `wp_state`, `wp_health.metrics_5m` | Data, not configuration |
+| `wp_synoptics` | Read from the database when it is needed; of the summaries a node keeps, it asks each time whether they are still the published ones |
+
 ## 8. Settings
 
 | Key | Type | Default | Notes |
@@ -418,6 +470,10 @@ provider-owned infrastructure).
 | 1211 | Error | Migration {Migration} for module {Module} failed |
 | 1212 | Information | Waiting for the migration lock of database {Key} |
 | 1220 | Debug | State snapshot written: consumer {Consumer}, partition {Partition}, {Upserts} upserts, {Deletes} deletes, sequence {Sequence} |
+| 1221 | Warning | The revisions of the configuration cannot be read (once per outage, §7.4) |
+| 1222 | Warning | Configuration of {Part}, changed on another node, could not be read; tried again every 2 s (once per outage) |
+| 1223 | Error | Configuration of {Part} not up to date for 60 s: this node goes on with the last good state |
+| 1224 | Information | Configuration of {Part} up to date again |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

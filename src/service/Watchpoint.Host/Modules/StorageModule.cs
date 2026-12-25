@@ -22,6 +22,7 @@ public sealed class StorageModule : IWatchpointModule
         services.AddPostgresStorage();
         services.AddStartupTask<StorageWaitStartupTask>();
         services.AddStartupTask<StorageMigrationStartupTask>();
+        services.AddStartupTask<ConfigurationRevisionsStartupTask>();
     }
 }
 
@@ -61,6 +62,27 @@ public sealed class StorageMigrationStartupTask(IStorageStartup storage) : IStar
 
     /// <inheritdoc />
     public Task ExecuteAsync(CancellationToken ct) => StorageStartupExitCode.RunAsync(() => storage.MigrateAsync(ct));
+}
+
+/// <summary>Phase <c>Runtime</c>: every module has read its tables, from now on a node of a cluster reads again what another node changes (STO §7.4).</summary>
+/// <param name="revisions">The revisions.</param>
+public sealed class ConfigurationRevisionsStartupTask(IConfigurationRevisions revisions) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Runtime;
+
+    /// <inheritdoc />
+    public int Order => 0;
+
+    /// <inheritdoc />
+    public string Name => "ConfigurationRevisions";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct)
+    {
+        revisions.Start();
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Maps <see cref="StorageStartupException.ExitCode"/> to the process exit code (STO §3); other failures keep 70.</summary>

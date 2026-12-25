@@ -146,6 +146,10 @@ public static class NotificationsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, NotificationConfigApplier>(sp => new NotificationConfigApplier(
             [sp.GetRequiredService<ChannelObjectType>(), sp.GetRequiredService<TemplateObjectType>(), sp.GetRequiredService<ContactObjectType>()],
             sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>())));
+
+        // One cache for both parts: the settings of the users are apart so that a publish does not make a user wait.
+        services.AddConfigurationPart(ConfigurationParts.Notifications, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
+        services.AddConfigurationPart(ConfigurationParts.NotificationSettings, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
         return services;
     }
 

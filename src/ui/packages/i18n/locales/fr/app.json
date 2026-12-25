@@ -1748,6 +1748,7 @@
       "rights": {
         "title": "Droits",
         "add": "Ajouter une permission",
+        "conflict": "Quelqu'un a modifié les droits de cet utilisateur entre-temps. Votre modification n'a pas été enregistrée : vérifiez les droits affichés maintenant et recommencez.",
         "discard": "Annuler les modifications",
         "none": "Aucune permission n'est accordée.",
         "otherFamily": "Autres",
@@ -2954,6 +2955,7 @@
       "databaseLatency": "Latence de la base",
       "databaseReplication": "Réplication de la base",
       "disk": "Disque {volume} de {node}",
+      "configurationNode": "Configuration de {node}",
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
@@ -2994,6 +2996,7 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
       "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",

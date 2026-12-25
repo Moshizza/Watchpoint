@@ -126,16 +126,7 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
             return;
         }
 
-        if (await store.GetSettingAsync(PriorityBands.SettingKey, ct).ConfigureAwait(false) is { } json)
-        {
-            bands.TryLoad(json);
-        }
-
-        if (await store.GetSettingAsync(PriorityBands.VersionKey, ct).ConfigureAwait(false) is { } version
-            && long.TryParse(version, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
-        {
-            bands.SetVersion(number);
-        }
+        await bands.LoadAsync(store, ct).ConfigureAwait(false);
 
         await procedures.LoadAsync(ct).ConfigureAwait(false);
         await rules.LoadAsync(ct).ConfigureAwait(false);
