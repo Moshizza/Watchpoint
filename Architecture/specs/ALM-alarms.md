@@ -369,21 +369,53 @@ public interface IAlarmService
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
     Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct);
 }
-public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */)
+public sealed record AlarmActor(UserId? User, SessionId? Session /* none: an automation */, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */)
 {
     public Guid? Request { get; init; }   // the id of a request that may be repeated (API §5.5)
 }
 ```
 
-Each action checks the permission on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
-`AlarmActionHandler`), which checks the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
+Each action checks the rights on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
+`AlarmActionHandler`), which checks the rights once more, then the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
 batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done. The same request again
 (same `Idempotency-Key` and content) has the alarms it already acknowledged as done; those another request acknowledged are `alarms.already_acknowledged`.
 
-Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
-beyond 1 h and close without report): `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`,
-`alarms.shelve` (constraint max duration), `alarms.close`, `alarms.closeWithoutReport`, each with
-scope (source location/device) and priority range.
+**Rights** (T3.18b). Each action needs its own, on the device of the alarm (an alarm without a device: on the system) and for its priority
+(constraint priority range). The endpoint asks whether the person holds it anywhere, the service whether they hold it for this alarm.
+
+| Action | Right | |
+|---|---|---|
+| Acknowledge, one or many | `alarms.acknowledge` | |
+| Answer a step of the procedure | `alarms.acknowledge` | A command of a step also needs the right of the command (CMD) |
+| Comment | `alarms.comment` | |
+| Transfer | `alarms.transfer` | The new owner must be able to see the alarm |
+| Take | `alarms.transfer` | |
+| Shelve | `alarms.shelve` | At most as long as the grant (max duration) and the rule allow: `alarms.shelve.too_long` |
+| Unshelve | `alarms.shelve` | |
+| Close | `alarms.close` | Without the report its rule asks for: `alarms.closeWithoutReport` too |
+| Raise the priority (an automation, AUT) | `alarms.acknowledge` | For the old and for the new priority |
+| Lower the priority (an automation, AUT) | `alarms.close` | For the old and for the new priority: a less urgent alarm can leave the sight of those who should act |
+
+- **An alarm the actor may not see (§13) is `alarms.not_found`**, as one that does not exist. One they see and may not act on is
+  `alarms.forbidden` (arg `permission`). In a batch each alarm is decided by itself and the others are done.
+- **Transfer** only to a user who may see the alarm, or a group with at least one member who may: `alarms.transfer.target_cannot_see` (422). The
+  audience counts; when it names workstations, whoever has the right sees the alarm there.
+- **An automation** acts with its identity as `User` and without a session: the same rights and the same audience. The system itself does none of these actions.
+- **The rights of now count.** The owner of the partition asks for them again just before it runs the action, and the stricter answer of the two nodes counts:
+  a right taken away stops an action that is on its way. A new right counts on every node after at most 2 s (RGT §11.1). While a node has not read the rights
+  for 60 s, the actions of people are refused with `rights.unconfirmed`; those of automations go on, as for commands (CMD §7.1).
+
+`IAlarmAuthorizer` answers these questions (the host implements it over RGT, §6.1 there). The module has no stand-in for it: without one, no action runs.
+
+```csharp
+public interface IAlarmAuthorizer                        // in memory, no I/O
+{
+    Error? Unconfirmed { get; }
+    AlarmRight Decide(UserId identity, string permission, Alarm alarm, ClientKind? client = null);   // place and priority, now
+    IReadOnlyCollection<UserId> MembersOf(UserGroupId group);
+}
+public readonly record struct AlarmRight(bool Allowed, TimeSpan? MaxDuration = null);
+```
 
 ## 8. Queries and live topic (T2.10)
 
@@ -412,7 +444,7 @@ API:
 | `GET /api/v1/alarms?…filter…` | `alarms.view` + scope + priority range | Active alarms |
 | `GET /api/v1/alarms/counters?…filter…` | same | |
 | `GET /api/v1/alarms/{id}` | same | Alarm + timeline (HIS) + procedure definition snapshot (see contract below) |
-| `POST /api/v1/alarms/{id}/acknowledge` / `comment` / `transfer` / `take` / `shelve` / `unshelve` / `close` / `procedure/{stepId}` | per action | |
+| `POST /api/v1/alarms/{id}/acknowledge` / `comment` / `transfer` / `take` / `shelve` / `unshelve` / `close` / `procedure/{stepId}` | per action (§7.3) | |
 | `POST /api/v1/alarms/acknowledge` | `alarms.acknowledge` | `{ ids: [...] }` → per-id results |
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rules…` | `config.alarms.view/edit` (M3 drafts) | rule CRUD with compile diagnostics |
 | `POST /api/v1/alarm-rules/validate` | `config.alarms.edit` | Compile without saving → diagnostics |
@@ -688,7 +720,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 `alarms.rule.scope_empty`, `alarms.rule.calendar_unknown` (arg `calendar`), `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
-`alarms.transfer.target_invalid`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
+`alarms.transfer.target_invalid`, `alarms.transfer.target_cannot_see`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
 `alarms.comment.length`, `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
 `alarms.override.invalid`, `alarms.override.scope_invalid`, `alarms.procedure.not_found`,
 `alarms.procedure.invalid` (with field errors: `steps_range`, `step_id_invalid`, `step_id_duplicate`,
@@ -808,7 +840,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-067 | Snapshot participant serialises open alarms and evaluation state |
 | ALM-U-068 | Recovery restores alarms before replay; idempotent replay |
 | ALM-U-069 | Closed alarms removed from snapshots |
-| ALM-U-070 | M2 fallback permissions |
+| ALM-U-070 | An action needs somebody whose rights can be asked: none for the system itself |
 | ALM-U-071 | StartDelay: continuous true raises after delay |
 | ALM-U-072 | StartDelay: interruption cancels without record |
 | ALM-U-073 | EndDelay symmetrical |

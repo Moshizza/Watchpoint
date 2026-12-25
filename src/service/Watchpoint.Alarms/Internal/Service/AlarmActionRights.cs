@@ -1,0 +1,79 @@
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+
+namespace Watchpoint.Alarms.Internal.Service;
+
+/// <summary>
+/// The rights of the actions on alarms (spec ALM §7.3): asked where the actor is signed in, and once more by the owner of the partition just
+/// before the action runs, so that a right taken away meanwhile counts.
+/// </summary>
+/// <param name="authorizer">The rights.</param>
+internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
+{
+    /// <summary>The right an action needs.</summary>
+    /// <param name="kind">The action.</param>
+    /// <returns>The permission.</returns>
+    public static string PermissionOf(AlarmActionVerb kind) => kind switch
+    {
+        AlarmActionVerb.Acknowledge or AlarmActionVerb.AnswerStep => AlarmPermissions.Acknowledge,
+        AlarmActionVerb.Comment => AlarmPermissions.Comment,
+        AlarmActionVerb.Transfer or AlarmActionVerb.Take => AlarmPermissions.Transfer,
+        AlarmActionVerb.Shelve or AlarmActionVerb.Unshelve => AlarmPermissions.Shelve,
+        AlarmActionVerb.Close => AlarmPermissions.Close,
+        _ => throw new InvalidOperationException($"Unknown alarm action {kind}."),
+    };
+
+    /// <summary>Checks an action on one alarm.</summary>
+    /// <param name="action">The action.</param>
+    /// <param name="alarm">The alarm as it is now.</param>
+    /// <returns>The action within the limits of the actor's rights, or why it is refused.</returns>
+    public Result<AlarmAction> Check(AlarmAction action, Alarm alarm)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(alarm);
+        var actor = action.Actor;
+
+        // What the service does by itself goes on with the rights read last, as for commands (CMD §7.1).
+        if (actor.Session is not null && authorizer.Unconfirmed is { } unconfirmed)
+        {
+            return unconfirmed;
+        }
+
+        // Hidden from the actor: as if it did not exist.
+        if (actor.User is not { } user || !Holds(actor, AlarmPermissions.View, alarm).Allowed || !Admits(user, actor.WorkstationId, alarm.Audience))
+        {
+            return Error.NotFound(AlarmErrors.NotFound, ("id", alarm.Id.ToString()));
+        }
+
+        var permission = PermissionOf(action.Kind);
+        var right = Holds(actor, permission, alarm);
+        if (!right.Allowed)
+        {
+            return Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
+        }
+
+        return action.Kind switch
+        {
+            AlarmActionVerb.Transfer when action.Owner is { } to && (to.User is null) != (to.Group is null) && !MaySee(to, alarm) => Error.Create(ErrorKind.Unprocessable, AlarmErrors.TransferTargetCannotSee),
+            AlarmActionVerb.Shelve => action with { MaxShelve = right.MaxDuration },
+            AlarmActionVerb.Close => action with { MayCloseWithoutReport = Holds(actor, AlarmPermissions.CloseWithoutReport, alarm).Allowed },
+            _ => action,
+        };
+    }
+
+    private AlarmRight Holds(AlarmActor actor, string permission, Alarm alarm) =>
+        authorizer.Decide(actor.User!.Value, permission, alarm, actor.Session is null ? null : actor.ClientKind);
+
+    private bool Admits(UserId user, string? workstation, AlarmAudience audience) =>
+        (audience.UserGroups.Count == 0 && audience.Workstations.Count == 0)
+        || audience.UserGroups.Any(g => authorizer.MembersOf(g).Contains(user))
+        || (Guid.TryParse(workstation, out var w) && audience.Workstations.Any(a => a.Value == w));
+
+    /// <summary>Whether a new owner may see the alarm: the user, or at least one member of the group. At a workstation of the audience everyone may.</summary>
+    private bool MaySee(AlarmOwner owner, Alarm alarm)
+    {
+        IReadOnlyCollection<UserId> people = owner.User is { } user ? [user] : owner.Group is { } group ? authorizer.MembersOf(group) : [];
+        return people.Any(p => authorizer.Decide(p, AlarmPermissions.View, alarm).Allowed && (alarm.Audience.Workstations.Count > 0 || Admits(p, null, alarm.Audience)));
+    }
+}

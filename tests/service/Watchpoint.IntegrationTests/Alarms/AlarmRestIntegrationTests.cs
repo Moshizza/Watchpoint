@@ -9,6 +9,7 @@ using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Http;
 using Watchpoint.Testing.Net;
 using Xunit;
 
@@ -181,6 +182,111 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
 
         created.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await created.Content.ReadAsStringAsync(Ct)).ShouldContain("scope_empty");
+    }
+
+    [Fact]
+    public async Task ALM_I_030_An_action_needs_its_right_for_the_place_of_the_alarm()
+    {
+        using var admin = await AdminAsync();
+        var (mine, other) = await OnTwoDoorsAsync(admin);
+        var here = new { devices = new[] { mine.Device!.Value } };
+        object Grant(string permission, object scope, object? constraints = null) => new { permission, scope, constraints };
+        var everywhere = new { everything = true };
+        string[] actions = ["alarms.acknowledge", "alarms.comment", "alarms.transfer", "alarms.shelve", "alarms.close"];
+
+        // Who sees every alarm and holds no right of an action does nothing: the endpoint refuses, whatever the alarm.
+        var (viewer, viewerId) = await UserAsync(admin, "alarm-viewer", [Grant("alarms.view", everywhere)]);
+        using (viewer)
+        {
+            foreach (var (path, body) in Actions(mine.Id, viewerId))
+            {
+                (await PostAsync(viewer, path, body)).Status.ShouldBe(HttpStatusCode.Forbidden, path);
+            }
+        }
+
+        // The rights for one door only: the other alarm is seen and refused.
+        var (guard, _) = await UserAsync(admin, "alarm-guard", [Grant("alarms.view", everywhere), .. actions.Select(a => Grant(a, here))]);
+        using (guard)
+        {
+            foreach (var (path, body) in Actions(other.Id, viewerId).Where(a => a.Path != "api/v1/alarms/acknowledge"))
+            {
+                (await PostAsync(guard, path, body)).ShouldBe((HttpStatusCode.Forbidden, "alarms.forbidden"), path);
+            }
+
+            (await PostAsync(guard, $"api/v1/alarms/{mine.Id}/comment", new { text = "seen" })).Status.ShouldBe(HttpStatusCode.NoContent);
+            (await PostAsync(guard, $"api/v1/alarms/{mine.Id}/transfer", new { user = viewerId })).Status.ShouldBe(HttpStatusCode.NoContent);
+            using var batch = await guard.PostAsJsonAsync("api/v1/alarms/acknowledge", new { ids = new[] { other.Id, mine.Id } }, Ct);
+            var results = JsonNode.Parse(await batch.Content.ReadAsStringAsync(Ct))!["results"]!.AsArray();
+            results[0]!["error"]!["code"]!.GetValue<string>().ShouldBe("alarms.forbidden");
+            (results[1]!["error"]?["code"]?.GetValue<string>() ?? "done").ShouldBeOneOf("done", "alarms.already_acknowledged");
+        }
+
+        // Who may see one door only: the other alarm is as one that does not exist, and is not given to them.
+        var (local, localId) = await UserAsync(admin, "alarm-local", [Grant("alarms.view", here), .. actions.Select(a => Grant(a, everywhere))]);
+        using (local)
+        {
+            (await PostAsync(local, $"api/v1/alarms/{other.Id}/comment", new { text = "seen" })).ShouldBe((HttpStatusCode.NotFound, "alarms.not_found"));
+            (await PostAsync(admin, $"api/v1/alarms/{other.Id}/transfer", new { user = localId })).ShouldBe((HttpStatusCode.UnprocessableEntity, "alarms.transfer.target_cannot_see"));
+        }
+
+        // The range of priorities and the longest shelving come from the grant; both alarms have the priority 300.
+        var (limited, limitedId) = await UserAsync(admin, "alarm-limited",
+            [Grant("alarms.view", everywhere), Grant("alarms.comment", everywhere, new { priorityMin = 301, priorityMax = 1000 }), Grant("alarms.shelve", everywhere, new { maxDurationSeconds = 60 })]);
+        using (limited)
+        {
+            (await PostAsync(limited, $"api/v1/alarms/{mine.Id}/comment", new { text = "seen" })).ShouldBe((HttpStatusCode.Forbidden, "alarms.forbidden"));
+            (await PostAsync(limited, $"api/v1/alarms/{mine.Id}/shelve", new { durationSeconds = 120, reason = "works" })).Code.ShouldBe("alarms.shelve.too_long");
+
+            // A right taken away counts for the next action.
+            var version = (await admin.GetFromJsonAsync<JsonNode>($"api/v1/users/{limitedId}/grants", Ct))!["version"]!.GetValue<long>();
+            using var put = await admin.PutVersionedAsync($"api/v1/users/{limitedId}/grants", version, new { grants = new[] { Grant("alarms.view", everywhere) } }, Ct);
+            put.IsSuccessStatusCode.ShouldBeTrue();
+            (await PostAsync(limited, $"api/v1/alarms/{mine.Id}/shelve", new { durationSeconds = 30, reason = "works" })).Status.ShouldBe(HttpStatusCode.Forbidden);
+        }
+    }
+
+    private static IEnumerable<(string Path, object? Body)> Actions(Guid alarm, Guid user) =>
+    [
+        ("api/v1/alarms/acknowledge", new { ids = new[] { alarm } }),
+        ($"api/v1/alarms/{alarm}/acknowledge", null),
+        ($"api/v1/alarms/{alarm}/comment", new { text = "seen" }),
+        ($"api/v1/alarms/{alarm}/transfer", new { user }),
+        ($"api/v1/alarms/{alarm}/take", null),
+        ($"api/v1/alarms/{alarm}/shelve", new { durationSeconds = 60, reason = "works" }),
+        ($"api/v1/alarms/{alarm}/unshelve", null),
+        ($"api/v1/alarms/{alarm}/close", new { report = "done" }),
+        ($"api/v1/alarms/{alarm}/procedure/call", new { value = "done" }),
+    ];
+
+    private static async Task<(HttpStatusCode Status, string? Code)> PostAsync(HttpClient client, string path, object? body)
+    {
+        using var response = body is null ? await client.PostAsync(path, null, Ct) : await client.PostAsJsonAsync(path, body, Ct);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        return (response.StatusCode, text.Length == 0 ? null : JsonNode.Parse(text)?["code"]?.GetValue<string>());
+    }
+
+    /// <summary>An alarm that stays open on each of two doors.</summary>
+    private static async Task<(AlarmDto First, AlarmDto Second)> OnTwoDoorsAsync(HttpClient admin)
+    {
+        List<AlarmDto> open = [];
+        await ApiNodeFixture.PollAsync(async () => (open = [.. (await admin.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!
+            .Where(a => a.RuleKey == "it.forced.nogrant" && a.State != "shelved").DistinctBy(a => a.Device)]).Count > 1, _wait, "an alarm on each of two doors", Ct);
+        return (open[0], open[1]);
+    }
+
+    private async Task<(HttpClient Client, Guid Id)> UserAsync(HttpClient admin, string login, object[] grants)
+    {
+        const string Password = "Dev-Watchpoint-1!";
+        using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password }, Ct);
+        var body = await created.Content.ReadAsStringAsync(Ct);
+        created.IsSuccessStatusCode.ShouldBeTrue(body);
+        var id = JsonNode.Parse(body)!["id"]!.GetValue<Guid>();
+        using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants }, Ct);
+        put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(Ct));
+        using var anonymous = node.Client();
+        using var signedIn = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
+            new { login, password = Password, clientKind = "web", clientInstanceId = login + Guid.NewGuid().ToString("N") }, Ct);
+        return (node.Client(JsonNode.Parse(await signedIn.Content.ReadAsStringAsync(Ct))!["accessToken"]!.GetValue<string>()), id);
     }
 
     [Fact]

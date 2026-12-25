@@ -101,7 +101,8 @@ public static class AlarmsModule
     /// <summary>
     /// Adds the rule evaluation of the alarms module (T2.09): the scope and override resolvers, the registry and state sources, and the
     /// partition subscriber (order 300). The host registers an <see cref="ICalendarProbe"/> over the scheduling module; the lifecycle
-    /// (<c>IAlarmRequestSink</c>) comes with T2.10 — until then requests are dropped.
+    /// (<c>IAlarmRequestSink</c>) comes with T2.10 — until then requests are dropped. The host also registers an <see cref="IAlarmAuthorizer"/>:
+    /// there is no stand-in for it.
     /// </summary>
     /// <param name="services">The services.</param>
     /// <param name="tickBudget">The most (rule, device) pairs a tick evaluates (<c>Alarms:TickBudget</c>).</param>
@@ -137,7 +138,7 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => new AlarmWrites(sp.GetRequiredService<IAlarmConfigWriter>()));
         services.TryAddSingleton<AlarmSettings>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, AlarmConfigApplier>());
-        services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
+        services.TryAddSingleton<AlarmActionRights>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
             ? zone.Value
