@@ -264,18 +264,28 @@ closed by itself): update the product or import a current licence. A database th
 row or file that cannot be read for a moment, two records that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
 
-**Restricted mode** (`ILicenceGate.Status.State == Restricted`): supervision continues (connections,
-events, states, alarms, notifications, commands, live video); **blocked**: CFG publish (except
-the licence object and maintenance/system essentials: `config.licence`, users' password resets),
-history queries older than 7 days (HIS gate → `licensing.restricted.history`), report schedules
-(paused), new connections; permanent banner. Exiting restricted mode is immediate on a valid
-licence import.
+**Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
+alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
+secure, legal, reachable and recoverable (users, rights, passwords and factors, certificates, personal data, backup,
+maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
+known** before its first evaluation and while the last one failed (database away): then nothing is refused.
 
-Gates are implemented as hooks registered in other modules' extension points: CFG publish
-validator (`IPublishValidator`), IDN `ISessionAdmission` (seats: over seat count → new session of
-that kind refused `licensing.seats.exhausted` with the list of sessions to sign out — **never**
-closes existing sessions; administrators may sign in over quota with one extra "emergency" seat
-per kind), IRT `IConnectionAdmission` (feature keys), HIS `IQueryWindowPolicy`.
+**Gates** (hooks in other modules; nothing else asks the licence):
+
+- **Publish** (`ILicenceProjection`, CFG §5): asked again inside the publish transaction, so it compares with what is
+  live then; drafts, quick edits, imports, schedules (a refused schedule opens the draft again). Restricted refuses an
+  entry (`config.licence.restricted`) unless it deletes, only switches off, concerns `identity.*`, `rights.*`,
+  `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
+  notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
+  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
+- **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted`) or without
+  the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
+  upgrades never ask.
+- **Seats** (`ISessionAdmission`, sign-in only, never a refresh): a new client instance over the desktop or web limit is
+  refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
+  each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
+- **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
+- **History older than 7 days** (HIS): hidden in Restricted, never deleted.
 
 ## 11. UI panel and API (T7.02)
 

@@ -77,6 +77,9 @@ public static class ConfigurationErrors
     /// <summary><c>config.licence.quota_exceeded</c>: the draft would take the site over its licence (LIC hook).</summary>
     public const string LicenceQuotaExceeded = "config.licence.quota_exceeded";
 
+    /// <summary><c>config.licence.restricted</c>: the licence does not allow this change until a valid one is imported (LIC §10).</summary>
+    public const string LicenceRestricted = "config.licence.restricted";
+
     /// <summary><c>config.secret.invalid</c>: a <c>$secret</c> value is not a string.</summary>
     public const string SecretInvalid = "config.secret.invalid";
 

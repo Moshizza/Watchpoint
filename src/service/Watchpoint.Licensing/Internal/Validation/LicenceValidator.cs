@@ -108,6 +108,9 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
+    /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
+    public bool LastRunFailed { get; private set; }
+
     /// <summary>Gets the row of the licence the cached status was computed from; another node may have imported a newer one.</summary>
     public Guid? EvaluatedLicence { get; private set; }
 
@@ -177,7 +180,14 @@ internal sealed class LicenceValidator : IDisposable
         await _runGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await ValidateCoreAsync(ct).ConfigureAwait(false);
+            var status = await ValidateCoreAsync(ct).ConfigureAwait(false);
+            LastRunFailed = false;
+            return status;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LastRunFailed = true;
+            throw;
         }
         finally
         {

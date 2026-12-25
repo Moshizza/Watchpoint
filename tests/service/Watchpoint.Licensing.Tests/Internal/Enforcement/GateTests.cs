@@ -1,0 +1,231 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Enforcement;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Tests.Internal.Activation;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Licensing.Tests.Internal.Validation;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.Enforcement;
+
+/// <summary>A site with no licence and no trial is restricted; the importing tests give it one.</summary>
+public sealed class GateTests : IDisposable
+{
+    private readonly ImportHarness _node = new();
+    private readonly FakeLicenceClassResolver _classes = new();
+    private readonly View _view = new();
+    private readonly LicenceGuard _guard;
+    private readonly PublishGuard _publish;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public GateTests()
+    {
+        _classes.Classes[new TypeRef(TypeId.FromTrusted("core.door"), new SemVersion(1, 0, 0))] = LicenceClass.Full;
+        _guard = new LicenceGuard(_node.Validator);
+        var usage = new UsageCalculator(new FakeRegistryReader(), _classes, new FakeSessionRegistry(), new FakeMobileUserSightings(),
+            new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _node.Time);
+        _publish = new PublishGuard(_guard, usage, _classes, () => null);
+    }
+
+    public void Dispose() => _node.Dispose();
+
+    private Task<LicenceStatus> RestrictAsync() => _node.Validator.ValidateAsync(Ct);
+
+    private async Task<IReadOnlyList<Problem>> PublishAsync(string type, EntryOperation operation, string? live, string? next)
+    {
+        var reference = new ConfigObjectRef(type, Guid.CreateVersion7());
+        if (live is not null)
+        {
+            _view.Live[reference] = new ConfigDocument(reference, 1, Json(live));
+        }
+
+        var entry = new DraftEntry(Guid.CreateVersion7(), reference, operation, live is null ? null : 1, next is null ? null : Json(next), _node.Time.GetUtcNow());
+        return await _publish.ProjectAsync([entry], _view, Ct);
+    }
+
+    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+
+    private const string Rule = """{"enabled":true,"priority":1,"actions":[{"type":"notify","parameters":{"channels":["a"],"recipients":["x"]}}],"escalation":[{"after":"1m","notifyGroups":["g"]}]}""";
+
+    public static TheoryData<string, string, string?, string?> Open => new()
+    {
+        { "registry.device", "delete", """{"enabled":true}""", null },
+        { "alarms.rule", "delete", Rule, null },
+        { "registry.location", "update", """{"name":"a","enabled":true}""", """{"name":"a","enabled":false}""" },
+        { "alarms.rule", "update", Rule, Rule.Replace("\"enabled\":true", "\"enabled\":false", StringComparison.Ordinal) },
+        { "alarms.rule", "update", Rule, Rule.Replace("\"x\"", "\"on-call\"", StringComparison.Ordinal).Replace("\"g\"", "\"h\"", StringComparison.Ordinal) },
+        { "integrations.connection", "update", """{"settings":{"host":"a"}}""", """{"settings":{"host":"b"}}""" },
+        { "identity.user", "create", null, """{"login":"a"}""" },
+        { "identity.user", "update", """{"enabled":true}""", """{"enabled":true,"administrator":false}""" },
+        { "rights.grants", "update", """{"grants":[]}""", """{"grants":[1]}""" },
+        { "notifications.contact", "update", """{"address":"a"}""", """{"address":"b"}""" },
+        { "scheduling.calendar", "create", null, """{"name":"a"}""" },
+        { "history.settings", "update", """{"days":1}""", """{"days":2}""" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Open), DisableDiscoveryEnumeration = true)]
+    public async Task LIC_U_071_Restricted_publishes_what_keeps_the_site_secure_reachable_and_recoverable(string type, string operation, string? live, string? next)
+    {
+        await RestrictAsync();
+
+        (await PublishAsync(type, Enum.Parse<EntryOperation>(operation, ignoreCase: true), live, next)).ShouldBeEmpty();
+    }
+
+    public static TheoryData<string, string, string?, string?> Refused => new()
+    {
+        { "registry.location", "create", null, """{"name":"a"}""" },
+        { "integrations.connection", "create", null, """{"name":"a"}""" },
+        { "alarms.rule", "update", Rule, Rule.Replace("\"priority\":1", "\"priority\":2", StringComparison.Ordinal) },
+        { "alarms.rule", "update", Rule, Rule.Replace("[\"a\"]", "[\"b\"]", StringComparison.Ordinal) },
+        { "registry.location", "update", """{"name":"a","enabled":true}""", """{"name":"b","enabled":false}""" },
+        { "registry.device", "update", """{"enabled":false}""", """{"enabled":true}""" },
+        { "automations.automation", "update", """{"enabled":true,"name":"a"}""", """{"enabled":true,"name":"b"}""" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Refused), DisableDiscoveryEnumeration = true)]
+    public async Task LIC_U_120_Restricted_refuses_anything_new_or_changed(string type, string operation, string? live, string? next)
+    {
+        await RestrictAsync();
+
+        var problems = await PublishAsync(type, Enum.Parse<EntryOperation>(operation, ignoreCase: true), live, next);
+
+        problems.ShouldHaveSingleItem().Code.ShouldBe(ConfigurationErrors.LicenceRestricted);
+    }
+
+    [Fact]
+    public async Task LIC_U_121_A_licence_that_is_not_known_restricts_nothing()
+    {
+        // Not evaluated yet.
+        (await PublishAsync("registry.location", EntryOperation.Create, null, """{"name":"a"}""")).ShouldBeEmpty();
+        new ConnectionGuard(_guard, () => []).Admit(Package("standard", "salto"), "s").IsSuccess.ShouldBeTrue();
+
+        // Evaluated, then the database goes away.
+        await RestrictAsync();
+        _guard.Closed.ShouldBeTrue();
+        _node.Database.Dispose();
+        await Should.ThrowAsync<Exception>(() => _node.Validator.ValidateAsync(Ct));
+
+        _guard.Closed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_122_Over_the_quota_only_a_draft_that_raises_the_count_is_refused()
+    {
+        (await _node.Importer.ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":0}""")), UserId.New(), Ct))
+            .IsSuccess.ShouldBeTrue();
+        const string off = """{"type":"core.door@1.0.0","enabled":false}""";
+        const string on = """{"type":"core.door@1.0.0","enabled":true}""";
+
+        (await PublishAsync("registry.device", EntryOperation.Update, on, off)).ShouldBeEmpty();
+        (await PublishAsync("registry.device", EntryOperation.Update, on, """{"type":"core.door@1.0.0","enabled":true,"name":"b"}""")).ShouldBeEmpty();
+        var more = await PublishAsync("registry.device", EntryOperation.Update, off, on);
+
+        more.ShouldHaveSingleItem().Code.ShouldBe(ConfigurationErrors.LicenceQuotaExceeded);
+    }
+
+    private static PackageInfo Package(string licenceClass, string? key) => new(PackageId.FromTrusted("vendor.p"), new SemVersion(1, 0, 0), PackageState.Active,
+        "v", "c", "s", null, [], new LicenceRequirement(licenceClass, key), [], "inProcessAllowed", [], false, DateTimeOffset.UnixEpoch);
+
+    [Fact]
+    public async Task LIC_U_073_A_new_connection_needs_the_feature_and_a_site_that_is_not_restricted()
+    {
+        var gate = new ConnectionGuard(_guard, () => []);
+        await RestrictAsync();
+        gate.Admit(Package("included", null), "s").Error.Code.Value.ShouldBe(LicensingErrors.Restricted);
+
+        (await _node.Importer.ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(featuresJson: """["int.salto"]""")), UserId.New(), Ct))
+            .IsSuccess.ShouldBeTrue();
+
+        gate.Admit(Package("included", null), "s").IsSuccess.ShouldBeTrue();
+        gate.Admit(Package("standard", "salto"), "s").IsSuccess.ShouldBeTrue();
+        gate.Admit(Package("advanced", "milestone"), "s").Error.Code.Value.ShouldBe(LicensingErrors.FeatureMissing);
+    }
+
+    [Fact]
+    public async Task LIC_U_123_The_trial_includes_any_two_integrations()
+    {
+        using var trial = new ImportHarness(trial: true);
+        await trial.Validator.ValidateAsync(Ct);
+        List<string> used = ["int.salto"];
+        var gate = new ConnectionGuard(new LicenceGuard(trial.Validator), () => used);
+
+        gate.Admit(Package("standard", "milestone"), "s").IsSuccess.ShouldBeTrue();
+        used.Add("int.milestone");
+
+        gate.Admit(Package("standard", "salto"), "s").IsSuccess.ShouldBeTrue();
+        gate.Admit(Package("standard", "spc"), "s").Error.Code.Value.ShouldBe(LicensingErrors.FeatureMissing);
+    }
+
+    private static User Someone(bool administrator = false, UserKind kind = UserKind.Person) => new(UserId.New(), "a", "A", null, null, "en", null, kind,
+        true, administrator, AuthSource.Local, null, null, null, null, new HashSet<ClientKind>(), [], null!, default!, null, false, null, null, 0);
+
+    [Fact]
+    public async Task LIC_U_072_Seats_refuse_a_new_sign_in_only_with_one_more_for_an_administrator()
+    {
+        (await _node.Importer.ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"desktopSeats":1}""")), UserId.New(), Ct))
+            .IsSuccess.ShouldBeTrue();
+        var sessions = new FakeSessionRegistry();
+        var seats = new SeatGuard(_guard, () => sessions);
+        var taken = _node.Time.GetUtcNow();
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "one") with { CreatedAt = taken });
+        async Task<Result> SignInAsync(User user, string instance, AdmissionPhase phase = AdmissionPhase.SignIn) =>
+            await seats.AdmitAsync(user, new ClientContext(ClientKind.Desktop, instance), phase, Ct);
+
+        var refused = await SignInAsync(Someone(), "two");
+
+        refused.Error.Code.Value.ShouldBe(LicensingErrors.SeatsExhausted);
+        refused.Error.Args["kind"].ShouldBe("desktop");
+        refused.Error.Args["since"].ShouldBe(taken);
+        (await SignInAsync(Someone(), "one")).IsSuccess.ShouldBeTrue();
+        (await SignInAsync(Someone(), "two", AdmissionPhase.Refresh)).IsSuccess.ShouldBeTrue();
+        (await SignInAsync(Someone(administrator: true), "two")).IsSuccess.ShouldBeTrue();
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "two") with { CreatedAt = taken });
+        (await SignInAsync(Someone(administrator: true), "three")).IsSuccess.ShouldBeFalse();
+        (await SignInAsync(Someone(kind: UserKind.BreakGlass), "three")).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task LIC_U_075_Report_schedules_are_paused_while_the_site_is_restricted()
+    {
+        var gate = new Watchpoint.Licensing.Internal.Validation.LicenceGate(_node.Validator, _node.Time);
+        gate.ReportSchedulesPaused.ShouldBeFalse();
+
+        await RestrictAsync();
+
+        gate.ReportSchedulesPaused.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void LIC_U_124_The_licence_hooks_into_nothing_but_publishing_new_connections_and_sign_in()
+    {
+        // Ingest, states, alarms, notifications, commands, video, security, backup and updates are never asked: a new hook
+        // of the licence has to be added here on purpose.
+        var services = new ServiceCollection().AddWatchpointLicensing();
+
+        services.Where(s => s.ServiceType.IsInterface && s.ServiceType.Assembly != typeof(LicensingModule).Assembly && s.ServiceType.Assembly.GetName().Name!.StartsWith("Watchpoint", StringComparison.Ordinal))
+            .Select(s => s.ServiceType.Name).Where(n => n != "IModuleStorageRegistration").Distinct().Order(StringComparer.Ordinal)
+            .ShouldBe(["IConnectionAdmission", "ILicenceProjection", "ISessionAdmission"]);
+    }
+
+    private sealed class View : IDraftView
+    {
+        public Dictionary<ConfigObjectRef, ConfigDocument> Live { get; } = [];
+
+        public ValueTask<ConfigDocument?> GetLiveAsync(ConfigObjectRef reference, CancellationToken ct) => ValueTask.FromResult(Live.GetValueOrDefault(reference));
+
+        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
+    }
+}

@@ -33,6 +33,9 @@ public interface IDraftView
     /// </summary>
     bool IsRollback => false;
 
+    /// <summary>Gets the version the draft undoes (CFG §7.3), or <see langword="null"/> when it does not undo one.</summary>
+    long? UndoesVersion => null;
+
     /// <summary>Gets the live document of an object, whatever the draft does to it.</summary>
     /// <param name="reference">The object.</param>
     /// <param name="ct">The cancellation token.</param>

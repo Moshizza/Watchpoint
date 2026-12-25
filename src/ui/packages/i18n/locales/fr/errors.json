@@ -222,7 +222,8 @@
       "not_found": "La version de configuration {version} est introuvable."
     },
     "licence": {
-      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}."
+      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}.",
+      "restricted": "La licence ne permet pas ce changement. Tant qu'une licence valide n'est pas importée, seuls les suppressions, les désactivations et les réglages de sécurité peuvent être publiés."
     },
     "secret": {
       "invalid": "Un secret doit être du texte.",
@@ -878,6 +879,13 @@
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
+    },
+    "restricted": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",
+    "feature": {
+      "missing": "La licence n'inclut pas {feature}."
+    },
+    "seats": {
+      "exhausted": "Tous les postes {kind} de la licence sont occupés. Déconnectez-en un d'abord."
     }
   },
   "health": {
