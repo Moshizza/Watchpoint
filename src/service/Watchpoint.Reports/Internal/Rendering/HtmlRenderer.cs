@@ -153,8 +153,10 @@ internal sealed class HtmlRenderer(ReportTexts texts)
                 _html.Append("</div>");
             }
 
-            NotesOf(kpi.Items.Select(i => View(i.Data)));
             _html.Append("</section>\n");
+
+            // Below the figures, not as one more of them.
+            NotesOf(kpi.Items.Select(i => View(i.Data)));
         }
 
         private void Table(TableBlock table)
