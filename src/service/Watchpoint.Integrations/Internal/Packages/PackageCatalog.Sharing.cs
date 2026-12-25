@@ -27,6 +27,8 @@ internal sealed partial class PackageCatalog
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (Fingerprint Of, string Hash)> _hashes = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Id, string Version), (TimeSpan Wait, DateTimeOffset Next)> _failed = [];
     private bool _storeUnreadable;
+    private long _revision;
+    private long _listed = -1;
     private bool _fetched;
 
     /// <summary>The packages whose file was put back within the last day, for health.</summary>
@@ -57,6 +59,7 @@ internal sealed partial class PackageCatalog
 
                 rows = await _store.ListSharedAsync(ct).ConfigureAwait(false);
                 _storeUnreadable = false;
+                Interlocked.Exchange(ref _listed, _time.GetTimestamp());
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -129,6 +132,25 @@ internal sealed partial class PackageCatalog
         finally
         {
             _syncGate.Release();
+        }
+    }
+
+    /// <summary>Counts the changes of what is installed on this node.</summary>
+    public long Revision => Interlocked.Read(ref _revision);
+
+    /// <summary>Gets whether the store could not be read for 60 s.</summary>
+    public bool IsBehind => Interlocked.Read(ref _listed) is var at && at >= 0 && _time.GetElapsedTime(at) > TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Brings this node up to date, as a publish asks. The run goes on when the caller stops waiting: a large package is not fetched
+    /// from the start again because a publish has a time limit.
+    /// </summary>
+    public async Task CatchUpAsync(CancellationToken ct)
+    {
+        await Task.Run(() => SyncAsync(CancellationToken.None), CancellationToken.None).WaitAsync(ct).ConfigureAwait(false);
+        if (_storeUnreadable)
+        {
+            throw new IOException("The packages of the site cannot be read.");
         }
     }
 

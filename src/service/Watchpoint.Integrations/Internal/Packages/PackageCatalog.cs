@@ -647,6 +647,7 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
 
     private void Raise(PackageInfo info, PackageState? previous)
     {
+        Interlocked.Increment(ref _revision);
         if (Changed is not { } handlers)
         {
             return;

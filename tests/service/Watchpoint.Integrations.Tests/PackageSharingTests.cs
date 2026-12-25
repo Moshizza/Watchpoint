@@ -264,4 +264,26 @@ public sealed class PackageSharingTests
         (await first.Catalog.SetEnabledAsync(_acme, _v1, false, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
         first.Catalog.WhyNotActive(_acme, _v1).ShouldBe(new PackageAbsence(PackageAbsence.Disabled));
     }
+
+    [Fact]
+    public async Task IRT_U_144_A_publish_brings_a_node_up_to_date_first()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        await first.InstallAsync(Acme());
+        var part = new PackagesPart(second.Catalog);
+        var before = part.Revision;
+
+        await part.CatchUpAsync(Ct);
+
+        second.Types.IsRegistered(_acme, _v1).ShouldBeTrue();
+        part.Revision.ShouldBeGreaterThan(before, "what was checked before must be checked again");
+
+        // Without the store: the publish is told, and health after a minute.
+        first.Store.Unreachable = true;
+        await Should.ThrowAsync<IOException>(() => part.CatchUpAsync(Ct));
+        part.IsBehind.ShouldBeFalse();
+        second.Clock.Advance(TimeSpan.FromSeconds(61));
+        part.IsBehind.ShouldBeTrue();
+    }
 }

@@ -212,6 +212,15 @@ says why: `irt.connection.packageFetching`, `packageRefused` (args `code`), `pac
 `packageUnavailable`. The reason follows what the node learns, and the connection starts by itself once the version is
 `Active`. A node that holds the lease of a connection it cannot run keeps it (handing it on: CLU §6).
 
+**A node that does not know a type yet** catches up before it needs it:
+
+- The registry re-reads the stored type documents (`wp_model.documents`, MOD §5.2) before it puts in force, or accepts, a
+  device or server of an unknown type. So no record of such a device is refused, also on a node that refuses the package:
+  types are data, only code needs the verified file.
+- A publish brings the packages up to date first (`ISelfRevisionedPart` `Packages`, STO §7.4) and is checked again when they
+  moved. What cannot be got within its time limit goes on in the background; a publish that needs it is refused by its
+  checks, and nothing is dropped.
+
 ## 5. Load contexts
 
 ```csharp
