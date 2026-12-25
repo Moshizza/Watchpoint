@@ -415,7 +415,7 @@ internal sealed partial class ConnectionManager
                 active.Run = run;
                 await (run.Phase switch
                 {
-                    UpgradePhase.Requested => AcceptAsync(run, runtime, ct),
+                    UpgradePhase.Requested => AcceptAsync(run, active, runtime, ct),
                     UpgradePhase.Switching => SwitchAsync(run, runtime, ct),
                     UpgradePhase.Canary => TryOutAsync(run, active, runtime, ct),
                     _ => RollBackAsync(run, runtime, ct),
@@ -439,7 +439,7 @@ internal sealed partial class ConnectionManager
     private static readonly TimeSpan _packageWait = TimeSpan.FromMinutes(10);
 
     /// <summary>The node that runs the connection checks again: what was asked may no longer hold.</summary>
-    private async Task AcceptAsync(UpgradeRun run, ConnectionRuntime runtime, CancellationToken ct)
+    private async Task AcceptAsync(UpgradeRun run, ActiveUpgrade active, ConnectionRuntime runtime, CancellationToken ct)
     {
         var current = runtime.Connection;
         var given = Present(run.NewSecrets.Keys);
@@ -449,7 +449,8 @@ internal sealed partial class ConnectionManager
         if (!run.CancelRequested && !check.IsSuccess && _time.GetUtcNow() - run.StartedAt < _packageWait
             && _packages.WhyNotActive(current.PackageId, run.To) is { Reason: PackageAbsence.Fetching or PackageAbsence.Missing })
         {
-            await Task.Delay(_upgradeRetry, _time, ct).ConfigureAwait(false);
+            active.Awaited = [Task.Delay(_upgradeRetry, _time, ct), active.Cancelled.Task];
+            await (await Task.WhenAny(active.Awaited).ConfigureAwait(false)).ConfigureAwait(false);
             return;
         }
 
