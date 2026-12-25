@@ -34,6 +34,10 @@ export function Overview(props: { deviceId: string }) {
   const groups = new Map<string, [string, PropertyState][]>();
   for (const [path, property] of Object.entries(state.properties)) {
     const { capabilityId } = splitPropertyPath(path);
+    if (capabilityId === 'health') {
+      // It has its own section below, from the health of the state.
+      continue;
+    }
     groups.set(capabilityId, [...(groups.get(capabilityId) ?? []), [path, property]]);
   }
   const events = Object.entries(rest.data?.lastEvents ?? {}).sort(([, a], [, b]) => b.time.localeCompare(a.time));

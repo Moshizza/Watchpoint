@@ -239,7 +239,7 @@
       "not_found": "Configuration version {version} was not found."
     },
     "licence": {
-      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}.",
+      "quota_exceeded": "Your licence allows {allowed, number} {unit, select, deviceUnits {device units} other {{unit}}}; these changes would use {projected, number}.",
       "restricted": "The licence does not allow this change. Until a valid licence is imported, only removing, switching off and security settings can be published."
     },
     "secret": {

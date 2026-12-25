@@ -250,6 +250,30 @@ describe('drafts', () => {
     expect(publish).toHaveProperty('disabled', false);
   });
 
+  it.each([
+    ['en', 'Your licence allows 50 device units; these changes would use 82.6.'],
+    ['fr', 'Votre licence autorise 50 unités d’équipement ; ces modifications en utiliseraient 82,6.'],
+    ['ar', 'يسمح ترخيصك بـ 50 وحدة أجهزة؛ ستستخدم هذه التغييرات 82.6.'],
+  ] as const)('UIF-U-156 a draft over the licence says so in words (%s)', async (culture, words) => {
+    const problem = {
+      ...problemOf('l1', '/name'),
+      code: 'config.licence.quota_exceeded',
+      args: { allowed: 50, projected: 82.6, unit: 'deviceUnits' },
+    };
+    await renderConfig({
+      initialEntries: ['/config'],
+      culture,
+      draft: draftOf({ entries: [entry('l1')], problems: [problem] }),
+    });
+    await userEvent.setup().click(
+      within(await bar())
+        .getAllByRole('button')
+        .at(-2)!,
+    );
+    const dialog = await screen.findByTestId('publish-dialog');
+    expect(plain(within(dialog).getByTestId('publish-errors').textContent)).toContain(words);
+  });
+
   it('UIF-U-015 scheduling publishes at the date-time entered in the user time zone', async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];

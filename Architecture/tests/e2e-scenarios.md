@@ -206,11 +206,11 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` adds connection: type Simulator, settings (scenario campus-2, seed 9), Test | Test passes with steps listed |
-| 2 | Placement: default location Building C, auto-import off; discovery | Job progress then review tree with ~120 devices |
-| 3 | Select only subtree "Floor 1", set tag `new`, import | Devices created in the draft with Building C and tag `new`; publish |
+| 1 | `config1`, with a draft of their own, adds a connection: type Simulator, settings (12 doors, 40 inputs, 40 outputs, seed 9), Test | Test passes with steps listed |
+| 2 | Placement: default location Building C, auto-import off; discovery | Created and started at once; then the review tree with 118 devices |
+| 3 | Select only the subtree "Controller 01", set tag `new`, add to the draft, publish | 24 devices in the draft, none in the registry yet; after the publish they are in Building C |
 | 4 | Operation side (admin) | New devices live with states; others not imported |
-| 5 | Stop connection | Imported devices offline; connection status Stopped in details |
+| 5 | Stop connection | Connection status Stopped in details; imported devices unknown, marked "Server unavailable", with their last values as not current |
 
 ### E-025 — Site maintenance mode
 

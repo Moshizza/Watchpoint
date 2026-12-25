@@ -195,6 +195,18 @@ describe('device page', () => {
     expect(within(health).getByText('unknownFault')).not.toBeNull();
   });
 
+  it('UIO-U-129 the health of a device is shown once', async () => {
+    const h = await openDevice();
+    const state = liveState('d1', 'normal');
+    await live(h, {
+      ...state,
+      properties: { ...state.properties, 'health.connectivity': prop({ k: 'enum', v: 'online' }) },
+    });
+    const health = await screen.findByRole('region', { name: 'Health' });
+    expect(within(health).getByText('Online')).not.toBeNull();
+    expect(screen.queryByTestId('property-health.connectivity')).toBeNull();
+  });
+
   it('UIO-U-026 last events section', async () => {
     const h = await openDevice();
     await live(h, liveState('d1', 'normal'));

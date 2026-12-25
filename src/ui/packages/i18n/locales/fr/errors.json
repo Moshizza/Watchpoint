@@ -239,7 +239,7 @@
       "not_found": "La version de configuration {version} est introuvable."
     },
     "licence": {
-      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}.",
+      "quota_exceeded": "Votre licence autorise {allowed, number} {unit, select, deviceUnits {unités d’équipement} other {{unit}}} ; ces modifications en utiliseraient {projected, number}.",
       "restricted": "La licence ne permet pas ce changement. Tant qu'une licence valide n'est pas importée, seuls les suppressions, les désactivations et les réglages de sécurité peuvent être publiés."
     },
     "secret": {

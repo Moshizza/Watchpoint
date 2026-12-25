@@ -239,7 +239,7 @@
       "not_found": "إصدار الإعدادات {version} غير موجود."
     },
     "licence": {
-      "quota_exceeded": "يسمح ترخيصك بـ {allowed} {unit}؛ ستستخدم هذه التغييرات {projected}.",
+      "quota_exceeded": "يسمح ترخيصك بـ {allowed, number} {unit, select, deviceUnits {وحدة أجهزة} other {{unit}}}؛ ستستخدم هذه التغييرات {projected, number}.",
       "restricted": "لا يسمح الترخيص بهذا التغيير. إلى حين استيراد ترخيص صالح، لا يمكن نشر سوى الحذف والتعطيل وإعدادات الأمان."
     },
     "secret": {
