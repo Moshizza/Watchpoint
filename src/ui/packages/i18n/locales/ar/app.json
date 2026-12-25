@@ -123,6 +123,10 @@
         "approved": "الموافقة على أمر",
         "cancelled": "إلغاء أمر"
       },
+      "automations": {
+        "started": "بدء أتمتة يدويًا",
+        "cancelled": "إنهاء تشغيل أتمتة يدويًا"
+      },
       "alarms": {
         "acknowledged": "إقرار إنذار",
         "closed": "إغلاق إنذار",
@@ -840,7 +844,14 @@
       "reconnecting": "جارٍ إعادة الاتصال…",
       "disconnected": "غير متصل"
     },
-    "noSelection": "اختر جهازاً لعرض ملخصه"
+    "noSelection": "اختر جهازاً لعرض ملخصه",
+    "licence": {
+      "trial": "ترخيص تجريبي.",
+      "trialEnding": "تنتهي الفترة التجريبية قريبًا. استورد ترخيصًا.",
+      "grace": "الترخيص يحتاج إلى اهتمامك. يستمر الموقع في العمل.",
+      "restricted": "الموقع مقيّد: تستمر المراقبة وتُرفض التهيئة الجديدة.",
+      "unlicensed": "لا يملك الموقع ترخيصًا: تستمر المراقبة وتُرفض التهيئة الجديدة."
+    }
   },
   "search": {
     "label": "بحث عام",
@@ -873,7 +884,8 @@
     "noFavourites": "لا توجد مفضلات بعد",
     "journals": "السجلات",
     "events": "الأحداث",
-    "commands": "الأوامر"
+    "commands": "الأوامر",
+    "synoptics": "المخططات التفاعلية"
   },
   "deviceList": {
     "title": "الأجهزة",
@@ -1326,7 +1338,8 @@
       "versions": "الإصدارات",
       "workstations": "محطات العمل",
       "health": "حالة النظام",
-      "reportTemplates": "قوالب التقارير"
+      "reportTemplates": "قوالب التقارير",
+      "licence": "الترخيص"
     },
     "groups": {
       "integrations": "التكاملات",
@@ -2188,7 +2201,8 @@
         "privacy": "الخصوصية",
         "audit": "التدقيق",
         "reports": "التقارير",
-        "licence": "الترخيص"
+        "licence": "الترخيص",
+        "automations": "الأتمتة"
       },
       "columns": {
         "occurredAt": "الوقت",
@@ -2476,6 +2490,21 @@
           "function": "الدالة",
           "targetSource": "جهاز الإنذار",
           "targetDevice": "جهاز آخر"
+        },
+        "channelNames": {
+          "email": "البريد الإلكتروني",
+          "sms": "رسالة نصية",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "لم تُختر أي قناة: يتلقاها كل مستلم عبر القنوات التي يفضلها.",
+        "noRecipients": "لم يُختر أحد: لا يتلقاها إلا من اشترك في هذه الإنذارات.",
+        "recipientKinds": {
+          "user": "مستخدم",
+          "group": "مجموعة مستخدمين",
+          "contact": "جهة اتصال خارجية",
+          "roster": "جدول المناوبة",
+          "address": "عنوان بريد إلكتروني",
+          "invalid": "غير مقروء: اختر من جديد"
         }
       },
       "audience": {
@@ -2603,6 +2632,9 @@
       "reasons": {
         "restart": "طُلبت إعادة التشغيل",
         "settingsChanged": "تغيّرت الإعدادات",
+        "packageFetching": "في انتظار وصول الحزمة إلى هذه العقدة",
+        "packageRefused": "الحزمة مرفوضة على هذه العقدة ({code})",
+        "packagePlatform": "الحزمة لا تعمل على نظام تشغيل هذه العقدة",
         "packageDisabled": "إصدار الحزمة معطّل",
         "packageUnavailable": "إصدار الحزمة غير متوفر",
         "notOwned": "خادم آخر يشغّل هذا الاتصال",
@@ -2710,6 +2742,10 @@
         "disable": "تعطيل",
         "enableVersion": "تفعيل الإصدار {version}",
         "disableVersion": "تعطيل الإصدار {version}",
+        "remove": "إزالة",
+        "removeVersion": "إزالة الإصدار {version}",
+        "removeTitle": "إزالة هذا الإصدار؟",
+        "removeText": "يُزال الإصدار {version} من كل العُقد. لاستخدامه من جديد، ارفعه مرة أخرى.",
         "disableTitle": "تعطيل هذا الإصدار؟",
         "disableText": "{count, plural, one {سيتوقف اتصال واحد} two {سيتوقف اتصالان} few {ستتوقف # اتصالات} other {سيتوقف # اتصالًا}} حتى يُفعَّل الإصدار من جديد."
       },
@@ -3135,6 +3171,121 @@
       "making": "جارٍ إنشاء المعاينة…",
       "people": "اختيار الأشخاص يجعل هذا تقريرًا عن عملهم: يلزم الحق في ذلك، ويُسجَّل كل تقرير في سجل التدقيق.",
       "noProperty": "اختر الأجهزة أولًا. تُعرض الخصائص الرقمية فقط."
+    },
+    "licence": {
+      "id": "الترخيص",
+      "idVersion": "{id}، الإصدار {version}",
+      "edition": "الإصدار التجاري",
+      "model": "النموذج",
+      "validUntil": "صالح حتى",
+      "daysLeft": "{count, plural, zero {لم يبق أي يوم} one {بقي يوم واحد} two {بقي يومان} few {بقيت # أيام} many {بقي # يومًا} other {بقي # يوم}}",
+      "usage": "الاستخدام والحصص",
+      "of": "{used} من {limit}",
+      "unlimited": "بلا حد",
+      "forecast": "نشر المسودة الحالية يضيف {added} وحدة → {projected} من {limit}.",
+      "nodes": "العقد",
+      "match": "{matched} من 5 مكوّنات عتادية متطابقة",
+      "features": "الميزات",
+      "noFeatures": "لا توجد ميزة اختيارية قيد الاستخدام.",
+      "states": {
+        "trial": "تجريبي",
+        "licensed": "مرخّص",
+        "grace": "فترة سماح",
+        "restricted": "مقيّد",
+        "unlicensed": "بلا ترخيص",
+        "unknown": "لم يُقيَّم بعد"
+      },
+      "issues": {
+        "quotaExceeded": "تم تجاوز حصة",
+        "temporaryOveruse": "الاستخدام يتجاوز حصة",
+        "supportExpired": "انتهى الدعم",
+        "termExpired": "انتهت مدة الترخيص",
+        "onlineValidationOverdue": "لم يجرِ تحقق مع البوابة منذ مدة",
+        "footprintMismatch": "عتاد هذه العقدة لم يعد مطابقًا",
+        "nodeNotLicensed": "عقدة غير مرخّصة",
+        "missing": "لا يوجد ترخيص",
+        "tampered": "جرى تعديل بيانات الترخيص",
+        "clockRollback": "رجعت الساعة إلى الوراء",
+        "featureMissing": "ميزة مستخدمة غير مرخّصة",
+        "trialEnding": "تنتهي التجربة قريبًا",
+        "unverifiable": "لا يستطيع هذا الإصدار التحقق من الترخيص"
+      },
+      "models": {
+        "perpetual": "دائم",
+        "subscription": "اشتراك",
+        "trial": "تجريبي",
+        "demo": "عرض توضيحي"
+      },
+      "quota": {
+        "deviceUnits": "وحدات الأجهزة",
+        "desktopSeats": "مقاعد سطح المكتب",
+        "webSeats": "مقاعد الويب",
+        "mobileUsers": "مستخدمو الجوال",
+        "nodes": "العقد",
+        "remoteHosts": "المضيفون البعيدون"
+      },
+      "request": {
+        "title": "طلب ترخيص",
+        "kind": "الطلب",
+        "code": "رمز التفعيل",
+        "country": "البلد (حرفان)",
+        "message": "رسالة إلى فريق التراخيص",
+        "preview": "معاينة",
+        "leaves": "هذا كل ما يغادر الموقع.",
+        "fingerprint": "البصمة: {hash}",
+        "save": "حفظ ملف الطلب",
+        "send": "إرسال عبر الإنترنت",
+        "stepUp": "أكّد هويتك لإرسال الطلب."
+      },
+      "kinds": {
+        "activation": "تفعيل",
+        "modification": "تعديل",
+        "rehost": "نقل إلى عتاد جديد",
+        "renewal": "تجديد"
+      },
+      "history": {
+        "date": "التاريخ",
+        "status": "الحالة",
+        "actions": "إجراءات",
+        "open": "فتح",
+        "stop": "إيقاف الانتظار",
+        "stopConfirm": "لن تُسأل البوابة عن هذا الطلب مرة أخرى، ولا يمكن التراجع عن ذلك. إذا وصل الترخيص لاحقًا فاستورد ملفه هنا."
+      },
+      "statuses": {
+        "prepared": "مُعدّ ولم يُرسل",
+        "saved": "محفوظ أو الإرسال غير مؤكد",
+        "submitted": "أُرسل وبانتظار الرد",
+        "issued": "استُلم الترخيص",
+        "rejected": "مرفوض",
+        "needsCorrection": "يحتاج إلى تصحيح",
+        "importRefused": "لم يُقبل الترخيص المستلم",
+        "abandoned": "توقّف انتظاره"
+      },
+      "import": {
+        "title": "استيراد ترخيص",
+        "drop": "أفلت ملف ترخيص (‎.wplic) هنا أو اختره",
+        "tooLarge": "ملف الترخيص كبير جدًا.",
+        "stepUp": "أكّد هويتك لاستيراد {file}.",
+        "done": "تم استيراد الترخيص."
+      },
+      "integration": "التكامل: {name}",
+      "inUse": "مرخّصة وقيد الاستخدام",
+      "included": "مرخّصة",
+      "notLicensed": "قيد الاستخدام دون ترخيص",
+      "featureNames": {
+        "opt": {
+          "scripting": "البرمجة النصية",
+          "reports": {
+            "scheduled": "التقارير المجدولة"
+          }
+        }
+      },
+      "graceOver": "انتهت فترة السماح",
+      "editions": {
+        "essential": "الأساسية",
+        "professional": "الاحترافية",
+        "enterprise": "المؤسسات"
+      }
     }
   },
   "jobs": {
@@ -3764,5 +3915,28 @@
     },
     "noPeople": "يلزمك الحق في التقارير عن عمل الأشخاص لاختيارهم.",
     "everybody": "الجميع"
+  },
+  "synoptics": {
+    "title": "المخططات",
+    "none": "لا يوجد مخطط لعرضه",
+    "loading": "جارٍ تحميل المخطط…",
+    "closed": "هذا المخطط غير متاح",
+    "unreadable": "لا يستطيع هذا الإصدار قراءة هذا المخطط",
+    "elements": "على هذا المخطط",
+    "drawing": "رسم {name}؛ عناصره مدرجة بجانبه",
+    "device": "جهاز",
+    "deleted": "محذوف",
+    "unavailable": "غير متاح بعد",
+    "broken": "تعذّر عرض العنصر",
+    "backgroundMissing": "الخلفية مفقودة",
+    "zoomIn": "تكبير",
+    "zoomOut": "تصغير",
+    "fit": "المخطط كاملاً",
+    "plan": "مخطط",
+    "zoomForDevices": "كبّر العرض لرؤية الأجهزة",
+    "noReading": "لا توجد قيمة حالية",
+    "notInView": "خارج العرض",
+    "alarms": "{count, plural, zero {لا إنذارات} one {إنذار واحد} two {إنذاران} few {# إنذارات} many {# إنذارًا} other {# إنذار}}",
+    "faults": "{count, plural, zero {لا أعطال} one {عطل واحد} two {عطلان} few {# أعطال} many {# عطلًا} other {# عطل}}"
   }
 }

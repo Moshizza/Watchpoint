@@ -1,3 +1,4 @@
+using Watchpoint.Model.Documents;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -24,6 +25,18 @@ public static class IntegrationErrors
     public const string PackageUnreadable = "irt.package.unreadable";
     public const string PackageFileMissing = "irt.package.file_missing";
     public const string PackageReservedId = "irt.package.reserved_id";
+
+    /// <summary>The store that shares packages between the nodes could not be written (args <c>package</c>, <c>version</c>).</summary>
+    public const string PackageNotStored = "irt.package.not_stored";
+
+    /// <summary>Connections use the version (args <c>package</c>, <c>version</c>, <c>count</c>, <c>connections</c>).</summary>
+    public const string PackageInUse = "irt.package.in_use";
+
+    /// <summary>A package shipped with the product cannot be removed (args <c>package</c>, <c>version</c>).</summary>
+    public const string PackageBuiltin = "irt.package.builtin";
+
+    /// <summary>The version was removed; only an upload brings it back.</summary>
+    public const string PackageRemoved = "irt.package.removed";
     public const string PackageFileNameInvalid = "irt.package.file_name_invalid";
     public const string ConnectionNotFound = "irt.connection.not_found";
     public const string ConnectionIsolationRequired = "irt.connection.isolation_required";
@@ -73,6 +86,15 @@ public static class IntegrationErrors
     public const string DiagnosticActionUnknown = "irt.connection.action_unknown";
     public const string ConfirmationRequired = "irt.connection.confirmation_required";
 #pragma warning restore CS1591
+
+    internal static Error NotStored(PackageId id, SemVersion version) =>
+        Error.Create(ErrorKind.Unavailable, PackageNotStored, ("package", id.Value), ("version", version.ToString()));
+
+    internal static Error InUse(PackageId id, SemVersion version, int count) =>
+        Error.Conflict(PackageInUse, ("package", id.Value), ("version", version.ToString()), ("count", count));
+
+    internal static Error Builtin(PackageId id, SemVersion version) =>
+        Error.Unprocessable(PackageBuiltin, ("package", id.Value), ("version", version.ToString()));
 
     /// <summary>Package version (or connector) not in the catalogue.</summary>
     /// <param name="id">The package id.</param>

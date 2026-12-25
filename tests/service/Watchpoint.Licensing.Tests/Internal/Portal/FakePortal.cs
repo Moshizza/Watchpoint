@@ -14,12 +14,21 @@ internal sealed class FakePortal : HttpMessageHandler
     public Func<HttpMethod, string, string, (HttpStatusCode Status, string Body)> Answer { get; set; } =
         (_, _, _) => (HttpStatusCode.ServiceUnavailable, "{}");
 
+    /// <summary>Runs once while a call is under way, for what a user does meanwhile.</summary>
+    public Func<Task>? Meanwhile { get; set; }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
         var path = request.RequestUri!.AbsolutePath;
         Calls.Add((request.Method, path, body));
         var (status, answer) = Answer(request.Method, path, body);
+        if (Meanwhile is { } meanwhile)
+        {
+            Meanwhile = null;
+            await meanwhile();
+        }
+
         return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
     }
 }

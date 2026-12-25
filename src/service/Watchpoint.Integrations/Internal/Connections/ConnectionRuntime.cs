@@ -101,6 +101,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _restartRequested;
     private bool _deleting;
     private bool _packageAvailable = true;
+    private string? _waitsFor;
     private bool _owned = true;
     private bool _following;
     private KernelMessage? _stopReason;
@@ -397,18 +398,28 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     }
 
     /// <summary>The package version of the connection became unavailable (disabled, removed) or available again.</summary>
-    public async Task SetPackageAvailableAsync(bool available, string reason)
+    public async Task SetPackageAvailableAsync(bool available, string reason, string? code = null)
     {
         var stopped = await InvokeAsync(() =>
         {
             _packageAvailable = available;
-            _stopReason = available ? null : KernelMessage.Of("irt.connection." + reason);
+            var waitsFor = available ? null : reason + code;
+            var changed = waitsFor != _waitsFor;
+            _waitsFor = waitsFor;
+            _stopReason = available ? null : PackageReason(reason, code);
             if (!available)
             {
                 CancelRestartTimer();
             }
 
             Converge();
+
+            // Why it waits may change while it does.
+            if (changed && !available && _state == ConnectionState.Configured)
+            {
+                Transition(_state, _stopReason);
+            }
+
             return WhenStopped();
         }).ConfigureAwait(false);
         if (!available)
@@ -416,6 +427,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             await stopped.ConfigureAwait(false);
         }
     }
+
+    /// <summary>Whether the connection waits for its package version.</summary>
+    public bool AwaitsPackage => !Volatile.Read(ref _packageAvailable);
+
+    private static KernelMessage PackageReason(string reason, string? code) =>
+        code is null ? KernelMessage.Of("irt.connection." + reason) : KernelMessage.Of("irt.connection." + reason, ("code", code));
 
     /// <summary>Sets whether this node owns the connection before it is activated (cluster, spec CLU §6).</summary>
     /// <param name="owned">Whether the connection is owned.</param>
@@ -966,6 +983,20 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         Transition(ConnectionState.Faulted, KernelMessage.Of("irt.connection.initializeRefused", ("code", error.Code.Value)));
     }
 
+    private void OnPackageAbsent(Instance instance, PackageAbsence absence)
+    {
+        if (!ReferenceEquals(instance, _instance))
+        {
+            return;
+        }
+
+        _packageAvailable = false;
+        _waitsFor = absence.Reason + absence.Code;
+        _stopReason = PackageReason(absence.Reason, absence.Code);
+        BeginTeardown(stopping: false);
+        Transition(ConnectionState.Configured, _stopReason);
+    }
+
     /// <summary>A connector call threw or hung (L4): Faulted, the instance is disposed and a restart is scheduled with back-off.</summary>
     private void Fault(Instance instance, Exception exception, string operation) => Post("fault", () =>
     {
@@ -1223,6 +1254,13 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         var connection = instance.Connection;
         try
         {
+            // Another node may have named a version this one does not have yet: it waits, it is not refused.
+            if (_services.Packages.WhyNotActive(connection.PackageId, connection.PackageVersion) is { } absence)
+            {
+                Post("launch", () => OnPackageAbsent(instance, absence));
+                return;
+            }
+
             if (!_services.Packages.GetSettingsSchema(connection.PackageId, connection.PackageVersion, connection.ServerType).TryGetValue(out var schema, out var error)
                 || !(await ConnectorCall.RunAsync(() => Task.FromResult(_services.Host.Create(connection, instance.OwnProcess)), _options.InitializeTimeout, _time).ConfigureAwait(false))
                     .TryGetValue(out var hosted, out error))

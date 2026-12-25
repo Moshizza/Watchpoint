@@ -594,11 +594,17 @@ internal sealed class FakePackages : IPackageCatalog
     public Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType) =>
         Result.Success<IReadOnlyList<SettingsMigrationDoc>>(Others.TryGetValue(version, out var other) ? other.Migrations : []);
 
+    /// <summary>Why the package is not usable, when its state is not Active.</summary>
+    public PackageAbsence? Absence { get; set; }
+
+    public PackageAbsence? WhyNotActive(PackageId id, SemVersion version) =>
+        version == ConnectionHarness.Version ? Absence : Others.TryGetValue(version, out var other) ? other.Absence : new PackageAbsence(PackageAbsence.Missing);
+
     public void RaiseChanged(PackageState? previous) => Changed?.Invoke(this, new PackageChangedEventArgs(Info, previous));
 }
 
 /// <summary>Another version of the fake package.</summary>
-internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed")
+internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed", PackageAbsence? Absence = null)
 {
     public IReadOnlyList<SettingsMigrationDoc> Migrations { get; init; } = [];
 }

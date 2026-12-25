@@ -85,7 +85,7 @@ export const typesBundle = {
         open: { name: 'Open', confirm: 'Open this door?' },
         release: { name: 'Release', parameters: { duration: { name: 'Duration' } } },
       },
-      events: { forced: { title: 'Door forced by {by}' } },
+      events: { forced: { title: 'Door forced by {by}' }, opened: { title: 'Opened by {holderName}' } },
     },
     armable: { commands: { disarm: { name: 'Disarm', confirm: 'Disarm this area?' } } },
   },

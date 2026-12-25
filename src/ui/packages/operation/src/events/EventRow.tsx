@@ -21,11 +21,37 @@ function text(value: unknown): string {
   return typeof inner === 'string' ? inner : JSON.stringify(inner);
 }
 
+/** The reference that stands for a person whose name is not shown: never one that is personal data itself. */
+function referenceOf(event: JournalEventDto): string | undefined {
+  return referenceFields.find((f) => event.payload[f] !== undefined && !event.personalDataFields.includes(f));
+}
+
+/**
+ * What the title can name (HIS §5 keeps no personal value in its arguments): the payload fields, and for a name that is
+ * masked or was erased the reference of the person.
+ */
+function useTitleArgs() {
+  const { t } = useOperationText();
+  return (event: JournalEventDto): Record<string, unknown> => {
+    const reference = referenceOf(event);
+    const person =
+      reference === undefined
+        ? t('eventJournal.masked')
+        : t('eventJournal.maskedPerson', { ref: text(event.payload[reference]) });
+    const args: Record<string, unknown> = reference === undefined ? {} : { holderName: person };
+    for (const [name, value] of Object.entries(event.payload)) {
+      args[name] = event.masked && event.personalDataFields.includes(name) ? person : unwrap(value);
+    }
+    return { ...args, ...titleArgs(event) };
+  };
+}
+
 /** The event's title, translated with its payload arguments (UIO-U-090); device texts first, then the app's. */
 export function useEventTitle() {
   const { t } = useOperationText();
+  const argsOf = useTitleArgs();
   return (event: JournalEventDto) => {
-    const args = titleArgs(event);
+    const args = argsOf(event);
     return translateOr(t, `types:${event.title.key}`, translateOr(t, event.title.key, event.kind, args), args);
   };
 }
@@ -39,9 +65,7 @@ export function useEventDetails() {
   return (event: JournalEventDto) => {
     const personal = new Set(event.personalDataFields);
     // A reference that is not itself personal data stands in for the masked name.
-    const reference = event.masked
-      ? referenceFields.find((f) => event.payload[f] !== undefined && !personal.has(f))
-      : undefined;
+    const reference = event.masked ? referenceOf(event) : undefined;
     const parts: string[] = [];
     let hidden = false;
     for (const [name, value] of Object.entries(event.payload)) {
