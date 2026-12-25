@@ -109,7 +109,7 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_124_A_host_restarted_for_another_connection_is_not_the_new_versions_fault()
+    public async Task IRT_U_125_A_host_restarted_for_another_connection_is_not_the_new_versions_fault()
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
