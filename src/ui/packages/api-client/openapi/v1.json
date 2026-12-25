@@ -1981,7 +1981,8 @@
           }
         },
         "x-wp-permission": "config.registry.edit",
-        "x-wp-config": true
+        "x-wp-config": true,
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/cluster": {
@@ -3311,7 +3312,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.acknowledge"
+        "x-wp-permission": "alarms.acknowledge",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/acknowledge": {
@@ -3367,7 +3369,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.acknowledge"
+        "x-wp-permission": "alarms.acknowledge",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/comment": {
@@ -3439,7 +3442,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/transfer": {
@@ -3511,7 +3515,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/take": {
@@ -3567,7 +3572,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/shelve": {
@@ -3639,7 +3645,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/unshelve": {
@@ -3695,7 +3702,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/close": {
@@ -3767,7 +3775,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/alarms/{id}/procedure/{stepId}": {
@@ -3847,7 +3856,8 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view"
+        "x-wp-permission": "alarms.view",
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/history/alarms": {

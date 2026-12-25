@@ -479,6 +479,10 @@
       "malformed": "L'observation est mal formée.",
       "superseded": "La connexion fonctionne désormais sur un autre nœud, qui transmet les valeurs actuelles."
     },
+    "operation": {
+      "not_confirmed": "L'action n'a pas pu être confirmée. Répétez-la : elle n'est pas faite deux fois.",
+      "not_taken": "Aucun nœud n'a pu le faire pour le moment, rien n'a été modifié ; réessayez."
+    },
     "partition": {
       "not_owned": "La partition {partition} est traitée par un autre nœud ; réessayez sur ce nœud."
     },

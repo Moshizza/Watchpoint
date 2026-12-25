@@ -1,100 +1,144 @@
+using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Service;
 
-/// <summary>Operator actions: each checks permission, then runs on the partition of the alarm and emits the records of its transitions (spec ALM §7.2, §7.3).</summary>
+/// <summary>
+/// Operator actions (spec ALM §7.2, §7.3): each checks the permission here, then runs as an operation on the partition of the alarm, whichever
+/// node runs it (<see cref="AlarmActionHandler"/>), and answers when this node shows it too.
+/// </summary>
 /// <param name="runtime">The alarms.</param>
-/// <param name="partitions">Runs work on partition workers.</param>
+/// <param name="operations">Runs operations on partitions.</param>
 /// <param name="permissions">The permissions.</param>
 /// <param name="time">The clock.</param>
-internal sealed class AlarmService(AlarmRuntime runtime, IAlarmPartitions partitions, IAlarmPermissions permissions, TimeProvider time) : IAlarmService
+internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations operations, IAlarmPermissions permissions, TimeProvider time) : IAlarmService
 {
     /// <summary>The largest batch.</summary>
     public const int MaxBatch = 500;
 
+    /// <summary>How long an answer waits until this node has read what another node wrote.</summary>
+    internal static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(2);
+
     /// <inheritdoc />
     public Task<Result> AcknowledgeAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Acknowledge, (l, a, _, now) => l.Acknowledge(id, actor, now), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Acknowledge, _ => new AlarmAction(AlarmActionVerb.Acknowledge, [id], actor), ct);
 
     /// <inheritdoc />
     public async Task<Result<BatchResult>> AcknowledgeManyAsync(IReadOnlyList<AlarmId> ids, AlarmActor actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(actor);
         if (ids.Count > MaxBatch)
         {
             return Error.Validation(AlarmErrors.BatchTooLarge, [new FieldError("/ids", ErrorCode.FromTrusted(AlarmErrors.BatchTooLarge), new Dictionary<string, object?> { ["max"] = MaxBatch })]);
         }
 
-        var items = new List<BatchItemResult>(ids.Count);
-        foreach (var id in ids)
+        var errors = new Error?[ids.Count];
+        var allowed = new List<(int Index, int Partition)>(ids.Count);
+        for (var i = 0; i < ids.Count; i++)
         {
-            var result = await AcknowledgeAsync(id, actor, ct).ConfigureAwait(false);
-            items.Add(new BatchItemResult(id, result.IsSuccess ? null : result.Error));
+            if (Check(ids[i], actor, AlarmPermissionNames.Acknowledge).TryGetValue(out var alarm, out var error))
+            {
+                allowed.Add((i, alarm.Partition));
+            }
+            else
+            {
+                errors[i] = error;
+            }
         }
 
-        return new BatchResult(items);
+        // One operation per partition: a partition whose node does not answer fails alone.
+        var operation = actor.Request ?? Guid.NewGuid();
+        await Task.WhenAll(allowed.GroupBy(a => a.Partition, a => a.Index).Select(async group =>
+        {
+            int[] indexes = [.. group];
+            var outcome = await SendAsync(group.Key, operation, new AlarmAction(AlarmActionVerb.Acknowledge, [.. indexes.Select(i => ids[i])], actor), ct).ConfigureAwait(false);
+            for (var i = 0; i < indexes.Length; i++)
+            {
+                errors[indexes[i]] = outcome[i];
+            }
+        })).ConfigureAwait(false);
+        return new BatchResult([.. ids.Select((id, i) => new BatchItemResult(id, errors[i]))]);
     }
 
     /// <inheritdoc />
     public Task<Result> CommentAsync(AlarmId id, AlarmActor actor, string text, IReadOnlyList<FileId>? attachments, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Comment, (l, _, _, now) => l.Comment(id, actor, text, attachments, now), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Comment, _ => new AlarmAction(AlarmActionVerb.Comment, [id], actor) { Text = text, Attachments = attachments }, ct);
 
     /// <inheritdoc />
     public Task<Result> TransferAsync(AlarmId id, AlarmActor actor, AlarmOwner newOwner, string? message, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Transfer, (l, _, _, now) => l.Transfer(id, actor, newOwner, message, now), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Transfer, _ => new AlarmAction(AlarmActionVerb.Transfer, [id], actor) { Owner = newOwner, Text = message }, ct);
 
     /// <inheritdoc />
     public Task<Result> TakeOwnershipAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Transfer, (l, _, _, now) => l.TakeOwnership(id, actor, now), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Transfer, _ => new AlarmAction(AlarmActionVerb.Take, [id], actor), ct);
 
     /// <inheritdoc />
     public Task<Result> ShelveAsync(AlarmId id, AlarmActor actor, TimeSpan duration, string reason, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Shelve, (l, a, _, now) => l.Shelve(id, actor, duration, reason, now, permissions.MaxShelve(actor, a)), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Shelve,
+            alarm => new AlarmAction(AlarmActionVerb.Shelve, [id], actor) { Duration = duration, Text = reason, MaxShelve = permissions.MaxShelve(actor, alarm) }, ct);
 
     /// <inheritdoc />
     public Task<Result> UnshelveAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Shelve, (l, _, _, now) => l.Unshelve(id, actor, now), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Shelve, _ => new AlarmAction(AlarmActionVerb.Unshelve, [id], actor), ct);
 
     /// <inheritdoc />
     public Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Close, (l, a, _, now) => l.Close(id, actor, report, now, permissions.MayCloseWithoutReport(actor, a)), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Close,
+            alarm => new AlarmAction(AlarmActionVerb.Close, [id], actor) { Text = report, MayCloseWithoutReport = permissions.MayCloseWithoutReport(actor, alarm) }, ct);
 
     /// <inheritdoc />
     public Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct) =>
-        RunAsync(id, actor, AlarmPermissionNames.Comment, (l, _, _, now) => l.AnswerProcedureStep(id, actor, stepId, answer, now), ct);
+        ActAsync(id, actor, AlarmPermissionNames.Comment, _ => new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer }, ct);
 
-    private async Task<Result> RunAsync(
-        AlarmId id,
-        AlarmActor actor,
-        string permission,
-        Func<AlarmLifecycle, Alarm, IAlarmEmitter, DateTimeOffset, Result<IReadOnlyList<AlarmTransition>>> action,
-        CancellationToken ct)
+    private Result<Alarm> Check(AlarmId id, AlarmActor actor, string permission)
     {
         if (runtime.Find(id) is not { } alarm)
         {
             return Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString()));
         }
 
-        if (!permissions.Allows(actor, permission, alarm))
+        return permissions.Allows(actor, permission, alarm) ? alarm : Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
+    }
+
+    private async Task<Result> ActAsync(AlarmId id, AlarmActor actor, string permission, Func<Alarm, AlarmAction> action, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (!Check(id, actor, permission).TryGetValue(out var alarm, out var error))
         {
-            return Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
+            return error;
         }
 
-        return await partitions.RunAsync(alarm.Partition, context =>
-        {
-            var lifecycle = runtime.Partition(alarm.Partition);
-            var current = lifecycle.Find(id) ?? alarm;
-            var result = action(lifecycle, current, context, time.GetUtcNow());
-            if (!result.TryGetValue(out var transitions, out var error))
-            {
-                return Result.Failure(error!);
-            }
+        return (await SendAsync(alarm.Partition, actor.Request ?? Guid.NewGuid(), action(alarm), ct).ConfigureAwait(false))[0] is { } refused
+            ? Result.Failure(refused)
+            : Result.Success();
+    }
 
-            runtime.Publish(context, transitions);
-            return Result.Success();
-        }, ct).ConfigureAwait(false);
+    /// <summary>Has the owner of the partition do it; one entry per alarm, <see langword="null"/> when it was done.</summary>
+    private async Task<IReadOnlyList<Error?>> SendAsync(int partition, Guid operation, AlarmAction action, CancellationToken ct)
+    {
+        using var shown = runtime.Shown.Expect(action.Alarms.Select(a => PartitionOperation.RecordId(operation, a.Value, 0)));
+        PartitionOperationResult result;
+        try
+        {
+            result = await operations.InvokeAsync(
+                partition, AlarmActionHandler.OperationName, operation, JsonSerializer.SerializeToUtf8Bytes(action, AlarmJson.Info<AlarmAction>()), ct).ConfigureAwait(false);
+        }
+        catch (PipelineException ex) when (ex.Error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode)
+        {
+            return [.. action.Alarms.Select(_ => ex.Error)];
+        }
+
+        var errors = JsonSerializer.Deserialize(result.Body.Span, AlarmJson.Info<AlarmActionOutcome>())!.Errors;
+        if (!result.Here)
+        {
+            await shown.WaitAsync(i => errors[i] is null, ShownWithin, time, ct).ConfigureAwait(false);
+        }
+
+        return [.. errors.Select(e => e?.ToError())];
     }
 }

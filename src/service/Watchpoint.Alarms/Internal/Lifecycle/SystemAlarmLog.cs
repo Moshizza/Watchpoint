@@ -26,6 +26,11 @@ internal interface ISystemAlarmLog
     /// <returns>Whether it is.</returns>
     bool IsWritten(Guid id) => WroteHere(id);
 
+    /// <summary>Waits until a record appended here is in the stream.</summary>
+    /// <param name="id">The record id.</param>
+    /// <returns>Whether it is; <see langword="false"/> when it was dropped.</returns>
+    Task<bool> WhenWrittenAsync(Guid id) => Task.FromResult(true);
+
     /// <summary>Sets what is told about each record in turn: it is in the stream (<see langword="true"/>), or it was dropped.</summary>
     Func<int, LogEnvelope, bool, Task>? Settled
     {
@@ -48,6 +53,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
 
     private readonly ConcurrentDictionary<Guid, (int Partition, bool Done)> _written = new();
     private readonly ConcurrentQueue<Guid> _order = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<bool>> _awaited = new();
     private readonly IWorkOwnership _ownership = ownership ?? new SingleNodeWorkOwnership();
     private readonly ILogger _logger = logger ?? NullLogger<GlobalSystemAlarmLog>.Instance;
     private readonly Channel<(int Partition, ulong? Fence, LogEnvelope Record)> _queue = Channel.CreateUnbounded<(int, ulong?, LogEnvelope)>(new UnboundedChannelOptions { SingleReader = true });
@@ -74,6 +80,19 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
 
     /// <inheritdoc />
     public bool IsWritten(Guid id) => _written.TryGetValue(id, out var written) && written.Done;
+
+    /// <inheritdoc />
+    public Task<bool> WhenWrittenAsync(Guid id)
+    {
+        var awaited = _awaited.GetOrAdd(id, _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+        if (!_written.TryGetValue(id, out var written) || written.Done)
+        {
+            // Settled before somebody waited.
+            Tell(id, written.Done);
+        }
+
+        return awaited.Task;
+    }
 
     /// <inheritdoc />
     public void Forget(int partition)
@@ -121,8 +140,17 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
         }
     }
 
+    private void Tell(Guid id, bool written)
+    {
+        if (_awaited.TryRemove(id, out var awaited))
+        {
+            awaited.TrySetResult(written);
+        }
+    }
+
     private async Task SettleAsync(int partition, LogEnvelope record, bool written)
     {
+        Tell(record.Id, written);
         try
         {
             await (Settled?.Invoke(partition, record, written) ?? Task.CompletedTask).ConfigureAwait(false);

@@ -259,6 +259,16 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
+    public ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return ValueTask.FromResult(_streams.TryGetValue(stream, out var s)
+                ? s.Messages.FirstOrDefault(m => m.Time >= from && filters.Any(f => LogNaming.Matches(f, m.Subject)))?.Sequence
+                : null);
+        }
+    }
+
     public async IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, [EnumeratorCancellation] CancellationToken ct)
     {

@@ -188,6 +188,28 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
     }
 
+    public async ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout + options.OperationTimeout, timeProvider, ct);
+            var consumer = await connections.ReaderContext().CreateOrderedConsumerAsync(
+                stream,
+                new NatsJSOrderedConsumerOpts { FilterSubjects = [.. filters], DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartTime, OptStartTime = from },
+                timeout.Token).ConfigureAwait(false);
+            await foreach (var message in consumer.FetchNoWaitAsync<byte[]>(new NatsJSFetchOpts { MaxMsgs = 1 }, cancellationToken: timeout.Token).ConfigureAwait(false))
+            {
+                return ToDelivery(message).Sequence;
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
     public async ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct)
     {
         try

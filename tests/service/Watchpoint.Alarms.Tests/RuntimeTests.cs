@@ -70,6 +70,34 @@ internal sealed class FakePartitions(DateTimeOffset now) : IAlarmPartitions
     }
 }
 
+/// <summary>The operations of a cluster in one process: they run at once on <see cref="FakePartitions"/>, here or as on another node.</summary>
+internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions partitions) : IPartitionOperations
+{
+    private readonly HashSet<Guid> _asked = [];
+
+    /// <summary>The operations asked for.</summary>
+    public List<(int Partition, Guid Id)> Asked { get; } = [];
+
+    /// <summary>The partitions of another node.</summary>
+    public Func<int, bool> Elsewhere { get; set; } = _ => false;
+
+    /// <summary>The partitions whose owner does it and is gone before it answers.</summary>
+    public Func<int, bool> LosesAnswer { get; set; } = _ => false;
+
+    public async Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
+    {
+        name.ShouldBe(handler.Name);
+        Asked.Add((partition, id));
+
+        // As the next owner, which reads the log.
+        var recorded = _asked.Add(id) ? null : partitions.Records.Select(r => r.Id).ToHashSet();
+        var answer = await partitions.RunAsync(partition, emitter => handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
+        return LosesAnswer(partition)
+            ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
+            : new PartitionOperationResult(answer.Body, !Elsewhere(partition));
+    }
+}
+
 internal sealed class RecordingHook : IAlarmNotificationHook
 {
     public List<AlarmNotification> Sent { get; } = [];
@@ -108,7 +136,7 @@ public abstract class AlarmRig : IDisposable
         var codec = new AlarmRecordCodec(registry);
         codec.Register();
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
-        _service = new AlarmService(_runtime, _partitions, new FallbackAlarmPermissions(), new FixedTime(_t0));
+        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, new FixedTime(_t0)), _partitions), new FallbackAlarmPermissions(), new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
 
