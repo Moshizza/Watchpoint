@@ -772,4 +772,18 @@ public class ExpressionsTests
         ctx.SetVariable("steps", steps);
         _compiler.Compile("steps.n1.failed == 2", env, ExpectedType.Bool).Expression!.Evaluate(ctx).AsCondition().ShouldBeTrue();
     }
+
+    [Fact]
+    public void EXP_U_062_An_undeclared_reference_is_an_error_at_every_depth()
+    {
+        var env = ExpressionEnvironment.ForSynoptic([]);
+
+        foreach (var source in new[] { "refs.other != null", "refs.other.overall == \"alarm\"", "refs.other.doorPosition.position == \"open\"", "refs.other.health.connectivity == \"online\"" })
+        {
+            var problem = _compiler.Compile(source, env, ExpectedType.Bool).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem(source);
+            problem.Code.ShouldBe(ExpressionErrors.UnknownMember, source);
+            problem.Args["name"].ShouldBe("other", source);
+            problem.Args["on"].ShouldBe("refs", source);
+        }
+    }
 }
