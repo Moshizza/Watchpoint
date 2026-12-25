@@ -36,6 +36,16 @@ public interface IConfigurationAuthorizer
     /// <returns><see langword="true"/> when allowed.</returns>
     ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct);
 
+    /// <summary>Checks a permission for an object whose live document is read already, so that nothing reads it again to find its place.</summary>
+    /// <param name="user">The user.</param>
+    /// <param name="permission">The permission.</param>
+    /// <param name="reference">The object.</param>
+    /// <param name="live">Its live document, or <see langword="null"/> when there is none: the right is needed for the whole site.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="true"/> when allowed.</returns>
+    ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef reference, ConfigDocument? live, CancellationToken ct) =>
+        IsAllowedAsync(user, permission, reference, ct);
+
     /// <summary>
     /// Checks a permission for a change: for the object as it is now and as the entry leaves it. Someone who is responsible for one building can
     /// add to it, and nobody moves an object into or out of a part of the site they are not responsible for.
@@ -158,6 +168,26 @@ public interface IConfigDocumentSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The document, or <see langword="null"/>.</returns>
     Task<ConfigDocument?> LoadAsync(string type, Guid id, CancellationToken ct);
+
+    /// <summary>Loads several documents of a type. A source that reads them from a database does it with one query.</summary>
+    /// <param name="type">The object type.</param>
+    /// <param name="ids">The ids.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The documents, in any order; one that does not exist is absent.</returns>
+    async Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var found = new List<ConfigDocument>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (await LoadAsync(type, id, ct).ConfigureAwait(false) is { } document)
+            {
+                found.Add(document);
+            }
+        }
+
+        return found;
+    }
 
     /// <summary>Lists the documents of a type.</summary>
     /// <param name="type">The object type.</param>

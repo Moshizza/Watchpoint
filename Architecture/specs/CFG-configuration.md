@@ -521,12 +521,13 @@ the editor of the type, and with the names of the objects (§7.5).
 Records keep the ids of objects. `IConfigObjectNames.ResolveAsync(reader, language, objects)` gives their names, for a whole page in
 one call, to the lists that show such records (first the audit trail, AUD §7):
 
+- The objects of one type are read together (`IConfigurableObjectType.LoadManyAsync`): one query for a type that keeps nothing in memory,
+  and one for the last names of all deleted objects.
 - The name of a document is `IConfigurableObjectType.NameOf(content)`: by default its `name`, else its `displayName`, else its `key`,
   in the reader's language. The grants of a user go by the name of the user (`NamedBy`).
 - A deleted object has its last published name, marked as deleted. A deleted person (`IsPerson`: a user, a contact) has none (IDN §4).
 - A name is only for a reader who may view the object (the view permission of its type, at its place); for a deleted object the
   permission is needed for the whole site. Everybody else has the type and the id.
-
 - A version, a draft's diff and a rebase have `names: { "<id>": { name, deleted } }` for the objects in them and those they refer to.
   The objects of a draft or a version have the name they have there.
 

@@ -116,6 +116,9 @@ public sealed class DocumentObjectType : IConfigurableObjectType
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => _source.LoadAsync(Type, id, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => _source.LoadManyAsync(Type, ids, ct);
+
+    /// <inheritdoc />
     public IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, CancellationToken ct) => TakeAsync(_source.ListAsync(Type, ct), query?.Take, ct);
 
     /// <inheritdoc />

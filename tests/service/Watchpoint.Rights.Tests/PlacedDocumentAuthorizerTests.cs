@@ -54,6 +54,24 @@ public sealed class PlacedDocumentAuthorizerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task RGT_U_139_A_document_that_is_read_already_is_checked_where_it_is_and_not_read_again()
+    {
+        var authorizer = new ConfigurationAuthorizer(_h.Evaluator, _h.Catalogue, _h.Registry, _h.Time, new Types(_type));
+        var (local, everywhere, nobody) = (_h.NewUser(), _h.NewUser(), _h.NewUser());
+        await _h.Give(local, Harness.Grant(local, _edit.Value, new GrantScope(LocationsSubtree: [_h.BuildingA])));
+        await _h.Give(everywhere, Harness.Grant(everywhere, _edit.Value));
+        var reference = new ConfigObjectRef(Type, Guid.NewGuid());
+        ConfigDocument In(LocationId location) => new(reference, 1, At(location));
+
+        // The type knows no live document: the answers come from what is handed over.
+        (await authorizer.IsAllowedAsync(local, _edit, reference, In(_h.Floor1), Ct)).ShouldBeTrue();
+        (await authorizer.IsAllowedAsync(local, _edit, reference, In(_h.BuildingB), Ct)).ShouldBeFalse();
+        (await authorizer.IsAllowedAsync(local, _edit, reference, null, Ct)).ShouldBeFalse("what is gone counts for the whole site");
+        (await authorizer.IsAllowedAsync(everywhere, _edit, reference, null, Ct)).ShouldBeTrue();
+        (await authorizer.IsAllowedAsync(nobody, _edit, reference, In(_h.Floor1), Ct)).ShouldBeFalse();
+    }
+
     private static JsonElement At(LocationId location) => JsonSerializer.SerializeToElement(new { location = location.Value });
 
     private sealed class View : IDraftView

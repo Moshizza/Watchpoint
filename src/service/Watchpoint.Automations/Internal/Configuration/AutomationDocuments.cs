@@ -40,6 +40,10 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
         type == Type && await store.FindAsync(id, ct).ConfigureAwait(false) is { } record ? Of(record) : null;
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        type == Type ? [.. (await store.FindManyAsync(ids, ct).ConfigureAwait(false)).Select(Of)] : [];
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<ConfigDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
     {
         if (type != Type)

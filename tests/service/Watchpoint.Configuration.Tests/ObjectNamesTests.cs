@@ -74,6 +74,9 @@ public sealed class ObjectNamesTests : IDisposable
 
     [Theory]
     [InlineData("""{"name":{"default":"Lobby","translations":{"fr":"Hall","ar":7}},"key":"lobby"}""", "Hall")]
+    [InlineData("""{"name":{"en":"Ground floor","fr":"Rez-de-chaussée"}}""", "Rez-de-chaussée")]
+    [InlineData("""{"name":{"ar":"الطابق"}}""", "الطابق")]
+    [InlineData("""{"name":{"text":"Lobby"}}""", null)]
     [InlineData("""{"name":"Directory"}""", "Directory")]
     [InlineData("""{"login":"jdoe","displayName":"J. Doe"}""", "J. Doe")]
     [InlineData("""{"name":" ","key":"lobby"}""", "lobby")]

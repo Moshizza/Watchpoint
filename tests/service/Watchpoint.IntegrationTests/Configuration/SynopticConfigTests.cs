@@ -54,6 +54,29 @@ public sealed partial class ModuleConfigIntegrationTests
             ("f", first.Value.ToString()))).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task CFG_I_031_The_names_of_synoptics_are_read_together()
+    {
+        await using var node = await StartAsync("syn-i031", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        var ids = Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7()).ToList();
+        string Plan(int i, string name) => $$$"""
+            {"schemaVersion":1,"id":"{{{ids[i]}}}","kind":"plan","name":{"en":"{{{name}}}","fr":"{{{name}}} (fr)"},"canvas":{"width":100,"height":100},
+             "layers":[{"id":"{{{Guid.CreateVersion7()}}}","name":{"en":"Devices"}}],"elements":[]}
+            """;
+        await PublishAsync(node, [.. ids.Select((id, i) => ("synoptics.document", id, EntryOperation.Create, (string?)Plan(i, "Floor " + i)))]);
+        await PublishAsync(node, ("synoptics.document", ids[2], EntryOperation.Update, Plan(2, "Roof")));
+        await PublishAsync(node, ("synoptics.document", ids[2], EntryOperation.Delete, null));
+
+        ConfigObjectRef Ref(Guid id) => new("synoptics.document", id);
+        (await node.Services.GetRequiredService<IConfigObjectNames>().ResolveAsync(_alice, "fr", [.. ids.Append(Guid.CreateVersion7()).Select(Ref)], Ct))
+            .ShouldBe(new Dictionary<ConfigObjectRef, ConfigObjectName>
+            {
+                [Ref(ids[0])] = new("Floor 0 (fr)", false),
+                [Ref(ids[1])] = new("Floor 1 (fr)", false),
+                [Ref(ids[2])] = new("Roof (fr)", true),
+            }, ignoreOrder: true);
+    }
+
     private sealed class SeesAll : ISights
     {
         public ISight Of(UserId user, Watchpoint.Identity.Contracts.ClientKind? client = null, bool administrator = false) =>

@@ -274,6 +274,9 @@ internal sealed class FakeStore : ISynopticStore
 
     public int Loads => Volatile.Read(ref _loads);
 
+    public Task<IReadOnlyList<StoredDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoredDocument>>([.. ids.Select(id => Documents.GetValueOrDefault((type, id))).OfType<StoredDocument>()]);
+
     public async Task<StoredDocument?> LoadAsync(string type, Guid id, CancellationToken ct)
     {
         Interlocked.Increment(ref _loads);

@@ -142,6 +142,25 @@ public interface IConfigurableObjectType
     /// <returns>The document, or <see langword="null"/> when it does not exist.</returns>
     Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct);
 
+    /// <summary>Loads several live objects. A type that reads them from a database does it with one query.</summary>
+    /// <param name="ids">The object ids.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The documents, in any order; one that does not exist is absent.</returns>
+    async Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var found = new List<ConfigDocument>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (await LoadAsync(id, ct).ConfigureAwait(false) is { } document)
+            {
+                found.Add(document);
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>Lists live objects.</summary>
     /// <param name="query">The query.</param>
     /// <param name="ct">The cancellation token.</param>

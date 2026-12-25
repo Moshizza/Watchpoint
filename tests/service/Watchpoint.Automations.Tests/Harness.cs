@@ -244,6 +244,9 @@ internal sealed class FakeStore : IAutomationStore
 
     public Task<AutomationRecord?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Rows.GetValueOrDefault(id));
 
+    public Task<IReadOnlyList<AutomationRecord>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<AutomationRecord>>([.. ids.Select(id => Rows.GetValueOrDefault(id)).OfType<AutomationRecord>()]);
+
     public Dictionary<(Guid, long), string> Versions { get; } = [];
 
     public Task<string?> FindVersionAsync(Guid id, long version, CancellationToken ct) => Task.FromResult(Versions.GetValueOrDefault((id, version)));
