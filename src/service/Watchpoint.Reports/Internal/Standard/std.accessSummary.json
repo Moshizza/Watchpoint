@@ -1,0 +1,237 @@
+{
+  "key": "std.accessSummary",
+  "name": {
+    "default": "Access summary",
+    "translations": {
+      "fr": "Synthèse des accès",
+      "ar": "ملخص الدخول"
+    }
+  },
+  "description": {
+    "default": "Passages granted and refused, per day and door, and why they were refused.",
+    "translations": {
+      "fr": "Passages autorisés et refusés, par jour et par porte, et motifs de refus.",
+      "ar": "حالات المرور المسموحة والمرفوضة حسب اليوم والباب وأسباب الرفض."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousDays:7"
+      },
+      "required": true
+    },
+    {
+      "name": "locations",
+      "kind": "scope",
+      "label": {
+        "default": "Locations",
+        "translations": {
+          "fr": "Emplacements",
+          "ar": "المواقع"
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "kpi",
+      "id": "figures",
+      "items": [
+        {
+          "label": {
+            "default": "Granted",
+            "translations": {
+              "fr": "Autorisés",
+              "ar": "مسموح"
+            }
+          },
+          "data": {
+            "source": "access.summary",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "granted",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Refused",
+            "translations": {
+              "fr": "Refusés",
+              "ar": "مرفوض"
+            }
+          },
+          "data": {
+            "source": "access.summary",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "denied",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Under duress",
+            "translations": {
+              "fr": "Sous contrainte",
+              "ar": "تحت الإكراه"
+            }
+          },
+          "data": {
+            "source": "access.summary",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "duress",
+          "compare": true
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "id": "perDay",
+      "title": {
+        "default": "Passages per day",
+        "translations": {
+          "fr": "Passages par jour",
+          "ar": "المرور حسب اليوم"
+        }
+      },
+      "kind": "stackedBar",
+      "x": "period",
+      "series": [
+        "granted",
+        "denied"
+      ],
+      "data": {
+        "source": "access.summary",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}",
+          "period": "day"
+        }
+      }
+    },
+    {
+      "type": "chart",
+      "id": "reasons",
+      "title": {
+        "default": "Why passages were refused",
+        "translations": {
+          "fr": "Motifs de refus",
+          "ar": "أسباب الرفض"
+        }
+      },
+      "kind": "bar",
+      "x": "reason",
+      "series": [
+        "count"
+      ],
+      "data": {
+        "source": "access.denials",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "doors",
+      "title": {
+        "default": "Doors",
+        "translations": {
+          "fr": "Portes",
+          "ar": "الأبواب"
+        }
+      },
+      "columns": [
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "granted"
+        },
+        {
+          "name": "denied"
+        },
+        {
+          "name": "deniedShare"
+        },
+        {
+          "name": "duress"
+        }
+      ],
+      "totals": [
+        "granted",
+        "denied",
+        "duress"
+      ],
+      "data": {
+        "source": "access.summary",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "denials",
+      "title": {
+        "default": "Refused passages",
+        "translations": {
+          "fr": "Passages refusés",
+          "ar": "حالات المرور المرفوضة"
+        }
+      },
+      "columns": [
+        {
+          "name": "time"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "reason"
+        },
+        {
+          "name": "holder"
+        }
+      ],
+      "data": {
+        "source": "access.denials",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "portrait"
+  }
+}

@@ -74,6 +74,9 @@ public static class ConfigurationErrors
     /// <summary>A warning on a draft whose approval was refused (args <c>reason</c>, <c>by</c>); the draft is open again.</summary>
     public const string ApprovalRejected = "config.approval.rejected";
 
+    /// <summary><c>config.publish.interrupted</c>: warning on a draft whose publish ended with its node, before anything was applied.</summary>
+    public const string PublishInterrupted = "config.publish.interrupted";
+
     /// <summary><c>config.licence.quota_exceeded</c>: the draft would take the site over its licence (LIC hook).</summary>
     public const string LicenceQuotaExceeded = "config.licence.quota_exceeded";
 
@@ -97,7 +100,7 @@ public static class ConfigurationErrors
     [
         DraftNotFound, DraftNotOpen, DraftTooLarge, EntryInvalid, EntryOutdated, ReferenceMissing, ReferenceInUse, PublishInvalid, PublishConflict,
         PublishInProgress, ApprovalRequired, ApprovalSelfForbidden, LockHeldBy, LockNotSupported, ImportInvalidBundle, ImportUnmappedReference,
-        VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, ApprovalRejected,
+        VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, PublishInterrupted, ApprovalRejected,
         LockNotFound, ImportInvalidTable, SecretRequired, "api.client_kind.not_allowed",
     ];
 

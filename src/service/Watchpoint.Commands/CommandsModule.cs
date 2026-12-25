@@ -31,6 +31,7 @@ public static class CommandsModule
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddSingleton(CommandsOptions.FromConfiguration(configuration));
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ICommandHistoryReader, CommandHistoryReader>();
         services.TryAddSingleton<ICommandAuthorizer, FallbackCommandAuthorizer>();
         services.TryAddSingleton<IStepUpValidator, IdentityStepUpValidator>();
         services.TryAddSingleton<ICommandConnections, RuntimeCommandConnections>();
