@@ -39,6 +39,9 @@ public static class ConfigurationParts
     /// <summary>Report templates.</summary>
     public const string Reports = "Reports";
 
+    /// <summary>The published plans: nothing of them is kept in memory, the open viewers are told (SYN §7.4).</summary>
+    public const string Synoptics = "Synoptics";
+
     /// <summary>The user accounts.</summary>
     public const string Identity = "Identity";
 
@@ -64,6 +67,7 @@ public static class ConfigurationParts
         new(Health, "Health", "settings", []),
         new(Automations, "Automations", "definitions", []),
         new(Reports, "Reports", "templates", []),
+        new(Synoptics, "Synoptics", "documents", []),
 
         // A sign-in writes the time of it, and the row version with it.
         new(Identity, "Identity", "users", ["last_sign_in_at", "row_version", "updated_at"]),

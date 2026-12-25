@@ -258,10 +258,19 @@ the sender or an editor of the whole site.
 
 ### 7.4 Plans that change while open
 
-A live topic `synoptics` (server and client, T6.02) carries `{ id, version }` of the plans the caller may open and no others:
-a delta when a plan is published, a removal when the caller may no longer open it (a right goes, or the plan is deleted).
-The viewer reads the plan again on a delta, closes it on a removal, and reads it again after a reconnect. Device states come
-from the `devices` topic, which the server filters.
+A live topic `synoptics` (server and client, T6.02; API §8.5) carries the plans the caller may open and no others. Filter
+`{ "ids": [...] }` (≤ 20), or `{}` for every plan. Item `{ id, version, view, removed }`:
+
+- `view` (plans named in the filter only) is a stamp of the document the caller would read now (§5.2): it changes with a publish
+  and also when the same version is reduced differently (a deleted device, a moved one).
+- `removed: true`: the plan is deleted or the caller may no longer open it.
+
+The server evaluates a subscription again after a publish on its node, after a publish on another node (part `Synoptics` of the
+revisions of the configuration, STO §7.4: within 2 s), and after a change of the registry (500 ms after the first of a burst).
+After a change of rights the hub resyncs it (API §8.6).
+
+The viewer reads the plan again when `version` or `view` changes and closes it on a removal. On a resync and after a reconnect
+it shows nothing of the plan until it has read it again. Device states come from the `devices` topic, which the server filters.
 
 ## 8. Alarm focus and navigation (T6.02)
 

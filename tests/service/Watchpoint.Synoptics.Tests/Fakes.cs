@@ -27,11 +27,11 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public Site Site => throw new NotSupportedException();
 
-    public event EventHandler<RegistryChangedEventArgs>? Changed
-    {
-        add { }
-        remove { }
-    }
+    public event EventHandler<RegistryChangedEventArgs>? Changed;
+
+    public void Remove(DeviceId device) => Devices.Remove(device);
+
+    public void RaiseChanged() => Changed?.Invoke(this, new RegistryChangedEventArgs(new RegistryChangeBatch([]), new ChangeContext(null, "test")));
 
     public LocationId AddLocation(long n, LocationId? parent = null)
     {
