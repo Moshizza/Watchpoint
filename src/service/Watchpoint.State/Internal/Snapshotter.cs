@@ -119,6 +119,16 @@ internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
         }
     }
 
+    /// <summary>The stream of a slot was replaced: what is stored for it holds the position last written, which the next write lowers.</summary>
+    public void Replaced(int slot, int partition, long? stream)
+    {
+        lock (_sync)
+        {
+            var written = slot == 0 ? Volatile.Read(ref _checkpoints[partition]) : _participantCheckpoints.GetValueOrDefault((slot - 1, partition));
+            _streams[(slot, partition)] = (stream, written);
+        }
+    }
+
     /// <summary>Gets a value indicating whether a partition of this node still has a checkpoint of a lost stream stored.</summary>
     public bool Pending
     {

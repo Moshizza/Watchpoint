@@ -314,3 +314,30 @@ internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSou
         return readings;
     }
 }
+
+/// <summary>Notifications (HLT §5): messages about alarms that reached nobody in the last 24 hours are a warning.</summary>
+internal sealed class NotificationsCollector(INotificationHealthSource? source) : IHealthCollector
+{
+    public static readonly TimeSpan Period = TimeSpan.FromHours(24);
+
+    public string Name => "Notifications";
+
+    public string Category => HealthCategories.Notifications;
+
+    public HealthScope Scope => HealthScope.Site;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(at - Period, ct).ConfigureAwait(false);
+        return
+        [
+            new("notifications.unreached", Category, Texts.Item("notificationsUnreached"), [], s.Unreached > 0 ? HealthStatus.Warning : HealthStatus.Ok,
+                s.Unreached > 0 ? Texts.Says("notificationsUnreached", ("count", s.Unreached), ("latest", s.Latest)) : null, "health.notifications.unreached"),
+        ];
+    }
+}

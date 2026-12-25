@@ -21,6 +21,14 @@ public interface IEventLogIdentity
     int Generation(LogStream stream);
 
     /// <summary>
+    /// Returns what tells the present stream from another one of the same name, as positions are stamped with it (spec STA §8.4): it
+    /// changes with a new creation time and with every replacement. The same value as <see cref="LogStreamEnd.Stream"/>.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <returns>The value, or <see langword="null"/> before the stream was looked at.</returns>
+    long? Stream(LogStream stream);
+
+    /// <summary>
     /// Returns when the stream was last found replaced, acknowledged or not: a reader that reads it again meets records from before that
     /// time, which are not new.
     /// </summary>

@@ -41,10 +41,10 @@ public static class HistoryRecordKinds
 
 /// <summary>Body of a <see cref="HistoryRecordKinds.AlarmNotificationStatus"/> record (NOT §7).</summary>
 /// <param name="AlarmId">The alarm.</param>
-/// <param name="RecipientLabel">The recipient's display name or address.</param>
-/// <param name="Channel">The channel: <c>email</c>, <c>sms</c>, <c>webhook</c>, <c>push</c>.</param>
-/// <param name="Status"><c>sent</c>, <c>delivered</c> or <c>failed</c>.</param>
-/// <param name="Error">The error, for <c>failed</c>.</param>
+/// <param name="RecipientLabel">The recipient's display name or address; empty for <c>nobodyReached</c>.</param>
+/// <param name="Channel">The channel: <c>email</c>, <c>sms</c>, <c>webhook</c>, <c>push</c>; empty for <c>nobodyReached</c>.</param>
+/// <param name="Status"><c>sent</c>, <c>delivered</c>, <c>failed</c>, or <c>nobodyReached</c> when the message reached nobody at all.</param>
+/// <param name="Error">The error, for <c>failed</c>; why, for <c>nobodyReached</c>.</param>
 public sealed record AlarmNotificationStatusBody(Guid AlarmId, string RecipientLabel, string Channel, string Status, string? Error = null);
 
 /// <summary>Body of a <see cref="HistoryRecordKinds.SysEvent"/> record (EVT §6).</summary>
