@@ -202,7 +202,7 @@ Notes on the checks (T2.01):
 - Step 7 also limits a given reason to 500 characters (`common.validation.failed`, `/reason` `common.value.too_long`),
   for requests and for `RejectAsync`, where a reason is required.
 - Step 8 applies to interactive users (`CommandIssuer.User`); a proof is checked by IDN (`ValidateStepUp`: bound to the
-  session, unexpired) and used once: CMD remembers used proofs for a day (`identity.stepup.invalid` on reuse).
+  session, unexpired) and used once: CMD remembers used proofs for a day (`identity.stepup.invalid` on reuse); the start of an automation by hand uses the same memory (`IStepUpProofs`, AUT §6).
 - `Timeout` ≤ 0 → `common.validation.failed` (`/timeout`); `ExpiresAt` = max(now, `NotBefore`) + `DefaultExpiry`
   (+ `ApprovalWindow` with four-eyes); `Approval.RequestExpiresAt` = now + `ApprovalWindow`.
 - Approve/reject (in this order): `commands.command.not_found`, `commands.approval.not_pending`,

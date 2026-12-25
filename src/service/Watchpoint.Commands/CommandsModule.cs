@@ -35,6 +35,7 @@ public static class CommandsModule
         services.TryAddSingleton<IStepUpValidator, IdentityStepUpValidator>();
         services.TryAddSingleton<ICommandConnections, RuntimeCommandConnections>();
         services.AddSingleton<StepUpGuard>();
+        services.AddSingleton<IStepUpProofs>(sp => sp.GetRequiredService<StepUpGuard>());
         services.AddSingleton<CommandMetrics>();
         services.AddSingleton<CommandWaiters>();
         services.AddSingleton<CommandDirectory>();

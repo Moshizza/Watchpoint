@@ -195,7 +195,7 @@ internal sealed class Harness : IDisposable
         new(Guid.NewGuid(), new ConfigObjectRef(AutomationDocuments.Type, id ?? Guid.NewGuid()), operation, null, document is null ? null : Element(document), DateTimeOffset.UnixEpoch);
 
     public async Task<IReadOnlyList<Problem>> ValidateAsync(JsonObject document, UserId? actor = null) =>
-        [.. (await Documents.ValidateAsync(Entry(document), new View(actor ?? Alice), Ct)).Where(p => p.Code != AutomationErrors.EngineNotAvailable)];
+        await Documents.ValidateAsync(Entry(document), new View(actor ?? Alice), Ct);
 
     public async Task<bool> StepUpAsync(JsonObject document) => await Documents.RequiresStepUpAsync(Entry(document), new View(Alice), Ct);
 
@@ -305,6 +305,9 @@ internal sealed class FakeRights : IRightsEvaluator, IRightsDelegation
 
     public HashSet<DeviceId> AtNightOnly { get; } = [];
 
+    /// <summary>The only places where a user has a permission; <see langword="null"/> in the list: the whole site.</summary>
+    public Dictionary<(UserId User, string Permission), HashSet<LocationId?>> Places { get; } = [];
+
     public Dictionary<DeviceId, GrantConstraints> Constraints { get; } = [];
 
     public DelegationRefusal? Refusal { get; set; }
@@ -315,7 +318,14 @@ internal sealed class FakeRights : IRightsEvaluator, IRightsDelegation
 
     public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null)
     {
-        var device = ((AuthorizationTarget.Device)target).Id;
+        if (target is not AuthorizationTarget.Device { Id: var device })
+        {
+            // The place of an automation, or the whole site.
+            return Places.TryGetValue((user, permission.Value), out var places) && !places.Contains((target as AuthorizationTarget.WholeLocation)?.Id)
+                ? new(false, GrantConstraints.None, "rights.missing")
+                : new(true, GrantConstraints.None, null);
+        }
+
         return !HasPermission(user, permission, now) || Denied.Contains((user, permission.Value, device)) ? new(false, GrantConstraints.None, "rights.missing")
             : permission.Value.StartsWith("commands.", StringComparison.Ordinal) && AtNightOnly.Contains(device) ? new(false, GrantConstraints.None, RightsErrors.OutsideScheduleCode)
             : new(true, Constraints.GetValueOrDefault(device) ?? GrantConstraints.None, null);

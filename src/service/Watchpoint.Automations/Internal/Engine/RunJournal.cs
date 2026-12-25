@@ -64,9 +64,26 @@ internal sealed class RunJournal(RunStore store, IEventLogWriter writer, IEventL
     public async Task<Guid> AppendAsync<T>(string kind, T body, AutomationId? automation, AutomationRunId? run, CancellationToken ct)
     {
         var now = time.UtcNowMs();
-        var envelope = new LogEnvelope(Guid.CreateVersion7(now), kind, now, null, 0, null, null,
-            automation is { } id ? new RecordOrigin(RecordOriginType.Automation, id.Value) : RecordOrigin.System, new RecordCorrelation(AutomationRun: run),
-            registry.SerializeBody(kind, body));
+        return await WriteAsync(Envelope(Guid.CreateVersion7(now), kind, now, body, automation, run), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Appends the request of somebody who starts an automation by hand; the id of the record is that of the run, as for a trigger.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="body">The request.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public Task AskAsync(AutomationRunId run, StartRequestedBody body, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return WriteAsync(Envelope(run.Value, AutomationRecords.StartRequested, body.At, body, body.Automation, run), ct);
+    }
+
+    private LogEnvelope Envelope<T>(Guid id, string kind, DateTimeOffset at, T body, AutomationId? automation, AutomationRunId? run) => new(id, kind, at, null, 0, null, null,
+        automation is { } origin ? new RecordOrigin(RecordOriginType.Automation, origin.Value) : RecordOrigin.System, new RecordCorrelation(AutomationRun: run),
+        registry.SerializeBody(kind, body));
+
+    private async Task<Guid> WriteAsync(LogEnvelope envelope, CancellationToken ct)
+    {
         var sequence = await AppendAsync(envelope, ct).ConfigureAwait(false);
         await _applying.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -74,7 +91,7 @@ internal sealed class RunJournal(RunStore store, IEventLogWriter writer, IEventL
             var position = store.Position;
             if (sequence == position + 1)
             {
-                registry.TryGetSchemaVersion(kind, out var schema);
+                registry.TryGetSchemaVersion(envelope.Kind, out var schema);
                 store.Apply(new LogRecord(sequence, envelope) { SchemaVersion = schema }, registry);
             }
             else if (sequence > position)

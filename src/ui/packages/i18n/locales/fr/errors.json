@@ -954,8 +954,8 @@
     "block": {
       "not_available": "« {type} » n'est pas encore disponible dans cette version. Retirez-le pour publier l'automatisation."
     },
-    "engine": {
-      "not_available": "Cette version ne peut pas encore démarrer une automatisation à la main."
+    "automation": {
+      "not_found": "Cette automatisation n'existe pas, ou vous n'avez pas le droit de la voir."
     },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
@@ -1012,6 +1012,9 @@
       "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
     },
     "run": {
+      "cancelled": "Quelqu'un a mis fin à cette exécution.",
+      "not_found": "Cette exécution n'existe pas, ou vous n'avez pas le droit de la voir.",
+      "not_running": "Cette exécution est déjà terminée.",
       "automation_deleted": "L'automatisation a été supprimée.",
       "replaced": "Une exécution plus récente a pris la place de celle-ci.",
       "interrupted": "Le journal des automatisations a perdu des enregistrements. On ne sait pas ce que cette exécution a fait en dernier ; elle a donc été arrêtée.",
@@ -1019,6 +1022,8 @@
       "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
     },
     "start": {
+      "not_manual": "Cette automatisation est démarrée par un événement, pas par une personne.",
+      "cannot_run": "Cette automatisation ne peut pas s'exécuter pour le moment : un élément dont elle a besoin a changé depuis sa publication.",
       "too_old": "La raison de ce démarrage était trop ancienne.",
       "disabled": "L'automatisation a été désactivée entre-temps.",
       "running": "L'automatisation était déjà en cours.",

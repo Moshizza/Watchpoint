@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
+using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
+using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
@@ -57,8 +59,13 @@ public static class AutomationsModule
         services.AddSingleton<RunJournal>();
         services.AddSingleton<AutomationEngine>();
         services.AddSingleton<IAutomationFaults, AutomationFaultFinder>();
+        services.AddSingleton<IRunHistoryStore, RunHistoryStore>();
+        services.AddSingleton<RunHistoryWriter>();
         services.AddSingleton<AutomationService>();
         services.AddHostedService(sp => sp.GetRequiredService<AutomationService>());
+
+        // Starts by hand and the end of runs (AUT §7.6), on every node.
+        services.AddSingleton<AutomationControl>();
         return services;
     }
 
