@@ -96,6 +96,9 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | `group` | `children` (element ids) — transforms apply to children |
 | `smartSymbolInstance` | `definition` (id), `parameters` (values: devices, texts) |
 
+`points` are relative to the element's `x`/`y` (0 when it has none). A parameter of a smart symbol definition is written
+`$name` where its value goes.
+
 ### 4.2 Appearance rules
 
 ```jsonc
