@@ -22,7 +22,7 @@ namespace Watchpoint.Reports.Internal.Schedules;
 /// owner answers for the schedule: without the rights for it, it stops.
 /// </summary>
 internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs, ReportService reports, ReportExecutor executor, ScheduleTimes times, ScheduleSignal signal, IUserDirectory users,
-    IPermissionEvaluator evaluator, IUserNames names, IAuditSink audit, ReportsNode node, TimeProvider time, ILogger<ScheduleService> logger, ICalendarUsage? calendars = null)
+    IPermissionEvaluator evaluator, IUserNames names, IAuditSink audit, ReportsNode node, TimeProvider time, ILogger<ScheduleService> logger, ICalendarUsage? calendars = null, ISchedulePause? pause = null)
 {
     /// <summary>The most users one schedule is for.</summary>
     public const int MaxRecipients = 20;
@@ -154,6 +154,14 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         if (at is not { } due || due < schedule.ArmedAt)
         {
             LogSkipped(id, fired.ScheduledAt, "missed");
+            return;
+        }
+
+        if (pause?.Paused == true)
+        {
+            var paused = ReportErrors.SchedulesPaused().Code.Value;
+            await store.NoteAsync(id, due.ToUniversalTime(), paused, ct).ConfigureAwait(false);
+            LogSkipped(id, due, paused);
             return;
         }
 

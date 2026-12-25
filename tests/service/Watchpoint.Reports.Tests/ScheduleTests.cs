@@ -31,6 +31,7 @@ public sealed class ScheduleTests : IDisposable
     private readonly People _people = new();
     private readonly FakeAudit _audit = new();
     private readonly Calendars _calendars = new();
+    private readonly Pause _pause = new();
     private readonly ReportQueue _queue = new();
     private readonly ScheduleSignal _signal = new();
     private readonly TemplateStore _templates;
@@ -58,7 +59,7 @@ public sealed class ScheduleTests : IDisposable
         _maker = new RunService(_reports, executor, new HtmlRenderer(new ReportTexts()), new CsvRenderer(new ReportTexts()), new XlsxRenderer(new ReportTexts()), PdfTests.New("none"), audit, _queue, _runs, _files, new Jobs(),
             _people, _people, _clock, node, NullLogger<RunService>.Instance);
         _store = new ScheduleStore(_db);
-        _service = new ScheduleService(_store, _runs, _reports, executor, new ScheduleTimes(new OpeningHours()), _signal, _people, _people, new FakeUserNames(), _audit, node, _clock, NullLogger<ScheduleService>.Instance, _calendars);
+        _service = new ScheduleService(_store, _runs, _reports, executor, new ScheduleTimes(new OpeningHours()), _signal, _people, _people, new FakeUserNames(), _audit, node, _clock, NullLogger<ScheduleService>.Instance, _calendars, _pause);
     }
 
     public void Dispose()
@@ -287,6 +288,29 @@ public sealed class ScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task RPT_U_052_The_licence_pauses_the_schedules()
+    {
+        var schedule = await CreateAsync();
+        _pause.Paused = true;
+        _clock.Advance(TimeSpan.FromHours(9));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        (await RunsAsync(schedule)).ShouldBeEmpty();
+        var after = (await _store.FindAsync(schedule.Id, R.Ct))!;
+        (after.Enabled, after.Problem, after.LastRunAt).ShouldBe((true, "reports.schedule.paused", _clock.GetUtcNow()));
+
+        // By hand it goes on.
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        (await _service.RunNowAsync(schedule.Id, _people.Reader(1), R.Ct)).ShouldBeSuccess().Count.ShouldBe(1);
+        await MakeAllAsync();
+
+        _pause.Paused = false;
+        _clock.Advance(TimeSpan.FromDays(1));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        (await RunsAsync(schedule)).Count.ShouldBe(2);
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task RPT_U_048_What_cannot_be_made_is_noted_and_the_schedule_goes_on()
     {
         var schedule = await CreateAsync();
@@ -425,6 +449,11 @@ public sealed class ScheduleTests : IDisposable
         {
             public void Dispose() => log.Add("-");
         }
+    }
+
+    private sealed class Pause : ISchedulePause
+    {
+        public bool Paused { get; set; }
     }
 
     /// <summary>The calendars <c>opening</c> and <c>shifts</c> exist.</summary>

@@ -245,6 +245,8 @@ chosen for the report. Without a period that ended in the last 61 days there is 
   The node that holds the lease `reports.schedules` makes them one after the other. A node that stops leaves them to the next one; a report that was begun three
   times ends with `reports.interrupted`.
 - In a cluster every node may make them: install the PDF browser (§6.3) on each.
+- While the licence restricts the site (LIC §10) no schedule makes reports: its time is left out (`reports.schedule.paused`) and not made up for.
+  "Run now" goes on.
 - `problemCode` of a schedule says why there was no report the last time. A template that does not exist does not stop it.
 
 Delivery (to come, second part of T5.07):
@@ -295,7 +297,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 `reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
 `reports.run.not_found`, `reports.interrupted`,
 `reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
-`reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.delivery.personal_data_external`,
+`reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |

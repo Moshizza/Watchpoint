@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Hosting;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Licensing.Contracts;
 using Watchpoint.Reports;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Scheduling;
@@ -25,6 +26,7 @@ public sealed class ReportsModule : IWatchpointModule
             services.AddSingleton<ITriggerOwner, ScheduleOwner>();
         }
 
+        services.TryAddSingleton<ISchedulePause>(sp => new LicencePause(sp.GetService<ILicenceGate>()));
         services.AddWatchpointReports(NodeId.From(context.Node.Node.Id));
         services.AddStartupTask<ReportsStartupTask>();
         services.AddStartupTask<ReportSchedulesStartupTask>();
@@ -51,6 +53,12 @@ public sealed class ReportsModule : IWatchpointModule
 
             return null;
         }
+    }
+
+    /// <summary>The schedules pause while the licence restricts the site (spec LIC §10).</summary>
+    private sealed class LicencePause(ILicenceGate? licence) : ISchedulePause
+    {
+        public bool Paused => licence?.Status.State is LicenceState.Restricted or LicenceState.Unlicensed;
     }
 
     /// <summary>The schedules as triggers of SCH.</summary>

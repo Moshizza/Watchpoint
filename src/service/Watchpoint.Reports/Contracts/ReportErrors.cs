@@ -83,6 +83,10 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error OwnerRights() => Error.Create(ErrorKind.Forbidden, "reports.schedule.owner_rights");
 
+    /// <summary>The licence pauses the schedules.</summary>
+    /// <returns>The error.</returns>
+    public static Error SchedulesPaused() => Error.Create(ErrorKind.Unavailable, "reports.schedule.paused");
+
     /// <summary>The report took too long.</summary>
     /// <param name="seconds">The limit.</param>
     /// <returns>The error.</returns>
