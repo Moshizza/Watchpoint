@@ -16,6 +16,7 @@
             "offline": "Device is offline",
             "notSupported": "Command not supported",
             "timeout": "Command timed out",
+            "exportTooLong": "The export is too long: at most {hours} h of pictures, summed over the cameras",
             "exportGone": "The export is no longer there",
             "presetNotFound": "The preset does not exist"
           },
