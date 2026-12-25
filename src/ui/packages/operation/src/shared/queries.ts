@@ -142,6 +142,21 @@ export interface DeviceDetail extends DeviceRow {
   customFields: Record<string, WpValue>;
 }
 
+/** The definition of a custom field of devices (`GET /custom-fields`, REG §4). */
+export interface CustomFieldDefinition {
+  key: string;
+  label: LocalizedName;
+}
+
+/** The custom fields the site defines for devices: their names, for the values of a device. */
+export function useDeviceCustomFields(enabled: boolean) {
+  return useApiQuery<Page<CustomFieldDefinition>>(
+    '/api/v1/custom-fields',
+    { query: { target: 'device' } },
+    { enabled, staleTime: 60_000 },
+  );
+}
+
 export function useDevice(id: string) {
   return keptQuery(
     useApiQuery<DeviceDetail>('/api/v1/devices/{id}', { path: { id } }, { retry: false, enabled: id !== '' }),

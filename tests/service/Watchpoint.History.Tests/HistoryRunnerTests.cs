@@ -269,6 +269,8 @@ public sealed class HistoryRunnerTests
 
         public int Generation(LogStream stream) => 1;
 
+        public long ResumeFrom(LogStream stream) => 1;
+
         public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => ValueTask.FromResult(1);
 
         public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => Task.FromResult(false);

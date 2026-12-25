@@ -913,4 +913,24 @@ public sealed class SystemAlarmTests : AlarmRig
         await processor.ProcessAsync(SysEvent(2, "other.event", 1), false, TestContext.Current.CancellationToken);
         runtime.Partition(partition).All.ShouldHaveSingleItem();
     }
+
+    [Fact]
+    public async Task ALM_U_201_After_a_replaced_system_stream_its_events_count_again_and_alarms_stay()
+    {
+        var rule = _h.Load(Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Manual()), key: "std.system.accountLocked",
+            scope: new RuleScope(System: true), priority: 600));
+        _rules.Replace(RuleIndex.Build(_h.IndexRules));
+        var runtime = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, new CapturingLog());
+        var processor = new SystemAlarmProcessor(_rules, new AlarmEvaluators(_h.NewEvaluator), runtime, _partitions);
+        await processor.ReplayFromAsync(Ct);
+        await processor.CompleteReplayAsync(Ct);
+        var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);
+        await processor.ProcessAsync(SysEvent(9, "identity.accountLocked", 0), false, Ct);
+        runtime.Partition(partition).All.ShouldHaveSingleItem().Count.ShouldBe(1);
+
+        await processor.OnLogReplacedAsync(2, Ct);
+        await processor.ProcessAsync(SysEvent(3, "identity.accountLocked", 1), false, Ct); // a number that was in use before
+
+        runtime.Partition(partition).All.ShouldHaveSingleItem().Count.ShouldBe(2);
+    }
 }

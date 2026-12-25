@@ -61,6 +61,7 @@ packages/configuration/src/
 |---|---|---|
 | Integrations | `/config/integrations` | `config.integrations.view` |
 | Devices | `/config/devices` | `config.registry.view` |
+| Custom fields of devices (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
@@ -271,9 +272,10 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
 - **DeviceEditor**: name (localized), location, tags, enabled, maintenance, attributes form
   (from the type's attribute schema, `GET /types/{id}/versions/{version}`; one typed input per simple property,
   written as full-form `WpValue`s to the document's `attributes`, CFG §4; when the type cannot be read the form follows
-  the existing values' kinds; a value that does not parse keeps save disabled), custom fields (site-defined) and
-  geometry (latitude/longitude of the GeoJSON point, checked; REG has no azimuth/fov/range yet; map picker in M6) as
-  typed read-only inputs until the device document carries them (follow-up), links tab (`LinksEditor`), read-only
+  the existing values' kinds; a value that does not parse keeps save disabled), custom fields (one input per field the site
+  defines, by name; yes/no is a choice because "no value" is a third answer; a value no longer offered is still shown; a required
+  field without a value says so, the server asks for it when the custom fields change, CFG §4) and geometry (latitude and
+  longitude both or neither, azimuth, field of view, range, each in the bounds of REG §4; map picker in M6), links tab (`LinksEditor`), read-only
   native info (server, native id, vendor name, type). Orphaned devices show "removed from source" with delete/keep
   actions.
 - **LocationsEditor**: tree with drag-and-drop move (never under itself; confirm when moving subtrees containing
@@ -284,6 +286,9 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
   Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`
   (REG pages carry no total; 1,000 per page, "more than N" past 20 pages).
+- **CustomFieldsEditor** (T3.12d): list of the custom fields of devices (name, key, kind, required); create, change and delete as
+  entries of the active draft (no quick edit), choices one per line in the order they are offered. The page says that the fields are no
+  place for personal data. How many devices a change or deletion concerns is the server's problem in the draft (CFG §4).
 - **LinksEditor**: links of a device: kind (the REG link kinds: cameraViews, memberOf, controls, powers, partOf),
   target picker (device search), bidirectional display (outgoing →, incoming ←) with the active draft's creations and
   deletions; `registry.link` entries, so editing needs an active draft.
