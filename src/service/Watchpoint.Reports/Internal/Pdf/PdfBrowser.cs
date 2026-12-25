@@ -129,16 +129,17 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
 
             return Result.Success();
         }
-        catch (Exception e) when (e is PuppeteerException or System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException && !ct.IsCancellationRequested)
-        {
-            var reason = tooLarge ? "memory" : "browser";
-            LogFailed(e, reason);
-            return ReportErrors.RenderFailed(reason);
-        }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            var reason = tooLarge ? "memory" : "time";
+            var reason = tooLarge ? "memory" : clock.IsCancellationRequested ? "time" : "browser";
             LogEnded(reason);
+            return ReportErrors.RenderFailed(reason);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // The library throws many things when the browser goes away in the middle of its work.
+            var reason = tooLarge ? "memory" : "browser";
+            LogFailed(e, reason);
             return ReportErrors.RenderFailed(reason);
         }
         finally
@@ -288,7 +289,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
                 return await connected.ConfigureAwait(false);
             }
         }
-        catch (Exception e) when (e is PuppeteerException or IOException or ObjectDisposedException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             // It is going; what it says last is why.
             await Task.WhenAny(ended, Task.Delay(TimeSpan.FromSeconds(2), time, ct)).ConfigureAwait(false);
@@ -348,7 +349,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
                 await Task.Delay(_look, time, ct).ConfigureAwait(false);
             }
         }
-        catch (Exception e) when (e is OperationCanceledException or PuppeteerException or InvalidOperationException or IOException or ObjectDisposedException)
+        catch (Exception) when (ct.IsCancellationRequested || process.HasExited || browser.IsClosed)
         {
             // The document is done, or the browser is gone.
         }
