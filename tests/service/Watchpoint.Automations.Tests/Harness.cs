@@ -79,6 +79,7 @@ internal sealed class Harness : IDisposable
         Catalog = new AutomationCatalog(Store, Compiler, NullLogger<AutomationCatalog>.Instance);
         Applier = new AutomationApplier(Store, Uses, Calendars, Catalog, Time);
         Positions = new TriggerPositions();
+        Devices = new TriggerDevice(Registry, catalog, States);
         Subscriber = new AutomationSubscriber(Catalog, Registry, catalog, States, () => Commands, Rights, Calendars, new SiteZone(Registry), Records, Positions,
             NullLogger<AutomationSubscriber>.Instance);
     }
@@ -132,6 +133,8 @@ internal sealed class Harness : IDisposable
     public AutomationCatalog Catalog { get; }
 
     public TriggerPositions Positions { get; }
+
+    public TriggerDevice Devices { get; }
 
     public AutomationSubscriber Subscriber { get; }
 

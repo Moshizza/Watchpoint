@@ -273,7 +273,7 @@ public sealed class EngineTests : IDisposable
         await using var node = await EngineNode.CreateAsync(_s);
         node.TakeLease();
         var runs = Enumerable.Range(0, 52).Select(_ => _s.Request(id)).ToList();
-        await _s.UntilAsync(() => _s.Skipped().Count == 1, "one too many");
+        await _s.UntilAsync(() => _s.Skipped().Count == 1 && node.Store.Queued().Count == 50, "the oldest goes, then the last one waits");
         _s.Bodies<StartSkippedBody>(AutomationRecords.StartSkipped).Single().Run.ShouldBe(runs[1]);
         (node.Store.Open().Single().Id, node.Store.Queued().Count).ShouldBe((runs[0], 50));
 
@@ -526,5 +526,29 @@ public sealed class EngineTests : IDisposable
         await _s.UntilAsync(() => _s.Ended().Count == 1, "it goes on");
         _s.Ended().ShouldBe(["Succeeded"]);
         _s.Taken.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("open", true)]
+    [InlineData("closed", false)]
+    [InlineData(null, false)]
+    public async Task AUT_U_124_A_step_sees_the_device_of_the_trigger_as_it_is_now(string? position, bool opened)
+    {
+        var id = await _s.PublishAsync(d =>
+        {
+            d["nodes"]![0] = JsonNode.Parse("""{ "id": "check", "type": "if", "condition": "device.doorPosition.position == 'open'" }""");
+            d["edges"] = JsonNode.Parse("""[ { "from": "check", "to": "one", "branch": "then" } ]""");
+        });
+        if (position is not null)
+        {
+            _s.Harness.States.Set(_s.Harness.DoorA1, "doorPosition.position", Kernel.Values.WpValue.Enum(position));
+        }
+
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "the run ends");
+        _s.Ended().ShouldBe(["Succeeded"]);
+        _s.Taken.Count.ShouldBe(opened ? 1 : 0);
     }
 }

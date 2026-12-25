@@ -181,7 +181,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         // Its own, as on another machine: what the first node had in memory is not there.
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
         Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
-        _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry),
+        _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry), h.Devices,
             options ?? new AutomationsOptions(), _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
     }
 

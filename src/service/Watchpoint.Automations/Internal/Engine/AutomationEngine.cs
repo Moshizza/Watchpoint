@@ -30,13 +30,14 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="log">Which log it is.</param>
 /// <param name="calendars">The calendars.</param>
 /// <param name="zone">The time zone of the site.</param>
+/// <param name="devices">The devices that started the runs.</param>
 /// <param name="options">The limits of the site.</param>
 /// <param name="metrics">The metrics.</param>
 /// <param name="reports">Tells the operators.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class AutomationEngine(RunStore store, RunJournal journal, AutomationCatalog catalog, IAutomationStore automations, IdentityCheck identities, Func<ICommandService> commands,
-    ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, IEventLogIdentity log, IActiveCalendars calendars, SiteZone zone, AutomationsOptions options,
+    ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, IEventLogIdentity log, IActiveCalendars calendars, SiteZone zone, TriggerDevice devices, AutomationsOptions options,
     AutomationMetrics metrics, IAutomationReports reports, TimeProvider time, ILogger<AutomationEngine> logger)
 {
     /// <summary>How many starts of an automation that do not run for the same reason are recorded one by one within a minute; the others are counted.</summary>
@@ -63,6 +64,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     private readonly IEventLogIdentity _log = log;
     private readonly IActiveCalendars _calendars = calendars;
     private readonly SiteZone _zone = zone;
+    private readonly TriggerDevice _devices = devices;
     private readonly AutomationsOptions _options = options;
     private readonly AutomationMetrics _metrics = metrics;
     private readonly IAutomationReports _reports = reports;
@@ -516,7 +518,13 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return;
             }
 
-            switch (RunLogic.Next(compiled, run, Context(RunLogic.Objects(run))))
+            var objects = RunLogic.Objects(run);
+            if (engine._devices.Of(run.Trigger, Now) is { } device)
+            {
+                objects["device"] = device;
+            }
+
+            switch (RunLogic.Next(compiled, run, Context(objects)))
             {
                 case RunMove.Happens { Event: RunEvent.Finished finished }:
                     await FinishAsync(run, finished).ConfigureAwait(false);
