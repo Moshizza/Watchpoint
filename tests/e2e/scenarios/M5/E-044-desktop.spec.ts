@@ -139,7 +139,7 @@ test('E-044 a person is found, exported and erased', async () => {
   expect(file).toContain(person.name);
   expect(file).not.toContain(other.name);
 
-  // Step 4, before the erase: without the right to personal data no name is shown, with it all are.
+  // Step 3: without the right to personal data no name is shown, with it all are.
   const operator = await ApiDriver.signIn(operatorLogin, operatorPassword);
   const masked = await passages(operator);
   expect(masked).toHaveLength(8);
@@ -150,10 +150,12 @@ test('E-044 a person is found, exported and erased', async () => {
   await desktop.signIn(operatorLogin, operatorPassword);
   await expect(page.getByRole('tree')).toBeVisible({ timeout: 30_000 });
   const rows = await journalRows(page);
-  await expect(rows.filter({ hasText: `Access granted to Cardholder #${person.ref}` }).first()).toBeVisible();
+  // Around a value there are marks for the writing direction.
+  const named = new RegExp(`Access granted to \\W*Cardholder #\\W*${person.ref}`);
+  await expect(rows.filter({ hasText: named }).first()).toBeVisible();
   await expect(page.getByTestId('event-journal')).not.toContainText(/Camille|Nadia/);
 
-  // Step 3: erased with a reason and a proof; the passages stay, under one pseudonym a month.
+  // Step 4: erased with a reason and a proof; the passages stay, under one pseudonym a month.
   const proof = await admin.post<{ stepUpToken: string }>('/api/v1/auth/step-up', { password: adminPassword });
   await job(admin, '/api/v1/privacy/erase', { personRef: person.ref, reason: 'Request 12', ...proof });
   const after = await passages(admin);
@@ -186,6 +188,7 @@ test('E-044 a person is found, exported and erased', async () => {
   expect(entries.find((e) => e.action === 'privacy.subjectErased')?.reason).toBe('Request 12');
   expect(JSON.stringify(entries)).not.toContain(person.name);
   const verified = await job(admin, '/api/v1/audit/verification', undefined);
-  expect(JSON.stringify(verified.result)).not.toMatch(/"broken|"valid":false/i);
-  console.log(JSON.stringify(verified.result).slice(0, 400));
+  const chains = verified.result as unknown as { valid: boolean; recordsChecked: number }[];
+  expect(chains.length).toBeGreaterThan(0);
+  expect(chains.every((chain) => chain.valid && chain.recordsChecked > 0)).toBe(true);
 });
