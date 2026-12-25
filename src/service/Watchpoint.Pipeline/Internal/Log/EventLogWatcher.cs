@@ -324,6 +324,7 @@ internal sealed class EventLogWatcher(
             get => Interlocked.Read(ref _created);
             set => Interlocked.Exchange(ref _created, value);
         }
+
         private long _resumeFrom = 1;
 
         public long ResumeFrom

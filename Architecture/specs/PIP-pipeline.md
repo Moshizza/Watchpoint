@@ -486,7 +486,9 @@ few twice, which raises too early rather than not at all.
 (`IPartitionSubscriber.OnLogReplaced(partition, position)`, position = the record before the resume point): no position of the partition,
 in memory or in a snapshot, stays past it; the state stays, nothing is emitted and no command is sent. STA moves its own positions and
 those of the snapshot participants and replaces the stored ones at the next snapshot (STA §8.4). A command that waited for its result
-ends by its time limit as always.
+ends by its time limit as always. A worker takes the generation when the recovery of its partition begins, so a replacement it recovered
+from is not told again. Records the owner wrote to the new stream before its tick saw the generation are replayed once more if the partition
+changes hands before its next record; a replay raises and sends nothing twice (ALM-U-144, CMD-U-043).
 
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.

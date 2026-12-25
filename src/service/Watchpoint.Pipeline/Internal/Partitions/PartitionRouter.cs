@@ -448,6 +448,11 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         var subscribers = _services.Subscribers;
 
         // 1–2. Subscribers restore their snapshots and report their checkpoints.
+        foreach (var p in recovering)
+        {
+            _workers[p].TakeGeneration();
+        }
+
         var last = await _services.Reader.GetLastSequenceAsync(ct).ConfigureAwait(false);
         var checkpoints = new long?[_workers.Length][];
         var starts = new long[_workers.Length];

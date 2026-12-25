@@ -70,7 +70,6 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _context = new PartitionContext(partition, services.SideEffects);
         _batch = new List<IngestItem>(_options.MaxBatch);
         _isRecord = new bool[_options.MaxBatch];
-        _generation = services.Identity?.Generation(LogStream.Log) ?? 0;
     }
 
     public int Partition { get; }
@@ -87,6 +86,12 @@ internal sealed class PartitionWorker : IAsyncDisposable
     public ChannelWriter<ControlItem> Control => _control.Writer;
 
     // ---- Recovery (spec PIP §7.4): called by the router before the worker starts, one call at a time. ----
+
+    /// <summary>
+    /// Takes the generation of the log as it is when a recovery of this partition begins, before the end of the stream is read: what was
+    /// replaced until then is in what the recovery reads, what is replaced from now on is told to the subscribers.
+    /// </summary>
+    public void TakeGeneration() => _generation = _services.Identity?.Generation(LogStream.Log) ?? 0;
 
     public void BeginRecovery() => Invoke(null, Guid.Empty, s => s.OnRecoveryStarting(Partition));
 

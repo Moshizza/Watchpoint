@@ -123,9 +123,9 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     {
         foreach (var partition in Targets)
         {
-            if (_shown.ContainsKey(partition))
+            if (_shown.TryGetValue(partition, out var shown))
             {
-                _shown[partition] = position;
+                _shown[partition] = Math.Min(shown, position);
             }
 
             foreach (var held in (Dictionary<int, Hold>[])[_gained, _live])
@@ -133,7 +133,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
                 await RunAsync(held, partition, _ =>
                 {
                     var evaluator = evaluators.For(partition);
-                    evaluator.SystemSequence = position;
+                    evaluator.SystemSequence = Math.Min(evaluator.SystemSequence, position);
                     evaluator.SystemStream = stream ?? evaluator.SystemStream;
                     return 0;
                 }, ct).ConfigureAwait(false);
