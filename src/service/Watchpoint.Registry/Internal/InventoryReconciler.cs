@@ -422,6 +422,25 @@ internal sealed class InventoryReconciler(
             }
         }
 
+        // The list follows the registry: a device that is there is imported, one that was deleted can be imported again. What a
+        // complete report no longer has cannot be imported any more; what somebody chose to ignore stays ignored if it comes back.
+        var reported = reportedDeviceByKey.Select(k => k.NativeId).ToHashSet(StringComparer.Ordinal);
+        foreach (var item in dbDiscovered.Values)
+        {
+            if (deviceIdByNativeId.ContainsKey(item.NativeId))
+            {
+                item.Status = "imported";
+            }
+            else if (report.IsComplete && !reported.Contains(item.NativeId) && item.Status != "ignored")
+            {
+                db.DiscoveredItems.Remove(item);
+            }
+            else if (item.Status == "imported")
+            {
+                item.Status = "new";
+            }
+        }
+
         // Persist discovered items
         await db.SaveChangesAsync(ct);
 
@@ -454,24 +473,7 @@ internal sealed class InventoryReconciler(
         }
 
         var records = await query.ToListAsync(ct);
-        return records.Select(r =>
-        {
-            var attrs = JsonSerializer.Deserialize<Dictionary<string, WpValue>>(r.VendorAttributes) ?? new();
-            var st = Enum.Parse<DiscoveredStatus>(r.Status, ignoreCase: true);
-            var typeRef = new TypeRef(TypeId.FromTrusted(r.TypeId), SemVersion.Parse(r.TypeVersion).Value);
-            return new DiscoveredItem(
-                ConnectionId.From(r.ConnectionId),
-                r.NativeId,
-                r.Kind,
-                r.ServerNativeId,
-                r.ParentNativeId,
-                typeRef,
-                r.VendorName,
-                attrs,
-                st,
-                r.FirstSeen,
-                r.LastSeen);
-        }).ToList();
+        return [.. records.Select(DiscoveredDevices.ToItem)];
     }
 
     public async Task<Result> ImportAsync(
@@ -633,7 +635,15 @@ internal sealed class InventoryReconciler(
             await publish.BatchAppliedAsync(batch, importer, ctx.Comment);
         }
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A reconciliation took an item off the list meanwhile. The devices are there, and the next one sets the status of the others.
+        }
+
         return Result.Success();
     }
 

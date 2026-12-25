@@ -309,6 +309,7 @@ public sealed record EventStatsQuery(EventQuery Events, bool SourcesOnly, string
 /// <param name="Descending">Newest first.</param>
 /// <param name="Reader">The user the cursors belong to: a cursor of another user or of another query is <c>common.cursor.invalid</c>; <see langword="null"/> does not bind them.</param>
 /// <param name="OwnUser">What the caller may see: also the commands this user issued, outside <paramref name="Scope"/>.</param>
+/// <param name="Issuers">Only the commands of these users; none of them when the list is empty, and no restriction when <see langword="null"/>. It is applied beside <paramref name="IssuerUser"/>.</param>
 public sealed record CommandHistoryQuery(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -321,7 +322,8 @@ public sealed record CommandHistoryQuery(
     HistoryScope? Scope = null,
     bool Descending = true,
     UserId? Reader = null,
-    UserId? OwnUser = null);
+    UserId? OwnUser = null,
+    IReadOnlyList<UserId>? Issuers = null);
 
 /// <summary>A command in history.</summary>
 /// <param name="Id">The command.</param>

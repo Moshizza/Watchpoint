@@ -18,11 +18,109 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="Cause">The run whose command led here, if one did.</param>
 internal sealed record StartRequestedBody(AutomationId Automation, long Version, DateTimeOffset At, IReadOnlyDictionary<string, WpValue> Trigger, AutomationRunId? Cause = null);
 
-/// <summary>The records of the automations.</summary>
+/// <summary>What a run starts with.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Automation">The automation.</param>
+/// <param name="Version">The version whose trigger matched; the run stays on it.</param>
+/// <param name="RequestedAt">When the reason happened.</param>
+/// <param name="Chain">The automations whose commands led here, the first one first.</param>
+/// <param name="Key">The value runs of the automation are told apart by.</param>
+/// <param name="Trigger">The values of <c>trigger</c>.</param>
+internal sealed record RunStart(AutomationRunId Run, AutomationId Automation, long Version, DateTimeOffset RequestedAt, IReadOnlyList<AutomationId> Chain, string? Key,
+    IReadOnlyDictionary<string, WpValue> Trigger);
+
+/// <summary>Body of <c>automation.runStarted</c>.</summary>
+/// <param name="Start">What it starts with.</param>
+/// <param name="Vars">The variables at the start.</param>
+/// <param name="First">The first step.</param>
+/// <param name="Request">The sequence of the request in <c>WP_LOG</c>; 0 for a start that waited in the queue.</param>
+internal sealed record RunStartedBody(RunStart Start, IReadOnlyDictionary<string, WpValue> Vars, string? First, long Request);
+
+/// <summary>Body of <c>automation.runQueued</c>.</summary>
+/// <param name="Start">What it will start with.</param>
+/// <param name="Request">The sequence of the request in <c>WP_LOG</c>.</param>
+internal sealed record RunQueuedBody(RunStart Start, long Request);
+
+/// <summary>Body of <c>automation.startSkipped</c>: a start that does not run, or several of them for the same reason.</summary>
+/// <param name="Automation">The automation.</param>
+/// <param name="Reason">Why: a code.</param>
+/// <param name="Request">The sequence of the (last) request in <c>WP_LOG</c>; 0 for one that waited in the queue.</param>
+/// <param name="At">When the reason for the (first) start happened.</param>
+/// <param name="Count">How many.</param>
+/// <param name="Run">The run it would have been; <see langword="null"/> when there are several.</param>
+/// <param name="Version">Its version.</param>
+/// <param name="Trigger">Its values of <c>trigger</c>.</param>
+internal sealed record StartSkippedBody(AutomationId Automation, string Reason, long Request, DateTimeOffset At, int Count = 1, AutomationRunId? Run = null, long? Version = null,
+    IReadOnlyDictionary<string, WpValue>? Trigger = null);
+
+/// <summary>Body of <c>automation.stepStarted</c>: written before a step has an effect.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Number">The number of the step in the run, from 1.</param>
+/// <param name="Step">The step.</param>
+/// <param name="Log">What <c>WP_LOG</c> was read up to.</param>
+/// <param name="System">Where <c>WP_SYS</c> ended.</param>
+internal sealed record StepStartedBody(AutomationRunId Run, int Number, string Step, long Log, long System);
+
+/// <summary>Body of <c>automation.commandSent</c>.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Number">The number of the step.</param>
+/// <param name="Command">The command or group.</param>
+internal sealed record CommandSentBody(AutomationRunId Run, int Number, SentCommand Command);
+
+/// <summary>Body of <c>automation.stepCompleted</c>.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Number">The number of the step.</param>
+/// <param name="Step">The step.</param>
+/// <param name="Next">The step after it.</param>
+/// <param name="Branch">The branch it took.</param>
+/// <param name="Error">Why it failed, when the flow goes on all the same.</param>
+/// <param name="Vars">The variables it changed.</param>
+/// <param name="Results">What it counted.</param>
+internal sealed record StepCompletedBody(AutomationRunId Run, int Number, string Step, string? Next, string? Branch, string? Error, IReadOnlyDictionary<string, WpValue> Vars,
+    IReadOnlyDictionary<string, WpValue> Results);
+
+/// <summary>Body of <c>automation.runFinished</c>.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Status">How it ended.</param>
+/// <param name="Error">Why it did not succeed.</param>
+/// <param name="Message">What the flow says.</param>
+/// <param name="Step">The step it ended at.</param>
+internal sealed record RunFinishedBody(AutomationRunId Run, RunStatus Status, string? Error, string? Message, string? Step);
+
+/// <summary>Body of <c>automation.requestsRead</c>: how far the requests were looked at, when no start says so.</summary>
+/// <param name="Request">The sequence in <c>WP_LOG</c>.</param>
+/// <param name="Generation">Which <c>WP_LOG</c> it is (PIP §5.6).</param>
+internal sealed record RequestsReadBody(long Request, int Generation);
+
+/// <summary>The records of the automations: the request in <c>WP_LOG</c>, all others in <c>WP_AUT</c>.</summary>
 internal static class AutomationRecords
 {
     /// <summary>A trigger matched.</summary>
     public const string StartRequested = "automation.startRequested";
+
+    /// <summary>A run started.</summary>
+    public const string RunStarted = "automation.runStarted";
+
+    /// <summary>A start waits for another run to end.</summary>
+    public const string RunQueued = "automation.runQueued";
+
+    /// <summary>A start does not run.</summary>
+    public const string StartSkipped = "automation.startSkipped";
+
+    /// <summary>A step is about to have an effect.</summary>
+    public const string StepStarted = "automation.stepStarted";
+
+    /// <summary>The command service took a command.</summary>
+    public const string CommandSent = "automation.commandSent";
+
+    /// <summary>A step is done.</summary>
+    public const string StepCompleted = "automation.stepCompleted";
+
+    /// <summary>A run ended.</summary>
+    public const string RunFinished = "automation.runFinished";
+
+    /// <summary>How far the requests were looked at.</summary>
+    public const string RequestsRead = "automation.requestsRead";
 
     /// <summary>Gets the JSON of the records.</summary>
     public static JsonSerializerOptions Json { get; } = WatchpointJson.Create(JsonProfile.Log, AutomationJsonContext.Default);
@@ -32,8 +130,21 @@ internal static class AutomationRecords
     public static void Register(ILogRecordTypeRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        registry.Register(StartRequested, 1, (JsonTypeInfo<StartRequestedBody>)Json.GetTypeInfo(typeof(StartRequestedBody)));
+        registry.Register(StartRequested, 1, Info<StartRequestedBody>());
+        registry.Register(RunStarted, 1, Info<RunStartedBody>());
+        registry.Register(RunQueued, 1, Info<RunQueuedBody>());
+        registry.Register(StartSkipped, 1, Info<StartSkippedBody>());
+        registry.Register(StepStarted, 1, Info<StepStartedBody>());
+        registry.Register(CommandSent, 1, Info<CommandSentBody>());
+        registry.Register(StepCompleted, 1, Info<StepCompletedBody>());
+        registry.Register(RunFinished, 1, Info<RunFinishedBody>());
+        registry.Register(RequestsRead, 1, Info<RequestsReadBody>());
     }
+
+    /// <summary>The JSON of a type of the records or the snapshot.</summary>
+    /// <typeparam name="T">The type.</typeparam>
+    /// <returns>Its metadata.</returns>
+    public static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Json.GetTypeInfo(typeof(T));
 
     /// <summary>
     /// The run a trigger record starts: made from the record and the automation, so that a record handled twice (a replay, another node) asks for the
@@ -62,4 +173,13 @@ internal static class AutomationRecords
 
 /// <summary>Source-generated JSON of the automation records.</summary>
 [JsonSerializable(typeof(StartRequestedBody))]
+[JsonSerializable(typeof(RunStartedBody))]
+[JsonSerializable(typeof(RunQueuedBody))]
+[JsonSerializable(typeof(StartSkippedBody))]
+[JsonSerializable(typeof(StepStartedBody))]
+[JsonSerializable(typeof(CommandSentBody))]
+[JsonSerializable(typeof(StepCompletedBody))]
+[JsonSerializable(typeof(RunFinishedBody))]
+[JsonSerializable(typeof(RequestsReadBody))]
+[JsonSerializable(typeof(EngineSnapshot))]
 internal sealed partial class AutomationJsonContext : JsonSerializerContext;

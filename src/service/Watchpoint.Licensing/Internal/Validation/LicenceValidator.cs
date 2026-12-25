@@ -229,6 +229,7 @@ internal sealed class LicenceValidator : IDisposable
             if (document.Payload.Type == LicenceType.OnlineValidated)
             {
                 CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
+                await CheckOnlineAsync(db, document.Payload, issues, now, ct).ConfigureAwait(false);
             }
 
             var resolvedQuotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
@@ -298,7 +299,8 @@ internal sealed class LicenceValidator : IDisposable
         var since = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, ct).ConfigureAwait(false);
         for (var i = 0; i < issues.Count; i++)
         {
-            if (since.TryGetValue(issues[i].Kind, out var stored) && stored != issues[i].Since)
+            // The check-in's days are counted from the last one, not from when the overdue was first seen.
+            if (issues[i].Kind != LicenceIssueKind.OnlineValidationOverdue && since.TryGetValue(issues[i].Kind, out var stored) && stored != issues[i].Since)
             {
                 issues[i] = issues[i] with { Since = stored, GraceUntil = issues[i].GraceUntil is { } until ? stored + (until - issues[i].Since) : null };
             }
@@ -388,6 +390,31 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     // The row remembers that it was accepted under the id of an older version, so that the nodes without that file agree.
+    /// <summary>How long after the last check-in its absence is announced; thirty days after it the site is restricted.</summary>
+    public static readonly TimeSpan CheckInNotice = TimeSpan.FromDays(23);
+
+    // An online-validated licence is good for 30 days from its last accepted check-in, or from when it was first imported.
+    private static async Task CheckOnlineAsync(LicensingDbContext db, LicencePayload licence, List<LicenceIssue> issues, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var rows = await db.Licences.Where(l => l.LicenceId == licence.LicenceId && l.Version == licence.Version)
+            .Select(l => l.ImportedAt).ToListAsync(ct).ConfigureAwait(false);
+        var checkIn = await db.CheckIns.FirstOrDefaultAsync(c => c.LicenceId == licence.LicenceId, ct).ConfigureAwait(false);
+        // Importing the same version again is no check-in.
+        var last = rows.Count > 0 ? rows.Min() : now;
+        if (checkIn?.LastSuccessAt is { } success && success > last)
+        {
+            last = success;
+        }
+
+        if (now - last >= CheckInNotice)
+        {
+            var details = new Dictionary<string, object?>(StringComparer.Ordinal) { ["lastCheckIn"] = checkIn?.LastSuccessAt, ["flag"] = checkIn?.Flag };
+            issues.Add(new LicenceIssue(LicenceIssueKind.OnlineValidationOverdue, last + CheckInNotice,
+                last + _grace[LicenceIssueKind.OnlineValidationOverdue], details));
+        }
+    }
+
     private void CheckInstallation(LicensingDbContext db, LicenceRecord licence, string licensed, List<LicenceIssue> issues,
         IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
     {

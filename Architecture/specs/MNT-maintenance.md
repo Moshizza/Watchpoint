@@ -22,7 +22,7 @@ does not affect users.
 
 | Uses | Used by |
 |---|---|
-| K, IDN (`ISessionAdmission`, `ISessionRegistry.RevokeWhereAsync`), RGT (`IRightsEvaluator`, permissions `config.maintenance`, `operate.duringMaintenance`; location scope filter), REG (location subtree), PIP (`WP_SYS` `maintenance.changed`), EVT (system events `maintenance.started/ended`), AUD, SCH (timers via `TimeProvider`), CFG (policy settings document `system.maintenancePolicy`), STO | API (live `system` topic, `Closing("maintenance")`), ALM/NOT (notification policy), AUT/SCR (pause policy, M8), UIF (dialog and banner), UIO (maintenance screen), RPT (maintenance periods, M5) |
+| K, IDN (`ISessionAdmission`, `ISessionRegistry.RevokeWhereAsync`), RGT (`IRightsEvaluator`, permissions `config.maintenance`, `operate.duringMaintenance`; location scope filter), REG (location subtree), EVT (system events `maintenance.started/ended`), AUD, SCH (timers via `TimeProvider`), CFG (policy settings document `system.maintenancePolicy`), STO | API (live `system` topic, `Closing("maintenance")`), ALM/NOT (notification policy), AUT/SCR (pause policy, M8), UIF (dialog and banner), UIO (maintenance screen), RPT (maintenance periods, M5) |
 
 ## 3. Layout
 
@@ -67,7 +67,7 @@ public interface IMaintenanceService
     Task<Page<MaintenancePeriod>> HistoryAsync(DateTimeOffset from, DateTimeOffset to, PageRequest page, CancellationToken ct);
 }
 
-public interface IMaintenanceStatus      // hot path, in-memory, updated from WP_SYS on every node
+public interface IMaintenanceStatus      // hot path, in-memory, read again on every node when another one changed the periods (§5.1)
 {
     IReadOnlyList<MaintenancePeriod> Active { get; }
     bool IsSiteWide { get; }
@@ -92,14 +92,18 @@ public sealed record MaintenanceImpact(int OperationSessionsToClose, IReadOnlyLi
    dialog states who will be locked out and what still runs.
 3. Overlap rules: at most one **site-wide** period; location periods may coexist; starting a
    site-wide period while location periods are active ends them with reason `Superseded`.
-   A location period covering a location already covered → `maintenance.already_active`.
-4. Persist, publish `maintenance.changed { period }` on `WP_SYS`, raise system event
+   A location period covering a location already covered → `maintenance.already_active`. Checked after the period is written, in the
+   same transaction: from then on no other node writes a period (STO §7.4), so two nodes that start one at once do not both succeed.
+4. Persist, raise system event
    `maintenance.started` (EVT, severity warning, includes scope, reason, initiator, expected end),
    audit `maintenance.started` (Sensitive), notify `NotifyGroup` (NOT hook; M5 — before M5 the
    system event is the notification).
-5. Every node's `IMaintenanceStatus` applies the change, then:
+5. This node's `IMaintenanceStatus` applies the change at once. The other nodes of a cluster read the periods again within 2 s (the part
+   `Maintenance`, STO §7.4; log 3754), extensions and ends too; what was read never replaces a newer version. A new period
+   comes into force before an ended one goes, so a node may have both for a moment. Each node then:
    - **Site-wide**: `RevokeWhereAsync(s => s.Side == Operation && !Exempt(s.User))` with reason
-     `maintenance`; API sends `Closing("maintenance")` to those live connections.
+     `maintenance`; API sends `Closing("maintenance")` to those live connections. A node that learns of the period does the same, for its own live
+     connections and for the sessions it let in before it knew; what fails is tried again.
    - **Location**: no session closed; RGT visible scopes of non-exempt users exclude the
      suspended subtrees (`MaintenanceScopeFilter` registered as an RGT scope post-filter), which
      triggers `rights.changed` → live resync; commands on suspended devices are rejected by CMD
@@ -126,13 +130,15 @@ running.
 ### 5.4 End, extend, auto-end, reminders
 
 - `EndAsync` by any `config.maintenance` holder; `ExtendAsync` changes `ExpectedEnd` (same
-  bounds), audit `maintenance.extended`.
-- Timers (per active period, rescheduled on change and at start-up from the database; only the
-  **leader node** — M9 lease `maintenance` — fires them; single node: always):
+  bounds), audit `maintenance.extended`. Both check the stored period while they write: of two nodes, one ends it.
+- Timers (every 30 s, for the active periods as they are now; only the node with the lease `maintenance-timers` fires them, CLU §5;
+  single node: always). Each notice and the automatic end happen **once**: the database notes the last notice
+  (`last_notice_at`) and the end, on condition that the period is unchanged. So nothing is repeated when the lease moves or a node restarts, and a
+  period that another node has just extended is not ended. A failure is logged (3761) and tried again at the next tick:
   reminders to the initiator (and NotifyGroup) at 15 min and 5 min before `ExpectedEnd`
   (live `Notice` + notification), then at `ExpectedEnd`: if `AutoEnd` → end with `AutoEnded`,
   else system event `maintenance.overdue` every 30 min until ended.
-- End → `maintenance.changed`, system event `maintenance.ended`, audit, sessions may sign in
+- End → system event `maintenance.ended`, audit, sessions may sign in
   again (clients showing the maintenance screen retry automatically on the `system` topic
   change — they keep an unauthenticated status poll `GET /api/v1/system/status` every 30 s).
 
@@ -146,7 +152,7 @@ others (site-wide) or badges suspended locations (location mode).
 
 | Table | Columns |
 |---|---|
-| `periods` | id, scope jsonb, reason, started_by, started_at, expected_end, auto_end, notifications smallint, pause_automations, notify_group, ended_at, ended_by, end_reason, row_version — index (ended_at) where ended_at is null |
+| `periods` | id, scope jsonb, reason, started_by, started_at, expected_end, auto_end, notifications smallint, pause_automations, notify_group, ended_at, ended_by, end_reason, row_version, last_notice_at — index (ended_at) where ended_at is null |
 | `impact_tokens` | token, actor, scope_hash, expires_at |
 
 ## 7. API
@@ -185,7 +191,9 @@ others (site-wide) or badges suspended locations (location mode).
 | 3751 | Information | Maintenance {Id} extended to {ExpectedEnd} |
 | 3752 | Information | Maintenance {Id} ended ({EndReason}) |
 | 3753 | Information | Closed {Count} operation sessions for maintenance {Id} |
+| 3754 | Information | Maintenance {Id}, changed on another node, is in force here (active: {Active}, until {ExpectedEnd}) |
 | 3760 | Warning | Maintenance {Id} overdue since {ExpectedEnd} |
+| 3761 | Error | The reminders or the end of maintenance {Id} failed; tried again in 30 s |
 
 Metric: `watchpoint.maintenance.active` (gauge, tag `scope` = site|location).
 

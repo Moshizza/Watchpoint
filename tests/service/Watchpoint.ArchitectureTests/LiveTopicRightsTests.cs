@@ -17,7 +17,7 @@ public sealed class LiveTopicRightsTests
     private static readonly string[] _endedByTheHub = ["connections", "health", "hosts"];
 
     /// <summary>The topic narrows what it sends to the user's rights.</summary>
-    private static readonly string[] _filteredByRights = ["aggregates", "alarms", "devices", "events"];
+    private static readonly string[] _filteredByRights = ["aggregates", "alarms", "devices", "events", "synoptics"];
 
     /// <summary>
     /// No permission of the topic: <c>approvals</c>, <c>commandGroups</c>, <c>commands</c> and <c>drafts</c> ask with every item

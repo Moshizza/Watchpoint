@@ -73,7 +73,7 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
         if (compilation.Automation is { } automation)
         {
             problems.AddRange(identities.Check(automation, draft.Actor).Problems);
-            if (automation.Enabled)
+            if (automation is { Enabled: true, Trigger: Trigger.Manual })
             {
                 problems.Add(Fields.Error(AutomationErrors.EngineNotAvailable, "/enabled") with { Severity = ProblemSeverity.Warning });
             }

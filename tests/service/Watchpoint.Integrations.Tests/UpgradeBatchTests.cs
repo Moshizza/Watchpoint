@@ -178,7 +178,7 @@ public sealed class UpgradeBatchTests
         h.Audit.Records.Single(r => r.Action.Value == "config.rejected").Reason.ShouldBe("not today");
 
         var late = (await h.Manager.CreateBatchAsync(_next, [ids[2]], null, key, _alice, Ct)).Value;
-        h.Clock.Advance(TimeSpan.FromHours(24));
+        await h.AdvanceAsync(TimeSpan.FromHours(24));
         (await h.Manager.ApproveBatchAsync(late.Id, _bob, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeBatchNotOpen);
         await EndsAsync(h, late.Id, UpgradeBatchStatus.Expired);
         await Eventually.UntilAsync(() => h.Vault.Count == 4, TestTimeouts.Default, "the secret is deleted", TimeSpan.FromMilliseconds(5), Ct);
@@ -271,7 +271,7 @@ public sealed class UpgradeBatchTests
         var first = await CreateAsync(h, [ids[1], ids[2]]);
 
         // The older batch leads: on a standing clock both would be requested at the same moment, and their random ids would decide.
-        h.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        await h.AdvanceAsync(TimeSpan.FromMilliseconds(1));
         var second = await CreateAsync(h, [ids[3]]);
         await EndsAsync(h, first.Id, UpgradeBatchStatus.Completed);
         h.Repository.Batch(second.Id)!.Items[0].Status.ShouldNotBe(UpgradeItemStatus.Upgraded, "the younger batch waits for the older one");
@@ -294,7 +294,7 @@ public sealed class UpgradeBatchTests
         policy.Allows = (_, _, _) => throw new InvalidOperationException("rights are away");
 
         // The running batch throws at its next turn; the request behind it still expires.
-        h.Clock.Advance(TimeSpan.FromHours(24));
+        await h.AdvanceAsync(TimeSpan.FromHours(24));
 
         await EndsAsync(h, waiting.Id, UpgradeBatchStatus.Expired);
         h.Logs.WithEventId(1887).ShouldNotBeEmpty();
