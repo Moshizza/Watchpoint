@@ -31,6 +31,9 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
     /// <summary>The stores' schemas (STO §4.1): not module schemas.</summary>
     private static readonly string[] _storeSchemas = ["wp_state", "wp_history", "wp_audit"];
 
+    /// <summary>How long a whole host may take to start (or to stop because it cannot).</summary>
+    private static readonly TimeSpan _startLimit = TimeSpan.FromSeconds(90);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -98,7 +101,9 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
             Directory.CreateDirectory(Path.Combine(data, "secrets"));
             File.WriteAllBytes(Path.Combine(data, "secrets", "master.key"), [1, 2, 3]);
         });
-        await run.Host.WaitForExitAsync(Ct).WaitAsync(TestTimeouts.Container, Ct);
+
+        // A whole host starts and stops: the same limit as for one that becomes ready.
+        await run.Host.WaitForExitAsync(Ct).WaitAsync(_startLimit, Ct);
 
         run.Host.ExitCode.ShouldBe(70, run.Host.StoppedDescription());
         var failed = run.Log().Where(e => e.EventId == StartupTaskFailed).ShouldHaveSingleItem();
@@ -327,7 +332,7 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
                             return false;
                         }
                     },
-                    TimeSpan.FromSeconds(90),
+                    _startLimit,
                     "the node is ready",
                     TimeSpan.FromMilliseconds(200),
                     Ct);
@@ -348,7 +353,7 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
                     using var command = new NpgsqlCommand("SELECT count(*) FROM wp_registry.devices", connection);
                     return (long)command.ExecuteScalar()! > 0;
                 },
-                TimeSpan.FromSeconds(90),
+                _startLimit,
                 "the simulator's devices are imported",
                 TimeSpan.FromMilliseconds(250),
                 Ct);
