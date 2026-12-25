@@ -216,6 +216,29 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HIS_I_049_An_archived_alarm_closed_in_a_newer_generation_of_the_log_gets_a_further_row(bool timescale)
+    {
+        await StartAsync(timescale);
+        var at = Old.AddHours(9);
+        var seed = Seed(at);
+        await WriteAsync(seed);
+        await PurgeAsync();
+        (await Archiver().TickAsync(Ct)).ShouldBeTrue();
+
+        // The log was replaced: the close has a number that is no higher than what the file holds.
+        var closed = seed.Alarms[0] with { Seq = seed.Alarms[0].Seq, Generation = 1, State = 3, ClosedAt = Today };
+        await _store.WriteAlarmsAsync([closed], [], Ct);
+        (await Archiver().TickAsync(Ct)).ShouldBeTrue();
+
+        var row = (await ReadFileAsync("alarms", FileOf("alarms", at, ".2"))).ShouldHaveSingleItem();
+        row.ShouldContain(closed.Id.ToString());
+        row.ShouldEndWith("|1");
+        await AssertNothingWaitsAsync();
+    }
+
     [Fact]
     public async Task HIS_I_039_Events_are_recorded_while_a_large_compressed_day_is_archived()
     {

@@ -19,6 +19,15 @@ internal static partial class RegistryLog
     [LoggerMessage(EventId = 1504, Level = LogLevel.Warning, Message = "Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site")]
     public static partial void SiteIdMismatch(ILogger logger, Guid storedSiteId, Guid configuredSiteId);
 
+    [LoggerMessage(EventId = 1506, Level = LogLevel.Information, Message = "Registry changed by another node: revision {From} to {To}, {ChangeCount} changes, everything read: {Everything}, in {DurationMs} ms")]
+    public static partial void CaughtUp(ILogger logger, long from, long to, int changeCount, bool everything, double durationMs);
+
+    [LoggerMessage(EventId = 1507, Level = LogLevel.Warning, Message = "The registry changes of the other nodes cannot be read: this node goes on with what it has and tries again every 2 s")]
+    public static partial void CatchUpFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1508, Level = LogLevel.Information, Message = "The registry changes of the other nodes are read again")]
+    public static partial void CatchUpWorksAgain(ILogger logger);
+
     [LoggerMessage(EventId = 1510, Level = LogLevel.Information, Message = "Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported")]
     public static partial void ConnectionReconciled(ILogger logger, Guid connectionId, int updated, int orphaned, int restored, int @new, int imported);
 
