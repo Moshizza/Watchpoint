@@ -164,10 +164,18 @@ public sealed class OperationTests : IAsyncDisposable
         await GainAsync(_b, _ownsB, 7);
         _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Rejected;
         (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.Runs.ShouldBe(1, "what the handler changed is still there: the same worker must not do it again");
 
         _a.Log.Broker.PublishFault = null;
         _handlerB.Written = Task.FromResult(false);
         (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed", Guid.NewGuid())))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.Runs.ShouldBe(2);
+
+        // Another worker of the partition starts from the log, and does it.
+        _handlerB.Written = null;
+        await LoseAsync(_b, _ownsB);
+        await GainAsync(_b, _ownsB, 8);
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", false));
     }
 
     [Fact]

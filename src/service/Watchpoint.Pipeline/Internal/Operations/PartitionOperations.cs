@@ -166,24 +166,31 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
 
         async Task CompleteAsync()
         {
-            var reply = await RunAsync(partition, operation).ConfigureAwait(false);
-            if (reply.Outcome is OperationOutcome.NotTaken or OperationOutcome.Unknown)
+            var worker = _router.RunningWorker(partition);
+            var reply = await RunAsync(partition, worker, operation).ConfigureAwait(false);
+            if (reply.Outcome == OperationOutcome.Unknown && worker is not null)
             {
-                // The next attempt decides from the log.
-                _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
+                // It ran: this worker never does it again. The next one decides from the log.
+                worker.Stopped.UnsafeRegister(_ => Forget(), null);
+            }
+            else if (reply.Outcome == OperationOutcome.NotTaken)
+            {
+                Forget();
             }
 
             attempt.Reply.SetResult(reply);
         }
+
+        void Forget() => _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
     }
 
-    private async Task<OperationReply> RunAsync(int partition, OperationRequest operation)
+    private async Task<OperationReply> RunAsync(int partition, PartitionWorker? worker, OperationRequest operation)
     {
         const int Waiting = 0, Running = 1, GivenUp = 2;
         var state = Waiting;
         try
         {
-            if (_router.RunningWorker(partition) is not { } worker || !_ownership.OwnsPartition(partition) || !_handlers.Value.TryGetValue(operation.Name, out var handler))
+            if (worker is null || !_ownership.OwnsPartition(partition) || !_handlers.Value.TryGetValue(operation.Name, out var handler))
             {
                 return new OperationReply(OperationOutcome.NotTaken, default);
             }
