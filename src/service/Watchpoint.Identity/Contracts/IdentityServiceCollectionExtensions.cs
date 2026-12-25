@@ -112,6 +112,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<OidcStateStore>();
         services.TryAddSingleton<OidcHttp>(_ => new OidcHttp());
         services.AddSingleton<OidcSignInService>();
+        services.AddSingleton<IIdentityProviderTester, ProviderTester>();
         services.AddSingleton<IOidcSignIn>(sp => sp.GetRequiredService<OidcSignInService>());
 
         services.AddSingleton(builder.BootstrapAdminOptions ?? new BootstrapAdminOptions());

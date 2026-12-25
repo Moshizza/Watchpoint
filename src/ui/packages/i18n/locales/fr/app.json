@@ -90,6 +90,8 @@
         "mfaReset": "Authentification multifacteur réinitialisée",
         "breakGlassUsed": "Compte de secours utilisé",
         "tokenTheftDetected": "Vol de jeton détecté",
+        "providerChanged": "Annuaire ou fournisseur de connexion modifié",
+        "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",

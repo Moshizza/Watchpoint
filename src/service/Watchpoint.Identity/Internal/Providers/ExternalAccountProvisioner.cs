@@ -212,11 +212,16 @@ internal sealed class ExternalAccountProvisioner
         return _users.Get(user.Id).TryGetValue(out var fresh, out _) ? fresh : user;
     }
 
+    /// <summary>The positions of the mappings for a group of the person: DNs are compared normalised, claims exactly.</summary>
+    internal static IReadOnlyList<int> Matching(IdentityProviderKind kind, IReadOnlyList<DirectoryGroupMapping> mappings, IReadOnlyList<string> groups)
+    {
+        var known = new HashSet<string>(groups, kind == IdentityProviderKind.Ldap ? DnComparer.Instance : StringComparer.Ordinal);
+        return [.. Enumerable.Range(0, mappings.Count).Where(i => known.Contains(mappings[i].Group))];
+    }
+
     private async Task ApplyMappingsAsync(IdentityProvider provider, ExternalAccount account, User user, CancellationToken ct)
     {
-        var comparer = provider.Kind == IdentityProviderKind.Ldap ? DnComparer.Instance : (IEqualityComparer<string>)StringComparer.Ordinal;
-        var groups = new HashSet<string>(account.Groups, comparer);
-        var matching = provider.Mappings.Where(m => groups.Contains(m.Group)).ToList();
+        var matching = Matching(provider.Kind, provider.Mappings, account.Groups).Select(i => provider.Mappings[i]).ToList();
         var template = matching.FirstOrDefault(m => m.TemplateUserId is not null);
         var add = matching.SelectMany(m => m.UserGroupIds ?? []).Distinct().ToList();
 

@@ -90,6 +90,8 @@
         "mfaReset": "إعادة تعيين المصادقة متعددة العوامل",
         "breakGlassUsed": "استخدام حساب الطوارئ",
         "tokenTheftDetected": "اكتشاف سرقة الرمز",
+        "providerChanged": "تغيّر دليل أو مزوّد تسجيل الدخول",
+        "providerTested": "اختُبر دليل أو مزوّد تسجيل الدخول",
         "userCreated": "إنشاء مستخدم",
         "userUpdated": "تحديث مستخدم",
         "userDisabled": "تعطيل مستخدم",

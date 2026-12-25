@@ -90,6 +90,8 @@
         "mfaReset": "MFA reset",
         "breakGlassUsed": "Break-glass account used",
         "tokenTheftDetected": "Token theft detected",
+        "providerChanged": "Directory or sign-on provider changed",
+        "providerTested": "Directory or sign-on provider tested",
         "userCreated": "User created",
         "userUpdated": "User updated",
         "userDisabled": "User disabled",
