@@ -29,7 +29,7 @@ internal sealed class ScheduleSignal : IDisposable
 /// Makes the reports of the schedules one after the other, on the node that holds the lease <c>reports.schedules</c> (spec RPT §8.2). They
 /// wait in the database: a node that stops leaves them to the next one.
 /// </summary>
-internal sealed partial class ScheduleWorker(ILeaseGate gate, RunStore runs, RunService service, ScheduleSignal signal, TimeProvider time, ILogger<ScheduleWorker> logger) : IAsyncDisposable
+internal sealed partial class ScheduleWorker(ILeaseGate gate, RunStore runs, RunService service, ReportDelivery delivery, ScheduleSignal signal, TimeProvider time, ILogger<ScheduleWorker> logger) : IAsyncDisposable
 {
     public const string LeaseName = "reports.schedules";
 
@@ -74,12 +74,17 @@ internal sealed partial class ScheduleWorker(ILeaseGate gate, RunStore runs, Run
 
                 // Nobody else makes them now: what is being made was left by a node that stopped, or by an error here.
                 await runs.RequeueAsync(MaxAttempts, time.GetUtcNow(), either.Token).ConfigureAwait(false);
+                await delivery.SendAsync(either.Token).ConfigureAwait(false);
                 while (true)
                 {
                     while (await runs.NextScheduledAsync(either.Token).ConfigureAwait(false) is { } run)
                     {
                         await service.MakeAsync(run, either.Token).ConfigureAwait(false);
+                        await delivery.SendAsync(either.Token).ConfigureAwait(false);
                     }
+
+                    // What could not be sent, or was noted by another node.
+                    await delivery.SendAsync(either.Token).ConfigureAwait(false);
 
                     if (time.GetUtcNow() - _purged > _purge)
                     {

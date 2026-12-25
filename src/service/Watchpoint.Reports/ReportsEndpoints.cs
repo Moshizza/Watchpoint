@@ -51,6 +51,9 @@ public static class ReportsEndpoints
                 .Select(f => new FormatDto(f.Format, f.Reason is null, f.Reason))])))
             .RequirePermission(ReportPermissions.Run).Produces<FormatListDto>().WithName("ReportFormats_List").WithSummary("The formats of runs, and why one is not available on this node");
 
+        api.MapGet("/report-calendars", ([FromServices] IOpeningHours calendars) => ApiResults.Ok(new CalendarListDto(calendars.Calendars)))
+            .RequirePermission(ReportPermissions.Run).Produces<CalendarListDto>().WithName("ReportCalendars_List").WithSummary("The calendars that ranges and schedules can name");
+
         api.MapPost("/reports/preview", PreviewAsync).RequirePermission(ReportPermissions.Run).Heavy().Produces<PreviewDto>().WithName("Reports_Preview")
             .WithSummary("A report as an HTML document, tables cut at 200 rows");
 
@@ -93,6 +96,19 @@ public static class ReportsEndpoints
             HttpResults.From(await schedules.ListAsync(all == true, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false),
                 list => ApiResults.Ok(new ScheduleListDto([.. list.Select(s => ScheduleDto.Of(s, schedules))]))))
             .RequirePermission(ReportPermissions.Schedule).Produces<ScheduleListDto>().WithName("ReportSchedules_List").WithSummary("The schedules of the caller; with all=true those of everybody");
+
+        api.MapGet("/report-schedules/recipients", async (HttpContext http, [FromServices] ScheduleRecipients recipients, string? text, Guid[]? id) =>
+        {
+            if (!http.Paging().TryGetValue(out var paging, out var error))
+            {
+                return HttpResults.Problem(error);
+            }
+
+            return id?.Length > ScheduleRecipients.MaxIds
+                ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/id", 0, ScheduleRecipients.MaxIds)]))
+                : HttpResults.From(await recipients.ListAsync(text, id ?? [], paging.Page, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Page(p.Items, p.NextCursor));
+        }).RequirePermission(ReportPermissions.ScheduleManage).WithPaging().WithName("ReportSchedules_ListRecipients")
+            .WithSummary("The users and external contacts a schedule can be for: names only; with id only these");
 
         api.MapGet("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
             HttpResults.From(await schedules.GetAsync(id, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), s => HttpResults.Versioned(ScheduleDto.Of(s, schedules), s.Version)))
@@ -139,7 +155,7 @@ public static class ReportsEndpoints
         return missing.Count > 0
             ? CommonErrors.ValidationFailed(missing)
             : new ScheduleDocument(body!.Name!.Trim(), body.Template!, body.Parameters ?? [], body.Trigger!, [.. body.Formats!.Distinct().Order()], body.Culture is null ? null : ReportTexts.LanguageOf(body.Culture),
-                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? [user.UserId.Value]).Distinct()]);
+                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? (body.Contacts is { Count: > 0 } ? [] : [user.UserId.Value])).Distinct()], body.Contacts is { Count: > 0 } contacts ? [.. contacts.Distinct()] : null, body.Attach == true);
     }
 
     private static async Task<IResult> StartAsync(RunBody? body, HttpContext http, [FromServices] RunService runs, [FromServices] IUserDirectory users, [FromServices] IRegistryReader registry)
@@ -189,6 +205,8 @@ internal sealed record PreviewBody(string? Template, Dictionary<string, JsonElem
 /// <summary>A preview.</summary>
 /// <param name="Html">The document. Show it in a sandboxed frame.</param>
 internal sealed record PreviewDto(string Html);
+
+internal sealed record CalendarListDto(IReadOnlyList<ReportCalendar> Items);
 
 internal sealed record TemplateListDto(IReadOnlyList<TemplateDto> Items);
 
@@ -250,9 +268,11 @@ internal sealed record ScheduleStartedDto(IReadOnlyList<Guid> Runs);
 /// <param name="Culture">The language; that of each recipient when not given.</param>
 /// <param name="TimeZone">The IANA time zone; the caller's, else the site's, when not given.</param>
 /// <param name="Recipients">The users; the caller when not given. Others need <c>reports.schedule.manage</c>.</param>
+/// <param name="Contacts">The external contacts, who get the report of the owner by e-mail; need <c>reports.schedule.manage</c>, and no template with sensitive data or about persons.</param>
+/// <param name="Attach">Whether the users get the files by e-mail too, where they stay when a right is taken away; only a link when not given.</param>
 /// <param name="Enabled">Whether it is on; so when not given.</param>
 internal sealed record ScheduleBody(string? Name, string? Template, Dictionary<string, JsonElement>? Parameters, ScheduleTrigger? Trigger, List<ReportFormat>? Formats, string? Culture, string? TimeZone,
-    List<Guid>? Recipients, bool? Enabled);
+    List<Guid>? Recipients, List<Guid>? Contacts, bool? Attach, bool? Enabled);
 
 internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 
@@ -267,14 +287,16 @@ internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 /// <param name="Culture">The language; that of each recipient when not given.</param>
 /// <param name="TimeZone">The IANA time zone.</param>
 /// <param name="Recipients">The users.</param>
+/// <param name="Contacts">The external contacts.</param>
+/// <param name="Attach">Whether the users get the files by e-mail too.</param>
 /// <param name="Enabled">Whether it is on.</param>
 /// <param name="NextRunAt">When it is due next.</param>
 /// <param name="LastRunAt">When it was due last.</param>
 /// <param name="ProblemCode">Why there was no report the last time, or why it stopped.</param>
 /// <param name="Version">The version.</param>
 internal sealed record ScheduleDto(Guid Id, string Name, Guid Owner, string Template, IReadOnlyDictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, IReadOnlyList<ReportFormat> Formats,
-    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version)
+    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, IReadOnlyList<Guid> Contacts, bool Attach, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version)
 {
     public static ScheduleDto Of(Schedule s, ScheduleService service) => new(s.Id, s.Document.Name, s.Owner.Value, s.Document.Template, s.Document.Parameters, s.Document.Trigger, s.Document.Formats, s.Document.Culture,
-        s.Document.TimeZone, s.Document.Recipients, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
+        s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
 }

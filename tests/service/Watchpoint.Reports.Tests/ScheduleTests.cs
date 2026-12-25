@@ -2,9 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Notifications.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
 using Watchpoint.Reports.Internal.Rendering;
@@ -32,6 +35,9 @@ public sealed class ScheduleTests : IDisposable
     private readonly FakeAudit _audit = new();
     private readonly Calendars _calendars = new();
     private readonly Pause _pause = new();
+    private readonly Contacts _contacts = new();
+    private readonly Outbox _outbox = new();
+    private readonly ReportDelivery _delivery;
     private readonly ReportQueue _queue = new();
     private readonly ScheduleSignal _signal = new();
     private readonly TemplateStore _templates;
@@ -59,7 +65,8 @@ public sealed class ScheduleTests : IDisposable
         _maker = new RunService(_reports, executor, new HtmlRenderer(new ReportTexts()), new CsvRenderer(new ReportTexts()), new XlsxRenderer(new ReportTexts()), PdfTests.New("none"), audit, _queue, _runs, _files, new Jobs(),
             _people, _people, _clock, node, NullLogger<RunService>.Instance);
         _store = new ScheduleStore(_db);
-        _service = new ScheduleService(_store, _runs, _reports, executor, new ScheduleTimes(new OpeningHours()), _signal, _people, _people, new FakeUserNames(), _audit, node, _clock, NullLogger<ScheduleService>.Instance, _calendars, _pause);
+        _service = new ScheduleService(_store, _runs, _reports, executor, new ScheduleTimes(new OpeningHours()), _signal, _people, _people, new FakeUserNames(), _audit, node, _clock, NullLogger<ScheduleService>.Instance, _calendars, _pause, _contacts);
+        _delivery = new ReportDelivery(_runs, _store, _files, executor, new ReportTexts(), _people, _people, _audit, _clock, NullLogger<ReportDelivery>.Instance, _outbox, _contacts);
     }
 
     public void Dispose()
@@ -409,7 +416,251 @@ public sealed class ScheduleTests : IDisposable
         triggers.Log[^1].ShouldBe("-");
     }
 
-    private ScheduleWorker Worker(TimeProvider? time = null) => new(new AlwaysHeldLeaseGate(), _runs, _maker, _signal, time ?? _clock, NullLogger<ScheduleWorker>.Instance);
+    private async Task<Schedule> SendAsync(ScheduleDocument document, int user = 9)
+    {
+        var schedule = await CreateAsync(document, user);
+        _clock.Advance(TimeSpan.FromHours(9));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        await MakeAllAsync();
+        await _delivery.SendAsync(R.Ct);
+        return schedule;
+    }
+
+    [Fact]
+    public async Task RPT_U_053_Each_user_gets_a_message_with_a_link_once()
+    {
+        var schedule = await SendAsync(Daily(1, 2));
+        var runs = await RunsAsync(schedule);
+        _outbox.Sent.Select(s => (s.Kind, s.Recipients.ShouldHaveSingleItem(), s.Context.Page, s.Attachments)).ShouldBe(runs.Select(r =>
+            (NotificationKind.ReportReady, (RecipientRef)new RecipientRef.User(UserId.From(r.Reader)), (string?)("/reports/runs/" + r.Id), (IReadOnlyList<FileId>?)null)), ignoreOrder: true);
+        var model = _outbox.Sent[0].Model;
+        (model.GetProperty("report").GetProperty("name").GetString(), model.GetProperty("report").GetProperty("period").GetString(), model.TryGetProperty("link", out _)).ShouldBe(("Every morning", "24 Dec 2026", false));
+
+        // A node that stopped before it wrote down that it was sent: the next one asks again, with the same ids.
+        await using (var db = _db.CreateDbContext())
+        {
+            await db.Runs.ExecuteUpdateAsync(s => s.SetProperty(r => r.DeliveredAt, (DateTimeOffset?)null), R.Ct);
+        }
+
+        await _delivery.SendAsync(R.Ct);
+        _outbox.Sent.Count.ShouldBe(2);
+        (await _runs.UndeliveredAsync(R.Ct)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ReportDelivery.MaxAttached, true)]
+    [InlineData(ReportDelivery.MaxAttached + 1, false)]
+    public async Task RPT_U_036_The_files_are_attached_when_asked_for_and_not_too_large(long size, bool attached)
+    {
+        _files.Size = size;
+        await SendAsync(Daily(1) with { Attach = true });
+        (_outbox.Sent.ShouldHaveSingleItem().Attachments?.Count).ShouldBe(attached ? 1 : null);
+        _outbox.Sent[0].Context.Page.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task RPT_U_054_External_contacts_get_the_report_of_the_owner_by_e_mail()
+    {
+        var schedule = await SendAsync(Daily(1) with { Contacts = [Contacts.Insurer, Contacts.Landlord] });
+        (await RunsAsync(schedule)).Select(r => r.Reader).ShouldBe([TestIds.User(1).Value, TestIds.User(9).Value]);
+        var outside = _outbox.Sent.Where(s => s.Recipients[0] is RecipientRef.Contact).ToList();
+        outside.Select(s => ((RecipientRef.Contact)s.Recipients.ShouldHaveSingleItem()).Id.Value).ShouldBe([Contacts.Insurer, Contacts.Landlord]);
+        _outbox.Sent.Count.ShouldBe(3); // The owner is not a recipient.
+        var own = _files.Stored.Single(f => f.New.CreatedBy == TestIds.User(9)).Info.Id;
+        foreach (var message in outside)
+        {
+            message.Attachments.ShouldBe([own]);
+            message.Channels.ShouldBe([ChannelKind.Email]);
+            message.Context.Page.ShouldBeNull();
+            message.Model.GetProperty("link").EnumerateObject().ShouldBeEmpty();
+            message.Model.GetProperty("report").GetProperty("period").GetString().ShouldBe("24/12/2026");
+        }
+
+        var records = _audit.Written.Where(a => a.Action.Value == "reports.sentExternal").ToList();
+        records.Select(a => a.Objects[1].Id).ShouldBe([Contacts.Insurer, Contacts.Landlord]);
+        records[0].Details!.Value.GetProperty("owner").GetGuid().ShouldBe(TestIds.User(9).Value);
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("large", "reports.delivery.too_large")]
+    [InlineData("gone", "reports.delivery.not_sent")]
+    [InlineData("channel", "reports.delivery.not_sent")]
+    [InlineData("source", null)]
+    [InlineData("manage", "reports.schedule.owner_rights")]
+    public async Task RPT_U_054_What_does_not_reach_a_contact_is_told_to_the_owner(string what, string? problem)
+    {
+        var schedule = await CreateAsync(Daily(1) with { Contacts = [Contacts.Insurer] }, 9);
+        _clock.Advance(TimeSpan.FromHours(9));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        await MakeAllAsync();
+        switch (what)
+        {
+            case "large":
+                _files.Size = ReportDelivery.MaxAttached + 1;
+                break;
+            case "gone":
+                _contacts.Known.Clear();
+                break;
+            case "channel":
+                _outbox.NoChannel = true;
+                break;
+            default:
+                _people.Rights[TestIds.User(9)].Remove(what == "source" ? "alarms.view" : "reports.schedule.manage");
+                break;
+        }
+
+        await _delivery.SendAsync(R.Ct);
+        _outbox.Sent.Count(s => s.Recipients[0] is RecipientRef.Contact).ShouldBe(what == "channel" ? 1 : 0);
+        var told = _outbox.Sent.Single(s => s.Kind == NotificationKind.ReportFailed);
+        (told.Recipients.ShouldHaveSingleItem(), told.Context.Page).ShouldBe((new RecipientRef.User(TestIds.User(9)), "/reports/schedules/" + schedule.Id));
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBe(problem);
+    }
+
+    [Fact]
+    public async Task RPT_U_037_A_report_with_sensitive_data_or_about_persons_does_not_go_to_a_contact()
+    {
+        var document = Daily(1) with { Contacts = [Contacts.Insurer] };
+        _source.Sensitive = true;
+        (await _service.CreateAsync(document, true, _people.Reader(9), R.Ct)).ShouldFailWith("reports.delivery.personal_data_external");
+
+        // One that became so later: the users get theirs, the contact nothing, also when it was made before.
+        _source.Sensitive = false;
+        var schedule = await CreateAsync(document, 9);
+        _source.Sensitive = true;
+        _clock.Advance(TimeSpan.FromHours(9));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        (await RunsAsync(schedule)).ShouldHaveSingleItem().Reader.ShouldBe(TestIds.User(1).Value);
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBe("reports.delivery.personal_data_external");
+        await MakeAllAsync();
+        _source.Sensitive = false;
+        _clock.Advance(TimeSpan.FromDays(1));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        await MakeAllAsync();
+        _source.Sensitive = true;
+        await _delivery.SendAsync(R.Ct);
+        _outbox.Sent.ShouldNotContain(s => s.Recipients[0] is RecipientRef.Contact);
+        _outbox.Sent.Count(s => s.Kind == NotificationKind.ReportFailed).ShouldBe(1);
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBe("reports.delivery.personal_data_external");
+    }
+
+    [Fact]
+    public async Task RPT_U_037_Contacts_need_the_right_to_manage_and_an_address()
+    {
+        async Task Refused(ScheduleDocument document, string code, int user = 9) => (await _service.CreateAsync(document, true, _people.Reader(user), R.Ct)).ShouldFailWith(code);
+        await Refused(Daily(1) with { Contacts = [Contacts.Insurer] }, "common.forbidden", 1);
+        await Refused(Daily(1) with { Contacts = [Contacts.NoEmail] }, "notifications.recipient.no_address");
+        await Refused(Daily(1) with { Contacts = [TestIds.User(250).Value] }, "common.not_found");
+        await Refused(Daily([.. Enumerable.Range(1, 20)]) with { Contacts = [Contacts.Insurer] }, "common.validation.failed");
+        await CreateAsync(Daily() with { Recipients = [], Contacts = [Contacts.Insurer] }, 9);
+    }
+
+    [Fact]
+    public async Task RPT_U_035_The_owner_is_told_once_a_day_that_a_report_is_missing()
+    {
+        _people.Rights[TestIds.User(2)].Remove("alarms.view");
+        var schedule = await SendAsync(Daily(1, 2));
+        _outbox.Sent.Select(s => (s.Kind.Value, s.Recipients[0])).ShouldBe([("report.ready", new RecipientRef.User(TestIds.User(1))), ("report.failed", new RecipientRef.User(TestIds.User(9)))]);
+        _clock.Advance(TimeSpan.FromHours(1));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        await MakeAllAsync();
+        await _delivery.SendAsync(R.Ct);
+        _outbox.Sent.Count(s => s.Kind == NotificationKind.ReportFailed).ShouldBe(1);
+        (await _store.NoticesAsync(R.Ct)).ShouldBeEmpty();
+        _clock.Advance(TimeSpan.FromDays(1));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        await MakeAllAsync();
+        await _delivery.SendAsync(R.Ct);
+        _outbox.Sent.Count(s => s.Kind == NotificationKind.ReportFailed).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task RPT_U_035_Who_manages_the_schedules_is_told_that_one_stopped()
+    {
+        _people.Rights[TestIds.User(8)].Add("reports.schedule.manage");
+        var schedule = await CreateAsync();
+        _people.Rights[TestIds.User(1)].Remove("alarms.view");
+        _clock.Advance(TimeSpan.FromHours(9));
+        await DueAsync(schedule, _clock.GetUtcNow());
+        await _delivery.SendAsync(R.Ct);
+        await _delivery.SendAsync(R.Ct);
+        var told = _outbox.Sent.ShouldHaveSingleItem();
+        told.Kind.ShouldBe(NotificationKind.ReportStopped);
+        told.Recipients.ShouldBe([new RecipientRef.User(TestIds.User(1)), new RecipientRef.User(TestIds.User(8)), new RecipientRef.User(TestIds.User(9))], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task RPT_U_053_A_message_that_cannot_be_sent_waits_and_keeps_no_other_back()
+    {
+        _outbox.Down = s => s.Recipients[0] == new RecipientRef.User(TestIds.User(1));
+        await SendAsync(Daily(1, 2));
+        _outbox.Sent.ShouldHaveSingleItem().Recipients[0].ShouldBe(new RecipientRef.User(TestIds.User(2)));
+        (await _runs.UndeliveredAsync(R.Ct)).ShouldHaveSingleItem().Reader.ShouldBe(TestIds.User(1).Value);
+        _outbox.Down = _ => false;
+        await _delivery.SendAsync(R.Ct);
+        _outbox.Sent.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task RPT_U_053_A_message_that_is_refused_for_good_is_given_up_after_a_day()
+    {
+        _outbox.Down = s => s.Recipients[0] == new RecipientRef.User(TestIds.User(1));
+        var schedule = await SendAsync(Daily(1, 2));
+        _clock.Advance(ReportDelivery.GiveUp);
+        await _delivery.SendAsync(R.Ct);
+        (await _runs.UndeliveredAsync(R.Ct)).ShouldHaveSingleItem();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await _delivery.SendAsync(R.Ct);
+        (await _runs.UndeliveredAsync(R.Ct)).ShouldBeEmpty();
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBe("reports.delivery.not_sent");
+        _outbox.Sent.Select(s => (s.Kind.Value, s.Recipients[0])).ShouldBe([("report.ready", new RecipientRef.User(TestIds.User(2))), ("report.failed", new RecipientRef.User(TestIds.User(9)))]);
+    }
+
+    [Fact]
+    public async Task RPT_U_053_The_worker_sends_what_it_made()
+    {
+        var schedule = await CreateAsync();
+        await _service.RunNowAsync(schedule.Id, _people.Reader(1), R.Ct);
+        var idle = new IdleClock(_clock);
+        await using (var worker = Worker(idle))
+        {
+            worker.Start();
+            await idle.Idle.WaitAsync(R.Ct);
+        }
+
+        _outbox.Sent.ShouldHaveSingleItem().Kind.ShouldBe(NotificationKind.ReportReady);
+    }
+
+    [Fact]
+    public async Task RPT_U_055_The_people_to_choose_have_a_name_and_no_address()
+    {
+        var recipients = new ScheduleRecipients(_people, _clock, _contacts);
+        async Task<Page<ScheduleRecipient>> Ask(string? text = null, Guid[]? ids = null, int limit = 100, string? cursor = null) =>
+            (await recipients.ListAsync(text, ids ?? [], new PageRequest(limit, cursor), R.Ct)).ShouldBeSuccess();
+        _people.Disabled.Add(TestIds.User(4));
+        var all = (await Ask()).Items;
+        all.Count.ShouldBe(29 + 3);
+        all.ShouldNotContain(r => r.Id == TestIds.User(4).Value);
+        all.Where(r => r.Kind == "contact").Select(r => (r.Name, r.HasEmail)).ShouldBe([("Landlord", true), ("Nobody", false), ("Émile, insurer", true)], ignoreOrder: true);
+
+        (await Ask("emile")).Items.ShouldHaveSingleItem().Id.ShouldBe(Contacts.Insurer);
+        (await Ask("site.test")).Items.ShouldBeEmpty(); // An address is not searched either.
+        (await Ask(ids: [TestIds.User(1).Value, TestIds.User(4).Value, Contacts.Landlord])).Items.Select(r => r.Id).ShouldBe([TestIds.User(1).Value, Contacts.Landlord], ignoreOrder: true);
+
+        List<Guid> paged = [];
+        string? next = null;
+        do
+        {
+            var page = await Ask(limit: 10, cursor: next);
+            paged.AddRange(page.Items.Select(r => r.Id));
+            next = page.NextCursor;
+        }
+        while (next is not null);
+        paged.ShouldBe(all.Select(r => r.Id));
+        (await recipients.ListAsync(null, [], new PageRequest(10, "x"), R.Ct)).ShouldFailWith("common.cursor.invalid");
+    }
+
+    private ScheduleWorker Worker(TimeProvider? time = null) => new(new AlwaysHeldLeaseGate(), _runs, _maker, _delivery, _signal, time ?? _clock, NullLogger<ScheduleWorker>.Instance);
 
     /// <summary>Says when the worker has nothing to do: it waits for its interval.</summary>
     private sealed class IdleClock(TimeProvider clock) : TimeProvider

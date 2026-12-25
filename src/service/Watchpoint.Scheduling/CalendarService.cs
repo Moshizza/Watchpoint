@@ -41,6 +41,9 @@ public sealed class CalendarService : ICalendarService
     /// <summary>Gets every calendar.</summary>
     internal IReadOnlyCollection<Calendar> Calendars => [.. _calendarsById.Values];
 
+    /// <inheritdoc/>
+    public IReadOnlyCollection<Calendar> GetAll() => Calendars;
+
     /// <summary>Gets every holiday set.</summary>
     internal IReadOnlyCollection<HolidaySet> HolidaySets => [.. _holidaySets.Values];
 

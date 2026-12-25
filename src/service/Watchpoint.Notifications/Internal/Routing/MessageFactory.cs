@@ -99,7 +99,7 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
         var links = new JsonObject();
         if (web is not null)
         {
-            links["web"] = alarm is { } a ? web + "/alarms/" + a.Value : web + "/";
+            links["web"] = web + (request.Context.Page ?? (alarm is { } a ? "/alarms/" + a.Value : "/"));
         }
 
         links["mobile"] = alarm is { } m ? scheme + "alarms/" + m.Value : scheme;

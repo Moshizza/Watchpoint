@@ -123,6 +123,8 @@ public sealed class RecordsAsideTests
         h.Aside.Count.ShouldBe(RecordsAside.Capacity);
         h.Aside.Dropped.ShouldBeGreaterThan(0);
         h.Logs.WithEventId(1683).Count().ShouldBe(1);
+        h.Aside.IsFull.ShouldBeTrue();
+        h.Aside.WaitingSince.ShouldBe(h.Time.GetUtcNow());
         state.Records.ShouldBeEmpty();
 
         // It asks again on its own when the database is back.
@@ -145,5 +147,6 @@ public sealed class RecordsAsideTests
         state.Records[^1].Sequence.ShouldBe(h.Records()[^1].Sequence);
         state.Records.Select(r => r.Sequence).ShouldBeInOrder();
         h.Logs.WithEventId(1684).Count().ShouldBe(1);
+        (h.Aside.IsFull, h.Aside.WaitingSince).ShouldBe((false, null));
     }
 }

@@ -78,7 +78,12 @@ internal sealed class FakeSource(string key, IReadOnlyList<DataColumn> columns, 
 
     public IReadOnlyList<DateTimeOffset>? Periods { get; set; }
 
-    public DataSourceDescriptor Descriptor { get; } = new(key, permissions,
+    public bool Sensitive
+    {
+        set => Descriptor = Descriptor with { Sensitive = value };
+    }
+
+    public DataSourceDescriptor Descriptor { get; private set; } = new(key, permissions,
         [
             new("range", ParameterKind.TimeRange, Required: true), new("locations", ParameterKind.Scope), new("top", ParameterKind.Number),
             new("by", ParameterKind.Enum, Options: ["a", "b"]),

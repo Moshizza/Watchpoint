@@ -211,7 +211,7 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
 - Digits: Western digits by default for `ar` (`numberingSystem: "latn"`), user option `arab`.
 - Missing key → in development shows `⟦key⟧` and logs once; in production falls back to `en`.
 - Bidi: `bidiIsolate(text)` wraps interpolated user content in Unicode FSI/PDI; the ICU formatter is
-  configured to isolate all arguments by default.
+  configured to isolate all arguments by default. An argument that only chooses the wording (`{reason, select, …}`) arrives as it is.
 - **Pseudo-locales** (development and tests): `en-XA` (accented, +40 % length), `ar-XB` (RTL
   mirrored pseudo).
 

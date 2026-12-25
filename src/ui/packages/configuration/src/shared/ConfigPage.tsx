@@ -41,7 +41,9 @@ export function ConfigPage(props: {
   return (
     <section className="flex h-full flex-col gap-3 p-4" aria-label={props.title}>
       <header className="flex items-center gap-2">
-        <h1 className="text-lg font-semibold">{props.title}</h1>
+        <h1 className="text-lg font-semibold" tabIndex={-1} data-page-title>
+          {props.title}
+        </h1>
         <div className="flex flex-1 justify-end gap-2">{props.toolbar}</div>
       </header>
       {denied ? (

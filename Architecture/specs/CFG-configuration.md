@@ -438,7 +438,9 @@ publish lock key is a constant of `wp_config` (`pg_advisory_lock`; the lock of t
 until it ends. If a module it touches cannot be read, nothing is published: `storage.unavailable`, the draft stays `Open` (1334). After step 4 and before
 the commit it compares the revisions its transaction sees with those it started from. If another node wrote meanwhile, or a module refused while another
 node wrote, everything is rolled back and the publish starts again from step 2 (1335) in a new transaction under the same publish lock, so the checks always see the configuration the version is made on.
-After three such rounds the answer is `config.publish.conflict` and the draft stays `Open`.
+After three such rounds the answer is `config.publish.conflict` and the draft stays `Open`. The registry takes part with its own revision (T9.02n, REG §7.1).
+The check before the publish that finds errors is done again after the node has read what the others wrote.
+A publish that does not touch it is not started again for a device added meanwhile, only when a module refused: like on a single node, where a device can go right after the check.
 
 **Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
 WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
