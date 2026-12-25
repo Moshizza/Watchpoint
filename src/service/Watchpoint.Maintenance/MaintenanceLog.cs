@@ -17,6 +17,12 @@ internal static partial class MaintenanceLog
     [LoggerMessage(EventId = 3753, Level = LogLevel.Information, Message = "Closed {Count} operation sessions for maintenance {Id}")]
     public static partial void SessionsClosed(ILogger logger, int count, Guid id);
 
+    [LoggerMessage(EventId = 3754, Level = LogLevel.Information, Message = "Maintenance {Id}, changed on another node, is in force here (active: {Active}, until {ExpectedEnd})")]
+    public static partial void Followed(ILogger logger, Guid id, bool active, DateTimeOffset expectedEnd);
+
     [LoggerMessage(EventId = 3760, Level = LogLevel.Warning, Message = "Maintenance {Id} overdue since {ExpectedEnd}")]
     public static partial void Overdue(ILogger logger, Guid id, DateTimeOffset expectedEnd);
+
+    [LoggerMessage(EventId = 3761, Level = LogLevel.Error, Message = "The reminders or the end of maintenance {Id} failed; tried again in 30 s")]
+    public static partial void TimerFailed(ILogger logger, Exception exception, Guid? id);
 }
