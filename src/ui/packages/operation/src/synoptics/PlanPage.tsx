@@ -80,8 +80,6 @@ function PlanStates({ children }: { children: ReactNode }) {
   return <DeviceStateProvider manager={manager}>{children}</DeviceStateProvider>;
 }
 
-const nothing: Wanted = { devices: [], locations: [], tooMany: false };
-
 const hasExpression = (item: DrawItem) =>
   JSON.stringify([item.appearance ?? null, item.visibleWhen ?? null]).includes('"expression"');
 
@@ -226,8 +224,11 @@ function PlanView({ plan }: { plan: Plan }) {
   }, [plan, pyramid.data]);
 
   // What is in view is what is followed.
-  const [wanted, setWanted] = useState<Wanted>(nothing);
   const placed = useMemo(() => place(items), [items]);
+  // A plan that is followed as a whole is followed from the start, before the canvas has its place.
+  const [wanted, setWanted] = useState<Wanted>(() =>
+    wantedIn(placed, { left: 0, top: 0, right: 0, bottom: 0 }, 0, plan.symbolsFrom),
+  );
   const onView = useRef<() => void>(() => undefined);
   const stale = useLiveStale();
   const devices = useDeviceStates(wanted.devices);
