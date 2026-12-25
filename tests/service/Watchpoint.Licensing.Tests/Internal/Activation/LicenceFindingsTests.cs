@@ -73,6 +73,23 @@ public sealed class LicenceFindingsTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_116_A_trial_start_the_database_keeps_to_the_microsecond_still_verifies()
+    {
+        _node.Time.Advance(TimeSpan.FromTicks(1234567));
+        await EvaluateAsync();
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            var row = await db.Trial.AsTracking().SingleAsync(Ct);
+            row.StartedAt = row.StartedAt.AddTicks(-(row.StartedAt.Ticks % 10));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        File.Delete(_node.TrialFile);
+
+        (await EvaluateAsync()).Issues.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task LIC_U_108_A_site_that_had_a_licence_gets_no_trial()
     {
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();

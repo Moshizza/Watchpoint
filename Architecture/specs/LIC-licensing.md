@@ -166,7 +166,7 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
 6. **Clock guard**: persist the maximum observed UTC time, signed (HMAC-SHA256, the key kept with the value), in the DB
    (one row, shared by the nodes) and in a file of each node. The two differ on a second node, after a restore of the
    database and after a stop between the writes, so they are merged: the larger value that verifies counts. A record that
-   does not verify → `Tampered`. Current time earlier than max − 24 h → `clockRollback` flag (grace then restricted);
+   does not verify → `Tampered`. Signed times are cut to the microsecond, which is what the database keeps. Current time earlier than max − 24 h → `clockRollback` flag (grace then restricted);
    moving forward is always accepted.
 7. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 

@@ -45,7 +45,9 @@ internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFacto
             }
 
             var key = RandomNumberGenerator.GetBytes(32);
+            // PostgreSQL keeps microseconds: what is signed must be what will be read back.
             var now = time.GetUtcNow();
+            now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
             earliest = new TrialFileRecord(installationId, now, Sign(key, installationId, now), Convert.ToBase64String(key));
         }
 
