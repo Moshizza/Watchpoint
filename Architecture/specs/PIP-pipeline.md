@@ -836,7 +836,7 @@ would drop the first values, and since the last value cache has them, their repe
   therefore costs one small query after the other, not one per record.
 - **Without the database** they wait and the comparison is tried every 2 s. At most 10,000 records wait per node, each in its order. Beyond that
   the value gives way that a newer one of the same property replaces, else the oldest value, and an event only when no value is left (log 1683
-  once, 1684 when nothing waits any more).
+  once, 1684 when nothing waits any more). Health shows both (HLT §5).
 - **Nothing is lost by a stop.** While records of a partition wait, no position and no snapshot of it is stored (`IRecordsAside.Any`, STA §8.1): the
   next recovery reads them from the log again.
 - **Before a partition is recovered**, at the start or gained, and before a followed one is read again, the registry is compared first, for at most
