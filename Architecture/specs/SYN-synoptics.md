@@ -229,8 +229,9 @@ the sender or an editor of the whole site.
 - **Level of detail**: below `lod.symbolsFrom` zoom only zones, links and aggregated counters
   (per zone: alarm/fault counts) are drawn; symbols appear above it; labels above
   `labelsFrom`. Layer `minZoom/maxZoom` respected.
-- State updates coalesced per animation frame (`requestAnimationFrame`): only changed
-  symbols re-drawn (Konva node attribute updates + `batchDraw`).
+- State updates are gathered for 100 ms and applied in one animation frame: only changed
+  symbols are changed (Konva node attribute updates + `batchDraw`), and the frames between stay free, since redrawing
+  thousands of symbols costs tens of milliseconds.
 - Blink via a single shared animation (opacity 1 ↔ 0.3 at 1 Hz, disabled with
   `prefers-reduced-motion`: replaced by a thick outline).
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed

@@ -291,4 +291,33 @@ describe('plan stage', () => {
     expect([attr('Text', 'text'), attr('Rect', 'dash') ?? []]).toEqual(['—', []]);
     stage.destroy();
   });
+
+  it('SYN-U-168 draws no placeholder under a symbol, and brings it back with the look gone', () => {
+    const { stage } = setup();
+    stage.show(scene(items([{ type: 'device', device: 'd' }])));
+    const look: LiveLook = {
+      state: 'alarm',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+      noReading: false,
+    };
+    const marker = () =>
+      (
+        stage.konva.findOne('#e0') as unknown as {
+          findOne: (s: string) => { visible: () => boolean; text: () => string };
+        }
+      ).findOne('Text');
+    expect(marker().visible()).toBe(true);
+    stage.apply(new Map([['e0', look]]));
+    expect(marker().visible()).toBe(false);
+    // Without a symbol to draw, the question mark stays.
+    stage.apply(new Map([['e0', { ...look, symbol: undefined }]]));
+    expect(marker().visible()).toBe(true);
+    stage.destroy();
+  });
 });
