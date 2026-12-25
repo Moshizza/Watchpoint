@@ -183,6 +183,17 @@ bootstrap file, then delete the old key.
 - Migration step (runs once, phase Infrastructure): if `<Data>/nats/token` exists (HST
   §7.4), import it as `nats.token` and delete the file.
 
+### 6.4 Join of a cluster node (T9.01b, CLU §4)
+
+`IClusterJoinSecrets`, for the cluster module only:
+
+- `Seal`/`Open`: a value under the master key outside the vault (the key of a join token in the KV bucket); it opens only under its own name (AAD
+  `"wp-cluster-join|" + name`).
+- `Export`: what every node shares: the master key, `site-ca.key`, `nats.token` and the bootstrap secrets the database settings name. Not `node-tls.key`
+  and nothing else of the bootstrap file. The caller encrypts it for the new node.
+
+So every node of a cluster can issue and renew certificates; the CA key is kept as on the first node, under the master key.
+
 ## 7. Site certificates
 
 At first start (phase `Infrastructure`, after the vault is ready — the CA private key is a
