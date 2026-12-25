@@ -1199,7 +1199,10 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
     public async Task HIS_I_023_A_node_starting_with_changed_compression_parameters_records_while_a_compression_job_runs()
     {
         const string SegmentBy = "SELECT count(*) FROM timescaledb_information.compression_settings WHERE hypertable_name = 'events' AND attname = 'entity_id' AND segmentby_column_index = 1";
-        var node = await StartAsync(nameof(HIS_I_023_A_node_starting_with_changed_compression_parameters_records_while_a_compression_job_runs));
+
+        // The pass is repeated with a back-off that doubles while the job runs: on a slow machine the next one could come after the end of the wait below.
+        var node = await StartAsync(nameof(HIS_I_023_A_node_starting_with_changed_compression_parameters_records_while_a_compression_job_runs),
+            new HistorySettings { RetryDelayMax = TimeSpan.FromSeconds(1) });
         await StopSchedulerAsync(node.Database.ConnectionString);
         await node.Store.EnsureSchemaAsync(Now(), Ct);
         await node.ExecuteAsync("ALTER TABLE wp_history.events SET (timescaledb.compress, timescaledb.compress_segmentby = '', timescaledb.compress_orderby = 'time DESC')", Ct);

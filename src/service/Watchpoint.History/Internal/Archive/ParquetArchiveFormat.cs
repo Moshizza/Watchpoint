@@ -39,8 +39,8 @@ internal sealed class ParquetArchiveFormat : IArchiveFormat
         await using (reader.ConfigureAwait(false))
         {
             var known = reader.Schema.GetDataFields();
-            DataField[] fields = [.. columns.Select(c => known.FirstOrDefault(f => string.Equals(f.Name, c.Name, StringComparison.Ordinal))
-                ?? throw new InvalidDataException($"The archive file has no column {c.Name}."))];
+            DataField?[] fields = [.. columns.Select(c => known.FirstOrDefault(f => string.Equals(f.Name, c.Name, StringComparison.Ordinal))
+                ?? (c.Added ? null : throw new InvalidDataException($"The archive file has no column {c.Name}.")))];
             for (var g = 0; g < reader.RowGroupCount; g++)
             {
                 using var group = reader.OpenRowGroupReader(g);
@@ -48,13 +48,26 @@ internal sealed class ParquetArchiveFormat : IArchiveFormat
                 var arrays = new Array[fields.Length];
                 for (var i = 0; i < fields.Length; i++)
                 {
-                    arrays[i] = await ReadColumnAsync(group, fields[i], columns[i].Type, count, ct).ConfigureAwait(false);
+                    // A column the file does not have yet has no values.
+                    arrays[i] = fields[i] is { } field
+                        ? await ReadColumnAsync(group, field, columns[i].Type, count, ct).ConfigureAwait(false)
+                        : Empty(columns[i].Type, count);
                 }
 
                 yield return new HistoryArchiveRows(count, arrays);
             }
         }
     }
+
+    private static Array Empty(HistoryArchiveType type, int count) => type switch
+    {
+        HistoryArchiveType.Time => new DateTime?[count],
+        HistoryArchiveType.Uuid => new Guid?[count],
+        HistoryArchiveType.Whole => new long?[count],
+        HistoryArchiveType.Number => new double?[count],
+        HistoryArchiveType.Boolean => new bool?[count],
+        _ => new string?[count],
+    };
 
     private static DataField Field(HistoryArchiveColumn column) => column.Type switch
     {

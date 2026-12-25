@@ -17,6 +17,8 @@ internal class ReportsDbContext(DbContextOptions options, StorageContextInfo inf
 
     public DbSet<RunRecord> Runs => Set<RunRecord>();
 
+    public DbSet<ScheduleRecord> Schedules => Set<ScheduleRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(SchemaName);
@@ -51,8 +53,31 @@ internal class ReportsDbContext(DbContextOptions options, StorageContextInfo inf
             b.Property(e => e.Outputs).HasColumnName("outputs").HasColumnType(json).IsRequired();
             b.Property(e => e.Rows).HasColumnName("rows");
             b.Property(e => e.Error).HasColumnName("error");
+            b.Property(e => e.Schedule).HasColumnName("schedule");
+            b.Property(e => e.ScheduledAt).HasColumnName("scheduled_at");
+            b.Property(e => e.Formats).HasColumnName("formats").HasColumnType(json).IsRequired();
+            b.Property(e => e.Attempt).HasColumnName("attempt");
+            b.Property(e => e.DeliveredAt).HasColumnName("delivered_at");
             b.HasIndex(e => new { e.Reader, e.Id });
             b.HasIndex(e => e.QueuedAt);
+            b.HasIndex(e => new { e.Schedule, e.ScheduledAt, e.Reader }).IsUnique();
+            b.HasIndex(e => e.FinishedAt).HasFilter("schedule IS NOT NULL AND delivered_at IS NULL");
+        });
+
+        modelBuilder.Entity<ScheduleRecord>(b =>
+        {
+            b.ToTable("schedules");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Owner).HasColumnName("owner");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.Enabled).HasColumnName("enabled");
+            b.Property(e => e.ArmedAt).HasColumnName("armed_at");
+            b.Property(e => e.LastRunAt).HasColumnName("last_run_at");
+            b.Property(e => e.Problem).HasColumnName("problem");
+            b.Property(e => e.Notice).HasColumnName("notice");
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+            b.HasIndex(e => e.Owner);
         });
 
         if (!postgres)
@@ -114,4 +139,43 @@ internal sealed class RunRecord
     public long Rows { get; set; }
 
     public string? Error { get; set; }
+
+    /// <summary>The schedule it was made for.</summary>
+    public Guid? Schedule { get; set; }
+
+    /// <summary>The time the schedule was due.</summary>
+    public DateTimeOffset? ScheduledAt { get; set; }
+
+    /// <summary>The formats of a run that waits here for its turn.</summary>
+    public string Formats { get; set; } = "[]";
+
+    /// <summary>How often it was begun.</summary>
+    public int Attempt { get; set; }
+
+    /// <summary>When the messages about it were handed over; only for schedules.</summary>
+    public DateTimeOffset? DeliveredAt { get; set; }
+}
+
+internal sealed class ScheduleRecord
+{
+    public Guid Id { get; set; }
+
+    public Guid Owner { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>Since when its time counts.</summary>
+    public DateTimeOffset ArmedAt { get; set; }
+
+    public DateTimeOffset? LastRunAt { get; set; }
+
+    /// <summary>The code of why the last time made no report.</summary>
+    public string? Problem { get; set; }
+
+    /// <summary>What people still have to be told: <c>failed</c> or <c>stopped</c>.</summary>
+    public string? Notice { get; set; }
+
+    public long RowVersion { get; set; }
 }

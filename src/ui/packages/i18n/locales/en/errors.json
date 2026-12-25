@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Another node is writing a large change to the registry. Nothing was saved: please try again in a moment."
+    },
     "device": {
       "not_found": "Device {id} was not found.",
       "duplicate_native_id": "Another device already uses the identifier {nativeId}.",
@@ -229,7 +232,8 @@
       "not_found": "Configuration version {version} was not found."
     },
     "licence": {
-      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}."
+      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}.",
+      "restricted": "The licence does not allow this change. Until a valid licence is imported, only removing, switching off and security settings can be published."
     },
     "secret": {
       "invalid": "A secret value must be text.",
@@ -889,6 +893,16 @@
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
+    },
+    "restricted": {
+      "connection": "The site is restricted: import a valid licence before adding anything new.",
+      "history": "History older than {from} is not shown while the site is restricted. Nothing has been deleted; import a valid licence to see it."
+    },
+    "feature": {
+      "missing": "The licence does not include {feature}."
+    },
+    "seats": {
+      "exhausted": "All {kind} seats of the licence are taken. Sign out of one of them first."
     }
   },
   "health": {
@@ -981,6 +995,19 @@
     },
     "run": {
       "not_found": "There is no such report run."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {A schedule makes at most one report per hour.} never {This time never comes.} other {This is not a valid time expression.}}",
+      "not_found": "There is no such schedule.",
+      "too_many": "You already have {max} schedules. Delete one first.",
+      "calendar_unknown": "There is no calendar {calendar}.",
+      "owner_rights": "The owner of this schedule does not have the rights for it any more. It is switched off; who saves it with a change becomes its owner.",
+      "paused": "The licence pauses the schedules. A report made by hand still works."
+    },
+    "delivery": {
+      "personal_data_external": "A report with sensitive data or about persons is not sent to external contacts.",
+      "too_large": "The files are too large for an e-mail to external contacts. Choose a shorter period or fewer formats.",
+      "not_sent": "The report could not be sent to every external contact. Check that each has an e-mail address and that e-mail is set up."
     }
   },
   "aut": {
@@ -1073,6 +1100,10 @@
       "symbols_overlap": "Two device symbols cover each other.",
       "translation_missing": "A text has no translation ({language}).",
       "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+    },
+    "background": {
+      "unsupported": "This file cannot be used as a background ({reason}, {type}).",
+      "too_large": "{limit, select, side {The picture is too long: {width} × {height} pixels, at most {maxSide, number} pixels a side.} pixels {The picture is too large: {width} × {height} pixels, at most {maxPixels, number} pixels in all.} other {The SVG drawing is too large: at most {maxBytes, number} bytes and {maxNodes, number} elements.}}"
     }
   }
 }

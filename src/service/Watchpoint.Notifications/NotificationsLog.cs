@@ -26,8 +26,8 @@ internal static partial class NotificationsLog
     [LoggerMessage(EventId = 3113, Level = LogLevel.Information, Message = "Message {MessageId} falls back from {From} to {To}")]
     public static partial void FellBack(ILogger logger, Guid messageId, Watchpoint.Notifications.Contracts.ChannelKind from, Watchpoint.Notifications.Contracts.ChannelKind to);
 
-    [LoggerMessage(EventId = 3114, Level = LogLevel.Warning, Message = "Alarm timeline record of message {MessageId} could not be written")]
-    public static partial void TimelineFailed(ILogger logger, Exception exception, Guid messageId);
+    [LoggerMessage(EventId = 3114, Level = LogLevel.Warning, Message = "Alarm timeline record of alarm {AlarmId} could not be written")]
+    public static partial void TimelineFailed(ILogger logger, Exception exception, Guid alarmId);
 
     [LoggerMessage(EventId = 3115, Level = LogLevel.Warning, Message = "Delivery worker {Channel} failed; retrying")]
     public static partial void WorkerFailed(ILogger logger, Exception exception, string channel);
@@ -40,4 +40,7 @@ internal static partial class NotificationsLog
 
     [LoggerMessage(EventId = 3118, Level = LogLevel.Warning, Message = "Notification hook of {Source} failed")]
     public static partial void HookFailed(ILogger logger, Exception exception, string source);
+
+    [LoggerMessage(EventId = 3119, Level = LogLevel.Warning, Message = "A message about alarm {AlarmId} reached nobody ({Reason})")]
+    public static partial void NobodyReached(ILogger logger, Guid alarmId, string reason);
 }

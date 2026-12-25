@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Npgsql;
 using Shouldly;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Http;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Api;
@@ -449,7 +450,7 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Counts", password = "Gr4nted-Only-Devices!", mustChangePassword = false }, Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created);
         var userId = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
-        (await admin.PutAsJsonAsync($"api/v1/users/{userId}/grants",
+        (await admin.PutVersionedAsync($"api/v1/users/{userId}/grants", 0,
             new { grants = new[] { new { permission = "operate.devices.view", scope = new { devices = new[] { device } } } } }, Ct)).EnsureSuccessStatusCode();
 
         using var anonymous = node.Client();

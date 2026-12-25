@@ -3,6 +3,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Synoptics.Internal.Backgrounds;
 using Watchpoint.Synoptics.Internal.Storage;
 
 namespace Watchpoint.Synoptics.Internal;
@@ -12,7 +13,7 @@ namespace Watchpoint.Synoptics.Internal;
 /// transaction. A published document is referenced twice: by the document, which is what it shows now, and by the publish,
 /// which is never removed, so that a rollback finds every file of the version it returns to (FIL §7).
 /// </summary>
-internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrator migrator, IFileStore files, IFileReferences references) : IConfigApplier
+internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrator migrator, IFileStore files, IFileReferences references, ThumbnailBuilder thumbnails) : IConfigApplier
 {
     public const string OwnerModule = "synoptics";
 
@@ -72,7 +73,12 @@ internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrat
             }
 
             // The version of the publish: it only grows, also for a plan that was deleted and comes back.
-            upserts.Add(new StoredDocument(entry.Ref.Type, entry.Ref.Id, context.Version, content.GetRawText(), document ? PlanSummary.Of(content).Write() : null));
+            var thumbnail = document && Bindings.Object(content, "canvas") is { } canvas && Bindings.Object(canvas, "background") is { } background
+                && Guid.TryParse(Bindings.Text(background, "file"), out var drawing)
+                    ? await thumbnails.OfAsync(drawing, Bindings.Text(background, "kind"), ct).ConfigureAwait(false)
+                    : null;
+            var summary = document ? (PlanSummary.Of(content) with { Thumbnail = thumbnail is not null }).Write() : null;
+            upserts.Add(new StoredDocument(entry.Ref.Type, entry.Ref.Id, context.Version, content.GetRawText(), summary) { Thumbnail = thumbnail });
             applied.Add(new AppliedEntry(entry.Ref, entry.Operation, context.Version, before, content));
         }
 

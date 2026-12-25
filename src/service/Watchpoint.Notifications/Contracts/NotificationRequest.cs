@@ -36,6 +36,7 @@ public sealed record NotificationIssuer(string Module, UserId? User = null, bool
 /// <param name="AlarmPriority">The alarm priority (1–1000), for the visibility check.</param>
 /// <param name="Category">A category for subscription filters (e.g. a device type category or a system event family).</param>
 /// <param name="DeviceType">The device type for subscription filters.</param>
+/// <param name="Page">The page of the web client that its link opens, e.g. <c>/reports/runs/…</c>; the start page, or that of the alarm, when not given.</param>
 public sealed record NotificationContext(
     Guid CorrelationId,
     NotificationIssuer Issuer,
@@ -45,7 +46,8 @@ public sealed record NotificationContext(
     int? AlarmPartition = null,
     int? AlarmPriority = null,
     string? Category = null,
-    string? DeviceType = null);
+    string? DeviceType = null,
+    string? Page = null);
 
 /// <summary>A notification to send (spec NOT §4).</summary>
 /// <param name="Kind">What it is about.</param>
@@ -57,6 +59,7 @@ public sealed record NotificationContext(
 /// <param name="Context">What it relates to.</param>
 /// <param name="Attachments">Files attached to e-mails.</param>
 /// <param name="DeduplicationKey">Requests with the same key within the deduplication window are ignored.</param>
+/// <param name="Id">The id of the request when its cause gives it one: a second request with it is ignored, however late.</param>
 public sealed record NotificationRequest(
     NotificationKind Kind,
     IReadOnlyList<RecipientRef> Recipients,
@@ -66,7 +69,8 @@ public sealed record NotificationRequest(
     NotificationPriority Priority,
     NotificationContext Context,
     IReadOnlyList<FileId>? Attachments = null,
-    string? DeduplicationKey = null);
+    string? DeduplicationKey = null,
+    Guid? Id = null);
 
 /// <summary>The receipt of an accepted request.</summary>
 /// <param name="RequestId">The request.</param>

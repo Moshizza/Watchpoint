@@ -1,10 +1,11 @@
-using JournalEvent = Watchpoint.Events.Contracts.JournalEvent;
 using System.Threading.Channels;
+using JournalEvent = Watchpoint.Events.Contracts.JournalEvent;
 using Watchpoint.Events.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Model.Contracts;
 
 namespace Watchpoint.Events.Internal.Live;
@@ -109,10 +110,12 @@ internal sealed class EventsSubscription : IDisposable
 }
 
 /// <summary>The live topic <c>events</c>: matches published events against subscriptions and builds the snapshot.</summary>
-internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, EventsMetrics? metrics = null)
+internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, EventsMetrics? metrics = null, IHistoryWindow? window = null)
 {
     private readonly List<EventsSubscription> _subscriptions = [];
     private readonly object _gate = new();
+
+    private static DateTimeOffset Later(DateTimeOffset from, DateTimeOffset? oldest) => oldest is { } limit && limit > from ? limit : from;
 
     /// <summary>Subscribes to events.</summary>
     /// <param name="filter">The filter.</param>
@@ -167,7 +170,8 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
         var now = time.GetUtcNow();
         var q = query with
         {
-            From = now.AddSeconds(1) - TimeSpan.FromDays(EventJournalLimits.MaxQueryDays),
+            // The backfill is cut like a query: what lies behind the history window is not sent.
+            From = Later(now.AddSeconds(1) - TimeSpan.FromDays(EventJournalLimits.MaxQueryDays), window?.OldestShown),
             To = now.AddSeconds(1),
             Categories = f.Categories ?? [.. Enum.GetValues<EventCategory>().Where(c => c != EventCategory.Health || f.IncludeHealth)],
             Kinds = f.Kinds,

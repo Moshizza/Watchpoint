@@ -89,31 +89,35 @@ public sealed class SupervisionPartsTests
         await using var h = new SupervisorHarness();
         Directory.CreateDirectory(h.RunDirectory);
         var nats = Path.Combine(h.RunDirectory, "nats-server");
-        await File.WriteAllTextAsync(h.Janitor.PidFilePath("nats"), $"4242\n{nats}\n", Ct);
-        await File.WriteAllTextAsync(h.Janitor.PidFilePath("reused"), $"4343\n{nats}\n", Ct);
-        await File.WriteAllTextAsync(h.Janitor.PidFilePath("gone"), $"4444\n{nats}\n", Ct);
-        await File.WriteAllTextAsync(h.Janitor.PidFilePath("self"), $"{Environment.ProcessId}\n{nats}\n", Ct);
+
+        // Pids relative to this process's own: the janitor spares its own process, which a fixed number is now and then.
+        var own = Environment.ProcessId;
+        var (leftover, reused, gone, childLeftover) = (own + 1, own + 2, own + 3, own + 4);
+        await File.WriteAllTextAsync(h.Janitor.PidFilePath("nats"), $"{leftover}\n{nats}\n", Ct);
+        await File.WriteAllTextAsync(h.Janitor.PidFilePath("reused"), $"{reused}\n{nats}\n", Ct);
+        await File.WriteAllTextAsync(h.Janitor.PidFilePath("gone"), $"{gone}\n{nats}\n", Ct);
+        await File.WriteAllTextAsync(h.Janitor.PidFilePath("self"), $"{own}\n{nats}\n", Ct);
         await File.WriteAllTextAsync(h.Janitor.PidFilePath("garbage"), "not a pid", Ct);
-        h.Inspector.Run(4242, nats);
-        h.Inspector.Run(4343, "/usr/bin/unrelated");
-        h.Inspector.Run(Environment.ProcessId, nats);
+        h.Inspector.Run(leftover, nats);
+        h.Inspector.Run(reused, "/usr/bin/unrelated");
+        h.Inspector.Run(own, nats);
 
         var killed = await h.Janitor.CleanupAllAsync(Ct);
 
         // Only the process that still runs the recorded executable is killed; a reused pid is left alone.
         killed.ShouldBe(1);
-        h.Inspector.Killed.ShouldBe([4242]);
+        h.Inspector.Killed.ShouldBe([leftover]);
         var log = h.Logs.WithEventId(1154).ShouldHaveSingleItem();
         log.Level.ShouldBe(LogLevel.Warning);
-        log.Properties["Pid"].ShouldBe(4242);
+        log.Properties["Pid"].ShouldBe(leftover);
         log.Properties["Name"].ShouldBe("nats");
         Directory.EnumerateFiles(h.RunDirectory).ShouldBeEmpty();
 
         // Starting a child cleans the leftover of its own name first.
-        await File.WriteAllTextAsync(h.Janitor.PidFilePath("child"), $"5555\n{SupervisorHarness.Executable}\n", Ct);
-        h.Inspector.Run(5555, SupervisorHarness.Executable);
+        await File.WriteAllTextAsync(h.Janitor.PidFilePath("child"), $"{childLeftover}\n{SupervisorHarness.Executable}\n", Ct);
+        h.Inspector.Run(childLeftover, SupervisorHarness.Executable);
         await h.StartRunningAsync();
-        h.Inspector.Killed.ShouldBe([4242, 5555]);
+        h.Inspector.Killed.ShouldBe([leftover, childLeftover]);
         h.Logs.WithEventId(1154).Count().ShouldBe(2);
     }
 

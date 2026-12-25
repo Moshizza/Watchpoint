@@ -87,6 +87,7 @@ Lifecycle rules (verified by the conformance suite):
 | L4 | Exceptions escaping a method are treated as connector faults (connection → `Faulted`, restart with back-off); business failures are returned as results |
 | L5 | `StartAsync` returns within 5 s; `StopAsync` completes within its token; `TestAsync` within 30 s |
 | L6 | After `StopAsync` returns, the connector does not call the sink anymore |
+| L7 | A connector owns what it starts itself (threads, timers, tasks, sockets): all of it has ended when `DisposeAsync` returns. A host asked to end an instance can only see that every call into the connector returned (IHO §9); a thread of its own that goes on is not seen |
 
 ```csharp
 public sealed record ConnectionTestResult(bool Success, FailureCategory? Failure, ConnectorMessage? Message,

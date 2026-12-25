@@ -401,6 +401,59 @@ public sealed class HistoryPrivacyTests(PostgresContainerFixture postgres) : IAs
         (await ScalarAsync<long>(Named)).ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HIS_I_048_A_row_follows_the_newer_generation_of_the_log_whatever_its_numbers(bool timescale)
+    {
+        await StartAsync(timescale);
+        var at = Today.AddDays(-20).AddHours(9);
+        var alarm = new HistoryAlarmRow(at, Guid.CreateVersion7(), 100, Guid.CreateVersion7(), "rule", 1, null, null, null, null, null, null, null,
+            (short)AlarmHistoryState.Active, 400, 400, 1, at, null, null, null, null, null, null, null, 0, null, null, null);
+        var command = new HistoryCommandRow(at, Guid.CreateVersion7(), 90, null, Guid.CreateVersion7(), null, null, "door.open", "{}", "{}", null, null,
+            0, 0, (short)CommandHistoryState.Dispatched, null, null, at, null, null, 1, null, null);
+        await _store.WriteAlarmsAsync([alarm], [], Ct);
+        await _store.WriteCommandsAsync([command], Ct);
+        if (timescale)
+        {
+            await ExecuteAsync("SELECT compress_chunk(c) FROM unnest(ARRAY['alarms', 'commands']) t, show_chunks('wp_history.' || t) c");
+        }
+
+        async Task StatesAreAsync(AlarmHistoryState alarmState, CommandHistoryState commandState, long seq, int generation)
+        {
+            (await ScalarAsync<int>("SELECT state FROM wp_history.alarms")).ShouldBe((int)alarmState);
+            (await ScalarAsync<int>("SELECT state FROM wp_history.commands")).ShouldBe((int)commandState);
+            (await ScalarAsync<long>("SELECT seq FROM wp_history.alarms")).ShouldBe(seq);
+            (await ScalarAsync<long>("SELECT seq FROM wp_history.commands")).ShouldBe(seq);
+            (await ScalarAsync<int>("SELECT generation FROM wp_history.alarms")).ShouldBe(generation);
+            (await ScalarAsync<int>("SELECT generation FROM wp_history.commands")).ShouldBe(generation);
+        }
+
+        // The log was replaced: both are closed by records with lower numbers. A second time changes nothing.
+        var closed = alarm with { Seq = 5, Generation = 1, State = (short)AlarmHistoryState.Closed, ClosedAt = at.AddMinutes(1) };
+        var done = command with { Seq = 5, Generation = 1, State = (short)CommandHistoryState.Succeeded, CompletedAt = at.AddMinutes(1) };
+        for (var i = 0; i < 2; i++)
+        {
+            await _store.WriteAlarmsAsync([closed], [], Ct);
+            await _store.WriteCommandsAsync([done], Ct);
+            await StatesAreAsync(AlarmHistoryState.Closed, CommandHistoryState.Succeeded, 5, 1);
+        }
+
+        // A writer that is late with what it read from the old stream never wins.
+        await _store.WriteAlarmsAsync([alarm with { Seq = 200 }], [], Ct);
+        await _store.WriteCommandsAsync([command with { Seq = 200 }], Ct);
+        await StatesAreAsync(AlarmHistoryState.Closed, CommandHistoryState.Succeeded, 5, 1);
+
+        // A database of an older version has no generation: its rows are of generation 0.
+        await ExecuteAsync(
+            "ALTER TABLE wp_history.alarms DROP COLUMN generation; ALTER TABLE wp_history.commands DROP COLUMN generation; "
+            + "ALTER TABLE wp_history.waiting_alarms DROP COLUMN generation; ALTER TABLE wp_history.waiting_commands DROP COLUMN generation");
+        await _store.EnsureSchemaAsync(TimeProvider.System.GetUtcNow(), Ct);
+        (await ScalarAsync<int>("SELECT generation FROM wp_history.alarms")).ShouldBe(0);
+        await _store.WriteAlarmsAsync([alarm with { Seq = 3, Generation = 1, State = (short)AlarmHistoryState.Resolved }], [], Ct);
+        (await ScalarAsync<int>("SELECT state FROM wp_history.alarms")).ShouldBe((int)AlarmHistoryState.Resolved);
+    }
+
     /// <summary>The person of the tests, a namesake and another person, 40 days ago and today.</summary>
     private async Task WritePeopleAsync(DateTimeOffset now)
     {

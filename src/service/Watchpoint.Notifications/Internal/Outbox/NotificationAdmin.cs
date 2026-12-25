@@ -154,7 +154,7 @@ internal sealed class NotificationAdmin(
         var provided = message.ProviderMessageId ?? message.Id.ToString();
         if (message.ProviderMessageId is null)
         {
-            await outbox.CompleteAsync(message.Id, (MessageStatus)message.Status, message.Attempts, message.NextAttemptAt, provided, message.Error, time.GetUtcNow(), ct).ConfigureAwait(false);
+            await outbox.SetProviderIdAsync(message.Id, provided, ct).ConfigureAwait(false);
         }
 
         if (await outbox.MarkDeliveredAsync(provided, time.GetUtcNow(), ct).ConfigureAwait(false) is { } delivered)

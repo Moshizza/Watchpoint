@@ -254,7 +254,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   reachable steps.
 - **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
   `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
-  `notified`), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
+  `priorityChanged`, `notificationStatus { recipientLabel, channel, status, error }` in words: sent, received, not delivered, or
+  "reached nobody" with its reason), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
   text, never the id) and the workstation's name when the entry has one, with "(not verified)" unless its certificate proved it; personal-data fields of the raised payload are masked without
   `operate.personalData.view`.
 - **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent

@@ -61,4 +61,7 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2647, Level = LogLevel.Error, Message = "The rules limited to places could not be compiled again after a device change")]
     public static partial void PlacesRecompileFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2648, Level = LogLevel.Warning, Message = "Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems}")]
+    public static partial void RuleGoesOn(ILogger logger, Guid ruleId, string problems);
 }

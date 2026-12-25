@@ -99,6 +99,8 @@ export async function renderUsers(options: UsersOptions = {}) {
   /** `If-Match` of the `PATCH /users/{id}` requests, in order. */
   const ifMatch: (string | null)[] = [];
   const grants: Record<string, GrantRecord[]> = { ...options.grants };
+  /** The version of each user's grants, as `If-Match` must name it. */
+  const versions: Record<string, number> = {};
   const groups = [...(options.groups ?? groupsData)];
   const routes: Record<string, Handler> = {
     'GET /api/v1/users': ({ url }) => {
@@ -139,14 +141,22 @@ export async function renderUsers(options: UsersOptions = {}) {
       const found = users.find((u) => u.id === params['id']);
       return found ?? problem(404, 'common.not_found');
     },
-    'GET /api/v1/users/{id}/grants': ({ params }) => ({ grants: grants[params['id'] ?? ''] ?? [] }),
-    'PUT /api/v1/users/{id}/grants': ({ params, body }) => {
+    'GET /api/v1/users/{id}/grants': ({ params }) => ({
+      grants: grants[params['id'] ?? ''] ?? [],
+      version: versions[params['id'] ?? ''] ?? 0,
+    }),
+    'PUT /api/v1/users/{id}/grants': ({ params, request, body }) => {
+      const version = versions[params['id'] ?? ''] ?? 0;
+      if (request.headers.get('If-Match') !== `"${String(version)}"`) {
+        return problem(412, 'common.version.conflict');
+      }
+      versions[params['id'] ?? ''] = version + 1;
       const sent = (body as { grants: GrantRecord[] }).grants.map((g, index) => ({
         ...g,
         id: g.id ?? `new-${String(index)}`,
       }));
       grants[params['id'] ?? ''] = sent;
-      return { grants: sent };
+      return { grants: sent, version: version + 1 };
     },
     'GET /api/v1/permissions': () => ({ items: permissionsData }),
     'GET /api/v1/user-groups': () => page(groups),
@@ -189,5 +199,5 @@ export async function renderUsers(options: UsersOptions = {}) {
     ...options,
     routes,
   });
-  return Object.assign(harness, { grants, groups, users, ifMatch, sessions: () => sessions });
+  return Object.assign(harness, { grants, versions, groups, users, ifMatch, sessions: () => sessions });
 }
