@@ -77,6 +77,12 @@ export const configSections: readonly ConfigSection[] = [
   },
   { id: 'users', group: 'usersRights', path: '/config/users', visible: holds(configPermissions.usersView) },
   { id: 'groups', group: 'usersRights', path: '/config/groups', visible: holds(configPermissions.usersView) },
+  {
+    id: 'directories',
+    group: 'usersRights',
+    path: '/config/directories',
+    visible: holds(configPermissions.usersView),
+  },
   { id: 'rightsCopy', group: 'usersRights', path: '/config/rights-copy', visible: holds(configPermissions.rightsView) },
   { id: 'sessions', group: 'sessions', path: '/config/sessions', visible: holds(configPermissions.sessionsView) },
   {

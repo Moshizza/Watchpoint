@@ -1342,6 +1342,7 @@
       "procedures": "الإجراءات",
       "calendars": "التقويمات",
       "users": "المستخدمون",
+      "directories": "الأدلة",
       "groups": "مجموعات المستخدمين",
       "rightsCopy": "نسخ الصلاحيات",
       "sessions": "الجلسات",
@@ -1854,6 +1855,128 @@
           "permission": "صلاحية أخرى",
           "scope": "لا يشمل هذا الجهاز",
           "schedule": "خارج تقويمه"
+        }
+      },
+      "directories": {
+        "saved": "تم الحفظ.",
+        "newLdap": "دليل جديد (LDAP)",
+        "newOidc": "تسجيل دخول موحّد جديد (OpenID Connect)",
+        "none": "لا يوجد دليل: يسجّل الأشخاص الدخول بحسابات هذا الموقع.",
+        "name": "الاسم",
+        "kind": "النوع",
+        "address": "العنوان",
+        "enabled": "مستخدم",
+        "yes": "نعم",
+        "no": "لا",
+        "kinds": {
+          "ldap": "دليل (LDAP)",
+          "oidc": "تسجيل دخول موحّد (OpenID Connect)"
+        },
+        "general": "عام",
+        "enabledHint": "مستخدم: يمكن للأشخاص تسجيل الدخول به",
+        "jit": "إنشاء الحساب عند أول تسجيل دخول للشخص",
+        "order": "الترتيب",
+        "orderHint": "تُسأل الأدلة بهذا الترتيب، والرقم الأصغر أولًا.",
+        "deleteTitle": "حذف هذا الدليل؟",
+        "deleteText": "لن يتمكن من يسجّلون الدخول عبر «{name}» من ذلك بعد الآن. تبقى حساباتهم.",
+        "secrets": {
+          "ldap": "كلمة مرور حساب الخدمة",
+          "oidc": "سرّ العميل",
+          "stored": "يوجد سرّ محفوظ. اترك الحقل فارغًا للإبقاء عليه؛ ويُطلب من جديد عند تغيير العنوان أو الحساب أو التشفير."
+        },
+        "ldap": {
+          "connection": "الاتصال",
+          "servers": "الخوادم",
+          "serversHint": "عنوان واحد في كل سطر، مثل ldaps://dc1.example.org:636. يُسأل التالي عندما لا يجيب أحدها.",
+          "tls": "التشفير",
+          "tlsModes": {
+            "ldaps": "TLS من البداية (ldaps)",
+            "startTls": "StartTLS (ldap)",
+            "none": "بلا تشفير"
+          },
+          "allowInsecure": "السماح بلا تشفير: يمكن قراءة كلمات المرور على الشبكة",
+          "ca": "شهادة الجهة المصدِّقة (PEM)",
+          "caHint": "فارغ: الجهات التي يثق بها هذا الخادم.",
+          "pin": "بصمة شهادة الخادم",
+          "pinHint": "اختياري: ‏SHA-256 لمفتاحه العام بصيغة Base64.",
+          "bindDn": "حساب الخدمة",
+          "bindDnHint": "الحساب الذي يبحث في الدليل، مثل CN=watchpoint,OU=Services,DC=example,DC=org.",
+          "people": "الأشخاص والمجموعات",
+          "fillFor": "القيم المعتادة لـ:",
+          "presets": {
+            "activeDirectory": "Active Directory",
+            "openLdap": "OpenLDAP"
+          },
+          "userSearchBase": "مكان البحث عن الأشخاص",
+          "userSearchBaseHint": "مثل OU=Users,DC=example,DC=org.",
+          "userFilter": "مرشّح الشخص",
+          "userFilterHint": "يمثّل {placeholder} اسم الدخول المكتوب.",
+          "groupMembership": "كيفية العثور على مجموعات الشخص",
+          "memberships": {
+            "memberOf": "من سجل الشخص (memberOf)",
+            "nestedMemberOf": "مع المجموعات داخل المجموعات (Active Directory)",
+            "groupSearch": "البحث في المجموعات"
+          },
+          "groupSearchBase": "مكان البحث عن المجموعات",
+          "groupFilter": "مرشّح مجموعات الشخص",
+          "groupFilterHint": "يمثّل {placeholder} سجل الشخص.",
+          "attributes": "السمات المقروءة",
+          "uniqueId": "معرّف لا يتغير أبدًا"
+        },
+        "oidc": {
+          "connection": "الاتصال",
+          "issuer": "عنوان المزوّد (issuer)",
+          "issuerHint": "مثل https://login.example.org/realms/main.",
+          "clientId": "معرّف العميل",
+          "confidentialClient": "للعميل سرّ",
+          "callbackUrl": "عنوان العودة",
+          "callbackUrlHint": "أدخله لدى المزوّد: عنوان هذا الخادم متبوعًا بـ {path}. فارغ: العنوان الذي يستخدمه الأشخاص.",
+          "people": "الأشخاص والمجموعات",
+          "groups": "الحقل (claim) الذي يحوي المجموعات",
+          "groupsHint": "فارغ: لا تُستخدم المجموعات.",
+          "claims": "ما يُقرأ عن الشخص",
+          "scopes": "النطاقات (scopes)",
+          "scopesHint": "فارغ: openid profile email.",
+          "loginHint": "حقول اسم الدخول مفصولة بمسافات؛ يُعتمد أول حقل موجود."
+        },
+        "mapping": {
+          "title": "المجموعات",
+          "explanation": "يحصل الشخص الموجود في المجموعة على حقوق القالب ويُضاف إلى مجموعات المستخدمين.",
+          "groupDn": "المجموعة في الدليل (DN)",
+          "groupClaim": "مجموعة المزوّد",
+          "noTemplate": "(بلا قالب)",
+          "add": "إضافة مجموعة",
+          "removeNamed": "إزالة المجموعة {group}"
+        },
+        "test": {
+          "title": "اختبار الإعدادات",
+          "login": "البحث عن شخص (اسم الدخول، اختياري)",
+          "run": "اختبار الاتصال",
+          "passed": "نجح الاختبار.",
+          "failed": "فشل الاختبار.",
+          "groups": "المجموعات ({count})",
+          "mappings": "المجموعات المطابقة أعلاه",
+          "noMapping": "لا شيء",
+          "steps": {
+            "connect": "الاتصال والشهادة",
+            "account": "حساب الخدمة",
+            "users": "البحث عن الأشخاص",
+            "person": "الشخص",
+            "discovery": "وصف المزوّد",
+            "keys": "مفاتيح التوقيع",
+            "client": "العميل (يظهر فقط عندما يسجّل أحدهم الدخول)"
+          },
+          "reasons": {
+            "unreachable": "تعذّر الوصول إلى الخادم.",
+            "timeout": "لم يجب الخادم في الوقت المحدد.",
+            "certificate": "شهادة الخادم غير موثوقة.",
+            "refused": "رفض الخادم الطلب.",
+            "credentials": "الحساب أو كلمة مروره غير صحيحة.",
+            "baseUnknown": "مكان البحث غير موجود.",
+            "notFound": "لم يُعثر على أحد باسم الدخول هذا.",
+            "ambiguous": "عُثر على عدة أشخاص باسم الدخول هذا.",
+            "invalidAnswer": "الإجابة ليست من هذا المزوّد."
+          }
         }
       },
       "groups": {

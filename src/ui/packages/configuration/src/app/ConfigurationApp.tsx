@@ -32,6 +32,7 @@ import { AuditViewer } from '../system/AuditViewer.tsx';
 import { SessionsPage } from '../system/SessionsGrid.tsx';
 import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
 import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
+import { DirectoriesPage, DirectoryEditor } from '../users/DirectoriesPage.tsx';
 import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
 import { RightsCopyPage } from '../users/RightsCopyWizard.tsx';
 import { UserEditor } from '../users/UserEditor.tsx';
@@ -89,6 +90,8 @@ const builtSections: RouteObject[] = [
   { path: 'config/sessions', element: <SessionsPage /> },
   { path: 'config/groups', element: <GroupsPage /> },
   { path: 'config/groups/:id', element: <GroupEditor /> },
+  { path: 'config/directories', element: <DirectoriesPage /> },
+  { path: 'config/directories/:id', element: <DirectoryEditor /> },
   { path: 'config/rights-copy', element: <RightsCopyPage /> },
   { path: 'config/health', element: <HealthPage /> },
   { path: 'config/licence', element: <LicencePage /> },

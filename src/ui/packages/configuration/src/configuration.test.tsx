@@ -95,7 +95,7 @@ describe('configuration shell', () => {
         permissions: ['config.alarms.view', 'config.alarms.edit'],
         sections: ['alarmRules', 'procedures', 'drafts', 'versions'],
       },
-      { permissions: ['config.users.view'], sections: ['users', 'groups'] },
+      { permissions: ['config.users.view'], sections: ['users', 'groups', 'directories'] },
       { permissions: ['config.rights.view', 'admin.sessions.view'], sections: ['rightsCopy', 'sessions'] },
       { permissions: ['admin.workstations.view'], sections: ['workstations'] },
       {
