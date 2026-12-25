@@ -11,7 +11,7 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <summary>What the owner of the partition answers.</summary>
-/// <param name="Alarm">The alarm: the new one, or the open one it was counted in.</param>
+/// <param name="Alarm">The alarm: the new one, or the open one it was counted in; <see langword="null"/> without an error: that one is no longer open.</param>
 /// <param name="Error">Why it was not raised.</param>
 internal sealed record AutomationAlarmOutcome(AlarmId? Alarm, OperationError? Error);
 
@@ -40,6 +40,12 @@ internal sealed class AutomationAlarms(AlarmRuntime runtime, IPartitionOperation
         }
 
         var outcome = JsonSerializer.Deserialize(result.Body.Span, AlarmJson.Info<AutomationAlarmOutcome>())!;
+        if (outcome is { Alarm: null, Error: null })
+        {
+            // The alarm to count it in is closed: a new one, at its own partition.
+            return await RaiseAsync(alarm with { CountedIn = null, CountedInDevice = null }, ct).ConfigureAwait(false);
+        }
+
         if (outcome.Error is { } error)
         {
             return error.ToError();
@@ -74,7 +80,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
     public static int PartitionOf(AutomationAlarm alarm)
     {
         ArgumentNullException.ThrowIfNull(alarm);
-        return alarm.Device is { } device ? Partitioning.Of(device) : AlarmFunctions.SystemPartition(RuleOf(alarm).Id);
+        return (alarm.CountedIn is null ? alarm.Device : alarm.CountedInDevice) is { } device ? Partitioning.Of(device) : AlarmFunctions.SystemPartition(RuleOf(alarm).Id);
     }
 
     /// <inheritdoc />
@@ -97,7 +103,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
         }
 
         // One that was open already when an earlier owner of the partition counted this failure in it.
-        if (lifecycle.All.FirstOrDefault(a => a.Source == source && operation.IsRecorded(PartitionOperation.RecordId(operation.Id, a.Id.Value, 0))) is { } counted)
+        if (lifecycle.All.FirstOrDefault(a => a.Source.Automation == alarm.Automation && operation.IsRecorded(PartitionOperation.RecordId(operation.Id, a.Id.Value, 0))) is { } counted)
         {
             return Answer(counted.Id);
         }
@@ -121,6 +127,18 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
         {
             // Nobody raises an alarm that they could not see themselves.
             return new PartitionOperationAnswer(Json(new AutomationAlarmOutcome(null, OperationError.From(Error.Forbidden(AlarmErrors.Forbidden, ("permission", AlarmPermissions.View))))));
+        }
+
+        if (alarm.CountedIn is { } last)
+        {
+            if (lifecycle.Occur(last, now) is not { } occurred)
+            {
+                return new PartitionOperationAnswer(Json(new AutomationAlarmOutcome(null, null)));
+            }
+
+            runtime.Publish(context, [occurred with { Actor = AlarmActor.System with { Run = alarm.Run }, Detail = new Dictionary<string, object?>(StringComparer.Ordinal) { ["text"] = alarm.Text } }],
+                operation: operation.Id);
+            return Answer(last, alarm.CountedInDevice is null ? systemLog?.WhenWrittenAsync(PartitionOperation.RecordId(operation.Id, last.Value, 0)) : null);
         }
 
         var spec = new RaiseSpec(rule, TitleArgs: new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = alarm.Text });

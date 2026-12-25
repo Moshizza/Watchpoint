@@ -338,8 +338,11 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
   alarm is remembered for 10 minutes (PIP §8.3); after that a priority or an end that is there already changes nothing, and a comment has the same record id.
 - **How long.** Asked every 500 ms for 30 s, by each engine. No answer until then: `aut.step.effect_unknown` when it may have been done, else the reason. A refusal
   is not asked again. `alarms.not_found` is asked for 5 s: another node may have raised the alarm just now.
-- **`raiseAlarm`**: a new alarm each time, on a device or, without `deviceId`, a system alarm. The identity must be able to see it. It stays active until somebody
-  or `closeAlarm` closes it.
+- **`raiseAlarm`**: a new alarm each time, on a device or, without `deviceId`, a system alarm. The identity must be able to see it, place and priority; there is no right
+  of its own to raise alarms. It stays active until somebody or `closeAlarm` closes it.
+- **How many**: 20 alarms within a minute for each automation (`Automations:MaxAlarmsPerMinute`), whatever starts it or repeats the step. From then on they are counted in its last
+  alarm that is at least as urgent, with their text in its timeline; without one, or when that one is closed, the alarm is raised. So a flood of one automation cannot bury the other alarms, and nothing urgent
+  hides behind something that is not (log 2917). The next engine counts from the beginning. Messages have the quota of their channel (NOT).
 - **`closeAlarm`** acknowledges the alarm too when nobody has. One that is closed already is fine. An alarm whose condition still holds is refused, unless its rule
   allows it, and so is one that lacks its report or answers of its procedure.
 - **`notify`** names users, groups, contacts and rosters, no addresses: those would need `config.notifications.edit` of whoever is asked for. The recipients are part of
@@ -446,6 +449,7 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2913 | Warning | A version of automation {Key} is not in memory and the database does not answer |
 | 2914 | Warning | The history of the automation runs could not be written; it is tried again. The runs go on |
 | 2915 | Information | Automation {Key} run {RunId} stands: maintenance pauses the automations |
+| 2917 | Warning | Automation {Key} raises more than {Limit} alarms within a minute: the others are counted in the last one |
 | 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |

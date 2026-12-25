@@ -147,6 +147,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         private readonly ConcurrentDictionary<AutomationRunId, Task> _driven = new();
         private readonly ConcurrentDictionary<AutomationId, bool> _warned = new();
         private readonly Dictionary<(AutomationId, string), Skips> _skips = [];
+        private readonly Dictionary<AutomationId, Raises> _raises = [];
         private readonly List<LogRecord> _early = [];
         private Task _feeds = Task.CompletedTask;
         private bool _started;
@@ -812,7 +813,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             var last = new StepResult(0, 0, null);
             foreach (var effect in acts.Effects)
             {
-                if (await AskAsync(effect, () => At(step) is not null).ConfigureAwait(false) is not { } result)
+                // Decided once: what is asked again stays the same.
+                var asked = effect is EffectRequest.Raise { Alarm: var raised } ? new EffectRequest.Raise(Limited(raised)) : effect;
+                if (await AskAsync(asked, () => At(step) is not null).ConfigureAwait(false) is not { } result)
                 {
                     return null;
                 }
@@ -822,10 +825,57 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     return result;
                 }
 
+                if (asked is EffectRequest.Raise { Alarm: var done } && result.Alarm == done.Id)
+                {
+                    Raised(done);
+                }
+
                 last = result;
             }
 
             return last;
+        }
+
+        /// <summary>
+        /// An automation that raises too many alarms within a minute would bury every other alarm: from then on they are counted in its last one that is at least
+        /// as urgent, so that none is hidden behind a lesser one. Without such an alarm it is raised.
+        /// </summary>
+        private AlarmToRaise Limited(AlarmToRaise alarm)
+        {
+            lock (_raises)
+            {
+                if (!_raises.TryGetValue(alarm.Automation, out var raises))
+                {
+                    return alarm;
+                }
+
+                raises.Alarms.RemoveAll(a => a.At <= Now - TimeSpan.FromMinutes(1));
+                if (raises.Alarms.Count < engine._options.MaxAlarmsPerMinute || raises.Alarms.FindLast(a => a.Alarm.Priority <= alarm.Priority) is not { Alarm: { } last })
+                {
+                    return alarm;
+                }
+
+                if (Now - raises.Warned >= TimeSpan.FromMinutes(1))
+                {
+                    raises.Warned = Now;
+                    AutomationsLog.TooManyAlarms(engine._logger, engine.KeyOf(alarm.Automation), engine._options.MaxAlarmsPerMinute);
+                }
+
+                return alarm with { CountedIn = last.Id, CountedInDevice = last.Device };
+            }
+        }
+
+        private void Raised(AlarmToRaise alarm)
+        {
+            lock (_raises)
+            {
+                if (!_raises.TryGetValue(alarm.Automation, out var raises))
+                {
+                    _raises[alarm.Automation] = raises = new Raises();
+                }
+
+                raises.Alarms.Add((Now, alarm));
+            }
         }
 
         /// <summary>Asks for something until there is an answer. The id is always the same, so what was done is not done again.</summary>
@@ -1104,6 +1154,14 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
         /// <summary>A step that waits for its command, or for what else it does outside.</summary>
         private sealed record Sending(StepAt Step, Step Of, long Began, Task<StepResult?> Result);
+
+        /// <summary>The alarms an automation raised within the last minute.</summary>
+        private sealed class Raises
+        {
+            public List<(DateTimeOffset At, AlarmToRaise Alarm)> Alarms { get; } = [];
+
+            public DateTimeOffset Warned { get; set; } = DateTimeOffset.MinValue;
+        }
 
         private sealed class Skips(DateTimeOffset since)
         {
