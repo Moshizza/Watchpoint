@@ -68,7 +68,7 @@ public sealed class ReplacedPartitionTests
     }
 
     [Fact]
-    public async Task PIP_U_114_A_replacement_while_a_gained_partition_is_loaded_is_told()
+    public async Task PIP_U_116_A_replacement_while_a_gained_partition_is_loaded_is_told()
     {
         var subscriber = new Watching();
         var ownership = new TestWorkOwnership();
