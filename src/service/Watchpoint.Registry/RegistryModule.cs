@@ -55,7 +55,9 @@ public static class RegistryModule
         services.AddSingleton<Action<RegistrySnapshot>>(sp => sp.GetRequiredService<RegistrySnapshotStore>().Replace);
 
         services.TryAddSingleton<IRegistryReader, RegistryReader>();
-        services.TryAddSingleton<IRegistryWriter, RegistryWriter>();
+        services.TryAddSingleton<RegistryWriter>();
+        services.TryAddSingleton<IRegistryWriter>(sp => sp.GetRequiredService<RegistryWriter>());
+        services.AddHostedService<RegistryFollower>();
         services.TryAddSingleton(sp => sp.GetRequiredService<IRegistryWriter>() as IRegistryTransactionalWriter
             ?? throw new InvalidOperationException("The registry writer does not write in a caller's transaction."));
         services.TryAddSingleton<IInventoryReconciler, InventoryReconciler>();
