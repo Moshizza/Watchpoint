@@ -29,6 +29,8 @@ internal sealed class ConfigurationRevisions(IServiceProvider services, TimeProv
     private readonly Lazy<IReadOnlyList<TrackedPart>> _parts = new(() =>
         [.. services.GetServices<IConfigurationPart>().Select(p => new TrackedPart(p)).OrderBy(p => p.Name, StringComparer.Ordinal)]);
 
+    private readonly Lazy<IReadOnlyList<ISelfRevisionedPart>> _own = new(() => [.. services.GetServices<ISelfRevisionedPart>()]);
+
     private readonly Lazy<IRevisionStore> _store = new(() =>
     {
         var connections = services.GetRequiredService<IStoreConnectionFactory>();
@@ -39,7 +41,9 @@ internal sealed class ConfigurationRevisions(IServiceProvider services, TimeProv
     private bool _unread;
 
     /// <inheritdoc />
-    public IReadOnlyList<string> Behind => _start.Task.IsCompleted && HasOtherNodes ? [.. _parts.Value.Where(IsBehind).Select(p => p.Name)] : [];
+    public IReadOnlyList<string> Behind => _start.Task.IsCompleted && HasOtherNodes
+        ? [.. _parts.Value.Where(IsBehind).Select(p => p.Name), .. _own.Value.Where(p => p.IsBehind).Select(p => p.Part)]
+        : [];
 
     /// <inheritdoc />
     public bool HasOtherNodes => services.GetService<IWorkOwnership>() is { IsClustered: true };
@@ -69,9 +73,21 @@ internal sealed class ConfigurationRevisions(IServiceProvider services, TimeProv
 
         // The touched parts first, in one order: they are held until the publish is over.
         var held = new List<TrackedPart>();
-        var publish = new Publish(this, held);
+        var own = new List<(ISelfRevisionedPart Part, long Revision, bool Touched)>();
+        var publish = new Publish(this, held, own);
         try
         {
+            foreach (var part in _own.Value)
+            {
+                var touched = parts.Contains(part.Part, StringComparer.Ordinal);
+                if (await CatchUpAsync(part, ct).ConfigureAwait(false) is { } failure && touched)
+                {
+                    throw new ConfigurationNotCurrentException(part.Part, failure);
+                }
+
+                own.Add((part, part.Revision, touched));
+            }
+
             foreach (var part in _parts.Value.Where(p => parts.Contains(p.Name, StringComparer.Ordinal)))
             {
                 if (!await part.EnterAsync(ReadTimeout, clock, ct).ConfigureAwait(false))
@@ -171,6 +187,23 @@ internal sealed class ConfigurationRevisions(IServiceProvider services, TimeProv
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+        }
+    }
+
+    /// <summary>Has a part that counts for itself compare, within the time limit.</summary>
+    /// <returns>Why it could not.</returns>
+    private async Task<Exception?> CatchUpAsync(ISelfRevisionedPart part, CancellationToken ct)
+    {
+        using var timeout = new CancellationTokenSource(ReadTimeout, clock);
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        try
+        {
+            await part.CatchUpAsync(both.Token).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            return ex;
         }
     }
 
@@ -314,13 +347,20 @@ internal sealed class ConfigurationRevisions(IServiceProvider services, TimeProv
         public void Dispose() => Gate.Dispose();
     }
 
-    private sealed class Publish(ConfigurationRevisions owner, List<TrackedPart> held) : IPublishRevisions
+    private sealed class Publish(ConfigurationRevisions owner, List<TrackedPart> held, List<(ISelfRevisionedPart Part, long Revision, bool Touched)> own)
+        : IPublishRevisions
     {
         private readonly Dictionary<string, long> _written = new(StringComparer.Ordinal);
         private int _disposed;
 
         public async Task<bool> AreCurrentAsync(DbConnection connection, DbTransaction transaction, CancellationToken ct)
         {
+            // What the publish wrote there keeps the others out by now, and it read what they had written before.
+            if (own.Any(p => p.Touched && p.Part.Revision != p.Revision))
+            {
+                return false;
+            }
+
             if (held.Count == 0)
             {
                 return true;
@@ -343,6 +383,15 @@ internal sealed class ConfigurationRevisions(IServiceProvider services, TimeProv
 
         public async Task<bool> HaveMovedAsync(CancellationToken ct)
         {
+            // Any module may have refused for what it did not know of these, touched or not.
+            foreach (var (part, revision, _) in own)
+            {
+                if (await owner.CatchUpAsync(part, ct).ConfigureAwait(false) is null && part.Revision != revision)
+                {
+                    return true;
+                }
+            }
+
             if (held.Count == 0)
             {
                 return false;

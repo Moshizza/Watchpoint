@@ -121,6 +121,9 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
 /// <summary>Pipeline (HLT §5): ingest rate, latency, backlog, coalesced and dropped counts, side-effect queues.</summary>
 internal sealed class PipelineCollector(HealthNode node, IPipelineHealthSource? source) : IHealthCollector
 {
+    /// <summary>Records that wait longer than this for the registry are a warning: normally it takes one query.</summary>
+    public static readonly TimeSpan AsideTooLong = TimeSpan.FromSeconds(60);
+
     public string Name => "Pipeline";
 
     public string Category => HealthCategories.Pipeline;
@@ -146,7 +149,17 @@ internal sealed class PipelineCollector(HealthNode node, IPipelineHealthSource? 
             new($"{prefix}.backlog", Category, Texts.Item("pipelineBacklog", ("node", node.Name)), [new MetricReading(PipelineBacklog, s.Backlog, "records")]),
             new($"{prefix}.sideEffects", Category, Texts.Item("pipelineSideEffects", ("node", node.Name)),
                 [.. s.SideEffectQueues.OrderBy(q => q.Key, StringComparer.Ordinal).Select(q => new MetricReading($"{PipelineSideEffectQueue}.{q.Key}", q.Value, null))]),
+            .. s.Aside is { } aside ? [Aside($"{prefix}.aside", aside, at)] : Array.Empty<HealthReading>(),
         ];
         return ValueTask.FromResult(readings);
+    }
+
+    private HealthReading Aside(string key, AsideSample s, DateTimeOffset at)
+    {
+        var late = s.Since is { } since && at - since > AsideTooLong;
+        return new(key, Category, Texts.Item("recordsAside", ("node", node.Name)), [new MetricReading(PipelineAside, s.Waiting, "records")],
+            s.ValuesLost ? HealthStatus.Error : late ? HealthStatus.Warning : HealthStatus.Ok,
+            s.ValuesLost ? Texts.Says("recordsAsideLost", ("count", s.Waiting)) : late ? Texts.Says("recordsAsideWaiting", ("count", s.Waiting), ("since", s.Since)) : null,
+            "health.pipeline.aside", HealthScope.Node);
     }
 }

@@ -123,6 +123,22 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_100_Records_of_devices_a_node_does_not_know_yet()
+    {
+        var sample = new PipelineSample(1, 1, 0, 0, null, new Dictionary<string, long>());
+        var key = $"pipeline.{_node.Id:N}.aside";
+        async Task<HealthItem> Item(AsideSample aside) => (await RunAsync(new PipelineCollector(_node, new FakePipeline(sample with { Aside = aside }))))[key];
+
+        (await RunAsync(new PipelineCollector(_node, new FakePipeline(sample)))).ShouldNotContainKey(key, "a node on its own");
+        (await Item(new(0, null, false))).Status.ShouldBe(HealthStatus.Ok);
+        (await Item(new(3, At(0), false))).Status.ShouldBe(HealthStatus.Ok, "one query, normally");
+        var late = await Item(new(3, At(0).AddSeconds(-61), false));
+        (late.Status, late.Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.recordsAsideWaiting"));
+        var lost = await Item(new(10_000, At(0), true));
+        (lost.Status, lost.Message!.Key).ShouldBe((HealthStatus.Error, "health.messages.recordsAsideLost"));
+    }
+
+    [Fact]
     public async Task HLT_U_006_Integrations()
     {
         Guid Id(int n) => new($"00000000-0000-0000-0000-00000000000{n}");
