@@ -116,6 +116,7 @@ public sealed class CheckInTests(PortalDatabase database)
             return (await site.CheckInAsync(site.Sign(site.CheckIn(licence, version)))).Answer.GetRawText();
         }
 
+        (await site.CheckedInAsync("L-9")).ShouldBe("portal.checkIn.refused", "the licence of the neighbour");
         (await CheckInAsync("L-1", 1)).ShouldBe("""{"licence":null,"revoked":false,"duplicate":false}""");
         await portal.IssueAsync(site, request, "L-1", 2);
         (await CheckInAsync("L-1", 1)).ShouldBe("""{"licence":"L-1 v2","revoked":false,"duplicate":false}""");
