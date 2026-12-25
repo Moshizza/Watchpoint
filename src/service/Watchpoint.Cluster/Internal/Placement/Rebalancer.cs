@@ -60,6 +60,13 @@ internal sealed class Rebalancer
             return 0;
         }
 
+        // A node that has just joined takes nothing during its settle delay (§6): what moved to it would wait there.
+        var nodes = _membership.Members.Where(m => m.State == NodeState.Active).ToList();
+        if (nodes.Exists(n => _membership.AppearedAt(n.Id) is { } appeared && now - appeared < _settings.SettleDelay + _settings.HeartbeatInterval + _settings.HeartbeatInterval))
+        {
+            return 0;
+        }
+
         // From here on a change of the members counts for the next look.
         _due = false;
         var work = new List<PlacedWork>();
@@ -74,7 +81,6 @@ internal sealed class Rebalancer
             work.Add(new PlacedWork(constraint, weight, owner, !_moves.All.Any(m => m.Key == constraint.Key.Value && now - m.At < rules.Rest)));
         }
 
-        var nodes = _membership.Members.Where(m => m.State == NodeState.Active).ToList();
         var moves = _engine.Rebalance(new PlacementSnapshot(nodes, work, rules.Threshold, left, rules.MaxBacklog));
         if (moves.Count == 0)
         {

@@ -16,6 +16,9 @@ internal sealed class InMemoryObservationTransport(TimeProvider time) : IObserva
     /// <summary>When it returns true, the request is handled but its answer is lost.</summary>
     public Func<ForwardedRequest, bool>? LoseAnswer { get; set; }
 
+    /// <summary>When set, a request is handled but nothing comes back until its timeout.</summary>
+    public bool Silent { get; set; }
+
     /// <summary>The most requests of one lane that were open at the same time.</summary>
     public int MostAtOnce { get; private set; }
 
@@ -34,6 +37,12 @@ internal sealed class InMemoryObservationTransport(TimeProvider time) : IObserva
         try
         {
             var answer = handler(request);
+            if (Silent)
+            {
+                await Task.Delay(timeout, time, ct);
+                throw new TimeoutException("no answer");
+            }
+
             if (LoseAnswer?.Invoke(read) == true)
             {
                 await answer.WaitAsync(ct);

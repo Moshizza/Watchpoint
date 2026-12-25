@@ -163,7 +163,7 @@ internal sealed class TestNode
             {
                 _seenLeases[entry.Key] = entry.Revision;
                 var key = new LeaseKey(entry.Key);
-                Leases.Apply(new LeaseChange(key, entry.Deleted ? null : JetStreamLeaseManager.Decode(key, entry)));
+                Leases.Apply(new LeaseChange(key, entry.Deleted ? null : JetStreamLeaseManager.Decode(key, entry)) { Revision = entry.Revision });
             }
         }
     }

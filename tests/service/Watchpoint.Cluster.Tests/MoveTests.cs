@@ -69,7 +69,7 @@ public sealed class MoveTests
         var clock = new TestClock();
         TestNode a = new(cluster, clock), b = new(cluster, clock), c = new(cluster, clock);
         await RunAsync(clock, [a], 5);
-        await RunAsync(clock, [a, b, c], 3);
+        await RunAsync(clock, [a, b, c], 6);
 
         // Both believe that they hold the singleton, and neither has seen what the other writes.
         (await a.Rebalancer.CheckAsync(Ct)).ShouldBe(2);
@@ -109,6 +109,57 @@ public sealed class MoveTests
         b.Ownership.OwnsPartition(p).ShouldBeFalse();
         await RunAsync(clock, [a, b, c], 10);
         c.Ownership.OwnsPartition(p).ShouldBeTrue("the move is done: nobody carries it out again");
+    }
+
+    [Fact]
+    public async Task CLU_U_069_A_released_lease_is_taken_also_when_the_replica_that_is_asked_is_behind()
+    {
+        var cluster = new TestCluster();
+        var clock = new TestClock();
+        TestNode a = new(cluster, clock), b = new(cluster, clock);
+        await RunAsync(clock, [a, b], 6);
+        var p = a.Ownership.OwnedPartitions.First();
+        var key = LeaseKey.Partition(p).Value;
+        var held = cluster.Leases.Entries[key];
+        b.LeaseStore.BehindBy = k => k == key ? held : null;
+
+        await MoveAsync(a, p, a.Id, b.Id);
+        await RunAsync(clock, [a, b], 1);
+        b.Ownership.OwnsPartition(p).ShouldBeTrue("the watch showed the release, whatever the replica says");
+    }
+
+    [Fact]
+    public async Task CLU_U_099_A_lease_released_during_its_renewal_is_gone_also_when_the_replica_that_is_asked_is_behind()
+    {
+        var cluster = new TestCluster();
+        var clock = new TestClock();
+        TestNode a = new(cluster, clock), b = new(cluster, clock);
+        await RunAsync(clock, [a, b], 6);
+        var key = LeaseKey.Partition(a.Ownership.OwnedPartitions.First());
+        var held = cluster.Leases.Entries[key.Value];
+        a.LeaseStore.BehindBy = k => k == key.Value ? held : null;
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        a.LeaseStore.AnswersAfter = k =>
+        {
+            if (k != key.Value)
+            {
+                return null;
+            }
+
+            stored.TrySetResult();
+            return answer.Task;
+        };
+
+        var renewal = a.Renewer.RenewAllAsync(Ct);
+        await stored.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        cluster.Leases.Entries[key.Value].Revision.ShouldBeGreaterThan(held.Revision, "the renewal is stored, its answer is on the way");
+        var release = a.Renewer.ReleaseAsync(a.Renewer.Find(key)!, Ct).AsTask();
+        a.Ownership.CurrentToken(key).ShouldBeNull("the work has stopped");
+        answer.SetResult();
+        await Task.WhenAll(renewal, release).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        cluster.Leases.Entries[key.Value].Deleted.ShouldBeTrue("nobody has to wait until it expires");
     }
 
     [Fact]
