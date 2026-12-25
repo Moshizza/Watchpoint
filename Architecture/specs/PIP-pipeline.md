@@ -457,7 +457,8 @@ known, time of the newest one there is now). The health item `log.replaced.<stre
 operator acknowledges it. A **durable consumer** carries the generation of its stream (consumer metadata `wp.generation`); one of an
 earlier generation is deleted and reads the stream from its start. History writes by record id, so a record read again adds no row.
 
-**Reading again, consumer by consumer.** The durable consumers are the six of history (HIS §5); they only write history tables.
+**Reading again, consumer by consumer.** The durable consumers are the six of history (HIS §5), which only write history
+tables, and the two of the alarm messages (ALM §14.1).
 
 | Consumer | Reading a record a second time |
 |---|---|
@@ -465,11 +466,12 @@ earlier generation is deleted and reads the stream from its start. History write
 | `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer sequence (part 3 of T9.02o: the sequences of a replaced stream) |
 | `his-commands` | As the alarms |
 | `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
+| `alm-notify`, `alm-notify-sys` | One request per notification id, kept longer than the log keeps records: no message is sent twice. One that was never sent goes out, as late or not at all when its alarm is closed |
 
 A record of a day that the archive already holds (HIS §11) waits and is dropped by id when the day is taken again: no second row and no
 second file (HIS-I-038).
 
-None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
+None sends a message a second time or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
 **Followers.** A follower (`ILogConsumerFactory.FollowAsync`) keeps a sequence, so it would drop the new records of a replaced stream. It goes
