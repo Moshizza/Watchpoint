@@ -4,7 +4,7 @@ import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
 import { fieldClass } from './fields.tsx';
-import { useCustomFields, useNameText } from './queries.ts';
+import { useCustomFields, useNameText, type CustomFieldTarget } from './queries.ts';
 import type { CustomFieldRecord, DeviceRecord, RegistryValue } from './registryApi.ts';
 import { geometryDocument } from './registryTypes.ts';
 import {
@@ -216,21 +216,23 @@ function withKey<T>(map: Readonly<Record<string, T>>, key: string, value: T | un
 }
 
 /**
- * The custom fields of a device (UIF-U-054): one input per field the site defines, written to the document's `customFields`;
+ * The custom fields of a device or location (UIF-U-054): one input per field the site defines, written to the document's `customFields`;
  * texts that do not parse stay pending and keep save disabled. A required field without a value says so; the server asks for
  * it when the custom fields change.
  */
 export function CustomFieldsForm(props: {
   parts: EditorParts;
-  device: DeviceRecord;
+  target: CustomFieldTarget;
+  /** The values of the live object. */
+  live: Record<string, RegistryValue> | undefined;
   pending: PendingTexts;
   onPending(next: PendingTexts): void;
 }) {
   const t = useT('app');
   const text = useNameText();
-  const fields = useCustomFields().data ?? [];
-  // A document from before custom fields were part of it leaves the device's as they are: they are shown.
-  const values = (props.parts.value['customFields'] ?? props.device.customFields) as Record<string, RegistryValue>;
+  const fields = useCustomFields(props.target).data ?? [];
+  // A document from before custom fields were part of it leaves the live values as they are: they are shown.
+  const values = (props.parts.value['customFields'] ?? props.live ?? {}) as Record<string, RegistryValue>;
   const choices = (field: CustomFieldRecord, current: string) => {
     if (field.kind === 'bool') {
       return [

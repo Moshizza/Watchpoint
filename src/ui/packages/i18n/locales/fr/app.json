@@ -1641,8 +1641,8 @@
       "customFields": {
         "new": "Nouveau champ personnalisé",
         "none": "Il n'y a pas encore de champ personnalisé.",
-        "intro": "Vos propres informations sur chaque équipement, par exemple un numéro d'inventaire ou une date d'installation.",
-        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement en voit les valeurs.",
+        "intro": "Vos propres informations sur les équipements et les emplacements, par exemple un numéro d'inventaire ou une date d'installation.",
+        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement ou modifie l'emplacement en voit les valeurs.",
         "key": "Clé",
         "kind": "Type",
         "required": "Obligatoire",
@@ -1654,7 +1654,8 @@
           "boolean": "Oui ou non",
           "date": "Date",
           "enum": "Choix dans une liste"
-        }
+        },
+        "target": "Pour"
       }
     },
     "workstations": {

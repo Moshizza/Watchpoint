@@ -11,16 +11,17 @@ using Watchpoint.Registry.Contracts;
 namespace Watchpoint.Configuration.Adapters;
 
 /// <summary>
-/// What a draft is told about custom fields and geometry before it is published (spec CFG §4, REG §4 and §6 step 9): the values of a device
-/// document against the definitions as the draft leaves them, and what a changed or deleted definition does to the values devices have.
+/// What a draft is told about custom fields and geometry before it is published (spec CFG §4, REG §4 and §6 step 9): the values of a device or
+/// location document against the definitions as the draft leaves them, and what a changed or deleted definition does to the values that are there.
 /// </summary>
 /// <param name="registry">The live registry.</param>
 internal sealed class RegistryFieldRules(IRegistryReader registry)
 {
     private const string CustomFieldType = "registry.customField";
     private const string DeviceType = "registry.device";
+    private const string LocationType = "registry.location";
 
-    // The definitions and device entries of a draft are the same for all its entries.
+    // The definitions, device and location entries of a draft are the same for all its entries.
     private readonly ConditionalWeakTable<IDraftView, Draft> _drafts = [];
 
     /// <summary>The rule of the registry's object types.</summary>
@@ -33,6 +34,8 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
         IReadOnlyList<Problem> problems = entry.Ref.Type switch
         {
             DeviceType when entry.Content is { ValueKind: JsonValueKind.Object } content => [.. Device(entry.Ref.Id, JsonObject.Create(content)!, Of(draft))],
+            LocationType when entry.Content is { ValueKind: JsonValueKind.Object } content => [.. Values(CustomFieldTarget.Location, JsonObject.Create(content)!,
+                registry.GetLocation(LocationId.From(entry.Ref.Id)).TryGetValue(out var location, out _) ? location.CustomFields : null, Of(draft))],
             CustomFieldType => [.. Definition(entry, Of(draft))],
             _ => [],
         };
@@ -42,7 +45,7 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
     private Draft Of(IDraftView draft) => _drafts.GetValue(draft, d => new Draft(
         RegistryDocuments.Definitions(registry, d.Entries),
         [.. d.Entries.Where(e => e.Ref.Type == CustomFieldType && e.Operation == EntryOperation.Delete).Select(e => CustomFieldId.From(e.Ref.Id))],
-        d.Entries.Where(e => e.Ref.Type == DeviceType).ToDictionary(e => e.Ref.Id)));
+        d.Entries.Where(e => e.Ref.Type is DeviceType or LocationType).ToDictionary(e => (e.Ref.Type == LocationType ? CustomFieldTarget.Location : CustomFieldTarget.Device, e.Ref.Id))));
 
     private IEnumerable<Problem> Device(Guid id, JsonObject document, Draft draft)
     {
@@ -55,18 +58,26 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
             }
         }
 
+        foreach (var problem in Values(CustomFieldTarget.Device, document, live?.CustomFields, draft))
+        {
+            yield return problem;
+        }
+    }
+
+    private static IEnumerable<Problem> Values(CustomFieldTarget target, JsonObject document, IReadOnlyDictionary<CustomFieldId, WpValue>? live, Draft draft)
+    {
         if (document["customFields"] is not JsonObject fields)
         {
             yield break;
         }
 
-        var before = live?.CustomFields ?? new Dictionary<CustomFieldId, WpValue>();
+        var before = live ?? new Dictionary<CustomFieldId, WpValue>();
         var given = new HashSet<CustomFieldId>();
         var changed = false;
         foreach (var (key, node) in fields.Where(f => f.Value is not null))
         {
             var path = "/customFields/" + key;
-            if (draft.ByKey(key) is not { } definition)
+            if (draft.ByKey(target, key) is not { } definition)
             {
                 yield return Problem(CustomFieldRules.Unknown(path, key));
                 continue;
@@ -89,7 +100,7 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
 
         // Whoever edits the custom fields fills in the required ones; a device moved or put in maintenance is not held up by them.
         changed |= before.Keys.Any(f => draft.Definitions.ContainsKey(f) && !given.Contains(f));
-        foreach (var definition in draft.Definitions.Values.Where(d => d.Required && d.Target == CustomFieldTarget.Device && !given.Contains(d.Id) && !draft.Deleted.Contains(d.Id))
+        foreach (var definition in draft.Definitions.Values.Where(d => d.Required && d.Target == target && !given.Contains(d.Id) && !draft.Deleted.Contains(d.Id))
                      .OrderBy(d => d.Key, StringComparer.Ordinal))
         {
             yield return Problem(FieldError.Create("/customFields/" + definition.Key, CommonErrorCodes.ValueRequired)) with
@@ -105,10 +116,10 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
         var live = Enum.GetValues<CustomFieldTarget>().SelectMany(registry.GetCustomFields).FirstOrDefault(f => f.Id == id);
         if (entry.Operation == EntryOperation.Delete)
         {
-            var holders = live is null ? 0 : RegistryDocuments.Devices(registry).Count(d => d.CustomFields.ContainsKey(id));
+            var holders = live is null ? 0 : Holders(live.Target).Count(h => h.Values.ContainsKey(id));
             if (holders > 0)
             {
-                yield return new Problem(ProblemSeverity.Warning, RegistryErrors.CustomFieldValuesDeleted, Args.Of(("key", live!.Key), ("devices", holders)), null, null, []);
+                yield return new Problem(ProblemSeverity.Warning, RegistryErrors.CustomFieldValuesDeleted, Args.Of(("key", live!.Key), ("target", live.Target == CustomFieldTarget.Location ? "location" : "device"), ("count", holders)), null, null, []);
             }
 
             yield break;
@@ -124,7 +135,7 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
             yield return Problem(options);
         }
 
-        // Also when the other one goes with this draft: a device's document could not say which of the two it means.
+        // Also when the other one goes with this draft: a document could not say which of the two it means.
         if (draft.Definitions.Values.Any(d => d.Id != id && d.Target == definition.Target && d.Key == definition.Key))
         {
             yield return Problem(FieldError.Create("/key", CommonErrorCodes.ValueDuplicate, ("value", definition.Key)));
@@ -132,14 +143,22 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
 
         if (live is not null && CustomFieldRules.Lost(live, definition) is { } lost)
         {
-            var count = RegistryDocuments.Devices(registry).Count(d => d.CustomFields.TryGetValue(id, out var value) && lost(value) && !draft.Changes(d.Id, definition.Key, value));
+            var count = Holders(live.Target).Count(h => h.Values.TryGetValue(id, out var value) && lost(value) && !draft.Changes(live.Target, h.Id, definition.Key, value));
             if (count > 0)
             {
-                var error = RegistryErrors.CustomFieldInUse(definition.Key, count);
+                var error = RegistryErrors.CustomFieldInUse(definition.Key, live.Target, count);
                 yield return new Problem(ProblemSeverity.Error, error.Code.Value, error.Args, null, live.Kind == definition.Kind && live.Target == definition.Target ? "/options" : null, []);
             }
         }
     }
+
+    /// <summary>The live objects of a target with their values.</summary>
+    private IEnumerable<(Guid Id, IReadOnlyDictionary<CustomFieldId, WpValue> Values)> Holders(CustomFieldTarget target) => target switch
+    {
+        CustomFieldTarget.Device => RegistryDocuments.Devices(registry).Select(d => (d.Id.Value, d.CustomFields)),
+        CustomFieldTarget.Location => registry.GetLocationTree().Where(l => l.CustomFields is not null).Select(l => (l.Id.Value, l.CustomFields!)),
+        _ => [], // nothing carries the values of server fields yet
+    };
 
     private static Problem Problem(FieldError error) => new(ProblemSeverity.Error, error.Code.Value, error.Args, null, error.Path, []);
 
@@ -170,17 +189,18 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
         }
     }
 
-    private sealed record Draft(IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> Definitions, HashSet<CustomFieldId> Deleted, Dictionary<Guid, DraftEntry> Devices)
+    private sealed record Draft(IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> Definitions, HashSet<CustomFieldId> Deleted,
+        Dictionary<(CustomFieldTarget Target, Guid Id), DraftEntry> Objects)
     {
-        private readonly Dictionary<string, CustomFieldDefinition> _byKey = Definitions.Values.Where(d => d.Target == CustomFieldTarget.Device)
-            .GroupBy(d => d.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        private readonly Dictionary<(CustomFieldTarget, string), CustomFieldDefinition> _byKey = Definitions.Values
+            .GroupBy(d => (d.Target, d.Key)).ToDictionary(g => g.Key, g => g.First());
 
-        public CustomFieldDefinition? ByKey(string key) => _byKey.GetValueOrDefault(key);
+        public CustomFieldDefinition? ByKey(CustomFieldTarget target, string key) => _byKey.GetValueOrDefault((target, key));
 
-        /// <summary>Whether the draft gives the device another value, takes it away or deletes the device.</summary>
-        public bool Changes(DeviceId device, string key, WpValue live)
+        /// <summary>Whether the draft gives the object another value, takes it away or deletes the object.</summary>
+        public bool Changes(CustomFieldTarget target, Guid id, string key, WpValue live)
         {
-            if (!Devices.TryGetValue(device.Value, out var entry))
+            if (!Objects.TryGetValue((target, id), out var entry))
             {
                 return false;
             }

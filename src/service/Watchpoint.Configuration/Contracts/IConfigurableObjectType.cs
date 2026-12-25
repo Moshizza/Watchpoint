@@ -85,8 +85,8 @@ public sealed record DraftObjectState(DraftObjectSource Source, ConfigDocument? 
 /// <param name="After">The document after.</param>
 public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After)
 {
-    /// <summary>Gets how many devices lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
-    public int? DevicesCleared { get; init; }
+    /// <summary>Gets how many devices or locations lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
+    public int? ValuesDeleted { get; init; }
 }
 
 /// <summary>
@@ -110,6 +110,12 @@ public interface IConfigurableObjectType
 
     /// <summary>Gets a value indicating whether documents of this type are large enough to need soft locks (T3.03).</summary>
     bool SupportsSoftLock { get; }
+
+    /// <summary>
+    /// Gets the members of the document a quick edit may change while somebody else holds the lock (spec CFG §9): what must be possible at any time,
+    /// e.g. putting a device in maintenance.
+    /// </summary>
+    IReadOnlyList<string> LockFreeMembers => [];
 
     /// <summary>Gets a value indicating whether CSV/XLSX import and export is supported (T3.03).</summary>
     bool Tabular { get; }
