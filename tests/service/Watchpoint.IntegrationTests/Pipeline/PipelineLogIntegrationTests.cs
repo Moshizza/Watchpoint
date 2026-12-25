@@ -126,7 +126,7 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
             var third = await StreamsAsync(node);
             third[0].Config.MaxAge.ShouldBe(TimeSpan.FromDays(3));
             third[0].Created.ShouldBe(first[0].Created);
-            node.Logs.WithEventId(1603).ShouldHaveSingleItem();
+            node.Logs.WithEventId(1603).Select(l => l.Properties["Stream"]).ShouldBe([node.StreamName(LogStream.Aut), node.StreamName(LogStream.Log)], "both keep their records as long");
             (await node.Reader.GetLastSequenceAsync(Ct)).ShouldBe(1);
         }
 
