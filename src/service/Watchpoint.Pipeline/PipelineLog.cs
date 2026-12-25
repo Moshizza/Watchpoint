@@ -130,4 +130,13 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1676, Level = LogLevel.Warning, Message = "The NATS {Name} connection did not close cleanly: {Reason}")]
     public static partial void ConnectionCloseFailed(ILogger logger, string name, string reason);
+
+    [LoggerMessage(EventId = 1679, Level = LogLevel.Error, Message = "Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again")]
+    public static partial void LogReplaced(ILogger logger, string stream, int generation, DateTimeOffset? newestHad, DateTimeOffset? newestNow);
+
+    [LoggerMessage(EventId = 1677, Level = LogLevel.Warning, Message = "Stream {Stream} of the event log has been missing for {Missing}; it is created again")]
+    public static partial void RecreatingStream(ILogger logger, string stream, TimeSpan missing);
+
+    [LoggerMessage(EventId = 1678, Level = LogLevel.Warning, Message = "The replacement of stream {Stream} could not be written to the journal")]
+    public static partial void LogReplacementNotReported(ILogger logger, Exception exception, string stream);
 }

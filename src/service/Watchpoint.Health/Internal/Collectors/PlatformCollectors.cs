@@ -67,9 +67,15 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
         }
 
         var s = await source.SampleAsync(ct).ConfigureAwait(false);
+
+        // Read from memory: it stays also while the log does not answer, until an operator acknowledges it.
+        var replaced = source.Replaced.Select(r => new HealthReading($"log.replaced.{r.Stream}", Category, Texts.Item("eventLogReplaced", ("stream", r.Stream)), [],
+            HealthStatus.Warning,
+            Texts.Says(r.NewestNow is null ? "eventLogReplacedEmpty" : "eventLogReplaced",
+                ("stream", r.Stream), ("generation", r.Generation), ("had", r.NewestHad), ("now", r.NewestNow))));
         if (s is null)
         {
-            return [NoAnswer("log.cluster", "eventLogCluster"), NoAnswer("log.storage", "eventLogStorage"), NoAnswer("log.retention", "eventLogRetention"), NoAnswer("log.positions", "eventLogPositions")];
+            return [NoAnswer("log.cluster", "eventLogCluster"), NoAnswer("log.storage", "eventLogStorage"), NoAnswer("log.retention", "eventLogRetention"), NoAnswer("log.positions", "eventLogPositions"), .. replaced];
         }
 
         var readings = new List<HealthReading>
@@ -87,6 +93,7 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
         };
         readings.AddRange(s.Consumers.Select(c => new HealthReading($"log.consumer.{c.Consumer}", Category, Texts.Item("eventLogConsumer", ("consumer", c.Consumer)),
             [new MetricReading(LogConsumerLag, c.Lag, "records")])));
+        readings.AddRange(replaced);
         return readings;
     }
 

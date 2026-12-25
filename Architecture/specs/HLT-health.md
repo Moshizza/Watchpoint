@@ -95,7 +95,8 @@ server metadata or a cached value, never a table or a stream (T9.05c):
 
 - **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
   answer: `log.cluster`, `log.storage`, `log.retention` and `log.positions` are Unknown. `log.positions` is Warning while a
-  snapshot still holds positions of a lost or restored event log (STA §8.4). Storage is held against the account limit, else
+  snapshot still holds positions of a lost or restored event log (STA §8.4). `log.replaced.<stream>` is Warning from
+  the moment a stream was found replaced (PIP §5.6) until an operator acknowledges it, also while the log does not answer. Storage is held against the account limit, else
   against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
   last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
 - **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest
@@ -238,6 +239,7 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
 | `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
 | `POST /api/v1/health/bundles/{id}/confirm` | `admin.diagnostics.export` | Builds the previewed bundle (job) |
+| `POST /api/v1/health/log-replacements/{stream}/acknowledge` | `config.system.health` | `{ generation }`: the operator has seen that the event log was lost or restored (PIP §5.6); `health.log_replacement.not_found` when there is none of that generation left; audit `health.eventLogLossAcknowledged` (stream, generation) |
 | `GET /api/v1/health/bundles/{id}` / `GET …/{id}/download` | `admin.diagnostics.export` | Bundle info / zip |
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
@@ -268,7 +270,7 @@ side: they go on when a node cannot reach the database (IDN §6.2, API §5.1).
 
 ## 10. Errors, observability
 
-Errors: `health.item.not_found`, `health.bundle.not_found` (unknown, lapsed or someone else's
+Errors: `health.log_replacement.not_found`, `health.item.not_found`, `health.bundle.not_found` (unknown, lapsed or someone else's
 preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narrow the time range),
 `health.thresholds.invalid`.
 

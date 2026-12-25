@@ -106,7 +106,25 @@ public interface IEventLogHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample, or null when the event log does not answer.</returns>
     ValueTask<EventLogSample?> SampleAsync(CancellationToken ct);
+
+    /// <summary>Gets the streams that were found replaced and that nobody has acknowledged (spec PIP §5.6); read from memory.</summary>
+    IReadOnlyList<ReplacedStreamSample> Replaced => [];
+
+    /// <summary>Acknowledges a replacement.</summary>
+    /// <param name="stream">The stream name.</param>
+    /// <param name="generation">The generation the operator saw.</param>
+    /// <param name="by">Who acknowledges.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="false"/> when there is nothing of that generation to acknowledge.</returns>
+    Task<bool> AcknowledgeReplacedAsync(string stream, int generation, string by, CancellationToken ct) => Task.FromResult(false);
 }
+
+/// <summary>A stream of the event log that was lost or restored.</summary>
+/// <param name="Stream">The stream name.</param>
+/// <param name="Generation">The generation it began.</param>
+/// <param name="NewestHad">The time of the newest record known before.</param>
+/// <param name="NewestNow">The time of the newest record of the new stream, if any.</param>
+public sealed record ReplacedStreamSample(string Stream, int Generation, DateTimeOffset? NewestHad, DateTimeOffset? NewestNow);
 
 /// <summary>The ingest pipeline health of this node.</summary>
 /// <param name="IngestPerSecond">Records ingested per second.</param>
