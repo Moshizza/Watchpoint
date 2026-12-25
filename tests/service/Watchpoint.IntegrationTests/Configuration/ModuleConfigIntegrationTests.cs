@@ -597,7 +597,7 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     {
         await using var a = await StartAsync("i022", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),
             new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule(),
-            new CommandsModule(), new AuditModule(), new MaintenanceModule(), new ReportsModule());
+            new CommandsModule(), new AuditModule(), new FilesModule(), new MaintenanceModule(), new ReportsModule());
         var admin = await UserAsync(a, "chief", administrator: true);
         var guard = await UserAsync(a, "guard", administrator: false);
         await using var b = await a.StartAnotherAsync(Ct);

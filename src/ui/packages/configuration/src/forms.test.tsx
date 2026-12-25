@@ -54,6 +54,34 @@ describe('object editor', () => {
     expect(group?.disabled).toBe(false);
   });
 
+  it('UIF-U-136 the form opens for typing only with the values of the document in it', async () => {
+    let answer: (document: unknown) => void = () => undefined;
+    const document = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: { 'GET /api/v1/locations/{id}': () => document },
+    });
+    const group = (await editor()).querySelector('fieldset');
+    // What the page shows at the moment the fields are enabled, not some milliseconds later.
+    const shownWhenEnabled: (string | undefined)[] = [];
+    const observer = new MutationObserver(() => {
+      if (group?.disabled === false) {
+        shownWhenEnabled.push(group.querySelector('input')?.value);
+      }
+    });
+    observer.observe(group as HTMLFieldSetElement, { attributes: true, attributeFilter: ['disabled'] });
+
+    answer({ content: { name: 'Lobby', kind: 'room' }, version: 3 });
+    await nameInput();
+    await waitFor(() => {
+      expect(group?.disabled).toBe(false);
+    });
+    observer.disconnect();
+    expect(shownWhenEnabled).toEqual(['Lobby']);
+  });
+
   it('UIF-U-007 saving with a draft puts the entry; its problems show inline', async () => {
     const user = userEvent.setup();
     const puts: { body: unknown; ifMatch: string | null }[] = [];

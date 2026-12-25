@@ -23,6 +23,12 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
         var details = Details(version.Draft, approval, entries.Count);
         details["version"] = version.Version;
         details["summary"] = version.Summary;
+        var cleared = entries.Where(e => e.ValuesDeleted is not null).ToDictionary(e => e.Ref.Id.ToString("D"), e => e.ValuesDeleted!.Value, StringComparer.Ordinal);
+        if (cleared.Count > 0)
+        {
+            details["customFieldValuesDeleted"] = cleared;
+        }
+
         await WriteAsync("config.published", version.Author, version.Draft, entries.Select(e => e.Ref), version.Comment, details, version.PublishedAt, ct).ConfigureAwait(false);
         if (rollback is not null)
         {

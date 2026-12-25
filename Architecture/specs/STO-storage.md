@@ -356,7 +356,8 @@ CREATE TABLE IF NOT EXISTS wp_state.log_streams (
   newest_now           timestamptz,
   acknowledged_at      timestamptz,
   acknowledged_by      text,
-  recreate_claim_until timestamptz             -- one node creates a missing stream again
+  recreate_claim_until timestamptz,            -- one node creates a missing stream again
+  resume_from          bigint                  -- where followers go on in the new stream (PIP §5.6)
 );
 ```
 
@@ -414,6 +415,7 @@ There is one mechanism for all of them, in the configuration database.
 | `Health` | `wp_health`: `settings` | |
 | `Maintenance` | `wp_maintenance`: `periods` | `last_notice_at`: when a reminder was sent |
 | `Reports` | `wp_reports`: `templates` | |
+| `Automations` | `wp_automations`: `definitions` | |
 | `Identity` | `wp_identity`: `users` | `last_sign_in_at`, `row_version`, `updated_at`: a sign-in writes them |
 
 **Not in the list** (STO-I-020 fails for a table that is in neither):
@@ -428,10 +430,9 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_model`, packages in `wp_integrations` | Written when a package is installed; the other nodes know its types after a restart (#386) |
 | `wp_secrets`, `wp_files`, `wp_audit`, `wp_api`, `wp_commands`, `wp_maintenance.impact_tokens` | Read from the database when they are needed |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
-| `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state` | Work in progress, read from the database |
+| `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m` | Data, not configuration |
-| `wp_automations` | Read from the database when it is needed, until automations run (T8.01, second part): then they get their part |
-| `wp_synoptics` | Read from the database when it is needed |
+| `wp_synoptics` | Read from the database when it is needed; of the summaries a node keeps, it asks each time whether they are still the published ones |
 
 ## 8. Settings
 

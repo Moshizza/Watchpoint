@@ -163,7 +163,8 @@ Built per rule-set version (atomic swap):
 | Property | property path → rules whose condition/end condition references it (`ReferencedProperties`) |
 | Health | → `OnHealth` rules and any rule referencing `health.*` |
 | Overall | rules referencing `device.overall` (computed from every property and health): candidates for any property change and any health change of the device |
-| Time | rules whose expressions use `now`/calendars or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
+| Registry | rules that read what the registry knows of the device (`device.tags`, `location`, `type`, `isA`, `name`, `attributes`, `maintenance`, `enabled`): candidates for any property or health change of the device, and looked at again on the tick after a change of the registry (T2.08c) |
+| Time | rules whose expressions use `now`/calendars, `device.changedAgo` or `device.quality` (a value gets stale without a record), or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
 | Scope membership | rule → `HashSet<DeviceId>` resolved from REG (recomputed on registry or rule changes; for large scopes stored as predicate over enrichment to avoid huge sets: types/categories/locations/tags checks are O(1) per device using enrichment) |
 
 Overrides resolved per (rule, device): most specific wins — device > tag > location (deepest) —
@@ -368,8 +369,16 @@ public interface IAlarmService
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
     Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct);
 }
-public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */);
+public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */)
+{
+    public Guid? Request { get; init; }   // the id of a request that may be repeated (API §5.5)
+}
 ```
+
+Each action checks the permission on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
+`AlarmActionHandler`), which checks the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
+batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done. The same request again
+(same `Idempotency-Key` and content) has the alarms it already acknowledged as done; those another request acknowledged are `alarms.already_acknowledged`.
 
 Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
 beyond 1 h and close without report): `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`,
@@ -503,7 +512,7 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
-- Actions of an operator still need the node that runs the partition of the alarm (T9.02b, part 4).
+- Actions of an operator go to the node that runs the partition of the alarm (§7.3).
 
 ## 10. Delays and composite details (T2.11)
 
@@ -513,8 +522,9 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   condition within delay cancels).
 - Composite windows memory bounded: per rule max 10,000 tracked keys; when full, the oldest tenth
   (by last event) is evicted with log 2620.
-- Time-dependent conditions (`now`, calendars) of `OnState` rules are re-evaluated on ticks (the
-  pairs are watched), within the tick budget, round-robin.
+- Time-dependent conditions (`now`, calendars, `changedAgo`, `quality`) of `OnState` rules are re-evaluated on ticks (the
+  pairs are watched), within the tick budget, round-robin; those that read the registry once after each change of it. The
+  same goes for the end condition of an open event alarm (T2.08c). A device is watched from its first property or health record on.
 - Rules are skipped on devices in maintenance (REG) unless `AlarmRule.EvaluateInMaintenance` (default
   false). Health rules ignore devices whose server is unavailable (STA): the server's own health alarm
   covers them (no flood).
@@ -604,7 +614,7 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
 |---|---|---|
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
-| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, parameters passed as they are (NOT implements in M5; M2: logs) |
+| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, with the transition and its instant; parameters passed as they are (NOT implements in M5; M2: logs) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
 | Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |

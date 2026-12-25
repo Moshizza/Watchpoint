@@ -39,6 +39,7 @@ Watchpoint.Pipeline/
 │   ├── ILogRecordTypeRegistry.cs
 │   ├── IPartitionSubscriber.cs (subscriber, IPartitionDispatcher, ILastValueSource, IIngestFloodingListener, IPipelineLifecycle), PartitionContext.cs
 │   ├── IPartitionFollower.cs (partitions of other nodes, §7.5)
+│   ├── IPartitionOperations.cs, OperationError.cs (what people ask of a partition, §8.3)
 │   ├── IEventLogWriter.cs, IEventLogReader.cs, ILogConsumerFactory.cs, IEventLogSetup.cs, EventLogEndpoint.cs
 │   ├── LogConsumerExtensions.cs (consumer helper), ISideEffectQueue.cs, Partitioning.cs
 │   └── PipelineErrors.cs, PipelineException.cs
@@ -47,7 +48,8 @@ Watchpoint.Pipeline/
 │   ├── Log/ILogBroker.cs, LogEnvelopeJson.cs, LogMessageCodec.cs, LogNaming.cs, LogRecordTypeRegistry.cs, BrokerRetry.cs, Deadline.cs
 │   ├── Nats/NatsConnectionProvider.cs, NatsLogBroker.cs (JetStream behind ILogBroker), NatsObservationTransport.cs (§8.1), StreamProvisioner.cs
 │   ├── Ingest/IngestService.cs, ObservationValidator.cs, ConnectionQuota.cs, CoalescingBuffer.cs, IngestItem.cs, IIngestDirectory.cs (REG + MOD lookups)
-│   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs (§8.1)
+│   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs, PartitionListeners.cs (§8.1)
+│   ├── Operations/PartitionOperations.cs, OperationMessages.cs (§8.3)
 │   ├── Nats/NatsPartitionBroadcast.cs (§8.2)
 │   ├── Partitions/PartitionRouter.cs (workers, dispatcher, recovery, lifecycle), PartitionWorker.cs, PartitionFollower.cs (§7.5), LastValueCache.cs
 │   ├── SideEffects/SideEffectQueue.cs
@@ -470,8 +472,23 @@ second file (HIS-I-038).
 None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
-**Followers** (live views, followed partitions, system alarms, groups of commands) do not start again yet: part 2 of T9.02o. A restored
-log must not show old alarms or popups on the nodes that follow.
+**Followers.** A follower (`ILogConsumerFactory.FollowAsync`) keeps a sequence, so it would drop the new records of a replaced stream. It goes
+on instead from the first record of the new stream that is newer than the newest one known before, compared by the time the **log server**
+gave each message (never the time inside a record), less 5 s for the difference between the clocks of two servers. What it handed out
+already it recognises by record id. What is older is not handed out, so a restored log shows no old alarm, popup or command; the node that
+writes the replacement says once how many records that leaves out, and which (1680). In a recreated stream everything is newer. Each batch
+says the generation of its position; the positions of followed partitions and of the system alarms start again with it
+(`IPartitionFollower.OnLogReplaced`), and what is shown is kept. A stream of its own (`WP_AUT`) gets the same by following it.
+
+The ids are remembered by the running follower only. One that starts anew at a replacement hands out the records of the margin (5 s, plus up
+to 2 s by which the stored newest record lags) once more: a view shows a line twice, and a system alarm that counts events may count those
+few twice, which raises too early rather than not at all.
+
+**Not yet** (part 2b of T9.02o): the positions of the partitions a node runs itself and their snapshots, and STA §8.4, which still uses its
+own comparison.
+
+**The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
+writer only moves it forward, so the log was put back.
 
 **Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
 2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
@@ -863,6 +880,26 @@ topic, partition and at most 512 KB, on `<prefix>.nodes.<topic>.<pp>` (core NATS
 node arrive in order. The sender puts the fencing token of its lease into the message, and a receiver ignores a lower one than it has seen.
 Used by the state (STA §8.5). A single node opens no connection for it.
 
+### 8.3 Operations on a partition (T9.02b)
+
+What a person asks for is decided by the owner of the partition, whichever node the person is signed in on.
+`IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
+`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
+id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
+again.
+
+- **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state only. It takes requests from
+  the nodes of the cluster, over their authenticated NATS connection (§13).
+- **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task.
+- **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
+  less 2 s that the clocks of the nodes may differ.
+- **Two outcomes without an answer.** `pipeline.operation.not_taken`: no node has begun it. `pipeline.operation.not_confirmed`: it may
+  have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
+- **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
+  records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
+  last 11 min of it once before the first operation. `IsRecorded` tells the handler that it is done. A worker never runs the same operation twice, also
+  when its record was refused: what the handler changed in memory is still there.
+
 ## 9. Side-effect queue
 
 ```csharp
@@ -932,6 +969,8 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.record.invalid` | Validation | Envelope incomplete or contradictory, or kind not registered (§5.2); nothing appended |
 | `pipeline.record.too_large` | Validation | Record larger than 1 MB (headers + body); nothing appended |
 | `pipeline.partition.not_owned` | Unavailable | Cluster (CLU §6): the partition is owned by another node; the append or invocation is refused. Observations go to the owner (§8.1) |
+| `pipeline.operation.not_confirmed` | Unavailable | The owner did not answer in time (§8.3): it may be done; repeat it with the same id |
+| `pipeline.operation.not_taken` | Unavailable | No node could begin the operation in time (§8.3): nothing was changed |
 | `pipeline.observation.superseded` | Conflict | Cluster (§8.1): the connection runs on another node now, which reads the present values itself |
 | `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |
@@ -982,13 +1021,15 @@ contracts return values, not `Result`.
 | 1671 | Warning | Observations of connection {ConnectionId} have been waiting for {Seconds} s for a node that takes partition {Partition}: {Reason} |
 | 1672 | Information | Observations of connection {ConnectionId} are taken again by partition {Partition} after {Seconds} s |
 | 1673 | Warning | Observations of another node could not be answered; that node asks again |
-| 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
+| 1674 | Warning | This node cannot listen for requests about partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
 | 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
+| 1680 | Warning | Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
 | 1681 | Warning | A message of another node on {Subject} could not be handled |
+| 1682 | Error | Operation {Name} ({OperationId}) failed on partition {Partition} (§8.3) |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
 with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.

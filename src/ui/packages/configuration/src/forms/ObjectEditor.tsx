@@ -94,6 +94,8 @@ export function ObjectEditor(props: {
   actions?: ReactNode;
   /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
   invalid?: boolean;
+  /** The form goes back to the saved document: custom parts drop the input they hold. */
+  onRevert?(): void;
   children?: (parts: EditorParts) => ReactNode;
 }) {
   const t = useT('app');
@@ -102,7 +104,7 @@ export function ObjectEditor(props: {
   const timeZone = useUserTimeZone();
   const { objectType, id } = props;
   const ref = useMemo(() => ({ type: objectType.type, id }), [objectType.type, id]);
-  const { draft, focus } = useDrafts();
+  const { draft, draftId, focus } = useDrafts();
   const { setLeaveGuard } = useTabs();
   const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
   const save = useObjectSave(objectType.type, id);
@@ -126,14 +128,20 @@ export function ObjectEditor(props: {
     dirtyRef.current = dirty;
   });
 
-  // A newly loaded document replaces the form unless the user has unsaved changes.
+  // A newly loaded document replaces the form unless the user has unsaved changes to the same object.
   const data = loaded.data;
+  const [shown, setShown] = useState<{ id: string; draftId: string | undefined } | undefined>(undefined);
+  const sameObject = shown?.id === id;
+  const inForm = sameObject && shown.draftId === draftId;
   useEffect(() => {
-    if (data !== undefined && !dirtyRef.current) {
-      setBaseline(data.content ?? {});
-      setValue(data.content ?? {});
+    if (data !== undefined && (!dirtyRef.current || !inForm)) {
+      if (!dirtyRef.current || !sameObject) {
+        setBaseline(data.content ?? {});
+        setValue(data.content ?? {});
+      }
+      setShown({ id, draftId });
     }
-  }, [data]);
+  }, [data, id, draftId, sameObject, inForm]);
 
   // Unsaved changes guard: leaving the page asks first (UIF §6).
   useEffect(
@@ -204,8 +212,9 @@ export function ObjectEditor(props: {
   }, [focusNonce, data]);
 
   // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
-  // Also until the document is there: what is typed before would be saved as the whole object.
-  const loading = props.isNew !== true && data === undefined;
+  // Also until the document is in the form (one render after it is loaded): what is typed before would be saved as the
+  // whole object.
+  const loading = props.isNew !== true && (data === undefined || !inForm);
   const readOnly = loading || lock.state.kind === 'other' || props.readOnly === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
 
@@ -263,6 +272,9 @@ export function ObjectEditor(props: {
     const merged = merge ? { ...fresh, ...Object.fromEntries(changed.map((key) => [key, value[key]])) } : fresh;
     setBaseline(fresh);
     setValue(merged);
+    if (!merge) {
+      props.onRevert?.();
+    }
     setStatus(undefined);
     setTheirs([]);
   };
@@ -314,9 +326,10 @@ export function ObjectEditor(props: {
           <button
             type="button"
             className={buttonClass}
-            disabled={!dirty}
+            disabled={!dirty && props.invalid !== true}
             onClick={() => {
               setValue(baseline);
+              props.onRevert?.();
             }}
           >
             {t('config.editor.revert')}

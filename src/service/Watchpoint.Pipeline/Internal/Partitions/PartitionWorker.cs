@@ -77,6 +77,12 @@ internal sealed class PartitionWorker : IAsyncDisposable
     /// <summary>The sequence of the last record of this partition that was appended or replayed.</summary>
     public long Sequence { get; private set; }
 
+    /// <summary>When the worker started (<see cref="TimeProvider.GetTimestamp"/>).</summary>
+    public long StartedAt { get; private set; }
+
+    /// <summary>How many records that subscribers or posted work emitted were given up. Read on the worker's loop.</summary>
+    public long DroppedRecords { get; private set; }
+
     public int Queued => _input.Reader.Count;
 
     public ChannelWriter<IngestItem> Input => _input.Writer;
@@ -173,6 +179,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
             null,
             _options.TickInterval,
             _options.TickInterval);
+        StartedAt = _services.Time.GetTimestamp();
         _loop = Task.Run(RunAsync);
     }
 
@@ -741,6 +748,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     {
         if (depth > _options.MaxFollowUpDepth)
         {
+            DroppedRecords += followUps.Count;
             PipelineLog.FollowUpDepthExceeded(_services.Logger, Partition, followUps[0].Id);
             return;
         }
@@ -795,6 +803,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
             }
             catch (PipelineException ex)
             {
+                DroppedRecords++;
                 PipelineLog.FollowUpDropped(_services.Logger, envelope.Id, envelope.Kind, Partition, ex.Error.Code.Value);
                 return 0;
             }
