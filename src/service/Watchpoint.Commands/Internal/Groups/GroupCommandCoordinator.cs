@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Commands.Internal.Groups;
@@ -73,8 +75,10 @@ internal sealed class LogSysRecords(IEventLogWriter log, ILogConsumerFactory con
 /// <param name="RetryOf">The group it retries.</param>
 /// <param name="ClientKey">The client key, if any.</param>
 /// <param name="Content">With a key: the hash of the content.</param>
+/// <param name="Risk">The risk the group was decided on, if any target was known.</param>
+/// <param name="Arguments">The arguments as the type of the first such target reads them.</param>
 internal sealed record GroupRequest(CommandId Id, CommandRequest Request, IReadOnlyList<DeviceId> Targets, DateTimeOffset RequestedAt, CommandId? RetryOf,
-    string? ClientKey = null, string? Content = null);
+    string? ClientKey = null, string? Content = null, Risk? Risk = null, IReadOnlyDictionary<string, WpValue>? Arguments = null);
 
 /// <summary>
 /// The counters of the groups (spec CMD §10): fed by the processor with every change of a child, publishes

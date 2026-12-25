@@ -26,7 +26,7 @@ internal enum CommandOperationVerb
 }
 
 /// <summary>
-/// An operation on commands of one partition, on its way to the node that runs the partition (spec CMD §6.1). Everything that depends on
+/// An operation on commands of one partition, on its way to the node that runs the partition (spec CMD §6.2). Everything that depends on
 /// rights was decided on the node of the person and is in here.
 /// </summary>
 /// <param name="Verb">What to do.</param>
@@ -55,6 +55,9 @@ internal sealed record CommandOperationItem(CommandId Id)
     /// <summary>Gets who cancels, approves or rejects.</summary>
     public UserId? By { get; init; }
 
+    /// <summary>Gets what cancels: a person, script or automation.</summary>
+    public CommandIssuer? Issuer { get; init; }
+
     /// <summary>Gets why an approval is refused.</summary>
     public string? Reason { get; init; }
 
@@ -76,13 +79,12 @@ internal sealed record CommandOperationOutcome(IReadOnlyList<CommandOperationRes
 /// <param name="Error">Why not, or <see langword="null"/>.</param>
 /// <param name="State">The state of the command.</param>
 /// <param name="Recorded">Whether records were written now.</param>
-/// <param name="Lost">The command ended because nobody can approve it any more.</param>
 /// <param name="Holder">The command that has the client key already.</param>
 /// <param name="HolderContent">The hash of what that one asked for.</param>
 internal sealed record CommandOperationResult(
-    OperationError? Error = null, CommandState State = CommandState.Requested, bool Recorded = false, bool Lost = false, CommandId? Holder = null, string? HolderContent = null);
+    OperationError? Error = null, CommandState State = CommandState.Requested, bool Recorded = false, CommandId? Holder = null, string? HolderContent = null);
 
-/// <summary>Runs the operations on commands on the worker of their partition (spec CMD §6.1, PIP §8.3): it checks the state, not the rights.</summary>
+/// <summary>Runs the operations on commands on the worker of their partition (spec CMD §6.2, PIP §8.3): it checks the state, not the rights.</summary>
 internal sealed class CommandOperationHandler(CommandProcessor processor, CommandDirectory directory, CommandRecordCodec codec) : IPartitionOperationHandler
 {
     /// <summary>The name of the operation.</summary>
@@ -158,7 +160,7 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
             return Refused(CommandErrors.CancelTooLate(command?.State ?? item.Known));
         }
 
-        Emit(emitter, operation, CommandRecordKinds.Cancelled, command, new CommandByBody(item.Id, item.By), emitter.Now, 0);
+        Emit(emitter, operation, CommandRecordKinds.Cancelled, command, new CommandByBody(item.Id, item.By, item.Issuer), emitter.Now, 0);
         return new CommandOperationResult(State: CommandState.Cancelled, Recorded: true);
     }
 
@@ -195,7 +197,7 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
         {
             // Nobody can approve it any more: it ends here, and the approver is told why.
             Emit(emitter, operation, CommandRecordKinds.Rejected, command, new CommandRejectedBody(item.Id, CommandRecordCodec.ToRecord(lost.ToError())), emitter.Now, 0);
-            return new CommandOperationResult(lost, CommandState.Rejected, Recorded: true, Lost: true);
+            return new CommandOperationResult(lost, CommandState.Rejected, Recorded: true);
         }
 
         Emit(emitter, operation, approve ? CommandRecordKinds.Approved : CommandRecordKinds.ApprovalRejected, command,

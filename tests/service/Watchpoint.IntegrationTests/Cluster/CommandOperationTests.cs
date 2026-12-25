@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Cluster;
 
-/// <summary>What people ask of devices on two nodes of a real cluster that share the partitions (spec CMD §6.1, CLU §7).</summary>
+/// <summary>What people ask of devices on two nodes of a real cluster that share the partitions (spec CMD §6.2, CLU §7).</summary>
 [Trait("layer", "I")]
 [Trait("spec", "CMD")]
 [Collection(SerialTiming.Name)]
@@ -105,7 +105,7 @@ public sealed class CommandOperationTests
                 services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
                 Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, Harness.Groups,
                 new GroupClientKeys(Harness.Sys, registry, Harness.Options, TimeProvider.System),
-                new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types, Harness.Audit));
+                new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
         }
 
         public CommandsHarness Harness { get; } = new();

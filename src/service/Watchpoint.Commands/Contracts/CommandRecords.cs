@@ -125,7 +125,8 @@ public sealed record CommandIdBody(CommandId Id);
 /// <summary><c>command.expired</c> / <c>command.cancelled</c>.</summary>
 /// <param name="Id">The command id.</param>
 /// <param name="By">Who cancelled (the identity), if a person or an identity did.</param>
-public sealed record CommandByBody(CommandId Id, UserId? By);
+/// <param name="Issuer">What cancelled: the person, script or automation; older records have only the identity.</param>
+public sealed record CommandByBody(CommandId Id, UserId? By, CommandIssuer? Issuer = null);
 
 /// <summary><c>command.verified</c> / <c>command.unverified</c>.</summary>
 /// <param name="Id">The command id.</param>

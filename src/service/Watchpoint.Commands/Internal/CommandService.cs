@@ -33,7 +33,8 @@ internal sealed class CommandService(
     CommandMetrics metrics,
     Groups.GroupCommandCoordinator groups,
     Groups.GroupClientKeys groupKeys,
-    CommandRights rights) : ICommandService
+    CommandRights rights,
+    CommandAudit audit) : ICommandService
 {
     private const int ListCursorVersion = 1;
 
@@ -81,7 +82,7 @@ internal sealed class CommandService(
             return CommandErrors.CommandNotFound(id);
         }
 
-        var item = new CommandOperationItem(id) { By = actor.Identity, Known = known.State };
+        var item = new CommandOperationItem(id) { By = actor.Identity, Issuer = actor, Known = known.State };
         return (await SendAsync(known.Target, CommandOperationVerb.Cancel, item, operation, ct).ConfigureAwait(false)).TryGetValue(out var done, out var error)
             ? ToResult(done)
             : error;
@@ -357,7 +358,9 @@ internal sealed class CommandService(
         if (distinct.Count > CommandsOptions.MaxGroupSize)
         {
             metrics.Request(path, "rejected");
-            return CommandErrors.GroupTooLarge(CommandsOptions.MaxGroupSize, distinct.Count);
+            var tooLarge = CommandErrors.GroupTooLarge(CommandsOptions.MaxGroupSize, distinct.Count);
+            audit.GroupRefused(request, distinct, tooLarge.Code.Value, now);
+            return tooLarge;
         }
 
         if (request.ClientCommandId is not { } key)
@@ -384,8 +387,9 @@ internal sealed class CommandService(
             if (Known(request.Issuer.Identity, key, content, now) is { } known)
             {
                 // Another node, or this one before its restart, took the request: the rights and the step-up are checked again here.
-                if (known.IsSuccess && !_groups.ContainsKey(known.Value.Id) && DecideGroup(request, distinct, now, repeat: true) is { } refusal)
+                if (known.IsSuccess && !_groups.ContainsKey(known.Value.Id) && DecideGroup(request, distinct, now, repeat: true).Refusal is { } refusal)
                 {
+                    audit.GroupRefused(request, distinct, refusal.Code.Value, now);
                     known = refusal;
                 }
 
@@ -420,8 +424,10 @@ internal sealed class CommandService(
         string? content, CancellationToken ct)
     {
         var path = request.Path.Value;
-        if (DecideGroup(request, distinct, now, repeat: false) is { } refusal)
+        var (refusal, risk, arguments) = DecideGroup(request, distinct, now, repeat: false);
+        if (refusal is not null)
         {
+            audit.GroupRefused(request, distinct, refusal.Code.Value, now);
             metrics.Request(path, "rejected");
             return refusal;
         }
@@ -439,7 +445,7 @@ internal sealed class CommandService(
         }
 
         await groups.BeginAsync(new Groups.GroupRequest(groupId, request with { StepUpToken = null, ClientCommandId = null }, distinct, now, retryOf,
-            content is null ? null : request.ClientCommandId, content), content is null ? ct : CancellationToken.None).ConfigureAwait(false);
+            content is null ? null : request.ClientCommandId, content, risk, arguments), content is null ? ct : CancellationToken.None).ConfigureAwait(false);
         if (content is not null)
         {
             // Another node may have recorded the same request at the same moment: the first record in the stream counts.
@@ -462,13 +468,14 @@ internal sealed class CommandService(
     /// What a group decides once for all its children: reason and step-up, on a risk one level above its highest child's (CMD §10).
     /// A <paramref name="repeat"/> creates no child that could be refused on its own: it is refused when no target is allowed any more.
     /// </summary>
-    /// <returns>The refusal, or <see langword="null"/>.</returns>
-    private Error? DecideGroup(CommandRequest request, List<DeviceId> distinct, DateTimeOffset now, bool repeat)
+    /// <returns>The refusal, or <see langword="null"/>; the risk of the group and its arguments, when a target was known.</returns>
+    private (Error? Refusal, Risk? Risk, IReadOnlyDictionary<string, WpValue>? Arguments) DecideGroup(CommandRequest request, List<DeviceId> distinct, DateTimeOffset now, bool repeat)
     {
         Error? denial = null;
         var allowed = false;
         var highest = Risk.Normal;
         var constraints = CommandConstraints.None;
+        IReadOnlyDictionary<string, WpValue>? read = null;
         foreach (var target in distinct)
         {
             if (validator.Resolve(target, request.Path).TryGetValue(out var resolved, out _)
@@ -476,6 +483,7 @@ internal sealed class CommandService(
             {
                 var risk = resolved.Definition.EffectiveRisk(arguments);
                 highest = risk > highest ? risk : highest;
+                read ??= arguments;
                 var decision = authorizer.Authorize(request.Issuer, resolved.Device, resolved.Definition, risk, arguments, now);
                 denial ??= decision.Denial;
                 if (decision.Allowed)
@@ -492,22 +500,22 @@ internal sealed class CommandService(
 
         if (repeat && !allowed && denial is not null)
         {
-            return denial;
+            return (denial, null, read);
         }
 
         var groupRisk = highest == Risk.Normal ? Risk.Sensitive : Risk.Critical;
         if (CommandValidator.CheckReason(request.Reason, groupRisk == Risk.Critical || constraints.ReasonRequired) is { } reasonError)
         {
-            return reasonError;
+            return (reasonError, groupRisk, read);
         }
 
         if (request.Issuer is CommandIssuer.User user && validator.RequiresStepUp(groupRisk, constraints)
             && stepUp.Consume(request.StepUpToken, user.SessionId, now) is { IsSuccess: false } stepUpFailure)
         {
-            return stepUpFailure.Error;
+            return (stepUpFailure.Error, groupRisk, read);
         }
 
-        return null;
+        return (null, read is null ? null : groupRisk, read);
     }
 
     /// <summary>
@@ -519,12 +527,23 @@ internal sealed class CommandService(
         // From here on the group stands and a repeat returns it: a client that goes away no longer stops its commands half way.
         var decided = new GroupDecision(groupId);
         var child = request with { ClientCommandId = null };
+        var prepared = distinct.Select(d => (Target: d, Asked: Prepare(child, d, decided, now))).ToList();
+        if (groups.Find(groupId) is { } group)
+        {
+            audit.GroupRequested(group);
+        }
+
+        foreach (var refused in prepared.Where(p => p.Asked.Refusal is not null).GroupBy(p => p.Asked.Refusal!.Code.Value, p => p.Target))
+        {
+            audit.ChildrenRefused(groupId, request, [.. refused], refused.Key, now);
+        }
+
         var perOperation = Math.Clamp(MaxOperationBytes / (BytesPerChild + ArgumentBytes(request)), 1, MaxChildrenPerOperation);
-        var sent = await Task.WhenAll(distinct
-            .GroupBy(Partitioning.Of)
+        var sent = await Task.WhenAll(prepared
+            .GroupBy(p => Partitioning.Of(p.Target), p => p.Asked)
             .Select(devices => RequestPartitionAsync(groupId, devices.Key,
             [
-                .. devices.Select(d => Prepare(child, d, decided, now))
+                .. devices
                     .GroupBy(c => c.Verb, c => c.Item)
                     .SelectMany(v => v.Chunk(perOperation).Select(items => (Guid.NewGuid(), new CommandOperation(v.Key, items)))),
             ]))).ConfigureAwait(false);
@@ -619,11 +638,6 @@ internal sealed class CommandService(
             .TryGetValue(out var done, out var error))
         {
             return error;
-        }
-
-        if (done.Lost)
-        {
-            await rights.AuditAsync(known, lost!).ConfigureAwait(false);
         }
 
         return ToResult(done);

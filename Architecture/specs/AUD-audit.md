@@ -76,11 +76,12 @@ public sealed record AuditRecord(
     JsonElement? Details,                  // action-specific payload (diffs, arguments) ≤ 64 KB
     AuditSeverity Severity = AuditSeverity.Normal,  // Normal | Sensitive | Critical (break-glass, chain failure)
     Guid? CorrelationId = null,            // command id, config version, copy operation id, request id
-    DateTimeOffset? OccurredAt = null);    // default: TimeProvider now at write
+    DateTimeOffset? OccurredAt = null,     // default: TimeProvider now at write
+    Guid? RecordId = null);                // of a caller that may write it again: stored once (§5)
 
 public readonly record struct AuditAction(string Value);   // "<module>.<verb>"; validated: ^[a-z]+(\.[a-zA-Z]+)+$
 
-public sealed record AuditActor(ActorKind Kind /* User | Script | Automation | Integration | System | Federation */,
+public sealed record AuditActor(ActorKind Kind /* User | Script | Automation | Integration | System | Federation | AlarmAction */,
     Guid? Id, string DisplayName, AuditClientKind? Client /* Desktop | Web | Mobile | Api */, string? Workstation, string? IpAddress, string? Via /* "HQ via federation link" */);
 
 public sealed record AuditObjectRef(string Type /* device, user, rights.grants, connection… */, Guid? Id, string? Label = null /* log sink only, never stored (§13) */);
@@ -98,7 +99,7 @@ request context use `AuditActor.System("scheduler")`.
 | identity | `signedIn`, `signInFailed`, `signedOut`, `sessionRevoked`, `accountLocked`, `accountUnlocked`, `passwordChanged`, `passwordReset`, `mfaEnrolled`, `mfaReset`, `breakGlassUsed`, `tokenTheftDetected`, `userCreated`, `userUpdated`, `userDisabled`, `userDeleted` |
 | config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported`, `changedDirectly` (written since T3.02g, CFG §7.1) |
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
-| commands | `requested`, `rejected`, `approved`, `cancelled` (results stay in HIS) |
+| commands | `requested`, `rejected`, `approved`, `cancelled` (CMD §6.1; results stay in HIS) |
 | alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted` |
 | secrets | `created`, `replaced`, `deleted`, `readDenied`, `readAggregate` |
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |
@@ -126,12 +127,15 @@ Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).
 6. A failed batch is retried with back-off (1 s doubling to 30 s); after a failure the writer re-reads the chain head, and a
    batch that had in fact committed is not written twice, so sequences never have gaps or duplicates. A crash between
    ingesting a fallback file and deleting it can ingest its records twice (at-least-once; the chain stays valid).
+7. **A record with an id is stored once** (T2.01b), whichever node writes it again: before a batch is sealed, the ids that are stored already,
+   in any chain, are left out. If another node stores one in between, the unique index refuses the batch and the next try leaves it out.
+8. `IAuditStatistics.Backlog`: the records that wait, since when, and those written to a fallback file since the start (health, HLT §5).
 
 ## 6. Hash chain
 
 - Canonical serialisation `C(r)`: UTF-8 JSON with fixed property order (sequence, chainId,
   occurredAt (ISO UTC, µs), recordedAt, action, outcome, severity, actor, objects, reason,
-  details (RFC 8785 JCS canonical JSON), correlationId), no insignificant whitespace.
+  details (RFC 8785 JCS canonical JSON), correlationId, and recordId where there is one), no insignificant whitespace.
 - `Hash(r) = SHA-256(PrevHash || C(r))`; the first record of a chain has
   `PrevHash = SHA-256("watchpoint-audit:" + chainId)`.
 - Timestamps are truncated to microseconds before hashing (the storage precision). Nested objects (actor, objects) are
@@ -193,7 +197,7 @@ modules that own the objects supply real resolvers).
 
 | Table | Columns / notes |
 |---|---|
-| `records` | id bigserial, chain_id text, sequence bigint, occurred_at, recorded_at, action text, outcome smallint, severity smallint, actor jsonb, actor_id uuid null, objects jsonb, object_ids uuid[], reason text, details jsonb, correlation_id uuid, prev_hash bytea(32), hash bytea(32) — unique (chain_id, sequence); indexes (occurred_at), (actor_id, occurred_at), GIN object_ids, (action text_pattern_ops), correlation_id. TimescaleDB hypertable on occurred_at (30-day chunks, compression after 90 days) when available (**not yet**: plain table; a hypertable needs the unique key to include the time column, a follow-up) |
+| `records` | id bigserial, chain_id text, sequence bigint, occurred_at, recorded_at, action text, outcome smallint, severity smallint, actor jsonb, actor_id uuid null, objects jsonb, object_ids uuid[], reason text, details jsonb, correlation_id uuid, prev_hash bytea(32), hash bytea(32), record_id uuid null — unique (chain_id, sequence), unique (record_id) where it is set; indexes (occurred_at), (actor_id, occurred_at), GIN object_ids, (action text_pattern_ops), correlation_id. TimescaleDB hypertable on occurred_at (30-day chunks, compression after 90 days) when available (**not yet**: plain table; a hypertable needs the unique key to include the time column, a follow-up) |
 | `checkpoints` | chain_id, sequence, hash, at, signature bytea, key_id — PK (chain_id, sequence) |
 | `verification_state` | chain_id PK, last_verified_sequence, last_full_verification_at, last_result jsonb |
 

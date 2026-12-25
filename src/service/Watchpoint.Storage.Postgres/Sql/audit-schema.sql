@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS wp_audit.records (
     hash          bytea        NOT NULL,
     CONSTRAINT records_chain_sequence UNIQUE (chain_id, sequence)
 );
+-- The id its writer gave a record that it may write again: stored once, whichever node writes it.
+ALTER TABLE wp_audit.records ADD COLUMN IF NOT EXISTS record_id uuid NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS records_record_id ON wp_audit.records (record_id) WHERE record_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS records_occurred_at ON wp_audit.records (occurred_at, id);
 CREATE INDEX IF NOT EXISTS records_actor ON wp_audit.records (actor_id, occurred_at);
 CREATE INDEX IF NOT EXISTS records_object_ids ON wp_audit.records USING gin (object_ids);

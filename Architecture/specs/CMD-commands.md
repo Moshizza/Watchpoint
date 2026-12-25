@@ -42,7 +42,7 @@ Watchpoint.Commands/
 ├── Internal/
 │   ├── CommandValidator.cs            §5 steps 2–10, priority rules
 │   ├── CommandService.cs              ICommandService: idempotency, records by operations, approvals, groups (T2.01 part)
-│   ├── CommandOperations.cs           what is asked of the target's partition, and its handler at the owner (§6.1)
+│   ├── CommandOperations.cs           what is asked of the target's partition, and its handler at the owner (§6.2)
 │   ├── CommandProcessor.cs            state machine applied per partition, approval expiry, 60 s retention
 │   ├── CommandStateMachine.cs         allowed transitions
 │   ├── CommandSubscriber.cs           IPartitionSubscriber (Order 200), delegates to the processor (+ verification, T2.03)
@@ -234,7 +234,7 @@ ordered with the device's observations. Kinds and bodies:
 | `command.succeeded` | `{ id, durationMs }` |
 | `command.failed` | `{ id, failure }` |
 | `command.timedOut` | `{ id }` |
-| `command.expired` / `command.cancelled` | `{ id, by? }` |
+| `command.expired` / `command.cancelled` | `{ id, by?, issuer? }` |
 | `command.verified` / `command.unverified` | `{ id, observed: WpValue?, afterMs }` |
 
 HIS reads these records as JSON without the commands module (HIS §5). `command.requested` and the first state record are appended in the same batch. The
@@ -242,7 +242,7 @@ HIS reads these records as JSON without the commands module (HIS §5). `command.
 partition (state machine below); terminal commands leave the store after 60 s (kept in a 24 h
 read cache for `Get`; history has the rest).
 
-Every update of a command (request, cancel, approve, reject: §6.1; dispatch outcomes in T2.02) runs as posted work on
+Every update of a command (request, cancel, approve, reject: §6.2; dispatch outcomes in T2.02) runs as posted work on
 the target's partition (`IPartitionDispatcher`, PIP §7.3): it reads the pending store, emits the records, and the
 worker appends them and hands them to the subscribers before it runs anything else of the partition. Updates of one
 command are therefore serialised (two concurrent cancels: one succeeds, the other is `commands.cancel.too_late`), and
@@ -285,13 +285,42 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
 On a running node that gains a partition, the stored commands replace the ones it held of it (STA §8.3),
 unless they end before the records the log still has and the ones held here are further.
 
-### 6.1 Requests on any node (T9.02b)
+### 6.1 Audit (T2.01b)
+
+`CommandAudit` writes `commands.requested`, `rejected`, `approved` and `cancelled` (AUD §4.1); what a command did afterwards stays in HIS.
+
+| Action | Written for | Actor | Details besides `path` |
+|---|---|---|---|
+| `requested` | `command.requested`; a group once (`commandGroup.requested`) | the issuer | `risk`, `arguments`, `withheld`, `needsApproval`; group: `count`, `retryOf` |
+| `rejected` (`Denied`) | a refused request | the issuer | `code` |
+| | the approver says no | the approver | `code`, `risk`, `requestedBy`, `group` |
+| | approval too late, a right lost while it waited (§7.1) | `System` | the same, `approvedBy` |
+| `approved`, `cancelled` | each command, also of a group | who did it | `risk`, `requestedBy`, `approvedBy`, `group` |
+
+- **Actor.** The person, script or automation as it is; for an alarm action the alarm rule (`AlarmAction`), with the alarm among the objects.
+  `runsAs` is the identity whose rights it uses. The correlation id is the command, or the group for its own records.
+- **Argument values.** MOD marks no parameter of a command as personal or secret. So a value is written only when its type cannot hold a name
+  or a text: number, yes or no, choice, duration. Every other parameter that was given is named in `withheld`. The record of a refused
+  request holds no arguments.
+- **Once.** The node that runs the partition writes it when it applies the log record, and the audit record has the id of that log record: what
+  a restart or a takeover replays after the last snapshot is written again and stored once (AUD §5). A following node (§8.1) writes nothing.
+- **Groups.** One record with the devices, above 1,000 only their number. Refused children: one record for each code. Waiting children that end
+  together (approval too late, a right lost) are gathered for 10 s, one record for each code and node. A group refused as a whole is one
+  `rejected`. Approving or cancelling a child is a decision of its own.
+- **Never in the way.** The partition only puts the record in a queue (10,000); one task writes it and tries again after 1 s to 30 s. Health
+  shows what waits and what was lost (HLT §5).
+- **Not covered.** A node that is killed can lose what it had not handed to the audit: gathered refusals (10 s), the group records of a request
+  it was working on, and, if the last snapshot came just before, a few records. Without the database, a takeover keeps the commands in memory
+  (STA §8.3) and replays nothing older. The event log and the history have the commands in every case. Not written at all: a request refused
+  for its form (key too long or used for something else, no device).
+
+### 6.2 Requests on any node (T9.02b)
 
 Requests, cancels, approvals and refusals run as the operation `commands.operation` at the owner of the target's partition (PIP §8.3), whichever
 node the person is signed in on.
 
 - **The node of the person** makes all checks of §5 (rights, reason, step-up, connection), and looks at the rights of an approval (§7.1). It sends the finished
-  command, or the refusal, and who did it. It writes the audit.
+  command, or the refusal, and who did it.
 - **The owner** checks the state only: client key, still queued, still waiting for the approval, not one's own request, approval window. The errors come in the
   order of §5: the state first, then the rights as the other node saw them.
 - **The answer** comes when the records are in the log and this node shows them, at most 2 s after the owner did it.
@@ -345,7 +374,7 @@ once more, when the command is approved and just before it is sent:
 - the approver, if there was one, may still approve it, otherwise `commands.approver_right_lost`.
 
 Either ends the command with `command.rejected`; it is not sent. An approver who approves such a command gets the same error (409).
-The refusal is audited as `commands.rejected`, outcome `Denied`, with the code, the command, the requester and the approver.
+The refusal is audited as `commands.rejected` (§6.1).
 The rights are those of now, asked for the time of the request and of the approval: a schedule that ended while the command waited
 does not stop it, a right that was taken away does. Whoever was disabled or deleted meanwhile has no rights left. A command already
 sent stays as it is.
@@ -377,7 +406,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 - **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
-- Requests, cancels and approvals go to the node that runs the partition (§6.1). The queue of a connection that runs elsewhere follows in T9.02b (4c).
+- Requests, cancels and approvals go to the node that runs the partition (§6.2). The queue of a connection that runs elsewhere follows in T9.02b (4c).
 
 ## 9. Verification (T2.03)
 
@@ -411,7 +440,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 - Group record `commandGroup.requested { groupId, path, args, issuer, count, targets[] }` in
   `WP_SYS`; then one child command per device (children carry `GroupId`), validated individually
   (a child failing validation is `Rejected` with its reason; others continue). The children of a partition go to its owner together, at most 100 and about
-  512 KB in one operation (§6.1), the partitions side by side. The request is answered after at most one operation per partition without an owner (5 s); its
+  512 KB in one operation (§6.2), the partitions side by side. The request is answered after at most one operation per partition without an owner (5 s); its
   children follow, with the same ids, as soon as it has one. One whose time (`ExpiresAt`) is over by then expires and is not sent.
 - Batch dispatch: when the command definition is `Batchable` and the connection supports batch,
   the dispatcher groups queued children of the same group and connection into batches of up to
@@ -551,6 +580,8 @@ none finished in the last 24 h), plus connector failure messages. Failure messag
 | 2440 | Error | Command dispatch of connection {ConnectionId} failed |
 | 2441 | Warning | Group {GroupId}: a group record could not be appended |
 | 2442 | Debug | Command {CommandId} left to the new owner of partition {Partition} (cluster, CLU §7) |
+| 2443 | Warning | A record about a command could not be written to the audit; it is tried again unless it could not be made (§6.1) |
+| 2444 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 
 Metrics: `watchpoint.commands.requests` (counter by `path`, `outcome`),
 `watchpoint.commands.latency` (histogram ms requested→terminal, by `path` and terminal `state`),

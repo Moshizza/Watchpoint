@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Watchpoint.Commands.Tests;
 
-/// <summary>What people ask for on a node that does not run the partition of the device (spec CMD §6.1, PIP §8.3).</summary>
+/// <summary>What people ask for on a node that does not run the partition of the device (spec CMD §6.2, PIP §8.3).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "CMD")]
 public sealed class OperationTests : IAsyncDisposable
@@ -86,7 +86,9 @@ public sealed class OperationTests : IAsyncDisposable
         (await _a.Service.ApproveAsync(second.Id, _a.Supervisor, _a.Session, Ct)).ShouldFailWith("commands.requester_right_lost");
         _a.Command(second.Id).State.ShouldBe(CommandState.Rejected);
         (await _a.Service.ApproveAsync(second.Id, _a.Supervisor, _a.Session, Ct)).ShouldFailWith("commands.approval.not_pending");
-        (_a.Audit.Records.Count, _b.Audit.Records.Count).ShouldBe((1, 0));
+        await Eventually.UntilAsync(() => _b.Audit.Records.Count == 4, ct: Ct);
+        _b.Audit.Records.Select(r => r.Action.Value).ShouldBe(["commands.requested", "commands.requested", "commands.approved", "commands.rejected"]);
+        _a.Audit.Records.ShouldBeEmpty();
     }
 
     [Fact]
