@@ -46,12 +46,6 @@ internal sealed partial class ConnectionManager
             return refused;
         }
 
-        var admitted = _admission.Admit(target, current.ServerType);
-        if (!admitted.IsSuccess)
-        {
-            return admitted.Error;
-        }
-
         if (!_packages.GetSettingsMigrations(target.Id, toVersion, current.ServerType).TryGetValue(out var migrations, out error)
             || !SettingsMigrator.Migrate(migrations, current.Settings, current.PackageVersion, toVersion).TryGetValue(out var settings, out error))
         {
