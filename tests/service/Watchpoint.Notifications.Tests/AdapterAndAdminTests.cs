@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Watchpoint.History.Contracts;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Contracts;
@@ -198,6 +199,28 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_088_Giving_up_waits_for_a_database_that_stores_nothing_and_for_nothing_else()
+    {
+        await _h.AddChannelsAsync();
+        var asked = Asked(FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New()));
+        var hook = Hook();
+
+        // This request alone is refused: said on the timeline, and the caller goes on.
+        _h.Interceptor.Refuses = r => r.Id == asked.Id;
+        await Should.ThrowAsync<AlarmNotificationRefusedException>(() => hook.SkipAsync(asked, AlarmNotificationSkip.Impossible, Ct));
+        _h.Log.Records.Count(r => r.Envelope.Kind == HistoryRecordKinds.AlarmNotificationStatus).ShouldBe(1);
+
+        // The database answers but stores nothing (full, read-only): every message waits.
+        _h.Interceptor.Refuses = _ => true;
+        await Should.ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() => hook.SkipAsync(asked, AlarmNotificationSkip.Impossible, Ct));
+        await Should.ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() => hook.NotifyAsync(asked, Ct));
+
+        _h.Interceptor.Refuses = _ => false;
+        (await hook.NotifyAsync(asked, Ct)).ShouldBeTrue();
+        (await _h.RequestsAsync()).ShouldHaveSingleItem("the probe leaves nothing behind");
+    }
+
+    [Fact]
     public async Task NOT_U_087_A_short_retention_keeps_the_ids_of_requests_as_long_as_the_log_keeps_records()
     {
         await _h.AddChannelsAsync();
@@ -213,6 +236,7 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         _h.Clock.Advance(TimeSpan.FromDays(29));
         await purger.PurgeAsync(Ct);
         (await _h.MessagesAsync()).ShouldBeEmpty();
+        (await _h.RequestsAsync()).ShouldHaveSingleItem().Model.ShouldBe("{}", "only the id stays, not what the message said");
         (await Hook().NotifyAsync(asked, Ct)).ShouldBeFalse("a restored log reads the record again");
 
         _h.Clock.Advance(TimeSpan.FromDays(3));

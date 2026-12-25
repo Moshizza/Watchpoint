@@ -224,7 +224,7 @@ internal sealed class AlarmNotifier(
             var (action, notification) = line.Current;
             try
             {
-                var outcome = await StoreAsync(notification, line.Refusals >= MaxRefusals, ct).ConfigureAwait(false);
+                var outcome = await StoreAsync(notification, line.Refusals, ct).ConfigureAwait(false);
                 if (outcome is not null)
                 {
                     metrics.Action(AlarmActionKind.Notify, outcome);
@@ -254,11 +254,20 @@ internal sealed class AlarmNotifier(
     }
 
     /// <returns>The outcome, or <see langword="null"/> when the notification was handled before.</returns>
-    private async Task<string?> StoreAsync(AlarmNotification notification, bool giveUp, CancellationToken ct)
+    private async Task<string?> StoreAsync(AlarmNotification notification, int refusals, CancellationToken ct)
     {
-        if (giveUp)
+        if (refusals >= MaxRefusals)
         {
-            return await hook.SkipAsync(notification, AlarmNotificationSkip.Impossible, ct).ConfigureAwait(false) ? AlarmActionRunner.Failed : null;
+            try
+            {
+                return await hook.SkipAsync(notification, AlarmNotificationSkip.Impossible, ct).ConfigureAwait(false) ? AlarmActionRunner.Failed : null;
+            }
+            catch (AlarmNotificationRefusedException ex)
+            {
+                // The others must not wait for this one: it is given up without a trace in the database.
+                AlarmsLog.NotificationRefused(logger, notification.Alarm.Id.Value, refusals + 1, ex);
+                return AlarmActionRunner.Failed;
+            }
         }
 
         // Hours late: a closed alarm needs nobody any more. One this node does not know may be open.

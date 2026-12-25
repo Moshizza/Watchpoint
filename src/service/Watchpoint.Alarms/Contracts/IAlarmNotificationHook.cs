@@ -79,6 +79,7 @@ public interface IAlarmNotificationHook
     /// <param name="why">Why.</param>
     /// <param name="ct">Cancels.</param>
     /// <returns><see langword="false"/> when the notification was known already.</returns>
+    /// <exception cref="AlarmNotificationRefusedException">Only this one cannot be remembered. Any other exception: nothing can be stored now, try again.</exception>
     Task<bool> SkipAsync(AlarmNotification notification, AlarmNotificationSkip why, CancellationToken ct);
 }
 
