@@ -170,17 +170,23 @@ public sealed class OperationTests : IAsyncDisposable
         var dead = partitions[0].Key;
         _a.Operations.Unowned = p => p == dead;
 
+        // The owner of another one does it and is gone before it answers.
+        var silent = partitions[1].Key;
+        _a.Operations.LosesAnswer = p => p == silent;
+
         var group = await _a.AcceptAsync(_a.Request(reason: "r") with { Target = new CommandTargetSpec.Devices(doors) });
         (group.State, group.TargetCount).ShouldBe((CommandState.Queued, 40));
-        _a.Operations.Asked.Count(o => o.Partition != dead).ShouldBe(partitions.Count - 1, "one operation per partition");
+        _a.Operations.Asked.Where(o => o.Partition != dead).Select(o => o.Id).Distinct().Count().ShouldBe(partitions.Count - 1, "one operation per partition");
         _b.Log.Count(r => r.Envelope.Kind == CommandRecordKinds.Requested).ShouldBe(40 - partitions[0].Count());
         _a.Service.GetGroup(group.Id).ShouldBeSuccess().Children.Count(c => c.CommandId is null).ShouldBe(partitions[0].Count());
 
         _a.Operations.Unowned = _ => false;
+        _a.Operations.LosesAnswer = _ => false;
         await Eventually.UntilAsync(() =>
         {
             _a.Time.Advance(TimeSpan.FromSeconds(1));
-            return _a.Service.GetGroup(group.Id).ShouldBeSuccess().Children.All(c => c.CommandId is not null);
+            return _a.Service.GetGroup(group.Id).ShouldBeSuccess().Children.All(c => c.CommandId is not null)
+                && _a.Operations.Asked.Count(o => o.Partition == silent) > 1;
         }, ct: Ct);
         _b.Log.Where(r => r.Envelope.Kind == CommandRecordKinds.Requested).Select(r => r.Envelope.Dev!.Value).ShouldBe(doors, ignoreOrder: true);
         _a.Operations.Asked.Where(o => o.Partition == dead).Select(o => o.Id).Distinct().ShouldHaveSingleItem();
