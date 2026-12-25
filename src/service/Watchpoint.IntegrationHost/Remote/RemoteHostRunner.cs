@@ -125,7 +125,7 @@ internal static partial class RemoteHostRunner
 {
     /// <summary>Runs the host from its data folder.</summary>
     /// <returns>The exit code (<see cref="HostExitCodes"/>).</returns>
-    public static async Task<int> RunAsync(string dataDirectory, ILoggerFactory loggers, TimeProvider time, CancellationToken ct)
+    public static async Task<int> RunAsync(string dataDirectory, bool restartedByService, ILoggerFactory loggers, TimeProvider time, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(loggers);
         var logger = loggers.CreateLogger("Watchpoint.IntegrationHost.Remote");
@@ -150,10 +150,11 @@ internal static partial class RemoteHostRunner
         var renewal = new CertificateRenewal(store, config, link, time, logger);
         HostSession? current = null;
         var packages = new RemotePackageSource(cache, link.FetchPackage, () => current?.Packages.Folders() ?? new HashSet<string>());
-        var options = new HostOptions { HostId = config.HostId, Endpoint = config.Addresses[0], Remote = true };
+        var options = new HostOptions { HostId = config.HostId, Endpoint = config.Addresses[0], Remote = true, RestartedByService = restartedByService };
         await using var session = new HostSession(options, time, loggers, buffer)
         {
             Schedule = link.Addresses,
+            ForceExit = () => Environment.Exit(HostExitCodes.Restart),
             ResolvePackage = (init, c) => packages.ResolveAsync(init.Info.PackageId, init.Info.PackageVersion, init.PackageSha256, c),
             Welcomed = welcome =>
             {

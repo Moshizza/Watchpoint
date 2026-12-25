@@ -4,6 +4,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
 using ConnectorStatus = Watchpoint.Integration.Abstractions.Context.ConnectionStatus;
@@ -174,6 +175,27 @@ public sealed class AbandonedInstanceTests
 
         ended.SetResult(true);
         (await restart).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        h.Manager.GetStatus(id).Reason.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task IRT_U_121_A_connection_says_what_its_host_found_of_an_earlier_instance()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Modes.Add(HostMode.Isolated);
+        var mayRun = true;
+        h.Host.Configure = c => c.OnInitialize = self =>
+        {
+            // As a remote host asked before the instance starts, also after a node restart.
+            self.RaisePredecessorChecked(mayRun);
+            return ValueTask.FromResult(Result.Success());
+        };
+        var id = await StartedIsolatedAsync(h);
+        h.Manager.GetStatus(id).Reason!.Key.ShouldBe("irt.connection.oldInstanceMayRun");
+
+        mayRun = false;
+        (await h.Manager.RestartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
         await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
         h.Manager.GetStatus(id).Reason.ShouldBeNull();
     }

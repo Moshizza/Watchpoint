@@ -100,6 +100,12 @@ public sealed record HostingOptions
     /// <summary>Gets how long a remote host stays unavailable before its connections start on their backup host (<c>Hosts:FailoverDelay</c>, 2 min).</summary>
     public TimeSpan FailoverDelay { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    /// How long the node waits for a remote host to end an abandoned instance, its restart included, before the successor
+    /// starts and the connection says that the old one may still run.
+    /// </summary>
+    internal TimeSpan EndInstanceWait { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>Gets the age beyond which replayed events are flagged <c>replayed</c> (<c>Hosts:ReplayAlarmCutoff</c>, 15 min, IHO §10).</summary>
     public TimeSpan ReplayAlarmCutoff { get; init; } = TimeSpan.FromMinutes(15);
 

@@ -546,6 +546,14 @@ internal sealed partial class ConnectionManager
                 run = (await _upgrades!.GetLatestAsync(run.Connection, ct).ConfigureAwait(false))!;
             }
 
+            var excused = runtime.HostRestartExpected;
+            if (excused)
+            {
+                // The host restarts for another connection: the new version's window starts again after it.
+                (healthySince, window) = (null, now + _options.UpgradeHealthWindow);
+                healthy = false;
+            }
+
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
                 : runtime.TrialFaulted ? "faulted"
                 : healthySince is not null && !healthy ? "connectionLost"
