@@ -1,0 +1,174 @@
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Validation;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.Activation;
+
+public sealed class LicenceFindingsTests : IDisposable
+{
+    private readonly ImportHarness _node = new(trial: true);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _node.Dispose();
+
+    private static string Licence() => LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":200}"""));
+
+    private Task<LicenceStatus> EvaluateAsync(ImportHarness? node = null) => (node ?? _node).Validator.ValidateAsync(Ct);
+
+    private async Task SpoilCurrentLicenceAsync()
+    {
+        await using var db = _node.Database.CreateDbContext();
+        var row = await db.Licences.AsTracking().SingleAsync(l => l.Current, Ct);
+        row.Document = "{}";
+        await db.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task LIC_U_106_A_new_installation_has_a_trial_of_30_days_with_50_units()
+    {
+        var gate = new LicenceGate(_node.Validator, _node.Time);
+
+        var first = await EvaluateAsync();
+
+        first.State.ShouldBe(LicenceState.Trial);
+        first.Issues.ShouldBeEmpty();
+        first.Licence!.ValidUntil.ShouldBe(_node.Time.GetUtcNow() + TrialService.Length);
+        gate.CheckQuota(QuotaName.DeviceUnits, 50m).Allowed.ShouldBeTrue();
+        gate.CheckQuota(QuotaName.DeviceUnits, 51m).Allowed.ShouldBeFalse();
+
+        _node.Time.Advance(TrialService.Length - TimeSpan.FromMinutes(1));
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Trial);
+        _node.Time.Advance(TimeSpan.FromMinutes(2));
+        var over = await EvaluateAsync();
+
+        over.State.ShouldBe(LicenceState.Unlicensed);
+        over.Issues.ShouldHaveSingleItem().Kind.ShouldBe(LicenceIssueKind.Missing);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LIC_U_107_Removing_the_row_or_the_file_starts_no_second_trial(bool row)
+    {
+        var started = (await EvaluateAsync()).Licence!.ValidUntil;
+        if (row)
+        {
+            await using var db = _node.Database.CreateDbContext();
+            await db.Trial.ExecuteDeleteAsync(Ct);
+        }
+        else
+        {
+            File.Delete(_node.TrialFile);
+        }
+
+        _node.Time.Advance(TimeSpan.FromDays(20));
+
+        (await EvaluateAsync()).Licence!.ValidUntil.ShouldBe(started);
+    }
+
+    [Fact]
+    public async Task LIC_U_108_A_site_that_had_a_licence_gets_no_trial()
+    {
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            await db.Licences.ExecuteUpdateAsync(s => s.SetProperty(l => l.Current, false), Ct);
+        }
+
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Unlicensed);
+    }
+
+    [Fact]
+    public async Task LIC_U_109_A_licence_that_cannot_be_read_keeps_its_limits_for_three_days_that_start_once()
+    {
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        var gate = new LicenceGate(_node.Validator, _node.Time);
+        await SpoilCurrentLicenceAsync();
+        var since = _node.Time.GetUtcNow();
+
+        var found = await EvaluateAsync();
+
+        found.State.ShouldBe(LicenceState.Grace);
+        found.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(since + TimeSpan.FromDays(3));
+        gate.CheckQuota(QuotaName.DeviceUnits, 200m).Allowed.ShouldBeTrue();
+
+        // A restart and another node: the same start.
+        _node.Time.Advance(TimeSpan.FromDays(2));
+        using var other = new ImportHarness(_node, trial: true, node: "node-b");
+        var elsewhere = await EvaluateAsync(other);
+        elsewhere.State.ShouldBe(LicenceState.Grace);
+        elsewhere.Issues.ShouldHaveSingleItem().Since.ShouldBe(since);
+
+        _node.Time.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+    }
+
+    [Fact]
+    public async Task LIC_U_110_Tampering_that_was_written_over_stays_until_a_valid_import()
+    {
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            var row = await db.ClockGuard.AsTracking().SingleAsync(Ct);
+            row.MaxSeenUtc = row.MaxSeenUtc.AddDays(-1);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await EvaluateAsync()).Issues.ShouldContain(i => i.Kind == LicenceIssueKind.Tampered);
+        var again = await EvaluateAsync();
+        again.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.Tampered);
+        again.State.ShouldBe(LicenceState.Grace);
+
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+
+        _node.Validator.Cached!.Issues.ShouldBeEmpty();
+        _node.Validator.Cached.State.ShouldBe(LicenceState.Licensed);
+    }
+
+    [Fact]
+    public async Task LIC_U_111_A_finding_about_one_node_is_neither_closed_nor_restarted_by_another()
+    {
+        using var moved = new ImportHarness(_node, node: "node-b", footprint: FakeFootprintCollector.NonMatchingFootprint);
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        var since = (await EvaluateAsync(moved)).Issues.ShouldHaveSingleItem().Since;
+
+        _node.Time.Advance(TimeSpan.FromDays(1));
+        (await EvaluateAsync()).Issues.ShouldBeEmpty();
+
+        (await EvaluateAsync(moved)).Issues.ShouldHaveSingleItem().Since.ShouldBe(since);
+    }
+
+    [Fact]
+    public async Task LIC_U_112_A_database_that_is_away_and_a_restored_backup_are_no_findings()
+    {
+        (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        await using var db = _node.Database.CreateDbContext();
+        var backup = await db.ClockGuard.SingleAsync(Ct);
+        _node.Time.Advance(TimeSpan.FromDays(5));
+        await EvaluateAsync();
+
+        db.ClockGuard.Update(backup);
+        await db.SaveChangesAsync(Ct);
+        var restored = await EvaluateAsync();
+
+        restored.Issues.ShouldBeEmpty();
+        (await db.Findings.CountAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task LIC_U_113_The_history_holds_changes_not_every_evaluation()
+    {
+        await EvaluateAsync();
+        _node.Time.Advance(TimeSpan.FromMinutes(10));
+        await EvaluateAsync();
+
+        await using var db = _node.Database.CreateDbContext();
+        (await db.StatusHistory.CountAsync(Ct)).ShouldBe(1);
+    }
+}

@@ -22,6 +22,8 @@ internal sealed record PersistedIssue(LicenceIssueKind Kind, DateTimeOffset Sinc
 /// </summary>
 internal sealed class LicenceValidator : IDisposable
 {
+    private const string TrialEdition = "professional";
+
     private static readonly Dictionary<LicenceIssueKind, TimeSpan> _grace = new()
     {
         [LicenceIssueKind.TemporaryOveruse] = TimeSpan.FromDays(30),
@@ -30,6 +32,7 @@ internal sealed class LicenceValidator : IDisposable
         [LicenceIssueKind.FootprintMismatch] = TimeSpan.FromDays(14),
         [LicenceIssueKind.NodeNotLicensed] = TimeSpan.FromDays(14),
         [LicenceIssueKind.ClockRollback] = TimeSpan.FromDays(3),
+        [LicenceIssueKind.Tampered] = TimeSpan.FromDays(3),
     };
 
     private readonly IDbContextFactory<LicensingDbContext> _dbFactory;
@@ -44,6 +47,8 @@ internal sealed class LicenceValidator : IDisposable
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private LicenceStatus? _cached;
     private readonly TrustedKeys _keys;
+    private readonly TrialService? _trial;
+    private readonly string _node;
     private readonly LastKnownStatus? _store;
 
     /// <summary>Creates the validator.</summary>
@@ -57,7 +62,9 @@ internal sealed class LicenceValidator : IDisposable
         TimeProvider time,
         ILogger<LicenceValidator> logger,
         LastKnownStatus? lastKnown = null,
-        TrustedKeys? keys = null)
+        TrustedKeys? keys = null,
+        TrialService? trial = null,
+        LicensingOptions? options = null)
     {
         _dbFactory = dbFactory;
         _footprintCollector = footprintCollector;
@@ -68,6 +75,8 @@ internal sealed class LicenceValidator : IDisposable
         _time = time;
         _logger = logger;
         _keys = keys ?? TrustedKeys.Embedded;
+        _trial = trial;
+        _node = options?.NodeId ?? "local";
         _store = lastKnown;
 
         if (lastKnown?.Read() is { } stored)
@@ -175,7 +184,8 @@ internal sealed class LicenceValidator : IDisposable
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = _time.GetUtcNow();
-        var previous = await LoadPreviousIssuesAsync(db, ct).ConfigureAwait(false);
+        var open = await Findings.OpenAsync(db, _node, ct).ConfigureAwait(false);
+        var previous = open.ToDictionary(f => f.Key, f => f.Value.Since);
         var issues = new List<LicenceIssue>();
 
         var licenceRow = await db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
@@ -207,15 +217,36 @@ internal sealed class LicenceValidator : IDisposable
             CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
             CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
         }
-        else
+        else if (licenceRow is null)
         {
             CachedQuotas = null;
             CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
         }
 
-        if (document is null && licenceRow is null)
+        // A licence that is stored and cannot be read keeps the limits last known during its grace (none known: nothing
+        // is limited until it ends).
+        var inTrial = false;
+        if (licenceRow is null)
         {
-            Add(issues, previous, now, LicenceIssueKind.Missing);
+            var trial = _trial is null ? null : await _trial.EnsureAsync(
+                _installationId.Current, await db.Licences.AnyAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+            if (trial is { Tampered: true })
+            {
+                Add(issues, previous, now, LicenceIssueKind.Tampered, ("source", "trial"));
+            }
+
+            if (trial?.StartedAt is { } started && now < started + TrialService.Length)
+            {
+                inTrial = true;
+                var quotas = Editions.ResolveQuotas(TrialEdition, new LicenceQuotas(DeviceUnits: TrialService.DeviceUnits));
+                CachedQuotas = new UsageQuotas(quotas.DeviceUnits, quotas.DesktopSeats, quotas.WebSeats, quotas.MobileUsers, quotas.Nodes, quotas.RemoteHosts);
+                CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal);
+                summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
+            }
+            else
+            {
+                Add(issues, previous, now, LicenceIssueKind.Missing);
+            }
         }
 
         var usage = await _usageCalculator.ComputeAsync(ct).ConfigureAwait(false);
@@ -236,13 +267,20 @@ internal sealed class LicenceValidator : IDisposable
             LicensingLog.ClockRollback(_logger, now, clockResult.MaxSeenUtc);
         }
 
-        var state = ComputeState(licenceRow, document, issues, now);
+        // Tampering that was written over is no longer seen, and still open.
+        if (open.TryGetValue(LicenceIssueKind.Tampered, out var tampering) && issues.All(i => i.Kind != LicenceIssueKind.Tampered))
+        {
+            Add(issues, previous, now, LicenceIssueKind.Tampered, ("since", tampering.Since));
+        }
+
+        Findings.Reconcile(db, open, issues, _node, now);
+        var state = ComputeState(licenceRow, inTrial, issues, now);
         var status = new LicenceStatus(state, issues, summary, usage, now);
         await PersistAsync(db, status, ct).ConfigureAwait(false);
         _store?.Write(new StoredStatus(state, [.. issues.Select(i => new PersistedStatusIssue(i.Kind, i.Since, i.GraceUntil))],
             summary, CachedQuotas, [.. CachedFeatures], now));
 
-        if (summary is not null && issues.Count == 0)
+        if (document is not null && summary is not null && issues.Count == 0)
         {
             LicensingLog.LicenceValid(_logger, summary.LicenceId, summary.Version, summary.Edition, usage.DeviceUnits, state);
         }
@@ -365,53 +403,40 @@ internal sealed class LicenceValidator : IDisposable
         issues.Add(new LicenceIssue(kind, since, graceUntil, details.ToDictionary(d => d.Key, d => d.Value)));
     }
 
-    private static LicenceState ComputeState(LicenceRecord? licenceRow, LicenceDocument? document, IReadOnlyList<LicenceIssue> issues, DateTimeOffset now)
+    private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues, DateTimeOffset now)
     {
-        if (licenceRow is null && document is null)
+        if (licenceRow is null && !inTrial && issues.All(i => i.Kind == LicenceIssueKind.Missing))
         {
             return LicenceState.Unlicensed;
         }
 
-        var forcedRestricted = issues.Any(i => i.Kind == LicenceIssueKind.Tampered);
-        var graceElapsed = issues.Any(i => i.GraceUntil is { } g && now > g);
-        if (forcedRestricted || graceElapsed)
+        if ((licenceRow is null && !inTrial) || issues.Any(i => i.GraceUntil is { } g && now > g))
         {
             return LicenceState.Restricted;
         }
 
-        return issues.Any(i => i.GraceUntil is not null) ? LicenceState.Grace : LicenceState.Licensed;
+        if (issues.Any(i => i.GraceUntil is not null))
+        {
+            return LicenceState.Grace;
+        }
+
+        return inTrial ? LicenceState.Trial : LicenceState.Licensed;
     }
 
-    private static async Task<IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset>> LoadPreviousIssuesAsync(LicensingDbContext db, CancellationToken ct)
-    {
-        // Ordered by id (UUID v7, time-ordered), not At: SQLite cannot translate ORDER BY on DateTimeOffset.
-        var last = await db.StatusHistory.OrderByDescending(h => h.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        if (last is null)
-        {
-            return new Dictionary<LicenceIssueKind, DateTimeOffset>();
-        }
-
-        try
-        {
-            var issues = JsonSerializer.Deserialize(last.Issues, LicensingJsonContext.Default.ListPersistedIssue) ?? [];
-            return issues.ToDictionary(i => i.Kind, i => i.Since);
-        }
-        catch (JsonException)
-        {
-            return new Dictionary<LicenceIssueKind, DateTimeOffset>();
-        }
-    }
-
+    // The history holds the changes, not every evaluation.
     private static async Task PersistAsync(LicensingDbContext db, LicenceStatus status, CancellationToken ct)
     {
         var persisted = status.Issues.Select(i => new PersistedIssue(i.Kind, i.Since)).ToList();
-        db.StatusHistory.Add(new StatusHistoryRecord
+        var issues = JsonSerializer.Serialize(persisted, LicensingJsonContext.Default.ListPersistedIssue);
+        var state = status.State.ToString();
+
+        // Ordered by id (UUID v7, time-ordered), not At: SQLite cannot translate ORDER BY on DateTimeOffset.
+        var last = await db.StatusHistory.OrderByDescending(h => h.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (last is null || last.State != state || last.Issues.Replace(" ", string.Empty, StringComparison.Ordinal) != issues)
         {
-            Id = Guid.CreateVersion7(),
-            At = status.EvaluatedAt,
-            State = status.State.ToString(),
-            Issues = JsonSerializer.Serialize(persisted, LicensingJsonContext.Default.ListPersistedIssue),
-        });
+            db.StatusHistory.Add(new StatusHistoryRecord { Id = Guid.CreateVersion7(), At = status.EvaluatedAt, State = state, Issues = issues });
+        }
+
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 

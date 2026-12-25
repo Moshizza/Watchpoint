@@ -130,6 +130,17 @@ internal sealed class LicenceImporter(
 
         AfterStore?.Invoke();
 
+        // A valid licence ends what was found tampered with.
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
+            await Findings.ClearTamperedAsync(db, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LicensingLog.ValidationFailed(logger, ex);
+        }
+
         // A clock that jumped ahead and was corrected: a licence newer than every one accepted, issued by now, proves the time.
         if ((lastIssued is null || payload.IssuedAt > lastIssued) && payload.IssuedAt <= time.GetUtcNow())
         {

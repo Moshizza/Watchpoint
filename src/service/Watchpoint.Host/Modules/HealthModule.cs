@@ -126,6 +126,7 @@ public sealed class HealthModule : IWatchpointModule
             var status = gate.Status;
             var state = status.State switch
             {
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Tampered) => LicenceHealthState.Tampered,
                 LicenceState.Grace => LicenceHealthState.Grace,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
                 _ => LicenceHealthState.Valid,

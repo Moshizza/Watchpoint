@@ -264,6 +264,9 @@ public enum LicenceHealthState
 
     /// <summary>Restricted: features or capacity limited.</summary>
     Restricted,
+
+    /// <summary>The licence or its records were found tampered with and the grace period runs.</summary>
+    Tampered,
 }
 
 /// <summary>Usage of one licensed quota.</summary>
