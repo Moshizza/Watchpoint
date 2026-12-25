@@ -439,6 +439,9 @@ importers:
       '@watchpoint/api-client':
         specifier: workspace:*
         version: link:../api-client
+      '@watchpoint/expressions':
+        specifier: workspace:*
+        version: link:../expressions
       '@watchpoint/i18n':
         specifier: workspace:*
         version: link:../i18n

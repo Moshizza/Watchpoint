@@ -3795,7 +3795,6 @@
     "elements": "على هذا المخطط",
     "drawing": "رسم {name}؛ عناصره مدرجة بجانبه",
     "device": "جهاز",
-    "deviceUnknown": "{name} (الحالة غير معروفة)",
     "deleted": "محذوف",
     "unavailable": "غير متاح بعد",
     "broken": "تعذّر عرض العنصر",
@@ -3803,6 +3802,11 @@
     "zoomIn": "تكبير",
     "zoomOut": "تصغير",
     "fit": "المخطط كاملاً",
-    "plan": "مخطط"
+    "plan": "مخطط",
+    "zoomForDevices": "كبّر العرض لرؤية الأجهزة",
+    "noReading": "لا توجد قيمة حالية",
+    "notInView": "خارج العرض",
+    "alarms": "{count, plural, zero {لا إنذارات} one {إنذار واحد} two {إنذاران} few {# إنذارات} many {# إنذارًا} other {# إنذار}}",
+    "faults": "{count, plural, zero {لا أعطال} one {عطل واحد} two {عطلان} few {# أعطال} many {# عطلًا} other {# عطل}}"
   }
 }
