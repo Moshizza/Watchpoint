@@ -75,10 +75,17 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         }
     }
 
+    // PostgreSQL keeps microseconds: what is signed must be what will be read back.
+    private DateTimeOffset Now()
+    {
+        var now = time.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
     private async Task<ClockGuardResult> CheckOnceAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var now = time.GetUtcNow();
+        var now = Now();
         var dbRecord = await db.ClockGuard.AsTracking().FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
         var fileRecord = ReadFile();
 
@@ -132,7 +139,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         async () =>
         {
             var current = await CheckOnceAsync(ct).ConfigureAwait(false);
-            var now = time.GetUtcNow();
+            var now = Now();
             if (current.MaxSeenUtc <= now)
             {
                 return false;
@@ -214,7 +221,18 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         try
         {
             key = Convert.FromBase64String(signingKey);
-            return CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen, resets)), Convert.FromBase64String(signature));
+            var expected = Convert.FromBase64String(signature);
+
+            // Older versions signed every tick, and the database kept one in ten: the value signed is within that microsecond.
+            for (var lost = 0; lost < TimeSpan.TicksPerMicrosecond; lost++)
+            {
+                if (CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(Sign(key, maxSeen.AddTicks(lost), resets)), expected))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
         catch (FormatException)
         {
