@@ -108,6 +108,7 @@ public sealed partial class SystemEventContractTests(PostgresContainerFixture po
             "integer" => WpValue.Int(1),
             "number" => WpValue.Decimal(1.5m),
             "string" => WpValue.String("x"),
+            "boolean" => WpValue.Bool(true),
             var other => throw new NotSupportedException($"{definition.Kind}.{p.Name}: {other}"),
         }, StringComparer.Ordinal);
 

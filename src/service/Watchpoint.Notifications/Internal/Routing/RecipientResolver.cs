@@ -1,7 +1,6 @@
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
-using Watchpoint.Notifications.Contracts.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Rights.Contracts;
 
@@ -55,15 +54,15 @@ internal sealed record ResolvedRecipient(
 }
 
 /// <summary>
-/// Expands the recipients of a request (spec NOT §4 step 3): groups to members, rosters to the entries on duty, users only when enabled persons
+/// Expands the recipients of a request (spec NOT §4 step 3): groups to members, users only when enabled persons
 /// (template, script and expired users never receive notifications), contacts from the configuration, ad-hoc addresses as given. Duplicates
-/// merge (first occurrence wins).
+/// merge (first occurrence wins). Rosters are expanded by the router, which goes on to the fallback when nobody on duty can be reached (§10).
 /// </summary>
-internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService? groups, IOnCallResolver? rosters, Func<string> siteTimeZone)
+internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService? groups, Func<string> siteTimeZone)
 {
     /// <summary>Creates the resolver with a fixed site time zone (tests).</summary>
-    public RecipientResolver(IUserDirectory users, IUserGroupService? groups, IOnCallResolver? rosters, string siteTimeZone)
-        : this(users, groups, rosters, () => siteTimeZone)
+    public RecipientResolver(IUserDirectory users, IUserGroupService? groups, string siteTimeZone)
+        : this(users, groups, () => siteTimeZone)
     {
     }
 
@@ -75,18 +74,18 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
         var result = new Dictionary<string, ResolvedRecipient>(StringComparer.Ordinal);
         foreach (var r in refs)
         {
-            Expand(r, kind, config, verified, now, result, skipped, depth: 0);
+            Expand(r, kind, config, verified, now, result, skipped);
         }
 
         return [.. result.Values];
     }
 
-    /// <summary>The users the references reach (directly, through groups and rosters), for the verified-address lookup.</summary>
-    public IReadOnlyCollection<Guid> Users(IEnumerable<RecipientRef> refs, DateTimeOffset now)
+    /// <summary>The users the references reach (directly and through groups), for the verified-address lookup.</summary>
+    public IReadOnlyCollection<Guid> Users(IEnumerable<RecipientRef> refs)
     {
         ArgumentNullException.ThrowIfNull(refs);
         var users = new HashSet<Guid>();
-        void Walk(RecipientRef r, int depth)
+        foreach (var r in refs)
         {
             switch (r)
             {
@@ -96,19 +95,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
                 case RecipientRef.Group g when groups?.Get(g.Id).TryGetValue(out var group, out _) == true:
                     users.UnionWith(group.Members.Select(m => m.Value));
                     break;
-                case RecipientRef.Roster roster when depth < 3:
-                    foreach (var entry in rosters?.OnDuty(roster.Id, now) ?? [])
-                    {
-                        Walk(entry, depth + 1);
-                    }
-
-                    break;
             }
-        }
-
-        foreach (var r in refs)
-        {
-            Walk(r, 0);
         }
 
         return users;
@@ -142,7 +129,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
     }
 
     private void Expand(RecipientRef r, NotificationKind kind, Snapshot config, IReadOnlySet<(Guid, ChannelKind, string)> verified, DateTimeOffset now,
-        Dictionary<string, ResolvedRecipient> into, Action<string, string>? skipped, int depth)
+        Dictionary<string, ResolvedRecipient> into, Action<string, string>? skipped)
     {
         switch (r)
         {
@@ -162,7 +149,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
                 {
                     foreach (var member in group.Members)
                     {
-                        Expand(new RecipientRef.User(member), kind, config, verified, now, into, skipped, depth);
+                        Expand(new RecipientRef.User(member), kind, config, verified, now, into, skipped);
                     }
                 }
                 else
@@ -180,13 +167,6 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
                 else
                 {
                     skipped?.Invoke("contact:" + c.Id.Value, "unknown");
-                }
-
-                break;
-            case RecipientRef.Roster roster when depth < 3:
-                foreach (var entry in rosters?.OnDuty(roster.Id, now) ?? [])
-                {
-                    Expand(entry, kind, config, verified, now, into, skipped, depth + 1);
                 }
 
                 break;
