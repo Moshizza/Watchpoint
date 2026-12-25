@@ -113,3 +113,24 @@ export function returned<T extends Followable>(
   }
   return again;
 }
+
+/**
+ * Which requests are not needed any more: every line of one has an answer of a later request. Without this a screen that
+ * pans for days keeps every request, and asks them all again after a lost connection.
+ */
+export function replaced(
+  requests: readonly { readonly keys: readonly string[]; readonly answered: boolean }[],
+): boolean[] {
+  const newer = new Set<string>();
+  const gone = requests.map(() => false);
+  for (let i = requests.length - 1; i >= 0; i -= 1) {
+    const request = requests[i];
+    if (request !== undefined) {
+      gone[i] = request.keys.every((key) => newer.has(key));
+      if (request.answered) {
+        request.keys.forEach((key) => newer.add(key));
+      }
+    }
+  }
+  return gone;
+}
