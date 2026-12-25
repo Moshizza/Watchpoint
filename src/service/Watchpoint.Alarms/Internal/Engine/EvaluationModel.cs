@@ -75,8 +75,9 @@ internal interface IAlarmDeviceSource
 {
     /// <summary>Gets the state of a device for expressions.</summary>
     /// <param name="id">The device.</param>
+    /// <param name="at">The time of the evaluation, which <c>changedAgo</c> counts back from.</param>
     /// <returns>The object, or <see langword="null"/> when unknown.</returns>
-    IExprObject? Find(DeviceId id);
+    IExprObject? Find(DeviceId id, DateTimeOffset at);
 
     /// <summary>The values of a property on the devices linked to <paramref name="device"/> by a link kind (both directions for <c>memberOf</c>).</summary>
     /// <param name="device">The source device.</param>

@@ -35,7 +35,7 @@ internal static class CommandHistoryEndpoints
     /// <summary>Why a command was rejected.</summary>
     internal sealed record RejectionDto(string Code, IReadOnlyDictionary<string, string?> Args);
 
-    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IHistoryQueries history, [FromServices] IUserNames names, [FromServices] TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] ICommandHistoryReader reader, [FromServices] IUserNames names, [FromServices] TimeProvider time, CancellationToken ct)
     {
         if (!http.Paging().TryGetValue(out var paging, out var error)
             || !Bind(http.Request.Query, time.GetUtcNow(), out var mine).TryGetValue(out var query, out error))
@@ -43,21 +43,7 @@ internal static class CommandHistoryEndpoints
             return HttpResults.Problem(error);
         }
 
-        // As GET /commands: the caller's own, and with commands.viewAll those of others within its scope.
-        var user = http.CurrentUser();
-        var viewAll = PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission);
-        query = query with { Reader = user.UserId };
-        if (!mine && await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false))
-        {
-            var scope = await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false);
-            query = query with { Scope = scope.IsEverything ? null : new HistoryScope(null, [.. scope.Devices ?? new HashSet<DeviceId>()]), OwnUser = user.UserId };
-        }
-        else
-        {
-            query = query with { IssuerUser = user.UserId };
-        }
-
-        var page = await history.QueryCommandsAsync(query, paging.Page, ct).ConfigureAwait(false);
+        var page = await reader.QueryAsync(http.CurrentUser(), query, mine, paging.Page, ct).ConfigureAwait(false);
         return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => ToDto(r, names))], p.NextCursor));
     }
 

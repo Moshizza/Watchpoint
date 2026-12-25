@@ -34,6 +34,8 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
         processor.OnRecords(context.Partition, records, recovering: true, followed: true);
     }
 
+    public void OnLogReplaced(int partition, long position) => processor.Store(partition).Sequence = position;
+
     public void OnFollowedTick(PartitionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

@@ -90,7 +90,7 @@ describe('configuration shell', () => {
 
   it('UIF-U-002 navigator sections are gated per permission', async () => {
     const cases: { permissions: string[]; sections: string[] }[] = [
-      { permissions: ['config.registry.view'], sections: ['devices', 'locations', 'tags'] },
+      { permissions: ['config.registry.view'], sections: ['devices', 'customFields', 'locations', 'tags'] },
       {
         permissions: ['config.alarms.view', 'config.alarms.edit'],
         sections: ['alarmRules', 'procedures', 'drafts', 'versions'],

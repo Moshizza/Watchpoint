@@ -11,7 +11,7 @@ namespace Watchpoint.Pipeline.Internal.Operations;
 /// <summary>
 /// Both sides of the operations on partitions (spec PIP §8.3): the node that was asked passes an operation to the owner of the partition and
 /// asks again until it knows the answer or gives up; the owner runs it once and answers when its records are in the log. A single node runs it
-/// on its worker, nothing else.
+/// once on its worker; it neither waits for the log nor reads it.
 /// </summary>
 internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposable
 {
@@ -72,9 +72,10 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         if (!_ownership.IsClustered)
         {
             var handler = _handlers.Value[name];
-            var answer = await _router.InvokeAsync(
-                partition, context => ValueTask.FromResult(handler.Run(context, new PartitionOperation(id, request))), ct).ConfigureAwait(false);
-            return new PartitionOperationResult(answer.Body, true);
+            var known = await OnceAsync(partition, id, () => RunAloneAsync(partition, handler, id, request)).WaitAsync(ct).ConfigureAwait(false);
+            return known.Outcome == OperationOutcome.Done
+                ? new PartitionOperationResult(known.Body, true)
+                : throw new PipelineException(known.Outcome == OperationOutcome.NotTaken ? PipelineErrors.OperationNotTaken() : PipelineErrors.OperationNotConfirmed());
         }
 
         var operation = new OperationRequest(name, id, _time.GetUtcNow() + Patience - ClockSkew, request);
@@ -91,7 +92,8 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 case OperationOutcome.Done:
                     return new PartitionOperationResult(reply.Body, here);
                 case OperationOutcome.Failed:
-                    throw new InvalidOperationException($"Operation {name} ({id}) failed on partition {partition}; the log of its owner says why.");
+                    // The log of the owner says why. How far it came nobody knows.
+                    throw new PipelineException(PipelineErrors.OperationNotConfirmed());
                 case OperationOutcome.Unknown:
                     mayHaveRun = true;
                     break;
@@ -153,8 +155,14 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     /// <summary>Runs an operation, or joins the attempt that runs, or gives the answer of the one that ran.</summary>
     private Task<OperationReply> RunOnceAsync(int partition, OperationRequest operation)
     {
+        var worker = _router.RunningWorker(partition);
+        return OnceAsync(partition, operation.Id, () => RunAsync(partition, worker, operation), worker);
+    }
+
+    private Task<OperationReply> OnceAsync(int partition, Guid id, Func<Task<OperationReply>> run, PartitionWorker? worker = null)
+    {
         Tidy();
-        var key = (partition, operation.Id);
+        var key = (partition, id);
         var attempt = new Attempt(_time.GetTimestamp());
         var known = _attempts.GetOrAdd(key, attempt);
         if (ReferenceEquals(known, attempt))
@@ -166,8 +174,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
 
         async Task CompleteAsync()
         {
-            var worker = _router.RunningWorker(partition);
-            var reply = await RunAsync(partition, worker, operation).ConfigureAwait(false);
+            var reply = await run().ConfigureAwait(false);
             if (reply.Outcome == OperationOutcome.Unknown && worker is not null)
             {
                 // It ran: this worker never does it again. The next one decides from the log.
@@ -182,6 +189,35 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         }
 
         void Forget() => _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
+    }
+
+    private async Task<OperationReply> RunAloneAsync(int partition, IPartitionOperationHandler handler, Guid id, ReadOnlyMemory<byte> request)
+    {
+        var ran = false;
+        try
+        {
+            var answer = await _router.InvokeAsync(
+                partition,
+                context =>
+                {
+                    ran = true;
+                    return ValueTask.FromResult(handler.Run(context, new PartitionOperation(id, request)));
+                },
+                CancellationToken.None).ConfigureAwait(false);
+            return new OperationReply(OperationOutcome.Done, answer.Body);
+        }
+        catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException)
+        {
+            // The node stops.
+            return new OperationReply(ran ? OperationOutcome.Unknown : OperationOutcome.NotTaken, default);
+        }
+#pragma warning disable CA1031 // The caller waits for this answer.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            PipelineLog.OperationFailed(_logger, handler.Name, id, partition, ex);
+            return new OperationReply(OperationOutcome.Failed, default);
+        }
     }
 
     private async Task<OperationReply> RunAsync(int partition, PartitionWorker? worker, OperationRequest operation)

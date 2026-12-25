@@ -171,6 +171,9 @@
         "retentionPurged": "تطهير سجلات التدقيق",
         "exported": "تصدير سجل التدقيق"
       },
+      "reports": {
+        "run": "تم إنشاء تقرير"
+      },
       "licence": {
         "activated": "تم استيراد الترخيص",
         "importRefused": "رُفض استيراد الترخيص"
@@ -452,6 +455,16 @@
             "description": "تغيير مدة الاحتفاظ بالسجل وما يتم تسجيله. المدة الأقصر تحذف من السجل."
           }
         },
+        "reports": {
+          "view": {
+            "label": "عرض قوالب التقارير",
+            "description": "عرض قوالب التقارير في الإعدادات."
+          },
+          "edit": {
+            "label": "تعديل قوالب التقارير",
+            "description": "تغيير قوالب التقارير."
+          }
+        },
         "automations": {
           "view": {
             "label": "عرض إعداد الأتمتة",
@@ -475,6 +488,16 @@
         "licence": {
           "label": "إدارة الترخيص",
           "description": "عرض صفحة الترخيص وطلب ترخيص واستيراده."
+        }
+      },
+      "reports": {
+        "run": {
+          "label": "إنشاء التقارير",
+          "description": "إنشاء التقارير. يعرض كل تقرير فقط ما يمكن للشخص رؤيته."
+        },
+        "operators": {
+          "label": "عرض عمل المشغلين",
+          "description": "عرض عدد الإنذارات التي عالجها كل شخص وسرعته. يتم تدقيق كل تقرير يعرض ذلك."
         }
       },
       "automations": {
@@ -509,7 +532,8 @@
         "automations": "الأتمتة"
       },
       "configuration": "الإعداد",
-      "administration": "الإدارة"
+      "administration": "الإدارة",
+      "reports": "التقارير"
     }
   },
   "commands": {
@@ -545,7 +569,8 @@
       "unverified": "لم يتم التحقق",
       "expired": "منتهي الصلاحية",
       "cancelled": "أُلغي",
-      "withReason": "{status}: {reason}"
+      "withReason": "{status}: {reason}",
+      "requested": "مطلوب"
     },
     "approval": {
       "hint": "يجب أن يوافق مشغّل آخر مخوَّل على هذا الأمر قبل {time}.",
@@ -626,7 +651,9 @@
       "device": "جهاز",
       "health": "السلامة",
       "system": "النظام",
-      "operator": "المشغّل"
+      "operator": "المشغّل",
+      "alarm": "إنذار",
+      "command": "أمر"
     },
     "severity": {
       "unknown": "غير معروف",
@@ -1236,6 +1263,7 @@
     "sections": {
       "integrations": "التكاملات",
       "devices": "الأجهزة",
+      "customFields": "الحقول المخصصة",
       "locations": "المواقع",
       "tags": "الوسوم",
       "alarmRules": "قواعد الإنذار",
@@ -1306,7 +1334,6 @@
       }
     },
     "publish": {
-      "stepUp": "يتطلب نشر هذه المسودة تسجيل الدخول مرة أخرى.",
       "title": "نشر المسودة",
       "comment": "تعليق",
       "when": "متى",
@@ -1320,7 +1347,8 @@
       "published": "نُشرت بالإصدار {version}",
       "awaitingApproval": "أُرسلت للموافقة.",
       "scheduled": "جُدول النشر.",
-      "failed": "فشل النشر."
+      "failed": "فشل النشر.",
+      "stepUp": "يتطلب نشر هذه المسودة تسجيل الدخول مرة أخرى."
     },
     "approval": {
       "title": "بانتظار الموافقة",
@@ -1383,8 +1411,6 @@
       "delete": "حذف",
       "history": "السجل",
       "saved": "حُفظ ونُشر.",
-      "confirmNeeded": "لا يمكن نشر هذا التغيير إلا بعد تأكيد هويتك. احفظه في مسودة ثم انشرها.",
-      "saveInNewDraft": "حفظ في مسودة جديدة",
       "savedInDraft": "حُفظ في المسودة.",
       "needsDraft": "اختر مسودة لتعديل هذا الكائن.",
       "conflict": "غيّر شخص ما هذا الكائن في الأثناء.",
@@ -1393,7 +1419,9 @@
       "awaitingApproval": "تغييرك بانتظار الموافقة.",
       "leaveTitle": "المغادرة دون حفظ؟",
       "leaveText": "ستفقد تغييراتك غير المحفوظة.",
-      "leave": "مغادرة"
+      "leave": "مغادرة",
+      "confirmNeeded": "لا يمكن نشر هذا التغيير إلا بعد تأكيد هويتك. احفظه في مسودة ثم انشرها.",
+      "saveInNewDraft": "حفظ في مسودة جديدة"
     },
     "problems": {
       "title": "المشكلات",
@@ -1427,14 +1455,17 @@
       "maxLength": "{limit} أحرف على الأكثر.",
       "enum": "اختر إحدى القيم المسموح بها.",
       "pattern": "صيغة القيمة غير صحيحة.",
-      "invalid": "القيمة غير صالحة."
+      "invalid": "القيمة غير صالحة.",
+      "above": "يجب أن تكون القيمة أكبر من {limit}.",
+      "below": "يجب أن تكون القيمة أقل من {limit}."
     },
     "registry": {
       "types": {
         "device": "جهاز",
         "location": "موقع",
         "tag": "وسم",
-        "link": "رابط"
+        "link": "رابط",
+        "customField": "حقل مخصص"
       },
       "columns": {
         "name": "الاسم",
@@ -1477,9 +1508,13 @@
         "orphanedDelete": "حذف الجهاز",
         "orphanedKeep": "الإبقاء",
         "orphanedDeleted": "أزيل من المصدر: أضيف الحذف إلى المسودة.",
-        "notInDocument": "للقراءة فقط: لا يُحفظ عبر الإعداد بعد.",
         "latitude": "خط العرض",
-        "longitude": "خط الطول"
+        "longitude": "خط الطول",
+        "yes": "نعم",
+        "no": "لا",
+        "azimuth": "الاتجاه (بالدرجات من الشمال)",
+        "fieldOfView": "مجال الرؤية (بالدرجات)",
+        "range": "المدى (بالأمتار)"
       },
       "links": {
         "title": "الروابط",
@@ -1602,6 +1637,24 @@
         "key": "المفتاح",
         "familyId": "العائلة",
         "color": "اللون"
+      },
+      "customFields": {
+        "new": "حقل مخصص جديد",
+        "none": "لا توجد حقول مخصصة بعد.",
+        "intro": "معلوماتك الخاصة عن كل جهاز، مثل رقم الجرد أو تاريخ التركيب.",
+        "noPersonalData": "لا تستخدم حقلاً مخصصاً للبيانات الشخصية: كل من يرى الجهاز يرى قيمه.",
+        "key": "المفتاح",
+        "kind": "النوع",
+        "required": "إلزامي",
+        "options": "الخيارات (واحد في كل سطر)",
+        "kinds": {
+          "string": "نص",
+          "integer": "عدد صحيح",
+          "decimal": "عدد عشري",
+          "boolean": "نعم أو لا",
+          "date": "تاريخ",
+          "enum": "اختيار من قائمة"
+        }
       }
     },
     "workstations": {
@@ -2082,6 +2135,7 @@
         "integrations": "التكاملات",
         "privacy": "الخصوصية",
         "audit": "التدقيق",
+        "reports": "التقارير",
         "licence": "الترخيص"
       },
       "columns": {
@@ -2864,7 +2918,6 @@
       "eventLogCluster": "عنقود سجل الأحداث",
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogPositions": "مواضع سجل الأحداث",
-      "eventLogReplaced": "استُبدل سجل الأحداث {stream}",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
       "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
@@ -2877,7 +2930,6 @@
       "historyCompression": "ضغط السجل",
       "historyCompressionNode": "ضغط السجل على {node}",
       "historyPrivacyNode": "إزالة البيانات الشخصية على {node}",
-      "historyArchiveNode": "أرشفة السجل القديم على {node}",
       "historyRetention": "الاحتفاظ بالسجل",
       "historyRetentionNode": "الاحتفاظ بالسجل على {node}",
       "host": "مضيف التكامل {name}",
@@ -2890,7 +2942,9 @@
       "pipelineSideEffects": "قوائم التأثيرات الجانبية في {node}",
       "runtime": "بيئة التشغيل في {node}",
       "scriptHost": "مضيف البرامج النصية",
-      "calendars": "التقاويم المستخدمة"
+      "calendars": "التقاويم المستخدمة",
+      "eventLogReplaced": "استُبدل سجل الأحداث {stream}",
+      "historyArchiveNode": "أرشفة السجل القديم على {node}"
     },
     "messages": {
       "auditChainBroken": "سلسلة التدقيق منقطعة: ربما عُدّلت بعض السجلات.",
@@ -2905,8 +2959,6 @@
       "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
       "eventLogRecordsLost": "فُقد سجل الأحداث أو استُعيد؛ قد تكون بعض السجلات مفقودة",
-      "eventLogReplaced": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، وأحدث سجل الآن بتاريخ {now}.",
-      "eventLogReplacedEmpty": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، والسجل فارغ الآن.",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
       "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
@@ -2915,9 +2967,6 @@
       "historyNoCompression": "لا يوجد ضغط بدون TimescaleDB.",
       "historyNoJob": "لم يُعثر في قاعدة البيانات على أي مهمة سجل من هذا النوع.",
       "historyPassFailing": "فشلت هذه العملية على العقدة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
-      "historyArchiveWaiting": "أيام من السجل تنتظر الأرشفة: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
-      "historyArchiveFailing": "فشلت الأرشفة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}). أيام من السجل تنتظر في قاعدة البيانات: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
-      "historyArchiveNotHere": "لا توجد أرشفة على هذه العقدة، لكنها مفعّلة على عقدة أخرى أو كانت مفعّلة خلال الأسبوع الماضي. لا تحذف هذه العقدة السجل القديم في هذه الأثناء. اضبط الأرشفة بالطريقة نفسها على كل العقد.",
       "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
       "licenceRestricted": "الترخيص يقيّد المنتج.",
@@ -2925,6 +2974,11 @@
       "fileSweepHeld": "توجد ملفات مخزنة كثيرة لا تعرفها قاعدة البيانات وقد أُبقي عليها. تحقق من قاعدة البيانات؛ يذكر السجل الإعداد الذي يحذفها.",
       "scriptHostDown": "مضيف البرامج النصية متوقف.",
       "calendarMissing": "لا تزال تقاويم غير موجودة مستخدمة: {calendars}. غير سارٍ لهذا السبب: قواعد الإنذار: {rules}، المستخدمون ذوو الصلاحيات المجدولة: {grants}. أعد إنشاء هذه التقاويم أو اختر غيرها.",
+      "eventLogReplaced": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، وأحدث سجل الآن بتاريخ {now}.",
+      "eventLogReplacedEmpty": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، والسجل فارغ الآن.",
+      "historyArchiveWaiting": "أيام من السجل تنتظر الأرشفة: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
+      "historyArchiveFailing": "فشلت الأرشفة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}). أيام من السجل تنتظر في قاعدة البيانات: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
+      "historyArchiveNotHere": "لا توجد أرشفة على هذه العقدة، لكنها مفعّلة على عقدة أخرى أو كانت مفعّلة خلال الأسبوع الماضي. لا تحذف هذه العقدة السجل القديم في هذه الأثناء. اضبط الأرشفة بالطريقة نفسها على كل العقد.",
       "licenceTampered": "تم تغيير الترخيص أو سجلاته خارج المنتج. استورد ترخيصًا صالحًا قبل {until}.",
       "licenceTrialEnding": "تنتهي الفترة التجريبية في {until}. استورد ترخيصًا قبل ذلك: سيتم تقييد الموقع ابتداءً من ذلك اليوم.",
       "licenceUnverifiable": "لا يستطيع هذا الإصدار التحقق من الترخيص المخزن (مفتاح أو تنسيق غير معروف). حدّث المنتج أو استورد ترخيصًا حاليًا قبل {until}."
@@ -3102,6 +3156,172 @@
       "records": "سجل",
       "days": "يوم",
       "hours": "ساعة"
+    }
+  },
+  "reports": {
+    "site": "الموقع",
+    "generatedAt": "تاريخ الإنشاء",
+    "timeZone": "المنطقة الزمنية",
+    "before": "الفترة السابقة:",
+    "total": "المجموع",
+    "noData": "لا توجد بيانات في هذه الفترة.",
+    "none": "غير محدد",
+    "other": "أخرى",
+    "numbers": "عرض الأرقام",
+    "truncated": "يتم عرض أول {rows} صفوف فقط.",
+    "hiddenCategories": "{count} أخرى غير معروضة.",
+    "yes": "نعم",
+    "no": "لا",
+    "units": {
+      "d": "ي",
+      "h": "س",
+      "min": "د",
+      "s": "ث"
+    },
+    "columns": {
+      "period": "الفترة",
+      "rule": "القاعدة",
+      "band": "الأولوية",
+      "location": "الموقع",
+      "source": "المصدر",
+      "raised": "الإنذارات",
+      "acknowledged": "تم الإقرار بها",
+      "closed": "مغلقة",
+      "falseAlarms": "إنذارات كاذبة",
+      "acknowledgeMean": "متوسط وقت الإقرار",
+      "acknowledgeP90": "تم الإقرار بـ 90% خلال",
+      "acknowledgeMax": "أطول وقت إقرار",
+      "closeMean": "متوسط وقت الإغلاق",
+      "closeP90": "أُغلق 90% خلال",
+      "raisedAt": "وقت الإنذار",
+      "priority": "رقم الأولوية",
+      "state": "الحالة",
+      "acknowledgedAt": "وقت الإقرار",
+      "acknowledgedBy": "أقرّ به",
+      "timeToAcknowledge": "مدة الإقرار",
+      "closedAt": "وقت الإغلاق",
+      "closedBy": "أغلقه",
+      "report": "التقرير",
+      "falseAlarm": "إنذار كاذب",
+      "kind": "الحدث",
+      "category": "الفئة",
+      "severity": "الخطورة",
+      "count": "العدد",
+      "time": "الوقت",
+      "granted": "مسموح",
+      "denied": "مرفوض",
+      "duress": "تحت الإكراه",
+      "deniedShare": "نسبة الرفض",
+      "reason": "السبب",
+      "holder": "الحامل",
+      "outages": "الانقطاعات",
+      "offline": "غير متصل",
+      "longest": "أطول انقطاع",
+      "availability": "التوفر",
+      "faults": "الأعطال",
+      "by": "بواسطة",
+      "expectedAt": "الوقت المتوقع",
+      "result": "النتيجة",
+      "armedAt": "وقت التفعيل",
+      "delay": "التأخير",
+      "operator": "المشغل",
+      "command": "الأمر",
+      "user": "المستخدم",
+      "completedAt": "وقت الاكتمال",
+      "failed": "فاشلة",
+      "unverified": "غير مؤكدة",
+      "action": "الإجراء",
+      "object": "العنصر",
+      "outcome": "النتيجة",
+      "startedAt": "البداية",
+      "endedAt": "النهاية",
+      "duration": "المدة",
+      "author": "الكاتب",
+      "note": "الملاحظة"
+    },
+    "sources": {
+      "alarms": {
+        "stats": {
+          "label": "إحصاءات الإنذارات"
+        },
+        "list": {
+          "label": "الإنذارات"
+        }
+      },
+      "events": {
+        "counts": {
+          "label": "أعداد الأحداث"
+        },
+        "list": {
+          "label": "الأحداث"
+        }
+      },
+      "notes": {
+        "list": {
+          "label": "ملاحظات المشغلين"
+        }
+      },
+      "access": {
+        "summary": {
+          "label": "المرور حسب الباب"
+        },
+        "denials": {
+          "label": "حالات المرور المرفوضة"
+        }
+      },
+      "devices": {
+        "availability": {
+          "label": "توفر الأجهزة"
+        }
+      },
+      "intrusion": {
+        "list": {
+          "label": "التفعيل والإلغاء"
+        },
+        "arming": {
+          "label": "التفعيل في الوقت"
+        }
+      },
+      "operators": {
+        "performance": {
+          "label": "عمل المشغلين"
+        }
+      },
+      "commands": {
+        "list": {
+          "label": "الأوامر"
+        },
+        "stats": {
+          "label": "أعداد الأوامر"
+        }
+      },
+      "audit": {
+        "list": {
+          "label": "سجل التدقيق"
+        }
+      },
+      "maintenance": {
+        "periods": {
+          "label": "فترات الصيانة"
+        }
+      }
+    },
+    "denials": {
+      "noRights": "لا يوجد حق",
+      "outsideSchedule": "خارج الأوقات المسموحة",
+      "expired": "منتهي الصلاحية",
+      "blocked": "محظور",
+      "unknownCredential": "بطاقة غير معروفة",
+      "antipassback": "منع المرور المزدوج",
+      "other": "سبب آخر"
+    },
+    "arming": {
+      "onTime": "في الوقت",
+      "late": "متأخر",
+      "missed": "لم يتم التفعيل"
+    },
+    "notes": {
+      "deletedRules": "لا تشمل إنذارات القواعد المحذوفة."
     }
   }
 }
