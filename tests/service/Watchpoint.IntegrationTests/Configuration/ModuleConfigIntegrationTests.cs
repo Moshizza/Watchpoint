@@ -25,6 +25,7 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Contacts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Rights.Contracts;
@@ -771,6 +772,55 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         On<PriorityBands>(b).Bands.ShouldBe(On<PriorityBands>(a).Bands);
 
         static ContactDocument Contact(string name) => new(name, "it@example.org", null, "en", null, [ChannelKind.Email], null);
+    }
+
+    [Fact]
+    public async Task CFG_I_026_A_publish_and_a_direct_write_of_the_registry_on_another_node_lose_nothing()
+    {
+        await using var a = await StartAsync("i026", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>());
+        await using var b = await a.StartAnotherAsync(Ct);
+        var lobby = LocationId.New();
+        var context = new Watchpoint.Registry.Contracts.ChangeContext(null, "test");
+        Task<Result> WriteAsync(params Location[] places) => a.Services.GetRequiredService<IRegistryWriter>()
+            .ApplyAsync(new RegistryChangeBatch([.. places.Select(p => new RegistryChange.UpsertLocation(p))]), context, Ct);
+        Location Place(LocationId id, LocationId parent, string name, long version = 0) =>
+            new(id, parent, LocalizedName.Of(name), LocationKind.Zone, "", 0, null, null, null, 0, version);
+        string Json(string name, LocationId parent) => $$"""{"name":{"default":"{{name}}"},"kind":"zone","parentId":"{{parent.Value}}"}""";
+
+        // B publishes at once below what A has just written.
+        (await WriteAsync(Place(lobby, a.Root, "Lobby"))).IsSuccess.ShouldBeTrue();
+        await PublishAsync(b, ("registry.location", Guid.CreateVersion7(), EntryOperation.Create, Json("Desk", lobby)));
+        b.Registry.GetLocation(lobby).IsSuccess.ShouldBeTrue("the publish brought its node up to date");
+
+        for (var round = 0; round < 6; round++)
+        {
+            // At the same time: a publish on B of the place, and on A a write of the same place and of others.
+            await b.Services.GetRequiredService<IRegistryCatchUp>().CatchUpAsync(Ct);
+            var before = b.Registry.GetLocation(lobby).Value.Version;
+            var draft = await DraftAsync(b, ("registry.location", lobby.Value, EntryOperation.Update, Json("Published " + round, a.Root)));
+            await a.Services.GetRequiredService<IRegistryCatchUp>().CatchUpAsync(Ct);
+            var other = LocationId.New();
+            var publish = TryPublishAsync(b, draft);
+            var write = WriteAsync(Place(lobby, a.Root, "Written " + round, before));
+            var unrelated = WriteAsync(Place(other, a.Root, "Other " + round));
+
+            var published = await publish;
+            var written = await write;
+            (await unrelated).IsSuccess.ShouldBeTrue();
+            new[] { published.IsSuccess, written.IsSuccess }.Count(ok => ok).ShouldBe(1, a.Problems() + b.Problems());
+            if (!published.IsSuccess)
+            {
+                published.Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+            }
+
+            (await a.ScalarAsync<long>("SELECT row_version FROM wp_registry.locations WHERE id = @id", Ct, ("id", lobby.Value))).ShouldBe(before + 1);
+            foreach (var node in new[] { a, b })
+            {
+                await node.Services.GetRequiredService<IRegistryCatchUp>().CatchUpAsync(Ct);
+                node.Registry.GetLocation(lobby).Value.Name.Default.ShouldBe((published.IsSuccess ? "Published " : "Written ") + round);
+                node.Registry.GetLocation(other).IsSuccess.ShouldBeTrue();
+            }
+        }
     }
 
     private const string UserPassword = "ValidPassword123!";

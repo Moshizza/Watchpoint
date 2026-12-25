@@ -141,7 +141,7 @@ public sealed class ConfigurationWriterTests : IDisposable
     private (ConfigurationRevisions Revisions, ConfigurationWriter Writer) Node(bool clustered)
     {
         var connections = new StoreConnectionFactory(Holder(Settings(), true, _provider));
-        var revisions = ConfigurationRevisionsTests.Node(connections, new FakeTimeProvider(), _logs, clustered, _part);
+        var revisions = ConfigurationRevisionsTests.Node(connections, new FakeTimeProvider(), _logs, clustered, null, _part);
         return (revisions, new ConfigurationWriter(revisions, connections, Logger<ConfigurationWriter>(_logs)));
     }
 

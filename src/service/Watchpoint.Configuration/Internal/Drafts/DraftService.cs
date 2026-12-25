@@ -4,6 +4,7 @@ using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Configuration.Internal.Drafts;
 
@@ -19,7 +20,8 @@ internal sealed class DraftService(
     DraftValidator validator,
     ConfigurationSettings settings,
     TimeProvider time,
-    ILockService? locks = null) : IDraftService
+    ILockService? locks = null,
+    IConfigurationRevisions? revisions = null) : IDraftService
 {
     public async Task<Result<Draft>> CreateAsync(LocalizedName name, UserId owner, CancellationToken ct) =>
         await CreateCoreAsync(name, owner, hidden: false, ct).ConfigureAwait(false);
@@ -262,6 +264,11 @@ internal sealed class DraftService(
         }
 
         var problems = await ValidateAllAsync(draft.Entries, actor, null, ct, draft).ConfigureAwait(false);
+        if (problems.Any(p => p.Severity == ProblemSeverity.Error) && await CatchUpAsync(ct).ConfigureAwait(false))
+        {
+            problems = await ValidateAllAsync(draft.Entries, actor, null, ct, draft).ConfigureAwait(false);
+        }
+
         await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false);
         var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
         if (errors > 0)
@@ -275,6 +282,28 @@ internal sealed class DraftService(
         var upserts = draft.Entries.Where(e => e.Operation != EntryOperation.Delete).OrderBy(Rank).ThenBy(e => e.Ref.Id);
         var deletes = draft.Entries.Where(e => e.Operation == EntryOperation.Delete).OrderByDescending(Rank).ThenBy(e => e.Ref.Id);
         return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = scheduled };
+    }
+
+    /// <summary>What is wrong here may be right by what another node wrote a moment ago: this node reads it before it refuses (spec CFG §7.1).</summary>
+    /// <returns>Whether there is reason to look again.</returns>
+    private async Task<bool> CatchUpAsync(CancellationToken ct)
+    {
+        if (revisions is not { HasOtherNodes: true })
+        {
+            return false;
+        }
+
+        try
+        {
+            (await revisions.CatchUpAsync([], ct).ConfigureAwait(false)).Dispose();
+            return true;
+        }
+#pragma warning disable CA1031 // The problems of what this node knows stand; health says that it is behind.
+        catch (Exception) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            return false;
+        }
     }
 
     /// <summary>

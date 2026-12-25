@@ -66,6 +66,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         _store = store;
     }
 
+    /// <summary>The revision in force on this node.</summary>
+    public long Revision => _snapshotProvider().Revision;
+
     public void Dispose()
     {
         _gate.Dispose();

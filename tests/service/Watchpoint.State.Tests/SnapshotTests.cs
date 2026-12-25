@@ -238,6 +238,10 @@ public sealed class SnapshotTests
 
         public long Dropped => 0;
 
+        public DateTimeOffset? WaitingSince => null;
+
+        public bool IsFull => false;
+
         public bool Any(int partition) => partition == Partition;
 
         public List<int> FromTheLog { get; } = [];

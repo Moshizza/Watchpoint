@@ -91,6 +91,30 @@ public interface IConfigurationPart
     Task ReloadAsync(CancellationToken ct);
 }
 
+/// <summary>
+/// A part of the configuration whose module counts its own revision and follows the other nodes itself (spec STO §7.4): the registry. A publish asks it
+/// the same questions as the parts of <see cref="ConfigurationParts"/>, and health shows it with them.
+/// </summary>
+public interface ISelfRevisionedPart
+{
+    /// <summary>Gets the part: the name of the module in the object type catalogue.</summary>
+    string Part { get; }
+
+    /// <summary>
+    /// Gets the revision in force on this node. A write that a transaction of this node prepared brings in what others committed before it, and keeps
+    /// everybody else out until the transaction ends.
+    /// </summary>
+    long Revision { get; }
+
+    /// <summary>Gets whether this node could not compare with the database for 60 s.</summary>
+    bool IsBehind { get; }
+
+    /// <summary>Compares with the database and reads what others changed.</summary>
+    /// <param name="ct">Cancelled after a time limit.</param>
+    /// <returns>A task that fails when the database cannot be read.</returns>
+    Task CatchUpAsync(CancellationToken ct);
+}
+
 /// <summary>The revision of a part as a transaction sees it.</summary>
 /// <param name="Before">The revision before this transaction wrote.</param>
 /// <param name="Current">The revision with the writes of this transaction.</param>

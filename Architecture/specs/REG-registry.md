@@ -324,7 +324,12 @@ all missed batches together, swaps the snapshot once and raises `Changed` once, 
 (origin `node`). It reads everything again when a revision is missing (sent rows go after 24 h), when `touched` is `null` (more than
 2,000 ids, or written by an older version) or when the revision went back (a restored database); an entity that kept its version is then not
 told again, except after a restore. Measured with 50,000 devices: 33 to 42 ms for up to 100 changed devices, 64 ms for 1,900, 196 ms for everything;
-the reads go on meanwhile (longest 1.2 ms). When the revision cannot be read, the last state stays in force (logs 1507, 1508).
+the reads go on meanwhile (longest 1.2 ms). When the revision cannot be read, the last state stays in force (logs 1507, 1508); after 60 s health
+says so (`configuration.current.<node>`, HLT §5).
+
+A publish asks the registry the same questions as the other parts of the configuration (`ISelfRevisionedPart`, STO §7.4, CFG §7.1): it begins on a
+node that has compared, and starts again when another node wrote before its own write got hold of the revision row (§6 step 0). From then on nobody
+else can write until it ends.
 
 Whoever meets something this node does not know and cannot wait for the next comparison asks `IRegistryCatchUp` (PIP §7.6, HIS §5): the
 comparison begins after the call, and callers at the same time share one.
