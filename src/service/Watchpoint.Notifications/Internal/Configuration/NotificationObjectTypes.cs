@@ -61,6 +61,9 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
     public async Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) =>
         (await DocumentsAsync(ct).ConfigureAwait(false)).FirstOrDefault(d => d.Ref.Id == id);
 
+    public async Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await DocumentsAsync(ct).ConfigureAwait(false)).Where(d => ids.Contains(d.Ref.Id))];
+
     public async IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, [EnumeratorCancellation] CancellationToken ct)
     {
         foreach (var document in (await DocumentsAsync(ct).ConfigureAwait(false)).Take(query?.Take ?? int.MaxValue))

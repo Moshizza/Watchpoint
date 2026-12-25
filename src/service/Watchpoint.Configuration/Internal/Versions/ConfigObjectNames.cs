@@ -15,25 +15,36 @@ internal sealed class ConfigObjectNames(IConfigObjectTypeRegistry types, IConfig
         var named = objects.Distinct().ToDictionary(o => o, o => types.Find(o.Type)?.NamedBy(o.Id) ?? o);
         var names = new Dictionary<ConfigObjectRef, ConfigObjectName>();
         var gone = new List<ConfigObjectRef>();
-        foreach (var target in named.Values.Distinct())
+        foreach (var ofType in named.Values.Distinct().GroupBy(o => o.Type))
         {
-            // The same check as for reading the object itself; what is not there counts for the whole site.
-            if (types.Find(target.Type) is not { } type
-                || !await authorizer.IsAllowedAsync(reader, type.PermissionFor(ConfigAccess.View), target, ct).ConfigureAwait(false))
+            // Nothing is read for a reader who may not view the type anywhere.
+            if (types.Find(ofType.Key) is not { } type
+                || !await authorizer.IsAllowedAsync(reader, type.PermissionFor(ConfigAccess.View), null, ct).ConfigureAwait(false))
             {
                 continue;
             }
 
-            if (await type.LoadAsync(target.Id, ct).ConfigureAwait(false) is not { } live)
+            var found = (await type.LoadManyAsync([.. ofType.Select(o => o.Id)], ct).ConfigureAwait(false)).ToDictionary(d => d.Ref.Id);
+            foreach (var target in ofType)
             {
-                if (!type.IsPerson)
+                // The same check as for reading the object itself; what is not there counts for the whole site.
+                var live = found.GetValueOrDefault(target.Id);
+                if (!await authorizer.IsAllowedAsync(reader, type.PermissionFor(ConfigAccess.View), target, live, ct).ConfigureAwait(false))
                 {
-                    gone.Add(target);
+                    continue;
                 }
-            }
-            else if (type.NameOf(live.Content) is { } name)
-            {
-                names[target] = new ConfigObjectName(name.Resolve(language), Deleted: false);
+
+                if (live is null)
+                {
+                    if (!type.IsPerson)
+                    {
+                        gone.Add(target);
+                    }
+                }
+                else if (type.NameOf(live.Content) is { } name)
+                {
+                    names[target] = new ConfigObjectName(name.Resolve(language), Deleted: false);
+                }
             }
         }
 

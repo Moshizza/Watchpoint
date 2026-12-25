@@ -521,6 +521,8 @@ with translated field labels from the object type's schema.
 Records keep the ids of objects. `IConfigObjectNames.ResolveAsync(reader, language, objects)` gives their names, for a whole page in
 one call, to the lists that show such records (first the audit trail, AUD §7):
 
+- The objects of one type are read together (`IConfigurableObjectType.LoadManyAsync`): one query for a type that keeps nothing in memory,
+  and one for the last names of all deleted objects.
 - The name of a document is `IConfigurableObjectType.NameOf(content)`: by default its `name`, else its `displayName`, else its `key`,
   in the reader's language. The grants of a user go by the name of the user (`NamedBy`).
 - A deleted object has its last published name, marked as deleted. A deleted person (`IsPerson`: a user, a contact) has none (IDN §4).

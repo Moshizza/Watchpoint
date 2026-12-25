@@ -43,6 +43,12 @@ internal sealed class ConfigurationAuthorizer(
         return Covers(user, permission, places ?? [RegistryPlaces.Site]);
     }
 
+    public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef reference, ConfigDocument? live, CancellationToken ct) =>
+        Placed(reference.Type) is { } placed
+            ? ValueTask.FromResult(evaluator.HasPermission(user, permission, time.GetUtcNow())
+                && (!HasPlaces(permission) || Covers(user, permission, [live is null ? RegistryPlaces.Site : At(live.Content, placed, null)])))
+            : IsAllowedAsync(user, permission, reference, ct);
+
     public async ValueTask<bool> MayChangeAsync(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);

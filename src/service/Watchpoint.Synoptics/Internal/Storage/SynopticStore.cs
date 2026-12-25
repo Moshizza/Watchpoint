@@ -22,6 +22,9 @@ internal interface ISynopticStore
 {
     Task<StoredDocument?> LoadAsync(string type, Guid id, CancellationToken ct);
 
+    /// <summary>Those of the documents that exist, with one query.</summary>
+    Task<IReadOnlyList<StoredDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
     IAsyncEnumerable<StoredDocument> ListAsync(string type, CancellationToken ct);
 
     /// <summary>The summaries of published plans, without their documents: those of <paramref name="ids"/>, or all.</summary>
@@ -45,6 +48,13 @@ internal sealed class SynopticStore(IDbContextFactory<SynopticsDbContext> factor
         return await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Type == type && d.Id == id, ct).ConfigureAwait(false) is { } row
             ? new StoredDocument(row.Type, row.Id, row.Version, row.Content, row.Summary)
             : null;
+    }
+
+    public async Task<IReadOnlyList<StoredDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.Documents.AsNoTracking().Where(d => d.Type == type && ids.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(row => new StoredDocument(row.Type, row.Id, row.Version, row.Content, row.Summary))];
     }
 
     public async IAsyncEnumerable<StoredDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
