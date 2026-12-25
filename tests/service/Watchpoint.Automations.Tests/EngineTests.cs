@@ -274,7 +274,9 @@ public sealed class EngineTests : IDisposable
         await using var node = await EngineNode.CreateAsync(_s);
         node.TakeLease();
         var runs = Enumerable.Range(0, 52).Select(_ => _s.Request(id)).ToList();
-        await _s.UntilAsync(() => _s.Skipped().Count == 1 && node.Store.Queued().Count == 50, "the oldest goes, then the last one waits");
+
+        // The last start is in the queue after the oldest one went, and the first run has sent its command: only then does the next node wait for the doors.
+        await _s.UntilAsync(() => node.Store.Queued().Any(q => q.Run == runs[^1]) && node.Store.Find(runs[0])?.Sent is not null, "the oldest goes, then the last one waits");
         _s.Bodies<StartSkippedBody>(AutomationRecords.StartSkipped).Single().Run.ShouldBe(runs[1]);
         (node.Store.Open().Single().Id, node.Store.Queued().Count).ShouldBe((runs[0], 50));
 
