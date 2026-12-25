@@ -179,6 +179,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1885, Level = LogLevel.Warning, Message = "Connection {ConnectionId} cannot read its event cursor after a rollback: events since {Since} may be missing")]
     public static partial void CursorGap(ILogger logger, Guid connectionId, string since);
 
+    [LoggerMessage(EventId = 1886, Level = LogLevel.Warning, Message = "Bulk upgrade {BatchId} stopped at connection {ConnectionId}: {Reason}")]
+    public static partial void UpgradeBatchStopped(ILogger logger, Guid batchId, string connectionId, string reason);
+
     [LoggerMessage(EventId = 1890, Level = LogLevel.Information, Message = "Host {HostId} restarted by {Actor}")]
     public static partial void HostRestartedByUser(ILogger logger, Guid hostId, UserId actor);
 

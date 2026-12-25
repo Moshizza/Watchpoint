@@ -89,7 +89,7 @@ public static class ConfigurationModule
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
         // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
-        services.AddSingleton<Integrations.Contracts.IUpgradeApproval, UpgradeApproval>();
+        services.AddSingleton<Integrations.Contracts.IUpgradePolicy, UpgradePolicy>();
         services.AddSingleton<IntegrationsConfigSource>();
         if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
         {
@@ -180,9 +180,26 @@ public static class ConfigurationModule
         return provider.GetRequiredService<DraftPublisher>().ResumeSchedulesAsync(ct);
     }
 
-    private sealed class UpgradeApproval(ConfigurationSettings settings) : Integrations.Contracts.IUpgradeApproval
+    private sealed class UpgradePolicy(ConfigurationSettings settings, IConfigurationAuthorizer authorizer) : Integrations.Contracts.IUpgradePolicy
     {
+        private static readonly string[] _start = ["config.integrations.edit", "config.publish"];
+        private static readonly string[] _approve = ["config.approve"];
+
         public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
+
+        public async ValueTask<bool> IsAllowedAsync(Kernel.Ids.UserId user, Kernel.Ids.ConnectionId connection, Integrations.Contracts.UpgradeRight right, CancellationToken ct)
+        {
+            var scope = new ConfigObjectRef(IntegrationsDocuments.ConnectionType, connection.Value);
+            foreach (var code in right == Integrations.Contracts.UpgradeRight.Start ? _start : _approve)
+            {
+                if (!await authorizer.IsAllowedAsync(user, Kernel.Ids.PermissionCode.FromTrusted(code), scope, ct).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     private sealed class SettingsApprovalPolicy(ConfigurationSettings settings) : IApprovalPolicy
