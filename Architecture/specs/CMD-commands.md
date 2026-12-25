@@ -41,7 +41,8 @@ Watchpoint.Commands/
 │   └── CommandLiveItems.cs            MessagePack items of the live topics (T2.04)
 ├── Internal/
 │   ├── CommandValidator.cs            §5 steps 2–10, priority rules
-│   ├── CommandService.cs              ICommandService: idempotency, records by posted work, approvals, groups (T2.01 part)
+│   ├── CommandService.cs              ICommandService: idempotency, records by operations, approvals, groups (T2.01 part)
+│   ├── CommandOperations.cs           what is asked of the target's partition, and its handler at the owner (§6.2)
 │   ├── CommandProcessor.cs            state machine applied per partition, approval expiry, 60 s retention
 │   ├── CommandStateMachine.cs         allowed transitions
 │   ├── CommandSubscriber.cs           IPartitionSubscriber (Order 200), delegates to the processor (+ verification, T2.03)
@@ -211,7 +212,7 @@ Notes on the checks (T2.01):
   the command.
 - Groups (T2.01 part of §10): targets deduplicated, more than 5,000 → `commands.group.too_large`; group risk and the
   once-for-the-group reason and step-up are decided before any child exists (failure → the request is refused,
-  no record); children are then requested one by one with `GroupId` (reason and step-up not asked again). The
+  no record); children are then requested with `GroupId` (reason and step-up not asked again). The
   `commandGroup.*` records, the issuer's visible scope for selectors, batching and progress are T2.03.
 
 After validation: `RequiresApproval` → state `AwaitingApproval` (record `command.awaitingApproval`)
@@ -241,7 +242,7 @@ HIS reads these records as JSON without the commands module (HIS §5). `command.
 partition (state machine below); terminal commands leave the store after 60 s (kept in a 24 h
 read cache for `Get`; history has the rest).
 
-Every update of a command (request, cancel, approve, reject; dispatch outcomes in T2.02) runs as posted work on
+Every update of a command (request, cancel, approve, reject: §6.2; dispatch outcomes in T2.02) runs as posted work on
 the target's partition (`IPartitionDispatcher`, PIP §7.3): it reads the pending store, emits the records, and the
 worker appends them and hands them to the subscribers before it runs anything else of the partition. Updates of one
 command are therefore serialised (two concurrent cancels: one succeeds, the other is `commands.cancel.too_late`), and
@@ -312,6 +313,21 @@ unless they end before the records the log still has and the ones held here are 
   it was working on, and, if the last snapshot came just before, a few records. Without the database, a takeover keeps the commands in memory
   (STA §8.3) and replays nothing older. The event log and the history have the commands in every case. Not written at all: a request refused
   for its form (key too long or used for something else, no device).
+
+### 6.2 Requests on any node (T9.02b)
+
+Requests, cancels, approvals and refusals run as the operation `commands.operation` at the owner of the target's partition (PIP §8.3), whichever
+node the person is signed in on.
+
+- **The node of the person** makes all checks of §5 (rights, reason, step-up, connection), and looks at the rights of an approval (§7.1). It sends the finished
+  command, or the refusal, and who did it.
+- **The owner** checks the state only: client key, still queued, still waiting for the approval, not one's own request, approval window. The errors come in the
+  order of §5: the state first, then the rights as the other node saw them.
+- **The answer** comes when the records are in the log and this node shows them, at most 2 s after the owner did it.
+- **No answer** (`pipeline.operation.not_confirmed`): a request is repeated with the same `ClientCommandId`, the others with the same `Idempotency-Key`
+  (API §5.5). They are done once: the owner knows the key, also after a change of the owner.
+- **Client key.** Two nodes that take the same request at the same moment ask the same owner, which gives the key to the first. The same key with another
+  content at the same moment, for a device in another partition, is not noticed when the nodes have not read each other's record yet.
 
 ## 7. Dispatch (T2.02)
 
@@ -390,7 +406,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 - **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
-- Requests and approvals for a partition that runs elsewhere, and the queue of a connection there, follow in part 4 of T9.02b.
+- Requests, cancels and approvals go to the node that runs the partition (§6.2). The queue of a connection that runs elsewhere follows in T9.02b (4c).
 
 ## 9. Verification (T2.03)
 
@@ -423,7 +439,10 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
   group.
 - Group record `commandGroup.requested { groupId, path, args, issuer, count, targets[] }` in
   `WP_SYS`; then one child command per device (children carry `GroupId`), validated individually
-  (a child failing validation is `Rejected` with its reason; others continue).
+  (a child failing validation is `Rejected` with its reason; others continue). The children of a partition go to its owner together, at most 100 and about
+  512 KB in one operation (§6.2), the partitions side by side. The request is answered after at most one operation per partition without an owner (5 s); its
+  children follow, with the same ids, as soon as it has one. One whose time (`ExpiresAt`) is over by then expires and is not sent.
+  Known limit: a node killed while children still wait for an owner loses them. The group is in the log, they are not requested by anybody else.
 - Batch dispatch: when the command definition is `Batchable` and the connection supports batch,
   the dispatcher groups queued children of the same group and connection into batches of up to
   `Commands:BatchSize` (100) and calls `ExecuteBatchAsync`; results mapped per child.

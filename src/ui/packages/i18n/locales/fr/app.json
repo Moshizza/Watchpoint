@@ -1060,7 +1060,8 @@
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
       "closed": "Fermée",
-      "loadMore": "Charger plus"
+      "loadMore": "Charger plus",
+      "limited": "Le site est restreint : seules les alarmes depuis le {date} sont affichées. Les plus anciennes sont conservées."
     },
     "console": "Console d'alarmes",
     "tab": "Alarmes",
@@ -3060,6 +3061,7 @@
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
+      "recordsAside": "Enregistrements d’appareils inconnus sur {node}",
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
@@ -3096,6 +3098,8 @@
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
       "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
+      "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
+      "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
@@ -3167,6 +3171,7 @@
       "pipeline": {
         "ingestRate": "Débit d’ingestion",
         "latencyP95": "Latence du pipeline (p95)",
+        "aside": "Enregistrements d’appareils inconnus",
         "backlog": "File en attente",
         "coalesced": "Fusionnés",
         "quotaDropped": "Abandonnés (quota)",
@@ -3453,6 +3458,136 @@
     "valueBefore": "Période précédente",
     "notes": {
       "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
+    }
+  },
+  "reportPages": {
+    "title": "Rapports",
+    "loading": "Chargement…",
+    "choose": "Choisir…",
+    "search": "Rechercher par nom",
+    "nothingFound": "Aucun résultat.",
+    "remove": "Retirer {name}",
+    "unknown": "Inconnu ou supprimé",
+    "more": "Afficher plus",
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "calendar": "Calendrier",
+    "allLocations": "Tous les emplacements que vous pouvez voir",
+    "missing": "Il manque encore : {names}.",
+    "notChoosable": "{name} ne peut pas encore être choisi ici ; le rapport utilise sa valeur par défaut.",
+    "formats": "Formats",
+    "format": {
+      "html": "HTML",
+      "xlsx": "Excel (XLSX)",
+      "csv": "CSV",
+      "pdf": "PDF"
+    },
+    "download": "Télécharger {name}",
+    "make": "Créer le rapport",
+    "making": "Création du rapport en cours ({progress} %).",
+    "made": "Le rapport est prêt :",
+    "preview": {
+      "show": "Aperçu",
+      "title": "Aperçu du rapport",
+      "note": "L’aperçu montre au plus 200 lignes de chaque tableau."
+    },
+    "status": {
+      "queued": "En attente",
+      "running": "En cours de création",
+      "succeeded": "Créé ; ses fichiers sont réservés à son destinataire"
+    },
+    "range": {
+      "none": "Non défini",
+      "today": "Aujourd’hui",
+      "yesterday": "Hier",
+      "previousWeek": "La semaine dernière",
+      "previousMonth": "Le mois dernier",
+      "previousQuarter": "Le trimestre dernier",
+      "previousYear": "L’année dernière",
+      "monthToDate": "Ce mois-ci jusqu’à maintenant",
+      "previousDays": "Les derniers jours",
+      "previousHours": "Les dernières heures",
+      "calendar": "La dernière période d’un calendrier, par exemple une équipe",
+      "dates": "Du … au …",
+      "previousDaysCount": "Nombre de jours",
+      "previousHoursCount": "Nombre d’heures",
+      "from": "Du",
+      "to": "Au"
+    },
+    "templates": {
+      "title": "Créer un rapport",
+      "none": "Aucun rapport ne correspond aux données que vous pouvez voir."
+    },
+    "runs": {
+      "title": "Mes rapports",
+      "none": "Aucun rapport pour l’instant.",
+      "kept": "Les rapports sont conservés 90 jours.",
+      "time": "Heure",
+      "report": "Rapport",
+      "reader": "Pour",
+      "result": "Résultat"
+    },
+    "schedules": {
+      "title": "Planifications",
+      "add": "Planifier ce rapport",
+      "none": "Aucune planification pour l’instant.",
+      "hint": "Une planification crée un rapport à des moments définis. Ouvrez un rapport pour le planifier.",
+      "all": "Planifications de tout le monde",
+      "name": "Nom",
+      "when": "Quand",
+      "next": "Prochain",
+      "owner": "Propriétaire",
+      "off": "Désactivée",
+      "me": "Vous",
+      "nextAt": "Prochain rapport : {time}.",
+      "ownedBy": "Propriétaire : {name}.",
+      "enabled": "Activée",
+      "runNow": "Créer maintenant",
+      "delete": "Supprimer",
+      "deleteTitle": "Supprimer {name} ?",
+      "deleteText": "Les rapports déjà créés restent chez leurs destinataires.",
+      "made": "Rapports créés",
+      "timeZone": "Fuseau horaire",
+      "myTimeZone": "Mon fuseau horaire",
+      "recipients": "Pour qui (20 au plus)",
+      "nobody": "Personne n’est encore choisi.",
+      "contact": "Contact externe",
+      "noEmail": "Pas d’adresse e-mail",
+      "contactNote": "Les contacts externes reçoivent par e-mail les fichiers de votre rapport, créé avec vos droits. Chaque envoi est inscrit au journal d’audit.",
+      "attach": "Envoyer aussi les fichiers par e-mail",
+      "attachNote": "Chacun reçoit un message avec un lien. Les fichiers joints à un e-mail restent dans la boîte de réception, même si la personne perd le droit de les voir.",
+      "takeOver": "Si vous la modifiez, vous en devenez propriétaire et répondez de ses rapports. L’activer ou la désactiver ne change pas le propriétaire.",
+      "readAgain": "Afficher la version enregistrée"
+    },
+    "when": {
+      "kindLabel": "Fréquence",
+      "daysLabel": "Les",
+      "dayLabel": "Jour du mois",
+      "timeLabel": "À",
+      "calendarLabel": "Calendrier",
+      "edgeLabel": "Moment",
+      "cronLabel": "Expression (minute, heure, jour, mois, jour de la semaine)",
+      "edgeEnd": "Une période se termine",
+      "edgeStart": "Une période commence",
+      "kind": {
+        "daily": "Tous les jours",
+        "weekly": "Certains jours de la semaine",
+        "monthly": "Tous les mois",
+        "calendar": "Selon un calendrier",
+        "cron": "Selon une expression"
+      },
+      "daily": "Tous les jours à {time}",
+      "weekly": "{days} à {time}",
+      "monthly": "Chaque mois, le {day} à {time}",
+      "end": "À la fin d’une période de {calendar}",
+      "start": "Au début d’une période de {calendar}"
+    },
+    "problem": {
+      "forbidden": "Pas de rapport : le destinataire ne peut pas voir toutes ses données.",
+      "parameter": "Pas de rapport : un réglage ne convient plus, ou aucune période du calendrier n’est encore terminée.",
+      "template": "Pas de rapport : son modèle n’existe plus.",
+      "timeout": "Pas de rapport : la création a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.",
+      "busy": "Omis : les rapports de la fois précédente n’étaient pas encore tous créés."
     }
   }
 }

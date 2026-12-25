@@ -77,6 +77,7 @@ public static class ReportsModule
         services.TryAddSingleton<ScheduleService>();
         services.TryAddSingleton<ScheduleTriggers>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, ScheduleCalendars>());
+        services.TryAddSingleton<ScheduleRecipients>();
         services.TryAddSingleton<ReportDelivery>();
         services.TryAddSingleton<ScheduleWorker>();
         services.TryAddSingleton<ReportTemplateObjectType>();

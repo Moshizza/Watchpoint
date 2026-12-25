@@ -895,7 +895,8 @@
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
     },
     "restricted": {
-      "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit."
+      "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",
+      "history": "L'historique antérieur au {from} n'est pas affiché tant que le site est restreint. Rien n'a été supprimé ; importez une licence valide pour le consulter."
     },
     "feature": {
       "missing": "La licence n'inclut pas {feature}."

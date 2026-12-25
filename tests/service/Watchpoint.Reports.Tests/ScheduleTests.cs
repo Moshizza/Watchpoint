@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Time;
@@ -628,6 +629,35 @@ public sealed class ScheduleTests : IDisposable
         }
 
         _outbox.Sent.ShouldHaveSingleItem().Kind.ShouldBe(NotificationKind.ReportReady);
+    }
+
+    [Fact]
+    public async Task RPT_U_055_The_people_to_choose_have_a_name_and_no_address()
+    {
+        var recipients = new ScheduleRecipients(_people, _clock, _contacts);
+        async Task<Page<ScheduleRecipient>> Ask(string? text = null, Guid[]? ids = null, int limit = 100, string? cursor = null) =>
+            (await recipients.ListAsync(text, ids ?? [], new PageRequest(limit, cursor), R.Ct)).ShouldBeSuccess();
+        _people.Disabled.Add(TestIds.User(4));
+        var all = (await Ask()).Items;
+        all.Count.ShouldBe(29 + 3);
+        all.ShouldNotContain(r => r.Id == TestIds.User(4).Value);
+        all.Where(r => r.Kind == "contact").Select(r => (r.Name, r.HasEmail)).ShouldBe([("Landlord", true), ("Nobody", false), ("Émile, insurer", true)], ignoreOrder: true);
+
+        (await Ask("emile")).Items.ShouldHaveSingleItem().Id.ShouldBe(Contacts.Insurer);
+        (await Ask("site.test")).Items.ShouldBeEmpty(); // An address is not searched either.
+        (await Ask(ids: [TestIds.User(1).Value, TestIds.User(4).Value, Contacts.Landlord])).Items.Select(r => r.Id).ShouldBe([TestIds.User(1).Value, Contacts.Landlord], ignoreOrder: true);
+
+        List<Guid> paged = [];
+        string? next = null;
+        do
+        {
+            var page = await Ask(limit: 10, cursor: next);
+            paged.AddRange(page.Items.Select(r => r.Id));
+            next = page.NextCursor;
+        }
+        while (next is not null);
+        paged.ShouldBe(all.Select(r => r.Id));
+        (await recipients.ListAsync(null, [], new PageRequest(10, "x"), R.Ct)).ShouldFailWith("common.cursor.invalid");
     }
 
     private ScheduleWorker Worker(TimeProvider? time = null) => new(new AlwaysHeldLeaseGate(), _runs, _maker, _delivery, _signal, time ?? _clock, NullLogger<ScheduleWorker>.Instance);

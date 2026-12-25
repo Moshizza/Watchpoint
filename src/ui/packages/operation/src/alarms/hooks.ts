@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import type { ApiError } from '@watchpoint/api-client';
+import { ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture } from '@watchpoint/i18n';
 import { useLiveSubscription } from '@watchpoint/live';
@@ -146,11 +146,22 @@ export const historyDays = 30;
 
 const dayMs = 24 * 60 * 60 * 1000;
 
+/** The oldest time shown, when the server refused a read that started before it (spec LIC §10). */
+function oldestShown(error: unknown): string | undefined {
+  return error instanceof ApiError &&
+    error.code === 'licensing.restricted.history' &&
+    typeof error.args['from'] === 'string'
+    ? error.args['from']
+    : undefined;
+}
+
 interface HistoryPage {
   items: HistoryAlarm[];
   nextCursor: string | null;
   /** The range the page was read with: a cursor is only valid with the same one. */
   range: { from: string; to: string };
+  /** Set when the site shows only its latest history (licence restricted): the oldest time shown. */
+  limitedFrom?: string | undefined;
 }
 
 /**
@@ -163,7 +174,8 @@ export function useDeviceAlarmHistory(deviceId: string) {
     queryKey: ['/api/v1/history/alarms', 'device', deviceId],
     initialPageParam: undefined,
     queryFn: async ({ pageParam }) => {
-      const next = pageParam as { cursor: string; range: HistoryPage['range'] } | undefined;
+      const next = pageParam as
+        { cursor: string; range: HistoryPage['range']; limitedFrom?: string | undefined } | undefined;
       const now = Date.now();
       const range = next?.range ?? {
         from: new Date(now - historyDays * dayMs).toISOString(),
@@ -171,17 +183,33 @@ export function useDeviceAlarmHistory(deviceId: string) {
         to: new Date(now + dayMs).toISOString(),
       };
       const get = api.GET as unknown as (p: string, init: unknown) => Promise<{ data: unknown }>;
-      const query = {
-        device: deviceId,
-        state: 'closed',
-        limit: 50,
-        ...range,
-        ...(next === undefined ? {} : { cursor: next.cursor }),
+      const read = async (from: HistoryPage['range'], limitedFrom: string | undefined): Promise<HistoryPage> => {
+        const query = {
+          device: deviceId,
+          state: 'closed',
+          limit: 50,
+          ...from,
+          ...(next === undefined ? {} : { cursor: next.cursor }),
+        };
+        const page = (await get('/api/v1/history/alarms', { params: { query } })).data as Omit<HistoryPage, 'range'>;
+        return { ...page, range: from, limitedFrom };
       };
-      const page = (await get('/api/v1/history/alarms', { params: { query } })).data as Omit<HistoryPage, 'range'>;
-      return { ...page, range };
+      try {
+        return await read(range, next?.limitedFrom);
+      } catch (error) {
+        const oldest = next === undefined ? oldestShown(error) : undefined;
+        if (oldest === undefined) {
+          throw error;
+        }
+        // Start where the server still shows history, a minute later: its limit moves with the time.
+        const from = new Date(Date.parse(oldest) + 60_000).toISOString();
+        return await read({ ...range, from }, oldest);
+      }
     },
-    getNextPageParam: (last) => (last.nextCursor === null ? undefined : { cursor: last.nextCursor, range: last.range }),
+    getNextPageParam: (last) =>
+      last.nextCursor === null
+        ? undefined
+        : { cursor: last.nextCursor, range: last.range, limitedFrom: last.limitedFrom },
   });
   const kept = keptQuery<InfiniteData<HistoryPage>>(list);
   return {

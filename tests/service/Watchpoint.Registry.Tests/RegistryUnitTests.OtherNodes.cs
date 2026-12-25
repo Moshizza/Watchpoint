@@ -77,6 +77,31 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_086_A_node_that_cannot_compare_for_a_minute_is_behind()
+    {
+        await using (var db = _factory.CreateDbContext())
+        {
+            db.Revision.Add(new Internal.Storage.RevisionRecord { Value = 0 });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        using var alone = new RegistryFollower(_writer, _clock, NullLogger<RegistryFollower>.Instance);
+        using var follower = new RegistryFollower(_writer, _clock, NullLogger<RegistryFollower>.Instance, new Watchpoint.Kernel.Testing.TestWorkOwnership());
+        _clock.Advance(TimeSpan.FromSeconds(60));
+        follower.IsBehind.ShouldBeFalse();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        follower.IsBehind.ShouldBeTrue();
+        alone.IsBehind.ShouldBeFalse("nobody else writes");
+
+        await follower.ReadOnceAsync(Ct);
+        follower.IsBehind.ShouldBeFalse();
+
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        await follower.CatchUpAsync(Ct);
+        follower.IsBehind.ShouldBeFalse("whoever compares, it counts");
+    }
+
+    [Fact]
     public async Task REG_U_084_A_database_whose_revision_went_back_is_read_whole_and_a_node_on_its_own_follows_nobody()
     {
         (await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpdateSite(_reader.Site), new RegistryChange.UpsertLocation(Root)]), _context, Ct)).IsSuccess.ShouldBeTrue();

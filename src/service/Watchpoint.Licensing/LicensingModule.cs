@@ -6,6 +6,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
@@ -77,6 +78,7 @@ public static class LicensingModule
 
         // The gates (spec LIC §10).
         services.TryAddSingleton<LicenceGuard>();
+        services.AddSingleton<IHistoryWindow>(sp => new HistoryWindowGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISessionAdmission>(sp => new SeatGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<ISessionRegistry>));
         services.AddSingleton<ILicenceProjection>(sp => new PublishGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<UsageCalculator>(),
             sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>()));

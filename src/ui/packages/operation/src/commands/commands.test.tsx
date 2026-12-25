@@ -88,6 +88,31 @@ describe('command buttons', () => {
     expect(typeof sent(server)[0]?.['clientCommandId']).toBe('string');
   });
 
+  it('UIO-U-124 the same command again after an unsure outcome is the same request', async () => {
+    const server = serverWith([available('openable.open')]);
+    const answers = [
+      () => problem(503, 'pipeline.operation.not_confirmed'),
+      () => problem(403, 'common.forbidden'),
+      () => json({ id: 'cmd-1', isGroup: false, state: 'queued', targetCount: 1 }, 202),
+      () => problem(409, 'commands.key_reused'),
+      () => json({ id: 'cmd-2', isGroup: false, state: 'queued', targetCount: 1 }, 202),
+    ];
+    server.on('POST /api/v1/commands', () => answers[sent(server).length - 1]?.() ?? json({}));
+    for (let i = 1; i <= answers.length; i++) {
+      await renderDevice(server);
+      fireEvent.click(screen.getByTestId('command-button'));
+      await waitFor(() => expect(sent(server)).toHaveLength(i));
+      await (i === 3 || i === 5 ? screen.findByTestId('command-status') : screen.findByTestId('command-error'));
+      cleanup();
+    }
+
+    const ids = sent(server).map((body) => body['clientCommandId']);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBe(ids[0]);
+    // Accepted: the next click is another command, and so is one after a refusal.
+    expect(new Set(ids).size).toBe(3);
+  });
+
   it('UIO-U-074 sensitive risk shows confirm with device and effect', async () => {
     const server = serverWith([available('openable.open', { effectiveRisk: 'sensitive' })]);
     await renderDevice(server);

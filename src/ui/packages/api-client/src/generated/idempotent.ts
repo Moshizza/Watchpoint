@@ -9,5 +9,8 @@ export const idempotentOperations: ReadonlySet<string> = new Set<string>([
   'POST /api/v1/alarms/{id}/take',
   'POST /api/v1/alarms/{id}/transfer',
   'POST /api/v1/alarms/{id}/unshelve',
+  'POST /api/v1/commands/{id}/approve',
+  'POST /api/v1/commands/{id}/cancel',
+  'POST /api/v1/commands/{id}/reject',
   'POST /api/v1/registry/batch',
 ]);

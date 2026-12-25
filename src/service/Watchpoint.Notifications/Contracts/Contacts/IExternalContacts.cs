@@ -10,4 +10,9 @@ public interface IExternalContacts
     /// <param name="ct">The cancellation token.</param>
     /// <returns>It, or <c>notifications.contact.not_found</c>.</returns>
     Task<Result<ExternalContact>> GetAsync(ContactId id, CancellationToken ct);
+
+    /// <summary>Every contact.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The contacts by name.</returns>
+    Task<IReadOnlyList<ExternalContact>> ListAsync(CancellationToken ct);
 }
