@@ -1199,7 +1199,27 @@
         "closed": "Closed",
         "escalated": "Escalated",
         "actionExecuted": "Action",
-        "notified": "Notification sent"
+        "notified": "Notification sent",
+        "priorityChanged": "Priority changed",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message sent",
+        "delivered": "Message received",
+        "failed": "Message not delivered",
+        "nobodyReached": "The message reached nobody",
+        "reasons": {
+          "noRecipient": "Nobody is named to receive it",
+          "noAddress": "Nobody named has an address for it",
+          "noChannel": "No sending channel is set up for it",
+          "notDelivered": "Every attempt to send it failed"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Mobile notification"
+        }
       },
       "escalatedTo": "Escalated to level {level}",
       "answer": "{step}: {value}"
