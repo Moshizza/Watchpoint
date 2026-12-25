@@ -280,10 +280,12 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         using var clock = new CancellationTokenSource(_startTimeout, time);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, clock.Token);
         var ended = ReadAsync(process.StandardError, words);
-        var connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, TransportFactory = (_, _, _) => Task.FromResult<IConnectionTransport>(pipe) });
-        pipe.Start();
+        Task<IBrowser>? connected = null;
         try
         {
+            // The pipe reads before the first question is written: a browser that is already gone closes it.
+            pipe.Start();
+            connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, TransportFactory = (_, _, _) => Task.FromResult<IConnectionTransport>(pipe) });
             if (await Task.WhenAny(connected, ended).WaitAsync(limit.Token).ConfigureAwait(false) == connected)
             {
                 return await connected.ConfigureAwait(false);
@@ -299,7 +301,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             Say(words, "no answer in time");
         }
 
-        _ = connected.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        _ = connected?.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         return null;
     }
 
