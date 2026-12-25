@@ -438,6 +438,36 @@ public sealed class RemoteSimulatorTests
     }
 
     [Fact]
+    public async Task SIM_I_014_A_stop_stores_the_cursor_of_the_events_it_reported()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" }), new FakeTimeProvider());
+        ((TestConnectionStore)context.Store).WriteTime = TimeSpan.FromMilliseconds(300);
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+        await using (var first = new SimulatorConnector())
+        {
+            await first.InitializeAsync(context, ct);
+            await first.StartAsync(ct);
+            await UntilAsync(() => ((TestConnectionHealth)context.Health).Status == ConnectionStatus.Connected, "connected", ct);
+            await client.PostAsJsonAsync("/control/inject", new { device = "door-0002", @event = "test.once" }, ct);
+            await UntilAsync(() => context.Sink.Events.ToArray().Any(e => e.EventPath == "test.once"), "the event", ct);
+            await first.StopAsync(ct);
+        }
+
+        await using var second = new SimulatorConnector();
+        await second.InitializeAsync(context, ct);
+        await second.StartAsync(ct);
+        await client.PostAsJsonAsync("/control/inject", new { device = "door-0002", @event = "test.after" }, ct);
+        await UntilAsync(() => context.Sink.Events.ToArray().Any(e => e.EventPath == "test.after"), "everything before it was handled", ct);
+        context.Sink.Events.ToArray().Count(e => e.EventPath == "test.once").ShouldBe(1);
+        await second.StopAsync(ct);
+    }
+
+    [Fact]
     public async Task SIM_I_008_Remote_reports_before_the_import_name_the_server_of_their_device()
     {
         var ct = TestContext.Current.CancellationToken;

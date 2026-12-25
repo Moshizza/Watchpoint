@@ -47,6 +47,9 @@ public sealed class RemoteTransport : IAsyncDisposable
     /// <summary>How long the server has to answer <c>catchUp</c> up to its <c>catchUpDone</c> (C-SIM §7).</summary>
     internal static TimeSpan CatchUpTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>How long a stop waits for the cursor of the events already reported (C-SIM §7).</summary>
+    private static readonly TimeSpan StoreTimeout = TimeSpan.FromSeconds(5);
+
     internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor, SimTrace trace)
     {
         _trace = trace;
@@ -158,21 +161,30 @@ public sealed class RemoteTransport : IAsyncDisposable
         }
 
         using var session = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+
+        // What was reported is stored although the connection stops: else the next instance reports it again.
+        using var storing = new CancellationTokenSource();
+        await using var stopped = ct.Register(() => storing.CancelAfter(StoreTimeout));
         var messages = Channel.CreateBounded<string>(new BoundedChannelOptions(MaxReported) { SingleReader = true, SingleWriter = true });
         var receiving = ReceiveAllAsync(messages.Writer, session.Token);
         try
         {
             while (await messages.Reader.WaitToReadAsync(session.Token))
             {
-                while (_reported.Count < MaxReported && messages.Reader.TryRead(out var json))
+                try
                 {
-                    HandleMessage(json);
+                    while (_reported.Count < MaxReported && messages.Reader.TryRead(out var json))
+                    {
+                        HandleMessage(json);
+                    }
                 }
-
-                if (_reported.Count > 0)
+                finally
                 {
-                    await _cursor.AdvanceAsync([.. _reported.Select(r => (r.Key, r.Value))], ct);
-                    _reported.Clear();
+                    if (_reported.Count > 0)
+                    {
+                        await _cursor.AdvanceAsync([.. _reported.Select(r => (r.Key, r.Value))], storing.Token);
+                        _reported.Clear();
+                    }
                 }
             }
         }
