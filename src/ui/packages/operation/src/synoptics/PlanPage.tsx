@@ -327,8 +327,8 @@ function PlanView({ plan }: { plan: Plan }) {
         right: (stage.konva.width() - seen.x) / scale,
         bottom: (stage.konva.height() - seen.y) / scale,
       };
-      showTrends(trendsIn(placed, box, scale));
       const next = wantedIn(placed, box, seen.scale, plan.symbolsFrom);
+      showTrends(trendsIn(placed, box, scale), new Set(next.devices));
       setWanted((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     onView.current();

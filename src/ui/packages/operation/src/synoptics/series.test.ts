@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bucketSeconds, trendOf, type Sample } from './series.ts';
+import { bucketSeconds, returned, trendOf, type Sample } from './series.ts';
 
 const minute = 60_000;
 /** Ten minutes of window, one minute per bucket. */
@@ -13,18 +13,33 @@ describe('sparkline series', () => {
     expect(bucketSeconds(1)).toBe(1);
   });
 
-  it('SYN-U-171 breaks the line at a gap and never draws a zero for it', () => {
-    const trend = trendOf([at(1, 10), at(2, 20), at(5, 30), at(6, 30)], [], window);
-    expect(trend).toEqual([
+  it('SYN-U-171 holds a value until the next one for up to an hour and a bucket, and leaves a longer pause as a gap', () => {
+    // 100 minutes of window, one minute per bucket: 61 minutes apart are joined, 62 are not.
+    const long = { ...window, minutes: 100, now: 100 * minute };
+    expect(trendOf([at(10, 10), at(71, 20)], [], long)).toEqual([
       [
         [0.1, 0],
-        [0.2, 0.5],
-      ],
-      [
-        [0.5, 1],
-        [0.6, 1],
+        [0.71, 0],
+        [0.71, 1],
       ],
     ]);
+    expect(trendOf([at(10, 10), at(72, 20)], [], long)).toEqual([[[0.1, 0]], [[0.72, 1]]]);
+  });
+
+  it('SYN-U-176 ends the line where a live reading stopped being current', () => {
+    const trend = trendOf([at(2, 10)], [{ time: 3.5 * minute, value: undefined }, at(5, 20)], window);
+    expect(trend).toEqual([[[0.2, 0]], [[0.5, 1]]]);
+  });
+
+  it('SYN-U-177 asks again for a line that was not followed for longer than one bucket', () => {
+    const lines = [{ key: 'k', device: 'd', bucket: 60 }];
+    const left = new Map<string, number>();
+    expect(returned(left, new Set(), lines, 0)).toEqual([]);
+    expect(returned(left, new Set(['d']), lines, 30_000)).toEqual([]);
+    expect(returned(left, new Set(), lines, 100_000)).toEqual([]);
+    expect(returned(left, new Set(), lines, 150_000)).toEqual([]);
+    expect(returned(left, new Set(['d']), lines, 161_000)).toEqual(lines);
+    expect(returned(left, new Set(['d']), lines, 999_000)).toEqual([]);
   });
 
   it('SYN-U-172 appends live values to what was fetched, the newest of a bucket counting, and drops what left the window', () => {
@@ -32,6 +47,7 @@ describe('sparkline series', () => {
     expect(trend).toEqual([
       [
         [0.8, 0],
+        [0.9, 0],
         [0.9, 1],
       ],
     ]);
@@ -39,7 +55,7 @@ describe('sparkline series', () => {
 
   it('SYN-U-173 uses the limits of the element and keeps values outside them on its edge', () => {
     const trend = trendOf([at(1, -5), at(2, 50), at(3, 500)], [], { ...window, min: 0, max: 100 });
-    expect(trend[0]?.map((p) => p[1])).toEqual([0, 0.5, 1]);
+    expect(trend[0]?.map((p) => p[1])).toEqual([0, 0, 0.5, 0.5, 1]);
   });
 
   it('SYN-U-174 draws a level value in the middle and nothing for no data', () => {

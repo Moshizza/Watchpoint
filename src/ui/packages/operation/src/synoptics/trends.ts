@@ -1,10 +1,10 @@
 import { useQueries } from '@tanstack/react-query';
 import { useApiClient } from '@watchpoint/api-client/react';
 import type { DeviceStateView } from '@watchpoint/live';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DrawItem } from './drawList.ts';
-import { bucketSeconds, trendOf, type Sample, type Trend } from './series.ts';
+import { bucketSeconds, returned, trendOf, type Sample, type Trend } from './series.ts';
 
 /** The server's limit of one request (spec HIS §7.1). */
 const perRequest = 100;
@@ -15,6 +15,8 @@ interface Line {
 }
 
 interface Batch {
+  /** Sets a batch asked a second time apart from the first. */
+  readonly asked: number;
   readonly minutes: number;
   readonly lines: readonly Line[];
 }
@@ -29,6 +31,16 @@ interface Answer {
 
 const keyOf = (device: string, property: string, minutes: number) => `${device} ${property} ${String(minutes)}`;
 
+function batchesOf(wanted: ReadonlyMap<number, readonly Line[]>, asked: number): Batch[] {
+  return [...wanted].flatMap(([minutes, lines]) =>
+    Array.from({ length: Math.ceil(lines.length / perRequest) }, (_, i) => ({
+      asked,
+      minutes,
+      lines: lines.slice(i * perRequest, (i + 1) * perRequest),
+    })),
+  );
+}
+
 /** The current number of a property; `undefined` when it is not current or not a number. */
 function numberOf(device: DeviceStateView | undefined, path: string): number | undefined {
   const quality = device?.effectiveQuality(path);
@@ -39,6 +51,8 @@ function numberOf(device: DeviceStateView | undefined, path: string): number | u
   return value?.k === 'int' || value?.k === 'dec' ? Number(value.v) : undefined;
 }
 
+type Show = (ids: readonly string[], followed: ReadonlySet<string>) => void;
+
 /**
  * The trends of the sparklines (spec SYN §7.2): the history of one is asked for once, when it is first on the screen;
  * live values are appended after. After a lost connection the history is asked for again, since what was missed is in it.
@@ -47,7 +61,7 @@ export function useTrends(
   items: readonly DrawItem[],
   devices: ReadonlyMap<string, DeviceStateView>,
   connected: boolean,
-): { readonly trends: ReadonlyMap<string, Trend>; readonly show: (ids: readonly string[]) => void } {
+): { readonly trends: ReadonlyMap<string, Trend>; readonly show: Show } {
   const api = useApiClient();
   const [batches, setBatches] = useState<readonly Batch[]>([]);
   const [epoch, setEpoch] = useState(0);
@@ -88,29 +102,36 @@ export function useTrends(
     };
   }, [lines.length, tick]);
 
-  /** The sparklines on the screen: the history of those not asked for yet is asked for. */
-  const show = useCallback(
-    (ids: readonly string[]) => {
+  const left = useRef(new Map<string, number>());
+
+  /**
+   * The sparklines on the screen and the devices followed: the history of those not asked for yet is asked for, and again
+   * that of those that were not followed for a while.
+   */
+  const show = useCallback<Show>(
+    (ids, followed) => {
       const shown = new Set(ids);
+      const now = Date.now();
+      const followable = lines.map((l) => ({
+        ...l,
+        key: keyOf(l.device, l.property, l.minutes),
+        bucket: bucketSeconds(l.minutes),
+      }));
+      const back = new Set(returned(left.current, followed, followable, now).map((l) => l.key));
       setBatches((was) => {
         const asked = new Set(was.flatMap((b) => b.lines.map((l) => keyOf(l.device, l.property, b.minutes))));
         const fresh = new Map<number, Line[]>();
-        for (const line of lines) {
-          const key = keyOf(line.device, line.property, line.minutes);
-          if (shown.has(line.id) && !asked.has(key)) {
-            asked.add(key);
-            fresh.set(line.minutes, [
-              ...(fresh.get(line.minutes) ?? []),
-              { device: line.device, property: line.property },
-            ]);
+        const again = new Map<number, Line[]>();
+        const done = new Set<string>();
+        for (const { key, id, minutes, device, property } of followable) {
+          const to = asked.has(key) ? (back.has(key) ? again : undefined) : shown.has(id) ? fresh : undefined;
+          if (to !== undefined && !done.has(key)) {
+            done.add(key);
+            to.set(minutes, [...(to.get(minutes) ?? []), { device, property }]);
           }
         }
-        const more = [...fresh].flatMap(([minutes, wanted]) =>
-          Array.from({ length: Math.ceil(wanted.length / perRequest) }, (_, i) => ({
-            minutes,
-            lines: wanted.slice(i * perRequest, (i + 1) * perRequest),
-          })),
-        );
+        // A later answer counts, so that the earlier one stays on the screen until it has come.
+        const more = [...batchesOf(fresh, 0), ...batchesOf(again, now)];
         return more.length === 0 ? was : [...was, ...more];
       });
     },
@@ -119,7 +140,7 @@ export function useTrends(
 
   const answers = useQueries({
     queries: batches.map((batch) => ({
-      queryKey: ['synoptic-series', epoch, batch],
+      queryKey: ['synoptic-series', epoch, batch.asked, batch],
       queryFn: () => {
         const now = Date.now();
         return api.request('POST', '/api/v1/history/series', {
@@ -161,11 +182,19 @@ export function useTrends(
         continue;
       }
       const bucket = bucketSeconds(line.minutes);
-      const value = numberOf(devices.get(line.device), line.property);
+      const device = devices.get(line.device);
+      const value = numberOf(device, line.property);
       let samples = live.get(key) ?? [];
+      const slot = (time: number) => Math.floor(time / (bucket * 1_000));
       if (value !== undefined) {
-        const slot = (time: number) => Math.floor(time / (bucket * 1_000));
-        samples = [...samples.filter((s) => slot(s.time) !== slot(now)), { time: now, value }].slice(-200);
+        samples = [
+          ...samples.filter((s) => s.value === undefined || slot(s.time) !== slot(now)),
+          { time: now, value },
+        ].slice(-200);
+        live.set(key, samples);
+      } else if (device !== undefined && samples.at(-1)?.value !== undefined) {
+        // A device that is followed and has no current reading: the line ends here. One not followed says nothing.
+        samples = [...samples, { time: now, value }];
         live.set(key, samples);
       }
       trends.set(line.id, trendOf(past, samples, { ...line, bucket, now }));

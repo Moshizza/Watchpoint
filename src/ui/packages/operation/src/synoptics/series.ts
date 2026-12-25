@@ -3,8 +3,15 @@
 export interface Sample {
   /** Milliseconds since 1970. */
   readonly time: number;
-  readonly value: number;
+  /** `undefined` where the reading stopped being current: the line ends there. */
+  readonly value: number | undefined;
 }
+
+/**
+ * How long a value holds when no newer one is recorded: history keeps one at the latest about an hour after the last while
+ * readings come in (spec HIS §6, `MaxInterval`). A longer pause is a gap.
+ */
+const holdSeconds = 3_600;
 
 export interface Window {
   readonly minutes: number;
@@ -26,38 +33,83 @@ const unit = (value: number) => Math.min(1, Math.max(0, value));
 const rounded = (value: number) => Math.round(value * 1_000) / 1_000;
 
 /**
- * One value per bucket, the newest counting. A bucket without one breaks the line: nothing is drawn across a gap and no
- * value is made up for it.
+ * One value per bucket, the newest counting, drawn as steps: the old value holds until the new one. Nothing is drawn
+ * across a pause longer than {@link holdSeconds} and a bucket, or across a reading that was not current.
  */
 export function trendOf(history: readonly Sample[], live: readonly Sample[], window: Window): Trend {
   const size = window.bucket * 1_000;
   const from = window.now - window.minutes * 60_000;
-  const buckets = new Map<number, number>();
+  const buckets = new Map<number, { readonly time: number; readonly value: number }>();
+  const ends: number[] = [];
   for (const { time, value } of [...history, ...live]) {
     if (time >= from && time <= window.now) {
-      buckets.set(Math.floor(time / size), value);
+      if (value === undefined) {
+        ends.push(time);
+      } else {
+        buckets.set(Math.floor(time / size), { time, value });
+      }
     }
   }
   const sorted = [...buckets].sort((a, b) => a[0] - b[0]);
   if (sorted.length === 0) {
     return [];
   }
-  const values = sorted.map(([, v]) => v);
+  const values = sorted.map(([, sample]) => sample.value);
   const low = window.min ?? Math.min(...values);
   const high = window.max ?? Math.max(...values);
   const runs: (readonly [number, number])[][] = [];
-  let before: number | undefined;
-  for (const [index, value] of sorted) {
-    if (before === undefined || index !== before + 1) {
-      runs.push([]);
+  let before: { readonly index: number; readonly time: number; readonly y: number } | undefined;
+  for (const [index, { time, value }] of sorted) {
+    const x = rounded(unit((index * size - from) / (window.now - from)));
+    const y = rounded(high > low ? unit((value - low) / (high - low)) : 0.5);
+    const last = before;
+    const joined =
+      last !== undefined &&
+      (index - last.index) * window.bucket <= holdSeconds + window.bucket &&
+      !ends.some((end) => end >= last.time && end <= time);
+    if (joined) {
+      const run = runs.at(-1);
+      if (y !== last.y) {
+        run?.push([x, last.y]);
+      }
+      run?.push([x, y]);
+    } else {
+      runs.push([[x, y]]);
     }
-    before = index;
-    runs
-      .at(-1)
-      ?.push([
-        rounded(unit((index * size - from) / (window.now - from))),
-        rounded(high > low ? unit((value - low) / (high - low)) : 0.5),
-      ]);
+    before = { index, time, y };
   }
   return runs;
+}
+
+/** A line with what {@link returned} needs to know of it. */
+export interface Followable {
+  readonly key: string;
+  readonly device: string;
+  /** Seconds of one bucket. */
+  readonly bucket: number;
+}
+
+/**
+ * The lines that are followed again after more than a bucket: what happened meanwhile was not appended, so their history
+ * is to be asked for again. `left` keeps since when each line is not followed.
+ */
+export function returned<T extends Followable>(
+  left: Map<string, number>,
+  followed: ReadonlySet<string>,
+  lines: readonly T[],
+  now: number,
+): T[] {
+  const again: T[] = [];
+  for (const line of lines) {
+    const since = left.get(line.key);
+    if (!followed.has(line.device)) {
+      left.set(line.key, since ?? now);
+    } else if (since !== undefined) {
+      left.delete(line.key);
+      if (now - since > line.bucket * 1_000) {
+        again.push(line);
+      }
+    }
+  }
+  return again;
 }
