@@ -60,6 +60,52 @@ public sealed class ClusterConnectionChangesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task IRT_U_141_A_connection_says_why_it_waits_for_its_package_and_starts_by_itself()
+    {
+        var id = await KnownToBothAsync();
+        _b.Packages.State = PackageState.Invalid;
+        _b.Packages.Absence = new PackageAbsence(PackageAbsence.Fetching);
+        _b.Packages.RaiseChanged(PackageState.Active);
+
+        _ownsB.Gain(id, 1);
+        await FollowedAsync(() => _b.Manager.GetStatus(id).Reason?.Key == "irt.connection.packageFetching", "B waits for the package");
+        _b.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Configured);
+        _b.Host.Created.ShouldBeEmpty();
+
+        // The reason follows what the node learns, also without an event of the catalogue.
+        _b.Packages.Absence = new PackageAbsence(PackageAbsence.Refused, "irt.package.untrusted_key");
+        await FollowedAsync(() => _b.Manager.GetStatus(id).Reason?.Key == "irt.connection.packageRefused", "the reason changes");
+
+        // It is there: no event is needed either (it may have come between the two reads).
+        _b.Packages.State = PackageState.Active;
+        _b.Packages.Absence = null;
+        await FollowedAsync(() => _b.Manager.GetStatus(id).State == ConnectionState.Connected, "it starts by itself");
+    }
+
+    [Fact]
+    public async Task IRT_U_142_An_upgrade_waits_for_the_target_version_to_reach_the_node_that_runs_it()
+    {
+        var id = await KnownToBothAsync();
+        _ownsA.Gain(id, 1);
+        await _a.WaitForAsync(id, ConnectionState.Connected);
+        SemVersion next = new(1, 5, 0);
+        _a.Packages.Others[next] = new OtherVersion(State: PackageState.Invalid, Absence: new PackageAbsence(PackageAbsence.Fetching));
+        _b.Packages.Others[next] = new OtherVersion();
+
+        (await _b.Manager.StartUpgradeAsync(id, next, new Dictionary<string, string>(), ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+        for (var i = 0; i < 5; i++)
+        {
+            await _a.AdvanceUntilAsync(() => _a.Manager.GetStatus(id).Upgrading, Step, "A knows of the upgrade");
+            _a.Clock.Advance(Step);
+        }
+
+        _a.Repository.Latest(id)!.Phase.ShouldBe(UpgradePhase.Requested, "not refused while the version is on its way");
+
+        _a.Packages.Others[next] = new OtherVersion();
+        await _a.AdvanceUntilAsync(() => _a.Repository.Latest(id) is { Phase: UpgradePhase.Upgraded }, Step, "A upgrades once it has the version");
+    }
+
+    [Fact]
     public async Task IRT_U_102_An_upgrade_asked_on_another_node_is_carried_out_by_the_owner()
     {
         var id = await KnownToBothAsync();

@@ -242,4 +242,26 @@ public sealed class PackageSharingTests
         row.RemovedAt.ShouldBeNull();
         h.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task IRT_U_143_The_catalogue_says_why_a_version_is_not_usable_here()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        await using var distrusting = new RuntimeHarness(trustReleaseKey: false, otherNodeOf: first);
+        await first.InstallAsync(Acme());
+        first.Store.FailCopies = true;
+
+        second.Catalog.WhyNotActive(_acme, _v1).ShouldBe(new PackageAbsence(PackageAbsence.Missing));
+        await second.Catalog.SyncAsync(Ct);
+        second.Catalog.WhyNotActive(_acme, _v1).ShouldBe(new PackageAbsence(PackageAbsence.Fetching));
+
+        first.Store.FailCopies = false;
+        await distrusting.Catalog.SyncAsync(Ct);
+        distrusting.Catalog.WhyNotActive(_acme, _v1).ShouldBe(new PackageAbsence(PackageAbsence.Refused, IntegrationErrors.PackageUntrustedKey));
+
+        first.Catalog.WhyNotActive(_acme, _v1).ShouldBeNull();
+        (await first.Catalog.SetEnabledAsync(_acme, _v1, false, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
+        first.Catalog.WhyNotActive(_acme, _v1).ShouldBe(new PackageAbsence(PackageAbsence.Disabled));
+    }
 }

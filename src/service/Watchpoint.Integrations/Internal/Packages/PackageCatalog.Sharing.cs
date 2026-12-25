@@ -2,6 +2,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
+using Watchpoint.Model.Documents.Library;
 
 namespace Watchpoint.Integrations.Internal.Packages;
 
@@ -129,6 +130,33 @@ internal sealed partial class PackageCatalog
         {
             _syncGate.Release();
         }
+    }
+
+    /// <inheritdoc/>
+    public PackageAbsence? WhyNotActive(PackageId id, SemVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        var key = (id.Value, version.ToString());
+        var entries = Volatile.Read(ref _entries);
+        if (entries.TryGetValue(PackageKey(id, version), out var entry) && entry.Info.State is PackageState.Active or PackageState.Disabled)
+        {
+            return entry.Info.State == PackageState.Active ? null : new PackageAbsence(PackageAbsence.Disabled);
+        }
+
+        // A package that failed before its manifest was read is known by the name of the fetched file.
+        var file = $"{id.Value}-{version}{PackageExtension}";
+        var refused = entries.Values.FirstOrDefault(e => e.Info.State == PackageState.Invalid
+            && ((e.Info.Id == id && e.Info.Version == version) || Path.GetFileName(e.SourcePath) == file));
+        if (refused?.Info.Problems.FirstOrDefault(p => p.Severity == ProblemSeverity.Error) is { } problem)
+        {
+            return problem.Code.Value == IntegrationErrors.PackagePlatformUnsupported
+                ? new PackageAbsence(PackageAbsence.Platform)
+                : new PackageAbsence(PackageAbsence.Refused, problem.Code.Value);
+        }
+
+        return _shared.TryGetValue(key, out var row) && row is { RemovedAt: null, ContentSha256: not null }
+            ? new PackageAbsence(PackageAbsence.Fetching)
+            : new PackageAbsence(PackageAbsence.Missing);
     }
 
     /// <summary>Removes a version from the whole site (spec IRT §4.6). Deleting a file never does.</summary>

@@ -204,6 +204,23 @@ describe('packages', () => {
     expectNoUntranslatedText(document.body);
   });
 
+  it('UIF-U-150 removing a version asks first, sends DELETE and shows a refusal', async () => {
+    const h = await renderIntegrations({
+      initialEntries: [`${packagesPage}/${acme}/1.10.0`],
+      routes: {
+        'GET /api/v1/packages/{id}/versions/{version}': () => ({ ...pkg(acme, '1.10.0'), docs: [] }),
+        'DELETE /api/v1/packages/{id}/versions/{version}': () =>
+          problem(409, 'irt.package.in_use', { args: { package: acme, version: '1.10.0', count: 2 } }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await button('Remove version 1.10.0'));
+    expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(0);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText(/used by 2 connections and cannot be removed/)).toBeTruthy();
+    expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(1);
+  });
+
   it('UIF-U-033 install dialog upload progress and verification result before enable', async () => {
     const record = pkg(acme, '2.0.0', { signedByDevelopmentKey: true });
     const uploads = stubUpload(201, record);

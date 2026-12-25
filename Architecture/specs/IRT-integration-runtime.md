@@ -207,6 +207,11 @@ A user package is installed for the whole site, on one node as on a cluster.
 - A version a node refuses is not copied again. A fetch that fails is tried after 2 s, then twice as long each time up to
   5 minutes, and logged once until it works.
 
+**A connection whose package version is not here** (another node named it, or this node refuses it) waits as `configured` and
+says why: `irt.connection.packageFetching`, `packageRefused` (args `code`), `packagePlatform`, `packageDisabled` or
+`packageUnavailable`. The reason follows what the node learns, and the connection starts by itself once the version is
+`Active`. A node that holds the lease of a connection it cannot run keeps it (handing it on: CLU §6).
+
 ## 5. Load contexts
 
 ```csharp
@@ -669,6 +674,8 @@ Live stream topic `connections` (API §8): status changes.
   | `canary` | Counts the start, then runs the new version. Until it is kept, a reconciliation neither imports nor orphans | `upgraded`, or `rollingBack` |
   | `rollingBack` | Stops it | One transaction: old version, settings and secrets exactly as they were, `rolledBack` (log 1880); old version starts |
 
+- A node that runs the connection and is still getting the target version waits for it in `requested`, up to 10 minutes,
+  instead of refusing.
 - **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
   reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
   as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted),
