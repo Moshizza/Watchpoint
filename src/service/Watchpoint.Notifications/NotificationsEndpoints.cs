@@ -97,7 +97,12 @@ public static class NotificationsEndpoints
                 return HttpResults.Problem(Error.NotFound(NotificationErrors.ChannelNotFound, ("id", id)));
             }
 
-            await store.DeleteChannelAsync(id, http.RequestAborted).ConfigureAwait(false);
+            var deleted = await store.DeleteChannelAsync(id, http.RequestAborted).ConfigureAwait(false);
+            if (!deleted.IsSuccess)
+            {
+                return HttpResults.Problem(deleted.Error);
+            }
+
             await secrets.DeleteAsync(id, ChannelSecrets.Of(channel.Document), CancellationToken.None).ConfigureAwait(false);
             return Results.NoContent();
         }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Delete").WithSummary("Deletes a channel instance");
@@ -129,33 +134,41 @@ public static class NotificationsEndpoints
             }
         }
 
-        var problems = (await validator.ValidateAsync(document, http.RequestAborted).ConfigureAwait(false)).ToList();
-        var snapshot = await store.GetAsync(http.RequestAborted).ConfigureAwait(false);
-        var existing = snapshot.Channels.Values.FirstOrDefault(c => c.Id == id);
-        if (document is not null && snapshot.Channels.TryGetValue(document.InstanceId ?? string.Empty, out var other) && other.Id != id)
+        var invalid = await validator.ValidateAsync(document, http.RequestAborted).ConfigureAwait(false);
+        if (document is null || invalid.Count > 0)
         {
-            problems.Add(new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate"));
+            return HttpResults.Problem(Invalid(invalid));
         }
 
-        if (problems.Count > 0)
-        {
-            return HttpResults.Problem(Error.Validation(NotificationErrors.ChannelInvalid,
-                [.. problems.Select(p => FieldError.Create("/document" + p.Path, ErrorCode.FromTrusted(p.Code), ("reason", p.Reason)))]));
-        }
-
-        if (expectedVersion is { } expected && existing is not null && existing.Version != expected)
-        {
-            return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        }
-
+        StoredChannel? existing = null;
+        IReadOnlyList<SecretId> fresh = [.. created];
         created.Clear();
-        await store.SaveChannelAsync(id, document!, http.RequestAborted).ConfigureAwait(false);
-        var saved = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels[document!.InstanceId!];
+        var saved = await store.SaveChannelAsync(id, document, stored =>
+        {
+            existing = stored.Channels.Values.FirstOrDefault(c => c.Id == id);
+            if (stored.Channels.TryGetValue(document.InstanceId, out var other) && other.Id != id)
+            {
+                return Invalid([new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate")]);
+            }
+
+            return expectedVersion is { } expected && existing is not null && existing.Version != expected
+                ? NotificationConfigStore.Stale(expected, existing.Version)
+                : ChannelSecrets.AskAgain(existing?.Document, document, fresh) is { Count: > 0 } again ? Invalid(again) : null;
+        }, http.RequestAborted).ConfigureAwait(false);
+        if (!saved.IsSuccess)
+        {
+            created.AddRange(fresh); // Refused: nothing was stored with them.
+            return HttpResults.Problem(saved.Error);
+        }
+
+        var channel = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels[document.InstanceId];
         await secrets.DeleteAsync(id, ChannelSecrets.Of(existing?.Document).Except(ChannelSecrets.Of(document)), CancellationToken.None).ConfigureAwait(false);
         return existing is null
-            ? HttpResults.CreatedVersioned("/api/v1/notification-channels/" + id, ChannelDto.Of(saved), saved.Version)
-            : HttpResults.Versioned(ChannelDto.Of(saved), saved.Version);
+            ? HttpResults.CreatedVersioned("/api/v1/notification-channels/" + id, ChannelDto.Of(channel), channel.Version)
+            : HttpResults.Versioned(ChannelDto.Of(channel), channel.Version);
+
+        static Error Invalid(IReadOnlyCollection<DocumentProblem> problems) => Error.Validation(NotificationErrors.ChannelInvalid,
+            [.. problems.Select(p => FieldError.Create("/document" + p.Path, ErrorCode.FromTrusted(p.Code), ("reason", p.Reason)))]);
     }
 
     private static void MapTemplates(RouteGroupBuilder api)
@@ -172,10 +185,8 @@ public static class NotificationsEndpoints
             .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationTemplates_Save").WithSummary("Creates or replaces a template override (validated)");
 
         api.MapDelete("/notification-templates/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store) =>
-        {
-            await store.DeleteTemplateAsync(id, http.RequestAborted).ConfigureAwait(false);
-            return Results.NoContent();
-        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationTemplates_Delete").WithSummary("Deletes a template override (the default applies again)");
+            HttpResults.From(await store.DeleteTemplateAsync(id, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationTemplates_Delete").WithSummary("Deletes a template override (the default applies again)");
 
         api.MapPost("/notification-templates/preview", (PreviewBody body, [FromServices] TemplateService templates, [FromServices] DefaultTemplates defaults) =>
             body.Template is not { } template

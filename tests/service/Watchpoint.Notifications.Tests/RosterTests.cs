@@ -464,7 +464,7 @@ public sealed class RosterTests : IDisposable
     private async Task<RosterId> RosterAsync(UserId[] onDuty, UserId fallback)
     {
         var id = RosterId.New();
-        await _h.Config.SaveRosterAsync(id, new RosterDocument("Guards", null, onDuty.Length == 0 ? [] : [new RosterEntryDocument(1, null, null, null, null, [.. onDuty.Select(Of)])], [Of(fallback)]), 0, Ct);
+        await _h.Config.SaveRosterAsync(id, new RosterDocument("Guards", null, onDuty.Length == 0 ? [] : [new RosterEntryDocument(1, null, null, null, null, [.. onDuty.Select(Of)])], [Of(fallback)]), 0, null, Ct);
         return id;
     }
 

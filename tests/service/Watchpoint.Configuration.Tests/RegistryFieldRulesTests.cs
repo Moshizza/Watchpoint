@@ -3,8 +3,6 @@ using Shouldly;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Paging;
-using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
@@ -21,7 +19,7 @@ public sealed class RegistryFieldRulesTests
 {
     private static readonly CustomFieldDefinition _owner = Field(1, "owner", CustomFieldKind.String);
     private static readonly CustomFieldDefinition _state = Field(2, "state", CustomFieldKind.Enum, "good", "bad");
-    private readonly OneTypeRegistry _registry = new() { Fields = [_owner, _state] };
+    private readonly DoorRegistry _registry = new() { Fields = [_owner, _state] };
 
     private static CustomFieldDefinition Field(int n, string key, CustomFieldKind kind, params string[] options) =>
         new(CustomFieldId.From(Id(n)), CustomFieldTarget.Device, key, LocalizedName.Of(key), kind, false, options, 1);
@@ -134,55 +132,5 @@ public sealed class RegistryFieldRulesTests
         public IReadOnlyCollection<DraftEntry> Entries => entries;
 
         public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
-    }
-
-    /// <summary>A registry of doors and custom fields.</summary>
-    private sealed class OneTypeRegistry : IRegistryReader
-    {
-        public IReadOnlyList<CustomFieldDefinition> Fields { get; set; } = [];
-
-        public IReadOnlyList<Device> Devices { get; set; } = [];
-
-        public IReadOnlyList<Location> Locations { get; set; } = [];
-
-        public event EventHandler<RegistryChangedEventArgs>? Changed
-        {
-            add { }
-            remove { }
-        }
-
-        public long Revision => 1;
-
-        public Site Site => throw new NotSupportedException();
-
-        public Result<Device> GetDevice(DeviceId id) => Devices.FirstOrDefault(d => d.Id == id) is { } device ? device : RegistryErrors.DeviceNotFound(id.Value.ToString());
-
-        public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new(Devices, null);
-
-        public IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target) => [.. Fields.Where(f => f.Target == target)];
-
-        public Result<Location> GetLocation(LocationId id) => Locations.FirstOrDefault(l => l.Id == id) is { } location ? location : RegistryErrors.LocationNotFound(id.Value.ToString());
-
-        public IReadOnlyList<Location> GetLocationTree() => Locations;
-
-        public IReadOnlyList<Location> GetAncestors(LocationId id) => throw new NotSupportedException();
-
-        public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
-
-        public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) => throw new NotSupportedException();
-
-        public IReadOnlyList<Server> GetServersOfConnection(ConnectionId connection) => throw new NotSupportedException();
-
-        public IReadOnlyList<Device> GetChildren(DeviceId parent) => throw new NotSupportedException();
-
-        public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
-
-        public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
-
-        public IReadOnlyList<Tag> GetTags() => throw new NotSupportedException();
-
-        public IReadOnlyList<TagFamily> GetTagFamilies() => throw new NotSupportedException();
-
-        public DeviceEnrichment GetEnrichment(DeviceId id) => throw new NotSupportedException();
     }
 }

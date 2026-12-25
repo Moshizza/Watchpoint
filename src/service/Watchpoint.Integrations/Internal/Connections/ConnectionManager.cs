@@ -760,6 +760,21 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         await Task.WhenAll(affected.Select(r => r.SetPackageAvailableAsync(false, reason))).WaitAsync(ct).ConfigureAwait(false);
     }
 
+    async Task<IReadOnlyList<PackageUser>> IPackageConnections.ListUsersAsync(PackageId id, SemVersion version, CancellationToken ct) =>
+        await ListPackageUsersAsync(id, version, ct).ConfigureAwait(false);
+
+    internal async Task<IReadOnlyList<PackageUser>> ListPackageUsersAsync(PackageId id, SemVersion version, CancellationToken ct)
+    {
+        var connections = await _repository.ListAsync(ct).ConfigureAwait(false);
+        var open = _upgrades is null ? [] : await _upgrades.ListOpenAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. connections
+                .Where(c => c.PackageId == id && (c.PackageVersion == version || open.Any(u => u.Connection == c.Id && (u.From == version || u.To == version))))
+                .Select(c => new PackageUser(c.Id.Value, c.Name.Default)),
+        ];
+    }
+
     // ---- IIngestFloodingListener ----
 
     public void OnFloodingChanged(ConnectionId connection, bool flooding, int pending)
@@ -1086,10 +1101,23 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         if (!IsPackageActive(connection))
         {
             IntegrationLog.ConnectionLoadFailed(_logger, connection.Id.Value, $"package {connection.PackageId}@{connection.PackageVersion} is not active");
-            await runtime.SetPackageAvailableAsync(false, "packageUnavailable").ConfigureAwait(false);
+            await ReconcilePackageAsync(runtime).ConfigureAwait(false);
         }
 
         return runtime;
+    }
+
+    /// <summary>Starts a connection whose package version is here, or says why it still waits (spec IRT §4.6).</summary>
+    private Task ReconcilePackageAsync(ConnectionRuntime runtime)
+    {
+        var connection = runtime.Connection;
+        if (IsPackageActive(connection))
+        {
+            return runtime.SetPackageAvailableAsync(true, "packageEnabled");
+        }
+
+        var absence = _packages.WhyNotActive(connection.PackageId, connection.PackageVersion) ?? new PackageAbsence(PackageAbsence.Missing);
+        return runtime.SetPackageAvailableAsync(false, absence.Reason, absence.Code);
     }
 
     /// <summary>The timer of the reads: one runs at a time.</summary>
@@ -1120,6 +1148,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 .Concat(_runtimes.Keys.Where(id => !stored.ContainsKey(id))).ToList();
             await Task.WhenAll(changed.Select(id => SyncAsync(id, ct))).ConfigureAwait(false);
             await FollowUpgradesAsync(ct).ConfigureAwait(false);
+            await Task.WhenAll(_runtimes.Values.Where(r => r.AwaitsPackage).Select(ReconcilePackageAsync)).ConfigureAwait(false);
             _refreshFailed = false;
         }
         catch (Exception) when (ct.IsCancellationRequested)
@@ -1507,6 +1536,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     {
         if (e.Package.State != PackageState.Active)
         {
+            foreach (var waiting in _runtimes.Values.Where(r => r.AwaitsPackage && r.Connection.PackageId == e.Package.Id && r.Connection.PackageVersion == e.Package.Version))
+            {
+                Observe(ReconcilePackageAsync(waiting), waiting.Connection.Id, "package changed");
+            }
+
             return;
         }
 

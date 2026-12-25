@@ -123,6 +123,10 @@
         "approved": "Commande approuvée",
         "cancelled": "Commande annulée"
       },
+      "automations": {
+        "started": "Automatisation démarrée à la main",
+        "cancelled": "Exécution d'automatisation arrêtée à la main"
+      },
       "alarms": {
         "acknowledged": "Alarme acquittée",
         "closed": "Alarme clôturée",
@@ -445,6 +449,10 @@
           }
         },
         "system": {
+          "cluster": {
+            "label": "Gérer le cluster",
+            "description": "Créer des jetons d'adhésion pour de nouveaux nœuds et modifier les nœuds. Un nœud qui rejoint le cluster reçoit tous les secrets du site : n'accordez ce droit qu'aux personnes autorisées à les détenir."
+          },
           "health": {
             "label": "Configurer les seuils de santé",
             "description": "Modifier les seuils du tableau de bord de santé du système."
@@ -741,6 +749,11 @@
         "title": "Le journal d'événements a été remplacé"
       }
     },
+    "automations": {
+      "runsInterrupted": {
+        "title": "Des exécutions d'automatisations ont été interrompues"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "Retard d’écriture de l’historique"
@@ -867,7 +880,8 @@
     "noFavourites": "Aucun favori",
     "journals": "Journaux",
     "events": "Événements",
-    "commands": "Commandes"
+    "commands": "Commandes",
+    "synoptics": "Synoptiques"
   },
   "deviceList": {
     "title": "Équipements",
@@ -2184,7 +2198,8 @@
         "privacy": "Confidentialité",
         "audit": "Audit",
         "reports": "Rapports",
-        "licence": "Licence"
+        "licence": "Licence",
+        "automations": "Automatisations"
       },
       "columns": {
         "occurredAt": "Date",
@@ -2472,6 +2487,21 @@
           "function": "Fonction",
           "targetSource": "L'équipement de l'alarme",
           "targetDevice": "Un autre équipement"
+        },
+        "channelNames": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "Aucun choisi : chaque destinataire le reçoit par les canaux qu’il préfère.",
+        "noRecipients": "Personne n’est choisi : seules les personnes abonnées à ces alarmes le reçoivent.",
+        "recipientKinds": {
+          "user": "Utilisateur",
+          "group": "Groupe d’utilisateurs",
+          "contact": "Contact externe",
+          "roster": "Tableau d’astreinte",
+          "address": "Adresse e-mail",
+          "invalid": "Illisible : choisissez de nouveau"
         }
       },
       "audience": {
@@ -2599,6 +2629,9 @@
       "reasons": {
         "restart": "Redémarrage demandé",
         "settingsChanged": "Les paramètres ont changé",
+        "packageFetching": "En attente de la réception du paquet par ce nœud",
+        "packageRefused": "Le paquet est refusé sur ce nœud ({code})",
+        "packagePlatform": "Le paquet ne fonctionne pas sur le système de ce nœud",
         "packageDisabled": "La version du paquet est désactivée",
         "packageUnavailable": "La version du paquet n'est pas disponible",
         "notOwned": "Un autre serveur exécute cette connexion",
@@ -2706,6 +2739,10 @@
         "disable": "Désactiver",
         "enableVersion": "Activer la version {version}",
         "disableVersion": "Désactiver la version {version}",
+        "remove": "Retirer",
+        "removeVersion": "Retirer la version {version}",
+        "removeTitle": "Retirer cette version ?",
+        "removeText": "La version {version} est retirée de tous les nœuds. Pour l’utiliser de nouveau, importez-la à nouveau.",
         "disableTitle": "Désactiver cette version ?",
         "disableText": "{count, plural, one {# connexion s'arrête} other {# connexions s'arrêtent}} jusqu'à ce que la version soit réactivée."
       },
@@ -2846,7 +2883,14 @@
         "import": "{count, plural, =0 {Importer} one {Importer # équipement} other {Importer # équipements}}",
         "imported": "{count} équipements importés sur {requested}.",
         "notImported": "{count, plural, one {Non importé : {names}} other {# non importés : {names}}}",
-        "needsRegistry": "L'import nécessite la permission de modifier les équipements."
+        "needsRegistry": "L'import nécessite la permission de modifier les équipements.",
+        "needsApproval": "Ici, les appareils exigent une approbation : importez-les avec un brouillon.",
+        "addToDraft": "{count, plural, =0 {Ajouter au brouillon} one {Ajouter # appareil au brouillon} other {Ajouter # appareils au brouillon}}",
+        "draftName": "Import d’appareils",
+        "inDraft": "{count} appareils sur {requested} sont dans le brouillon « {draft} ». Ils seront créés à sa publication.",
+        "openDraft": "Ouvrir le brouillon",
+        "notInDraft": "{count, plural, one {# appareil n’a pas été ajouté :} other {# appareils n’ont pas été ajoutés :}}",
+        "tooMany": "{max} appareils au plus à la fois : sélectionnez-en moins."
       },
       "status": {
         "title": "État",
@@ -3017,7 +3061,10 @@
         "text": "Texte",
         "number": "Nombre",
         "boolean": "Oui ou non",
-        "enum": "Une valeur parmi plusieurs"
+        "enum": "Une valeur parmi plusieurs",
+        "devices": "Équipements",
+        "users": "Utilisateurs",
+        "userGroups": "Groupes d’utilisateurs"
       },
       "content": "Contenu",
       "placeholders": "Dans les textes, ces mots sont remplacés :",
@@ -3058,7 +3105,11 @@
         "maxPriority": "Jusqu’à ce numéro de priorité",
         "falseAlarms": "Fausses alarmes",
         "action": "Action",
-        "calendar": "Calendrier (clé)"
+        "calendar": "Calendrier (clé)",
+        "devices": "Équipements",
+        "property": "Propriété",
+        "users": "Utilisateurs",
+        "userGroups": "Groupes d’utilisateurs"
       },
       "options": {
         "hour": "Heure",
@@ -3114,7 +3165,9 @@
       "period": "Période",
       "noPreview": "Le droit de créer des rapports est nécessaire pour voir un aperçu.",
       "emptyPreview": "Ajoutez un élément pour voir un aperçu.",
-      "making": "Création de l’aperçu…"
+      "making": "Création de l’aperçu…",
+      "people": "Choisir des personnes en fait un rapport sur leur travail : il faut le droit correspondant, et chaque rapport est inscrit dans le journal d’audit.",
+      "noProperty": "Choisissez d’abord les équipements. Seules les propriétés numériques sont proposées."
     }
   },
   "jobs": {
@@ -3160,6 +3213,8 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "clusterRemoved": "Nœud retiré {node}",
+      "clusterWitness": "Majorité du cluster",
       "connection": "Connexion {name}",
       "cpu": "Processeur de {node}",
       "database": "Base de données",
@@ -3198,6 +3253,7 @@
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
+      "automations": "Automatisations",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
@@ -3212,6 +3268,8 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "clusterNoWitness": "Le cluster a deux serveurs de journal d''événements et aucun témoin : si l''un s''arrête, les deux s''arrêtent. Ajoutez un troisième nœud ou un témoin.",
+      "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",
       "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
@@ -3237,6 +3295,8 @@
       "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
       "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
+      "automationsCannotRun": "{count, plural, one {# automatisation activée ne peut pas} other {# automatisations activées ne peuvent pas}} s''exécuter : l''utilisateur de script est désactivé ou absent, ou l''automatisation ne correspond plus à ses équipements. Le journal du service les nomme.",
+      "automationsNotFirst": "{count, plural, one {# automatisation de sécurité envoie} other {# automatisations de sécurité envoient}} ses commandes en priorité normale seulement : l''utilisateur de script a perdu le droit « commands.priority.critical ».",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
       "eventLogReplacedEmpty": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le flux est maintenant vide.",
@@ -3508,7 +3568,12 @@
       "endedAt": "Fin",
       "duration": "Durée",
       "author": "Auteur",
-      "note": "Note"
+      "note": "Note",
+      "property": "Propriété",
+      "mean": "Moyenne",
+      "smallest": "Minimum",
+      "largest": "Maximum",
+      "unit": "Unité"
     },
     "sources": {
       "alarms": {
@@ -3575,6 +3640,11 @@
         "periods": {
           "label": "Périodes de maintenance"
         }
+      },
+      "property": {
+        "series": {
+          "label": "Valeurs d’une propriété"
+        }
       }
     },
     "denials": {
@@ -3598,7 +3668,9 @@
     "value": "Valeur",
     "valueBefore": "Période précédente",
     "notes": {
-      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses.",
+      "hiddenDevices": "Certains des équipements choisis ne sont pas inclus.",
+      "recordedMean": "La moyenne est celle des valeurs enregistrées, sans tenir compte de la durée de chacune."
     }
   },
   "reportPages": {
@@ -3615,7 +3687,6 @@
     "calendar": "Calendrier",
     "allLocations": "Tous les emplacements que vous pouvez voir",
     "missing": "Il manque encore : {names}.",
-    "notChoosable": "{name} ne peut pas encore être choisi ici ; le rapport utilise sa valeur par défaut.",
     "formats": "Formats",
     "format": {
       "html": "HTML",
@@ -3729,6 +3800,31 @@
       "template": "Pas de rapport : son modèle n’existe plus.",
       "timeout": "Pas de rapport : la création a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.",
       "busy": "Omis : les rapports de la fois précédente n’étaient pas encore tous créés."
-    }
+    },
+    "noPeople": "Il faut le droit sur les rapports du travail des personnes pour les choisir.",
+    "everybody": "Tout le monde"
+  },
+  "synoptics": {
+    "title": "Plans",
+    "none": "Aucun plan à afficher",
+    "loading": "Chargement du plan…",
+    "closed": "Ce plan n’est pas disponible",
+    "unreadable": "Cette version ne sait pas lire ce plan",
+    "elements": "Sur ce plan",
+    "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
+    "device": "Équipement",
+    "deleted": "Supprimé",
+    "unavailable": "Pas encore disponible",
+    "broken": "Élément impossible à afficher",
+    "backgroundMissing": "Le fond de plan est absent",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "fit": "Plan entier",
+    "plan": "Plan",
+    "zoomForDevices": "Zoomez pour voir les équipements",
+    "noReading": "pas de valeur actuelle",
+    "notInView": "hors de la vue",
+    "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
+    "faults": "{count, plural, one {# défaut} other {# défauts}}"
   }
 }

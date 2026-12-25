@@ -228,7 +228,9 @@ Steps:
    per subtree; set location/tags for selection; devices of unknown types (`irt.inventory.type_unknown`)
    flagged and devices already imported shown, neither selectable. **Import** creates exactly the selected
    devices **at once** (`POST …/discovered/import`, needs `config.registry.edit` and `config.publish`). The summary is read back
-   from the server and names what was not imported. Refused (e.g. because devices need approval, CFG §6.4), the page says why and keeps the selection.
+   from the server and names what was not imported. Refused, the page says why and keeps the selection.
+   **Add to the draft** (`POST /drafts/{id}/discovered`, at most 500 at once) puts the selection into the active draft, or a new one: next to the
+   import when a draft is active, instead of it where devices need approval. The page says how many went in and names the others with the reason.
 
 ### 7.3 Connection details (`/config/integrations/connections/:id`)
 
@@ -338,7 +340,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
   - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
     acknowledgement and report required, close while active, repeat policy (counter / new alarm).
   - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
-    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups),
+    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups, notification picks users, groups, contacts, on-call rosters or addresses by name),
     audience (everyone or user groups).
   - Procedure picker.
   - **OverridesEditor**: overrides per device/tag/location (enabled, priority, delays,
@@ -427,7 +429,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-005 | DraftPicker create/select persists per user |
 | UIF-U-006 | useDraftObject reads through draft endpoint when a draft is active, module endpoint otherwise |
 | UIF-U-007 | Save with draft → entry PUT; problems shown inline |
-| UIF-U-008 | Save without draft → quick edit with If-Match; 412 shows reload/merge prompt |
+| UIF-U-008 | Save without draft → quick edit with If-Match; 412 or 409 shows what the other person changed, and a reload/merge prompt |
 | UIF-U-009 | Quick edit 202 → awaiting approval toast with link |
 | UIF-U-010 | Draft dots and strike-through for deleted objects in grids/trees |
 | UIF-U-011 | Draft bar counts update from `drafts` live topic |

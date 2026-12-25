@@ -24,9 +24,6 @@ Make one site run on **several nodes** as one system:
 
 Not in scope: multi-site links (FED).
 
-**Not to be used yet:** until T9.02s (types and packages) and the second part of T9.02m (two direct writes of the same object at
-once) are done, a node does not learn of installed packages of another node before it restarts (#386).
-
 ## 2. Dependencies
 
 | Uses | Used by |
@@ -92,21 +89,16 @@ public interface IClusterMembership
 
 - T9.01 as built: the first stored heartbeat is `Joining`, the next ones `Active`. A node whose registry site differs
   from `Site:Id` (REG §4 R1) writes no heartbeat (log 3504, reason `siteId`) and stays not ready through the
-  registry's check (CLU-U-081); heartbeats of another site in the bucket are ignored. Join tokens (`wp_join_tokens`):
-  `<id>.<secret>`, 15 min, single use (CAS delete), only the SHA-256 of the secret stored; the secrets bundle is
-  ECDH P-256 + HKDF-SHA256 + AES-256-GCM. The join endpoint, `wpctl cluster join`, certificate issuance, licence
-  `Standby` and CLU-I-003/005 are **T9.01b**.
+  registry's check (CLU-U-081); heartbeats of another site in the bucket are ignored. The join endpoint, `wpctl cluster join`, certificate issuance, licence
+  `Standby` and CLU-I-003/005 are **T9.01b** (§4.1).
 
 - **NATS cluster**: every node runs embedded-supervised `nats-server` (as in M1) configured as a
   cluster member (routes to peers, `jetstream: { store_dir }`, cluster name = site id); the
   **witness** (`tools/wpwitness`: a packaged `nats-server` + tiny health agent, Windows service /
   systemd / container) is a third JetStream member with `--js` but no Watchpoint role. Streams
   and KV buckets replicated R3 (two nodes + witness, or ≥ 3 nodes).
-- **Join**: an admin creates a join token on an existing node (`POST /api/v1/cluster/join-tokens`,
-  15 min, single use); the new node's setup (`wpctl cluster join <address> <token>`) obtains the
-  site CA-signed node certificate (SEC `IssueFromCsrAsync`), the cluster secrets bundle (master
-  key wrapped for the new node through an ECDH exchange, signing keys), NATS routes, and DB
-  connection settings; then appears `Joining` → `Active` after its first successful heartbeat and
+- **Join** (§4.1): an admin creates a join token on an existing node; the new node's setup (`wpctl cluster join <address>`) obtains
+  its certificates, the secrets of the cluster, NATS routes, and DB connection settings; then appears `Joining` → `Active` after its first successful heartbeat and
   licence check (LIC `NodeNotLicensed` → `Standby` for 14 days).
 - **Heartbeat**: each node writes `wp_members.<nodeId>` every 2 s (roles, state, version, load:
   CPU, memory, partitions owned, connections owned, devices, event rate). Members not seen for
@@ -130,6 +122,62 @@ public interface IClusterMembership
 - **Leader election after losing one server** (measured by T9.02e, 3 servers, the killed one leading `wp_members` and
   `wp_leases`): 4.5–6 s without an acknowledged write in 8 runs, half of them on a loaded machine; 0.5 s (one heartbeat)
   when it leads at most one of them. It stays below `QuorumLossTimeout`, so it is not reported as a loss.
+
+### 4.1 Join (T9.01b)
+
+A node that joins gets every secret of the site, so this exchange trusts neither the network nor a copy of the bucket.
+
+- **Token**: `<id>.<secret, 32 bytes base64url>.<SHA-256 of the site CA, hex>`, 15 min, one node. `POST /api/v1/cluster/join-tokens` with
+  `config.system.cluster` and a step-up proof used once (IDN §10); shown once. `wp_join_tokens` holds the SHA-256 of the secret under the master key
+  (SEC §6.4): whoever has that hash can join, so a backup of the bucket must not give it. `wpctl` reads the token from a file, stdin or a prompt, never
+  from its arguments.
+- **Request** (`POST /api/v1/cluster/join`, anonymous, 16 KiB, 10 a minute per address, with IPv6 per /64): `{ tokenId, payload, proof }`. The payload is the JSON of
+  `JoinRequest`: node id, name, version, roles, names and addresses, two CSRs for two keys of its own (HTTPS server; node, for the connections between
+  nodes, `CN` = node id) and a fresh ECDH P-256 key. The proof is an HMAC-SHA256 over the token id and the payload with the hash of the secret. **The
+  secret itself is never sent**, so no proxy or log can have it.
+- **Answer**: `JoinBundle` (site id, database settings without passwords, routes, CA, the two certificates, the known nodes (§4.2), the secrets) under AES-256-GCM; the key comes by
+  HKDF-SHA256 from an ephemeral ECDH agreement and an HMAC of the request with the token. Who reads the connection cannot open it; who answers in place
+  of the cluster without the token cannot make one. The new node also accepts only a server whose chain ends in the CA of the token.
+- **Once**: the token is used up (compare-and-set) just before the answer is made; the same request again gets nothing. Unknown, used, expired and wrong are
+  one answer after the same work. The audit record `cluster.nodeJoined` is written before the answer.
+- **A refusal costs nothing** once the token is proved: another version, an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
+  witness that nobody accepted (`withoutWitness`, with the token or the request: one that stops, stops both), no quorum. It is told, logged and audited. An
+  unproved request is only logged.
+- **The database** must have an address every node reaches: with `localhost` no token is made (`cluster.join.database_local`).
+- Logs, audit details, addresses and `ToString` never hold the token, its secret or its hash.
+
+The code of both sides is `JoinToken` and `JoinCrypto` in `Contracts/`.
+
+### 4.2 Known nodes and removal (T9.01b)
+
+The event log servers of the nodes trust each other completely, so they let in only the servers of the known nodes. "Signed by the site CA" is not enough:
+the CA also signs the certificates of remote integration hosts, and one of these opened a route (measured, nats-server 2.15.2).
+
+- **Known**: a node is known by the SHA-256 of the public key of its node certificate (`ISiteCertificateService.GetNodeLink`; a renewal keeps the key). The
+  bucket `wp_nodes` holds one entry per node (`PeerDirectory`), written with compare-and-set: at the join, at the first start of a node that has a list, and
+  at a removal. Each node also keeps the list in `<nats>/peers.json`: a node that starts alone could not reach the others to read the bucket.
+- **Let in**: `nats.conf` has TLS with `verify` and `pinned_certs` for the routes (HST §7.4). A change is applied without a restart: the system user of the
+  server, which only this node knows, asks it to read its configuration again (no signal, which Windows does not have). A new key opens the route; a key that
+  is gone is cut at once.
+- **The certificate** is looked at once a day: when it was renewed, the server reads it again, also on a node that runs for years with the same list.
+- **Shut out** is only a node the bucket names as removed. An empty bucket, one read half or a missing entry cuts nobody off; a node that finds itself
+  removed changes nothing and says so (3554).
+- **A list the server refuses** is not left behind: the files of before are put back, the old list stays in force, it is said once (3553) and tried again
+  every heartbeat interval.
+- **Without `peers.json`** (routes written by hand) nothing of this is on, and routes belong on a trusted network.
+
+`DELETE /api/v1/cluster/nodes/{id}` removes a node that is `Left` or `Unreachable` (else `cluster.node.not_drained`):
+
+1. Would enough servers answer without it? With `n` servers in the majority of the event log, `(n − 1) / 2 + 1` others must answer now, else
+   `cluster.node.no_majority_without` and nothing changes.
+2. The bucket names it as removed; every node cuts it off.
+3. It leaves the majority (`$JS.API.SERVER.REMOVE`). A dead server counts until then: three servers with one killed stay three, then two (measured). When this
+   does not work, the answer says `outOfMajority: false`; the same request can be sent again.
+4. Its entry in `wp_members` goes. Audit `cluster.nodeRemoved`.
+
+**A removed node still knows** the master key, the CA key and the database passwords. The answer says so with the help page (`docs/operations/removed-cluster-node.md`), and
+health warns (HLT §5) until somebody with `config.system.cluster` acknowledges it with a reason (`POST …/acknowledge-removal`, audit
+`cluster.removedNodeAcknowledged`). Changing the secrets is not automatic.
 
 ## 5. Leases and fencing (T9.01)
 
@@ -226,7 +274,10 @@ Integration points (implemented in the owning modules by T9.01/T9.02):
 | IRT | `ConnectionManager` runs only owned connections; on gain: start connection (resync, catch-up); on loss: stop within the deadline (stop reason `irt.connection.notOwned`) |
 | CMD | Command queues are per partition → follow partition ownership; dispatch carries the connection lease token |
 | ALM/AUT timers | In partition state → restored by replay on gain |
-| Singletons | `scheduler` (SCH triggers), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance-timers`, `licensing.checkin`, `alarm-notifications` (reads the alarm records for messages, ALM §14.1), `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
+| Singletons | `scheduler` (SCH triggers), `automations` (AUT §7: the engine), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance-timers`, `licensing.checkin`, `alarm-notifications` (reads the alarm records for messages, ALM §14.1), `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
+
+A node that holds a connection but cannot run its package version (platform, refused, not yet fetched) shows why and keeps
+the lease (IRT §4.6). Handing the lease to a node that can run it is part of placement (T9.03).
 
 ## 7. Failover (T9.02)
 
@@ -252,7 +303,8 @@ go to the owner, everything shown is read from the log. Observations go from the
 (PIP §8.1). Every node follows the whole log and so has the state and the live events of every device it knows (PIP §7.5, STA §8.5),
 every alarm with its popups (ALM §9.1) and every command with the counters of the groups it took (CMD §8.1).
 What a person does to an alarm, and requests, cancels and approvals of commands, are done by the owner and answered on the node of the person (PIP §8.3,
-ALM §7.3, CMD §6.2). The queue of a connection that runs on another node than the partition follows in the next part of the task.
+ALM §7.3, CMD §6.2). The commands of a connection wait in a queue on its node; the owner of the partition writes down that a command is sent before it is
+(CMD §7.2).
 
 As built (T9.02):
 
@@ -266,11 +318,9 @@ As built (T9.02):
 - **Proposal**: `Internal/Ownership/IPlacementProposal` (rendezvous over the reachable eligible members; T9.03 replaces it
   with the placement engine). Unreachable owners are not candidates, so the proposed live node acquires at the first round
   after expiry; the others wait `TakeoverGrace`; the CAS settles races (CLU-U-038).
-- **Command queues** (CMD): on partition loss the old owner's `ConnectionDispatcher`s drop that partition's queued commands
-  (they stay `Queued` in the log for the new owner's CMD §8 recovery); a dispatch refused on its partition with
-  `pipeline.partition.not_owned` is handed over (log 2442, not an error), each batch child separately. A command dispatched
-  by the lost owner is settled by CMD §8 on the new owner (idempotent first attempt → attempt 2 with the new connection
-  token, otherwise `commands.outcome_unknown`).
+- **Command queues** (CMD §7.2, T9.02b): the queue follows the connection. On partition loss its commands wait there for the next owner (log 2442,
+  not an error), each batch child separately. A command that was sent is settled by CMD §8 once the connection has a newer token
+  (idempotent first attempt → attempt 2 with the new connection token, otherwise `commands.outcome_unknown`).
 - **Connections**: the connection store (cursors) is in the shared database, so the new owner's `IEventCatchUp` resumes from
   the previous owner's cursor (CLU-U-045).
 - **Clients**: sign-in/refresh/OIDC exchange answers carry `nodes` (active `Front` nodes' https endpoints, also anonymous at
@@ -360,16 +410,19 @@ public sealed record PlacementConstraint(LeaseKey Key, IReadOnlySet<NodeId>? Pin
 |---|---|---|
 | `GET /api/v1/cluster` | `admin.health.view` | Members, roles, states, quorum, leases summary |
 | `GET /api/v1/cluster/leases?prefix=` | `admin.health.view` | Lease owners and tokens |
-| `POST /api/v1/cluster/join-tokens` | `config.system.cluster` | Join token |
+| `POST /api/v1/cluster/join-tokens` `{ stepUpToken, withoutWitness }` | `config.system.cluster` | Join token, shown once (§4.1) |
+| `POST /api/v1/cluster/join` `{ tokenId, payload, proof }` | anonymous, by the proof | A node joins (§4.1) |
 | `PATCH /api/v1/cluster/nodes/{id}` | `config.system.cluster` | Roles, name |
-| `POST /api/v1/cluster/nodes/{id}/drain` / `undrain` / `DELETE` (remove left node) | `config.system.cluster` | |
+| `POST /api/v1/cluster/nodes/{id}/drain` / `undrain` | `config.system.cluster` | T9.03 |
+| `DELETE /api/v1/cluster/nodes/{id}` | `config.system.cluster` | Remove a node that has left or does not answer (§4.2) |
+| `POST /api/v1/cluster/nodes/{id}/acknowledge-removal` `{ reason }` | `config.system.cluster` | Somebody knows what it still has (§4.2) |
 | `POST /api/v1/cluster/connections/{id}/move` `{ toNode }` | `config.system.cluster` | Manual move (pin optional) |
 | `GET /api/v1/cluster/nodes/public` | anonymous | Front node URLs (no internal details) |
 
 T9.01 maps `GET /api/v1/cluster` (`ClusterDto`: `enabled`, `self`, `hasQuorum`, `state`, `members`, `leases` with
 counts per owner; a node without the cluster module answers `enabled: false`) and `GET /api/v1/cluster/leases`
-(page of `{ key, owner, token, acquiredAt, expiresAt }` from the watched cache). The join-token endpoint is T9.01b;
-node changes, drain, moves and the public node list come with T9.03.
+(page of `{ key, owner, token, acquiredAt, expiresAt }` from the watched cache). Without the
+module the two join endpoints answer `cluster.disabled`. Node changes, drain, moves and the public node list come with T9.03.
 
 | Key | Default |
 |---|---|
@@ -383,8 +436,9 @@ node changes, drain, moves and the public node list come with T9.03.
 | `Cluster:Replicas` / `BucketPrefix` / `RenewalConcurrency` | 3 / `wp_` / 256 |
 | `Nats:ServerName` / `ClusterPort` / `Routes` (HST §4) | `Node:Id` / 6222 / written at join |
 
-Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_found`,
-`cluster.node.not_drained`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
+Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
+`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.node.not_found`,
+`cluster.node.not_drained`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
 | EventId | Level | Message |
@@ -406,6 +460,13 @@ Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_fou
 | 3530 | Information | Rebalance moved {Key} from {From} to {To} |
 | 3540 | Error | Cluster loop {Loop} failed; restarting |
 | 3541 | Warning | The NATS connection of the cluster did not close cleanly: {Reason} |
+| 3550 | Information | Join token {Token} created by {User}, valid until {ExpiresAt} |
+| 3551 | Information | Node {Node} ({Name}) at {Address} got its certificates and the secrets of the cluster |
+| 3552 | Warning | Request to join from {Address} refused: {Reason} |
+| 3553 | Warning | The event log server did not take the list of the known nodes: the one of before stays in force, tried again |
+| 3554 | Critical | This node {Node} was removed from the cluster: the others do not let it in any more |
+| 3555 | Warning | Node {Node} ({Name}) removed from the cluster, out of the majority of the event log: {Counted}. It still knows the secrets of the site |
+| 3556 | Information | The event log server took the list of the known nodes: {Count} |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`

@@ -82,6 +82,44 @@ describe('object editor', () => {
     expect(shownWhenEnabled).toEqual(['Lobby']);
   });
 
+  it('UIF-U-148 what is typed the moment the form opens stays', async () => {
+    let answer: (document: unknown) => void = () => undefined;
+    const document = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: { 'GET /api/v1/locations/{id}': () => document },
+    });
+    const group = (await editor()).querySelector('fieldset') as HTMLFieldSetElement;
+    // The rest of the page is there, so nothing else makes React hurry.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    // A slow computer: React gives the browser a turn after each of its steps, so the user can type between two of them.
+    let now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 10));
+    const open = group.removeAttribute.bind(group);
+    group.removeAttribute = (name) => {
+      open(name);
+      if (name === 'disabled') {
+        queueMicrotask(() => {
+          const input = group.querySelector('input') as HTMLInputElement;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'Main lobby');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+    };
+
+    answer({ content: { name: 'Lobby', kind: 'room' }, version: 3 });
+    await waitFor(() => {
+      expect(group.disabled).toBe(false);
+    });
+    // Not only the next render: what React does afterwards too.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    clock.mockRestore();
+    expect(group.querySelector('input')?.value).toBe('Main lobby');
+    expect((save() as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('UIF-U-007 saving with a draft puts the entry; its problems show inline', async () => {
     const user = userEvent.setup();
     const puts: { body: unknown; ifMatch: string | null }[] = [];
@@ -150,6 +188,16 @@ describe('object editor', () => {
 
     const prompt = await screen.findByTestId('conflict-prompt');
     expect(prompt.textContent).toContain('Someone changed this object meanwhile.');
+
+    // What the other one changed, and nothing else; the text typed here is still there.
+    const diff = await within(prompt).findByTestId('field-diff');
+    expect(
+      within(diff)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual(['/kind"room""zone"']);
+    expect(screen.getByDisplayValue('Main lobby')).toBeTruthy();
     await user.click(within(prompt).getByRole('button', { name: 'Reload and keep my changes' }));
     await waitFor(() => expect(screen.queryByTestId('conflict-prompt')).toBeNull());
     expect((screen.getByDisplayValue('Main lobby') as HTMLInputElement).id).toBe('field-name');

@@ -225,6 +225,14 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         status.ShouldBe(HttpStatusCode.Created, channel?.ToJsonString());
         var id = channel!["id"]!.GetValue<Guid>();
 
+        // The password stays with its address: another one does not get it, with it entered again it may.
+        var stored = channel["document"]!["sms"]!.Deserialize<SmsSettings>(AlarmActionNodeFixture.Json)!;
+        var (moved, why) = await Channel(HttpMethod.Put, "/" + id, stored with { Url = "https://other.example.com/sms?t={{text}}" }, null, channel["version"]!.GetValue<long>());
+        moved.ShouldBe(HttpStatusCode.BadRequest);
+        why!.ToJsonString().ShouldContain("enter_again");
+        (status, channel) = await Channel(HttpMethod.Put, "/" + id, stored with { Short = false, TimeoutSeconds = 20 }, null, channel["version"]!.GetValue<long>());
+        status.ShouldBe(HttpStatusCode.OK, "nothing about the address changed: " + channel?.ToJsonString());
+
         using var parameters = JsonDocument.Parse("""{"channels":["sms"],"recipients":[{"address":{"channel":"sms","value":"+212600000001"}}]}""");
         var rule = await AlarmActionNodeFixture.CreateRuleAsync(admin, new AlarmRule
         {
@@ -245,7 +253,7 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         var message = Guid.Parse(taken["id"]!.GetValue<string>());
 
         // The same channel becomes one of Twilio, whose report names the message in the address that it signs.
-        (status, channel) = await Channel(HttpMethod.Put, "/" + id, new SmsSettings("twilio", "+1", "AC1", CallbackUrl: "https://wp.example.com"), new() { ["/sms/secret"] = "twilio-value" }, channel["version"]!.GetValue<long>());
+        (status, channel) = await Channel(HttpMethod.Put, "/" + id, new SmsSettings("twilio", "+1", "AC1", CallbackUrl: "https://wp.example.com"), new() { ["/sms/secret"] = "twilio-value" }, channel!["version"]!.GetValue<long>());
         status.ShouldBe(HttpStatusCode.OK, channel?.ToJsonString());
         async Task<HttpStatusCode> Report(string secret)
         {

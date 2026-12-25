@@ -12,6 +12,30 @@ public static class ClusterErrors
     /// <summary>The join token is unknown, used or expired.</summary>
     public const string JoinTokenInvalidCode = "cluster.join.token_invalid";
 
+    /// <summary>Too many requests to join from one address.</summary>
+    public const string JoinRateLimitedCode = "cluster.join.rate_limited";
+
+    /// <summary>The cluster would have two nodes and no witness, and nobody accepted that.</summary>
+    public const string NoWitnessCode = "cluster.join.no_witness";
+
+    /// <summary>A node with this id or name is a member already.</summary>
+    public const string NodeExistsCode = "cluster.join.node_exists";
+
+    /// <summary>The database is set to an address only this machine reaches.</summary>
+    public const string DatabaseLocalCode = "cluster.join.database_local";
+
+    /// <summary>The nodes run versions that do not work together.</summary>
+    public const string VersionIncompatibleCode = "cluster.version.incompatible";
+
+    /// <summary>This node is not in a cluster (<c>Cluster:Enabled</c>).</summary>
+    public const string DisabledCode = "cluster.disabled";
+
+    /// <summary>The node still works: it must leave first.</summary>
+    public const string NodeNotDrainedCode = "cluster.node.not_drained";
+
+    /// <summary>Without the node too few event log servers would answer for a majority.</summary>
+    public const string NoMajorityWithoutCode = "cluster.node.no_majority_without";
+
     /// <summary>The node does not exist.</summary>
     public const string NodeNotFoundCode = "cluster.node.not_found";
 
@@ -35,10 +59,52 @@ public static class ClusterErrors
     /// <returns>The error.</returns>
     public static Error JoinTokenInvalid() => Error.Create(ErrorKind.Forbidden, JoinTokenInvalidCode);
 
+    /// <summary>Creates <c>cluster.join.rate_limited</c>.</summary>
+    /// <param name="retryAfterSeconds">When to try again.</param>
+    /// <returns>The error.</returns>
+    public static Error JoinRateLimited(int retryAfterSeconds) => Error.Create(ErrorKind.TooManyRequests, JoinRateLimitedCode, ("retryAfterSeconds", retryAfterSeconds));
+
+    /// <summary>Creates <c>cluster.join.no_witness</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error NoWitness() => Error.Conflict(NoWitnessCode);
+
+    /// <summary>Creates <c>cluster.join.node_exists</c>.</summary>
+    /// <param name="name">The name of the member.</param>
+    /// <returns>The error.</returns>
+    public static Error NodeExists(string name) => Error.Conflict(NodeExistsCode, ("name", name));
+
+    /// <summary>Creates <c>cluster.join.database_local</c>.</summary>
+    /// <param name="database">The key of the database.</param>
+    /// <returns>The error.</returns>
+    public static Error DatabaseLocal(string database) => Error.Conflict(DatabaseLocalCode, ("database", database));
+
+    /// <summary>Creates <c>cluster.version.incompatible</c>.</summary>
+    /// <param name="expected">The version of the cluster.</param>
+    /// <param name="actual">The version of the node.</param>
+    /// <returns>The error.</returns>
+    public static Error VersionIncompatible(string expected, string actual) => Error.Conflict(VersionIncompatibleCode, ("expected", expected), ("actual", actual));
+
+    /// <summary>Creates <c>cluster.disabled</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error Disabled() => Error.Conflict(DisabledCode);
+
     /// <summary>Creates <c>cluster.node.not_found</c>.</summary>
     /// <param name="node">The node.</param>
     /// <returns>The error.</returns>
     public static Error NodeNotFound(NodeId node) => Error.NotFound(NodeNotFoundCode, ("node", node.Value));
+
+    /// <summary>Creates <c>cluster.node.not_drained</c>.</summary>
+    /// <param name="node">The node.</param>
+    /// <returns>The error.</returns>
+    public static Error NodeNotDrained(NodeId node) => Error.Conflict(NodeNotDrainedCode, ("node", node.Value));
+
+    /// <summary>Creates <c>cluster.node.no_majority_without</c>.</summary>
+    /// <param name="name">The node.</param>
+    /// <param name="answering">How many other servers answer.</param>
+    /// <param name="needed">How many must.</param>
+    /// <returns>The error.</returns>
+    public static Error NoMajorityWithout(string name, int answering, int needed) =>
+        Error.Conflict(NoMajorityWithoutCode, ("name", name), ("answering", answering), ("needed", needed));
 
     /// <summary>Creates <c>cluster.lease.held</c>.</summary>
     /// <param name="key">The lease.</param>

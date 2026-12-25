@@ -247,7 +247,7 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
         }
 
         var roster = RosterId.New();
-        await one.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, people[..2])], people[2..]), 0, Ct);
+        await one.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, people[..2])], people[2..]), 0, null, Ct);
         var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct));
         for (var i = 0; i < 20; i++)
         {

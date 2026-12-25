@@ -1,19 +1,24 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal.Rosters;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Notifications.Internal.Storage;
 
 /// <summary>
 /// Channels, template overrides, contacts, subscriptions and user settings (spec NOT §5, §6, §12), cached in memory: the router reads them
-/// for every request. Writes go to the database and refresh the cache.
+/// for every request. Writes go to the database and refresh the cache. What the site shares is checked and written in one transaction, against
+/// what every node wrote (STO §7.4); the settings of a user are theirs alone.
 /// </summary>
 /// <param name="factory">The context factory.</param>
-internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbContext> factory) : IDisposable
+/// <param name="direct">The direct writes of the storage module; <see langword="null"/> in a test without it.</param>
+internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbContext> factory, IConfigurationWriter? direct = null) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Snapshot? _snapshot;
@@ -63,34 +68,39 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
         Changed?.Invoke();
     }
 
-    public async Task SaveChannelAsync(Guid id, ChannelDocument document, CancellationToken ct)
+    public Task<Result> SaveChannelAsync(Guid id, ChannelDocument document, CancellationToken ct) => SaveChannelAsync(id, document, null, ct);
+
+    /// <summary>Creates or replaces a channel, unless <paramref name="check"/> refuses it.</summary>
+    public Task<Result> SaveChannelAsync(Guid id, ChannelDocument document, Func<Snapshot, Error?>? check, CancellationToken ct) => WriteAsync(check, async (db, token) =>
     {
-        await WriteAsync(async db =>
+        var row = await db.Channels.AsTracking().FirstOrDefaultAsync(c => c.Id == id, token).ConfigureAwait(false);
+        if (row is null)
         {
-            var row = await db.Channels.AsTracking().FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
-            if (row is null)
-            {
-                db.Channels.Add(new ChannelRecord { Id = id, InstanceId = document.InstanceId, Kind = (short)document.Kind, Document = NotificationsJson.Serialize(document), RowVersion = 1 });
-            }
-            else
-            {
-                row.InstanceId = document.InstanceId;
-                row.Kind = (short)document.Kind;
-                row.Document = NotificationsJson.Serialize(document);
-                row.RowVersion++;
-            }
-        }, ct).ConfigureAwait(false);
-    }
+            db.Channels.Add(new ChannelRecord { Id = id, InstanceId = document.InstanceId, Kind = (short)document.Kind, Document = NotificationsJson.Serialize(document), RowVersion = 1 });
+        }
+        else
+        {
+            row.InstanceId = document.InstanceId;
+            row.Kind = (short)document.Kind;
+            row.Document = NotificationsJson.Serialize(document);
+            row.RowVersion++;
+        }
 
-    public Task DeleteChannelAsync(Guid id, CancellationToken ct) =>
-        WriteAsync(db => db.Channels.Where(c => c.Id == id).ExecuteDeleteAsync(ct), ct);
+        return null;
+    }, ct);
 
-    public async Task SaveTemplateAsync(Guid id, NotificationTemplate template, CancellationToken ct)
+    /// <summary>Deletes a channel, or answers <c>notifications.channel.not_found</c>.</summary>
+    public Task<Result> DeleteChannelAsync(Guid id, CancellationToken ct) => WriteAsync(null, async (db, token) =>
+        await db.Channels.Where(c => c.Id == id).ExecuteDeleteAsync(token).ConfigureAwait(false) == 0
+            ? Error.NotFound(NotificationErrors.ChannelNotFound, ("id", id))
+            : null, ct);
+
+    public Task<Result> SaveTemplateAsync(Guid id, NotificationTemplate template, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(template);
-        await WriteAsync(async db =>
+        return WriteAsync(null, async (db, token) =>
         {
-            var row = await db.Templates.AsTracking().FirstOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
+            var row = await db.Templates.AsTracking().FirstOrDefaultAsync(t => t.Id == id, token).ConfigureAwait(false);
             if (row is null)
             {
                 row = new TemplateRecord { Id = id, RowVersion = 0 };
@@ -105,25 +115,29 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             row.Body = template.Body;
             row.Format = (short)template.Format;
             row.RowVersion++;
-        }, ct).ConfigureAwait(false);
+            return null;
+        }, ct);
     }
 
-    public Task DeleteTemplateAsync(Guid id, CancellationToken ct) =>
-        WriteAsync(db => db.Templates.Where(t => t.Id == id).ExecuteDeleteAsync(ct), ct);
+    public Task<Result> DeleteTemplateAsync(Guid id, CancellationToken ct) => WriteAsync(null, async (db, token) =>
+    {
+        await db.Templates.Where(t => t.Id == id).ExecuteDeleteAsync(token).ConfigureAwait(false);
+        return null;
+    }, ct);
 
     /// <summary>Creates or updates a contact; <paramref name="expectedVersion"/> (when given) must match the stored one.</summary>
-    /// <returns>The new version, or <see langword="null"/> on a version conflict.</returns>
-    public async Task<long?> SaveContactAsync(ContactId id, ContactDocument document, long? expectedVersion, CancellationToken ct)
+    /// <returns>The new version (1: created), <c>common.version.conflict</c>, or <c>notifications.contact.not_found</c> when a version of none is expected.</returns>
+    public async Task<Result<long>> SaveContactAsync(ContactId id, ContactDocument document, long? expectedVersion, CancellationToken ct)
     {
-        long? version = null;
-        await WriteAsync(async db =>
+        var version = 0L;
+        var done = await WriteAsync(null, async (db, token) =>
         {
-            var row = await db.Contacts.AsTracking().FirstOrDefaultAsync(c => c.Id == id.Value, ct).ConfigureAwait(false);
+            var row = await db.Contacts.AsTracking().FirstOrDefaultAsync(c => c.Id == id.Value, token).ConfigureAwait(false);
             if (row is null)
             {
                 if (expectedVersion is > 0)
                 {
-                    return;
+                    return Error.NotFound(NotificationErrors.ContactNotFound, ("id", id.Value));
                 }
 
                 row = new ContactRecord { Id = id.Value, RowVersion = 0 };
@@ -131,34 +145,37 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             }
             else if (expectedVersion is { } expected && expected != row.RowVersion)
             {
-                return;
+                return Stale(expected, row.RowVersion);
             }
 
             row.Document = NotificationsJson.Serialize(document);
             row.RowVersion++;
             version = row.RowVersion;
+            return null;
         }, ct).ConfigureAwait(false);
-        return version;
+        return done.IsSuccess ? version : done.Error;
     }
 
-    public async Task<bool> DeleteContactAsync(ContactId id, CancellationToken ct)
-    {
-        var deleted = 0;
-        await WriteAsync(async db => deleted = await db.Contacts.Where(c => c.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        return deleted > 0;
-    }
+    /// <summary>Deletes a contact, or answers <c>notifications.contact.not_found</c>.</summary>
+    public Task<Result> DeleteContactAsync(ContactId id, CancellationToken ct) => DeleteContactAsync(id, null, ct);
 
-    /// <summary>Creates or updates a roster; <paramref name="expectedVersion"/> (when given) must match the stored one.</summary>
-    /// <returns>The new version, or <see langword="null"/> on a version conflict.</returns>
-    public async Task<long?> SaveRosterAsync(RosterId id, RosterDocument document, long? expectedVersion, CancellationToken ct)
+    /// <summary>Deletes a contact, unless <paramref name="check"/> refuses it.</summary>
+    public Task<Result> DeleteContactAsync(ContactId id, Func<Snapshot, Error?>? check, CancellationToken ct) => WriteAsync(check, async (db, token) =>
+        await db.Contacts.Where(c => c.Id == id.Value).ExecuteDeleteAsync(token).ConfigureAwait(false) == 0
+            ? Error.NotFound(NotificationErrors.ContactNotFound, ("id", id.Value))
+            : null, ct);
+
+    /// <summary>Creates or updates a roster, unless <paramref name="check"/> refuses it; <paramref name="expectedVersion"/> (when given; 0: a new one) must match the stored one.</summary>
+    /// <returns>The new version (1: created), <c>common.version.conflict</c>, or <c>notifications.roster.not_found</c> when a version of none is expected.</returns>
+    public async Task<Result<long>> SaveRosterAsync(RosterId id, RosterDocument document, long? expectedVersion, Func<Snapshot, Error?>? check, CancellationToken ct)
     {
-        long? version = null;
-        await WriteAsync(async db =>
+        var version = 0L;
+        var done = await WriteAsync(check, async (db, token) =>
         {
-            var row = await db.Rosters.AsTracking().FirstOrDefaultAsync(r => r.Id == id.Value, ct).ConfigureAwait(false);
+            var row = await db.Rosters.AsTracking().FirstOrDefaultAsync(r => r.Id == id.Value, token).ConfigureAwait(false);
             if (expectedVersion is { } expected && expected != (row?.RowVersion ?? 0))
             {
-                return;
+                return row is null ? Error.NotFound(NotificationErrors.RosterNotFound, ("id", id.Value)) : Stale(expected, row.RowVersion);
             }
 
             if (row is null)
@@ -169,26 +186,29 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
 
             row.Document = NotificationsJson.Serialize(document);
             version = ++row.RowVersion;
+            return null;
         }, ct).ConfigureAwait(false);
-        return version;
+        return done.IsSuccess ? version : done.Error;
     }
 
-    public async Task<bool> DeleteRosterAsync(RosterId id, CancellationToken ct)
-    {
-        var deleted = 0;
-        await WriteAsync(async db => deleted = await db.Rosters.Where(r => r.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        return deleted > 0;
-    }
+    /// <summary>Deletes a roster, or answers <c>notifications.roster.not_found</c>.</summary>
+    public Task<Result> DeleteRosterAsync(RosterId id, CancellationToken ct) => WriteAsync(null, async (db, token) =>
+        await db.Rosters.Where(r => r.Id == id.Value).ExecuteDeleteAsync(token).ConfigureAwait(false) == 0
+            ? Error.NotFound(NotificationErrors.RosterNotFound, ("id", id.Value))
+            : null, ct);
 
-    public async Task SaveSubscriptionAsync(Subscription subscription, CancellationToken ct)
+    public Task<Result> SaveSubscriptionAsync(Subscription subscription, CancellationToken ct) => SaveSubscriptionAsync(subscription, null, ct);
+
+    /// <summary>Creates or replaces a subscription, unless <paramref name="check"/> refuses it.</summary>
+    public Task<Result> SaveSubscriptionAsync(Subscription subscription, Func<Snapshot, Error?>? check, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(subscription);
         var document = new SubscriptionDocument([.. subscription.Kinds.Select(k => k.Value)],
             new SubscriptionFilterDocument(subscription.Filter.MinPriority, [.. subscription.Filter.Locations.Select(l => l.Value)], subscription.Filter.Categories, subscription.Filter.DeviceTypes),
             subscription.Channels, subscription.QuietCalendar);
-        await WriteAsync(async db =>
+        return WriteAsync(check, async (db, token) =>
         {
-            var row = await db.Subscriptions.AsTracking().FirstOrDefaultAsync(s => s.Id == subscription.Id.Value, ct).ConfigureAwait(false);
+            var row = await db.Subscriptions.AsTracking().FirstOrDefaultAsync(s => s.Id == subscription.Id.Value, token).ConfigureAwait(false);
             if (row is null)
             {
                 row = new SubscriptionRecord { Id = subscription.Id.Value, RowVersion = 0 };
@@ -199,19 +219,23 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             row.Document = NotificationsJson.Serialize(document);
             row.Enabled = subscription.Enabled;
             row.RowVersion++;
-        }, ct).ConfigureAwait(false);
+            return null;
+        }, ct);
     }
 
-    public async Task<bool> DeleteSubscriptionAsync(SubscriptionId id, CancellationToken ct)
-    {
-        var deleted = 0;
-        await WriteAsync(async db => deleted = await db.Subscriptions.Where(s => s.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        return deleted > 0;
-    }
+    /// <summary>Deletes a subscription of a user, or answers <c>notifications.subscription.not_found</c>.</summary>
+    public Task<Result> DeleteSubscriptionAsync(SubscriptionId id, UserId owner, CancellationToken ct) => WriteAsync(null, async (db, token) =>
+        await db.Subscriptions.Where(s => s.Id == id.Value && s.UserId == owner.Value).ExecuteDeleteAsync(token).ConfigureAwait(false) == 0
+            ? Error.NotFound(NotificationErrors.SubscriptionNotFound, ("id", id.Value))
+            : null, ct);
+
+    /// <summary><c>common.version.conflict</c> with both versions.</summary>
+    public static Error Stale(long expected, long current) =>
+        CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), current.ToString(CultureInfo.InvariantCulture));
 
     public async Task SaveUserSettingsAsync(UserId user, UserNotificationSettings settings, CancellationToken ct)
     {
-        await WriteAsync(async db =>
+        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
             var row = await db.UserSettings.AsTracking().FirstOrDefaultAsync(s => s.UserId == user.Value, ct).ConfigureAwait(false);
             if (row is null)
@@ -221,18 +245,55 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             }
 
             row.Document = NotificationsJson.Serialize(settings);
-        }, ct).ConfigureAwait(false);
-    }
-
-    private async Task WriteAsync(Func<NotificationsDbContext, Task> write, CancellationToken ct)
-    {
-        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
-        {
-            await write(db).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
         await ReloadAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks against what is in force and writes, in one transaction; a refusal of either writes nothing. May run more than once, when another node wrote
+    /// meanwhile (<see cref="IConfigurationWriter"/>).
+    /// </summary>
+    private async Task<Result> WriteAsync(Func<Snapshot, Error?>? check, Func<NotificationsDbContext, CancellationToken, Task<Error?>> write, CancellationToken ct)
+    {
+        var done = await (direct is null
+            ? AttemptAsync(null, check, write, ct)
+            : direct.WriteAsync(ConfigurationParts.Notifications, (attempt, token) => AttemptAsync(attempt, check, write, token), ct)).ConfigureAwait(false);
+        return done.IsSuccess ? Result.Success() : done.Error;
+    }
+
+    private async Task<Result<bool>> AttemptAsync(IConfigurationWrite? attempt, Func<Snapshot, Error?>? check, Func<NotificationsDbContext, CancellationToken, Task<Error?>> write,
+        CancellationToken ct)
+    {
+        if (check?.Invoke(await GetAsync(ct).ConfigureAwait(false)) is { } refused)
+        {
+            return refused;
+        }
+
+        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
+        {
+            if (attempt is not null)
+            {
+                db.Database.SetDbConnection(attempt.Connection, contextOwnsConnection: false);
+                await db.Database.UseTransactionAsync(attempt.Transaction, ct).ConfigureAwait(false);
+            }
+
+            if (await write(db, ct).ConfigureAwait(false) is { } error)
+            {
+                return error;
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            if (attempt is not null)
+            {
+                await attempt.CommitAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        // It is written: whoever asked may leave, the node still has to know it.
+        await ReloadAsync(CancellationToken.None).ConfigureAwait(false);
+        return true;
     }
 
     private static StoredTemplate ToTemplate(TemplateRecord r) =>

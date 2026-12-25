@@ -95,6 +95,9 @@ internal sealed partial class ConnectionManager
         /// <summary>Gets or sets a value indicating whether this node counted its start of the trial.</summary>
         public bool Counted { get; set; }
 
+        /// <summary>What the driver waits for next, set just before it waits: the runtime, a cancel or the clock; the newest state is judged by then.</summary>
+        public volatile Task[]? Awaited;
+
         public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -412,7 +415,7 @@ internal sealed partial class ConnectionManager
                 active.Run = run;
                 await (run.Phase switch
                 {
-                    UpgradePhase.Requested => AcceptAsync(run, runtime, ct),
+                    UpgradePhase.Requested => AcceptAsync(run, active, runtime, ct),
                     UpgradePhase.Switching => SwitchAsync(run, runtime, ct),
                     UpgradePhase.Canary => TryOutAsync(run, active, runtime, ct),
                     _ => RollBackAsync(run, runtime, ct),
@@ -425,17 +428,32 @@ internal sealed partial class ConnectionManager
             catch (Exception ex)
             {
                 IntegrationLog.UpgradeStalled(_logger, ex, id.Value);
-                await Task.Delay(_upgradeRetry, _time, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                var retry = Task.Delay(_upgradeRetry, _time, ct);
+                active.Awaited = [retry];
+                await retry.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
     }
 
+    /// <summary>How long an upgrade waits for its target version to reach the node that runs the connection.</summary>
+    private static readonly TimeSpan _packageWait = TimeSpan.FromMinutes(10);
+
     /// <summary>The node that runs the connection checks again: what was asked may no longer hold.</summary>
-    private async Task AcceptAsync(UpgradeRun run, ConnectionRuntime runtime, CancellationToken ct)
+    private async Task AcceptAsync(UpgradeRun run, ActiveUpgrade active, ConnectionRuntime runtime, CancellationToken ct)
     {
         var current = runtime.Connection;
         var given = Present(run.NewSecrets.Keys);
         var check = Validate(current, run.To, given);
+
+        // The node that was asked had the target version; this one may still be getting it.
+        if (!run.CancelRequested && !check.IsSuccess && _time.GetUtcNow() - run.StartedAt < _packageWait
+            && _packages.WhyNotActive(current.PackageId, run.To) is { Reason: PackageAbsence.Fetching or PackageAbsence.Missing })
+        {
+            active.Awaited = [Task.Delay(_upgradeRetry, _time, ct), active.Cancelled.Task];
+            await (await Task.WhenAny(active.Awaited).ConfigureAwait(false)).ConfigureAwait(false);
+            return;
+        }
+
         if (run.CancelRequested || !check.IsSuccess)
         {
             var reason = run.CancelRequested ? Reason("cancelled") : KernelMessage.Of(check.Error.Code.Value);
@@ -500,6 +518,13 @@ internal sealed partial class ConnectionManager
     /// <summary>Whether the version on trial of <paramref name="id"/> was up with its inventory reconciled (for tests).</summary>
     internal bool TrialHealthy(ConnectionId id) => _runtimes.TryGetValue(id, out var runtime) && runtime.TrialHealthy;
 
+    /// <summary>
+    /// Gets a value indicating whether this node has something to do for the connection's upgrade before the clock or the
+    /// runtime moves on (tests: their clock stands still until then).
+    /// </summary>
+    internal bool UpgradeWorking(ConnectionId id) =>
+        _active.TryGetValue(id, out var active) && !active.Driver.IsCompleted && (active.Awaited is not { } awaited || awaited.Any(t => t.IsCompleted));
+
     /// <summary>Runs the new version until it has proved itself or failed to.</summary>
     private async Task TryOutAsync(UpgradeRun run, ActiveUpgrade active, ConnectionRuntime runtime, CancellationToken ct)
     {
@@ -549,8 +574,9 @@ internal sealed partial class ConnectionManager
             if (excused)
             {
                 // The host restarts for another connection: the new version's window starts again after it.
+                // What was seen just before the restart was announced says nothing about the version either.
                 (healthySince, window) = (null, now + _options.UpgradeHealthWindow);
-                healthy = false;
+                (healthy, wasHealthy) = (false, false);
             }
 
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
@@ -577,7 +603,8 @@ internal sealed partial class ConnectionManager
             var until = healthySince is { } since ? since + _options.UpgradeStability : window;
             using var wake = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var timer = Task.Delay(until > now ? until - now : TimeSpan.Zero, _time, wake.Token);
-            await Task.WhenAny(moved, active.Cancelled.Task, timer).ConfigureAwait(false);
+            active.Awaited = [moved, active.Cancelled.Task, timer];
+            await Task.WhenAny(active.Awaited).ConfigureAwait(false);
             await wake.CancelAsync().ConfigureAwait(false);
         }
 

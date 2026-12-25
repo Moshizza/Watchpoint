@@ -42,6 +42,9 @@ public static class ConfigurationParts
     /// <summary>Report templates.</summary>
     public const string Reports = "Reports";
 
+    /// <summary>The published plans: nothing of them is kept in memory, the open viewers are told (SYN §7.4).</summary>
+    public const string Synoptics = "Synoptics";
+
     /// <summary>The user accounts.</summary>
     public const string Identity = "Identity";
 
@@ -68,6 +71,7 @@ public static class ConfigurationParts
         new(Health, "Health", "settings", []),
         new(Automations, "Automations", "definitions", []),
         new(Reports, "Reports", "templates", []),
+        new(Synoptics, "Synoptics", "documents", []),
 
         // When a reminder was sent.
         new(Maintenance, "Maintenance", "periods", ["last_notice_at"]),

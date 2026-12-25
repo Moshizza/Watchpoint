@@ -144,10 +144,18 @@ internal sealed class ChannelObjectType(NotificationConfigStore store, ChannelVa
     {
         var document = NotificationsJson.Deserialize<ChannelDocument>(content);
         var problems = (await validator.ValidateAsync(document, ct).ConfigureAwait(false)).ToList();
-        if (document is not null && (await Store.GetAsync(ct).ConfigureAwait(false)).Channels.TryGetValue(document.InstanceId ?? string.Empty, out var other) && other.Id != id)
+        if (document is null)
+        {
+            return problems;
+        }
+
+        var stored = (await Store.GetAsync(ct).ConfigureAwait(false)).Channels;
+        if (stored.TryGetValue(document.InstanceId ?? string.Empty, out var other) && other.Id != id)
         {
             problems.Add(new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate"));
         }
+
+        problems.AddRange(ChannelSecrets.AskAgain(stored.Values.FirstOrDefault(c => c.Id == id)?.Document, document, []));
 
         return problems;
     }

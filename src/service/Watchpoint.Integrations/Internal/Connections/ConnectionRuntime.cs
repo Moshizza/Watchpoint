@@ -101,6 +101,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _restartRequested;
     private bool _deleting;
     private bool _packageAvailable = true;
+    private string? _waitsFor;
     private bool _owned = true;
     private bool _following;
     private KernelMessage? _stopReason;
@@ -397,18 +398,28 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     }
 
     /// <summary>The package version of the connection became unavailable (disabled, removed) or available again.</summary>
-    public async Task SetPackageAvailableAsync(bool available, string reason)
+    public async Task SetPackageAvailableAsync(bool available, string reason, string? code = null)
     {
         var stopped = await InvokeAsync(() =>
         {
             _packageAvailable = available;
-            _stopReason = available ? null : KernelMessage.Of("irt.connection." + reason);
+            var waitsFor = available ? null : reason + code;
+            var changed = waitsFor != _waitsFor;
+            _waitsFor = waitsFor;
+            _stopReason = available ? null : PackageReason(reason, code);
             if (!available)
             {
                 CancelRestartTimer();
             }
 
             Converge();
+
+            // Why it waits may change while it does.
+            if (changed && !available && _state == ConnectionState.Configured)
+            {
+                Transition(_state, _stopReason);
+            }
+
             return WhenStopped();
         }).ConfigureAwait(false);
         if (!available)
@@ -416,6 +427,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             await stopped.ConfigureAwait(false);
         }
     }
+
+    /// <summary>Whether the connection waits for its package version.</summary>
+    public bool AwaitsPackage => !Volatile.Read(ref _packageAvailable);
+
+    private static KernelMessage PackageReason(string reason, string? code) =>
+        code is null ? KernelMessage.Of("irt.connection." + reason) : KernelMessage.Of("irt.connection." + reason, ("code", code));
 
     /// <summary>Sets whether this node owns the connection before it is activated (cluster, spec CLU §6).</summary>
     /// <param name="owned">Whether the connection is owned.</param>
@@ -655,6 +672,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         await _records.DrainAsync().ConfigureAwait(false);
     }
 
+    /// <summary>Gets a value indicating whether work off the mailbox is under way: a start, a stop, an inventory (tests: their clock stands still until it ended).</summary>
+    internal bool Working => _background.Keys.Any(t => !t.IsCompleted);
+
     public async ValueTask DisposeAsync()
     {
         _mailbox.Writer.TryComplete();
@@ -786,6 +806,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private void BeginTeardown(bool stopping)
     {
         var instance = _instance!;
+        if (!stopping)
+        {
+            NoteTrialFault();
+        }
+
         _instance = null;
         Volatile.Write(ref _running, null);
         CancelFaultAfter();
@@ -796,6 +821,18 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         _teardown = Track(TeardownAsync(instance));
+    }
+
+    /// <summary>
+    /// Notes that the version on trial faulted: before its instance is let go, or whoever judges the trial could take it for a lost
+    /// connection. Kept, as the restart after a back-off may be faster than the judgement. Not while the host restarts for another connection.
+    /// </summary>
+    private void NoteTrialFault()
+    {
+        if (_canary && !HostRestartExpected)
+        {
+            Volatile.Write(ref _trialFaulted, true);
+        }
     }
 
     private void OnTornDown(Instance instance)
@@ -905,6 +942,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
+        NoteTrialFault();
         Volatile.Write(ref _running, null);
         instance.Services?.Scheduler.SetConnected(false);
         CancelFaultAfter();
@@ -943,6 +981,20 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _blocked = true;
         BeginTeardown(stopping: false);
         Transition(ConnectionState.Faulted, KernelMessage.Of("irt.connection.initializeRefused", ("code", error.Code.Value)));
+    }
+
+    private void OnPackageAbsent(Instance instance, PackageAbsence absence)
+    {
+        if (!ReferenceEquals(instance, _instance))
+        {
+            return;
+        }
+
+        _packageAvailable = false;
+        _waitsFor = absence.Reason + absence.Code;
+        _stopReason = PackageReason(absence.Reason, absence.Code);
+        BeginTeardown(stopping: false);
+        Transition(ConnectionState.Configured, _stopReason);
     }
 
     /// <summary>A connector call threw or hung (L4): Faulted, the instance is disposed and a restart is scheduled with back-off.</summary>
@@ -1124,10 +1176,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void Publish(ConnectionState next, KernelMessage? reason)
     {
-        if (_canary && next == ConnectionState.Faulted && !HostRestartExpected)
+        if (next == ConnectionState.Faulted)
         {
-            // Kept: the restart after a back-off may be faster than whoever judges the trial.
-            Volatile.Write(ref _trialFaulted, true);
+            NoteTrialFault();
         }
 
         var previous = _state;
@@ -1203,6 +1254,13 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         var connection = instance.Connection;
         try
         {
+            // Another node may have named a version this one does not have yet: it waits, it is not refused.
+            if (_services.Packages.WhyNotActive(connection.PackageId, connection.PackageVersion) is { } absence)
+            {
+                Post("launch", () => OnPackageAbsent(instance, absence));
+                return;
+            }
+
             if (!_services.Packages.GetSettingsSchema(connection.PackageId, connection.PackageVersion, connection.ServerType).TryGetValue(out var schema, out var error)
                 || !(await ConnectorCall.RunAsync(() => Task.FromResult(_services.Host.Create(connection, instance.OwnProcess)), _options.InitializeTimeout, _time).ConfigureAwait(false))
                     .TryGetValue(out var hosted, out error))
@@ -1657,18 +1715,28 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Reloads the device map off the mailbox; concurrent requests coalesce into one more reload.</summary>
+    /// <summary>
+    /// Reloads the device map off the mailbox, one reload at a time: one that read the registry earlier must not swap its map in
+    /// after a newer one. The requests made during a reload lead to one more.
+    /// </summary>
     private void RebuildMap(Instance instance)
     {
-        if (Interlocked.Exchange(ref instance.MapPending, 1) == 1)
+        if (Interlocked.Increment(ref instance.MapRequests) > 1)
         {
             return;
         }
 
         Track(Task.Run(() =>
         {
-            while (Interlocked.Exchange(ref instance.MapPending, 0) == 1 && !instance.Stopping.IsCancellationRequested)
+            int served;
+            do
             {
+                served = Volatile.Read(ref instance.MapRequests);
+                if (instance.Stopping.IsCancellationRequested)
+                {
+                    continue;
+                }
+
                 try
                 {
                     instance.Services!.Map.Update(DeviceMapSnapshot.Load(_services.Registry, _connection.Id));
@@ -1679,6 +1747,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     IntegrationLog.DeviceMapFailed(_logger, ex, _connection.Id.Value);
                 }
             }
+            while (Interlocked.Add(ref instance.MapRequests, -served) > 0);
         }));
     }
 
@@ -1853,7 +1922,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 #pragma warning disable SA1401 // Fields used with Interlocked.
         public long LastActivity;
 
-        public int MapPending;
+        /// <summary>The requests for a reload of the device map that the running reload has not served yet; 0: none runs.</summary>
+        public int MapRequests;
 #pragma warning restore SA1401
     }
 }

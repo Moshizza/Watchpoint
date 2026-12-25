@@ -134,9 +134,32 @@ public sealed class EventsLiveTopicTests
         sink.Snapshots.ShouldHaveSingleItem().ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public async Task API_U_104_Events_are_dropped_on_a_change_of_rights_before_the_rights_are_read()
+    {
+        var inner = Topic();
+        var live = new EventsLiveTopic(inner, NullLogger<EventsLiveTopic>.Instance);
+        var user = new User(new FakeScope(false, T.Door), systemEvents: false, personalData: false);
+        var sink = new Sink();
+        await using var subscription = (await live.CreateAsync(user, Json("{}"), resumeFrom: null, sink, CancellationToken.None)).Value;
+        await subscription.StartAsync(CancellationToken.None);
+        sink.Snapshots.Clear();
+
+        user.Unreadable = true;
+        await Should.ThrowAsync<TimeoutException>(async () => await subscription.ResyncAsync("rightsChanged", CancellationToken.None));
+        inner.Publish(T.Event("battery.low", source: T.Source()));
+
+        sink.Resyncs.ShouldBe(["rightsChanged"]);
+        sink.Snapshots.ShouldBeEmpty();
+        sink.Deltas.ShouldBeEmpty();
+    }
+
     internal sealed class User(IVisibleScope scope, bool systemEvents, bool personalData) : ICurrentUser
     {
         public IVisibleScope Scope { get; set; } = scope;
+
+        /// <summary>The rights cannot be read.</summary>
+        public bool Unreadable { get; set; }
 
         public bool IsAuthenticated => true;
 
@@ -158,7 +181,8 @@ public sealed class EventsLiveTopicTests
                 _ => true,
             });
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(Scope);
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
+            Unreadable ? throw new TimeoutException("rights") : ValueTask.FromResult(Scope);
     }
 
     private sealed class Sink : ILiveSink

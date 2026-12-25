@@ -168,6 +168,8 @@ connection upgrades follow IRT §11 canary/rollback).
 
 ## 9. Backups and restore (T11.05)
 
+Installed user packages are in the database (IRT §4.6): the database backups grow by their size.
+
 | Item | PostgreSQL | SQL Server |
 |---|---|---|
 | Full backup | `pg_dump -Fc` per database (small/medium) or **pgBackRest** full/diff (large, PITR optional) | `BACKUP DATABASE … WITH COMPRESSION, CHECKSUM` (customer DBA may manage instead — Watchpoint then only backs up files/secrets/settings) |
@@ -205,7 +207,7 @@ data folder.
 | `wpctl update apply <file.wpup>` / `wpctl update status` | §8 |
 | `wpctl reset-admin` | Bootstrap admin recovery (IDN; local root/administrator only, audited, forces password change) |
 | `wpctl maintenance on|off [--reason --until]` | MNT |
-| `wpctl cluster status|join <addr> <token>|drain|undrain` | CLU |
+| `wpctl cluster status|join <addr>|drain|undrain` | CLU. The join token is asked for, or read with `--token-file <file>` or from stdin: never an argument, which the process list and the shell history show |
 | `wpctl cert renew|show` | SEC |
 | `wpctl storage migrate|cleanup|status` | STO-MS |
 | `wpctl setup token|reset` | §7 |

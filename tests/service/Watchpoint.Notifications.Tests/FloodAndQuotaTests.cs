@@ -319,7 +319,7 @@ public sealed class FloodAndQuotaTests : IDisposable
         }
 
         var roster = RosterId.New();
-        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada")])], [await ContactAsync("eve")]), 0, Ct);
+        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada")])], [await ContactAsync("eve")]), 0, null, Ct);
         for (var i = 0; i < 8; i++)
         {
             await AlarmAsync("Alarm " + i, recipient: new RecipientRef.Roster(roster));
@@ -355,7 +355,7 @@ public sealed class FloodAndQuotaTests : IDisposable
         }
 
         var roster = RosterId.New();
-        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada", dutyPhone)])], [await ContactAsync("eve", null)]), 0, Ct);
+        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada", dutyPhone)])], [await ContactAsync("eve", null)]), 0, null, Ct);
         return roster;
     }
 

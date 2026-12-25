@@ -3,6 +3,7 @@ using NodaTime;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Rights.Contracts;
 
 namespace Watchpoint.Reports.Internal.Providers;
 
@@ -14,6 +15,8 @@ internal static class SourceArguments
     public const string PeriodName = "period";
     public const string GroupByName = "groupBy";
     public const string ThenByName = "thenBy";
+    public const string UsersName = "users";
+    public const string UserGroupsName = "userGroups";
 
     public static readonly IReadOnlyList<string> Periods = ["hour", "day", "week", "month"];
 
@@ -23,11 +26,29 @@ internal static class SourceArguments
 
     public static DataArgument Period { get; } = new(PeriodName, ParameterKind.Enum, Options: Periods);
 
+    /// <summary>The persons whose work is shown. To choose them makes a report about named people (spec RPT §5).</summary>
+    public static DataArgument Users { get; } = new(UsersName, ParameterKind.Users);
+
+    /// <summary>The same, by group: the members of the time of the run.</summary>
+    public static DataArgument UserGroups { get; } = new(UserGroupsName, ParameterKind.UserGroups);
+
     public static (DateTimeOffset From, DateTimeOffset To) TimesOf(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context) =>
         ReportRange.Parse(arguments[RangeName])!.Resolve(context.Now, DateTimeZoneProviders.Tzdb[context.TimeZone], null)!.Value;
 
     public static IReadOnlyList<LocationId>? LocationsOf(IReadOnlyDictionary<string, JsonElement> arguments) =>
         arguments.TryGetValue(LocationsName, out var value) && ParameterValues.Ids(value) is { Count: > 0 } ids ? [.. ids.Select(LocationId.From)] : null;
+
+    /// <summary>The persons chosen by <see cref="Users"/> and <see cref="UserGroups"/> together, or <see langword="null"/> when nobody is chosen: that is everybody.</summary>
+    public static IReadOnlySet<UserId>? PeopleOf(IReadOnlyDictionary<string, JsonElement> arguments, IUserGroupService? groups)
+    {
+        var (users, chosen) = (Ids(UsersName), Ids(UserGroupsName));
+
+        // A group without members, or one that is gone, is nobody and not everybody.
+        return users.Count + chosen.Count == 0 ? null
+            : users.Select(UserId.From).Concat(chosen.SelectMany(id => groups?.Get(UserGroupId.From(id)).TryGetValue(out var group, out _) == true ? group.Members : [])).ToHashSet();
+
+        IReadOnlyList<Guid> Ids(string name) => arguments.TryGetValue(name, out var value) ? ParameterValues.Ids(value) ?? [] : [];
+    }
 
     public static string? TextOf(IReadOnlyDictionary<string, JsonElement> arguments, string name) => arguments.TryGetValue(name, out var value) ? value.GetString() : null;
 

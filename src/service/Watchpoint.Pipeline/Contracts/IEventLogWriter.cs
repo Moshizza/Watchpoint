@@ -25,7 +25,7 @@ public interface IEventLogWriter
     ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct);
 
     /// <summary>Appends one record to a global stream; records of one stream are stored in call order.</summary>
-    /// <param name="stream"><see cref="LogStream.Cfg"/> or <see cref="LogStream.Sys"/>.</param>
+    /// <param name="stream"><see cref="LogStream.Cfg"/>, <see cref="LogStream.Sys"/> or <see cref="LogStream.Aut"/>.</param>
     /// <param name="record">The record.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The stream sequence of the record.</returns>

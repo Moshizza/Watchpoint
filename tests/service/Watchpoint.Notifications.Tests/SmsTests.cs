@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Web;
 using Shouldly;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
@@ -299,7 +300,7 @@ public sealed class SmsTests : IDisposable
         }
 
         var roster = RosterId.New();
-        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada", Phone)])], [await ContactAsync("eve", null)]), 0, Ct);
+        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada", Phone)])], [await ContactAsync("eve", null)]), 0, null, Ct);
         async Task<Guid> CallAsync()
         {
             await _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [new RecipientRef.Roster(roster)], NotificationPriority.High, AlarmModelJson(),
@@ -443,6 +444,62 @@ public sealed class SmsTests : IDisposable
 
         _h.Vault.Secrets.Count.ShouldBe(before + 6);
         (await new ChannelSecrets(null).StoreAsync(id, sms, new Dictionary<string, string> { ["/sms/secret"] = "a" }, [], Ct)).IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task NOT_U_115_A_stored_secret_goes_only_to_the_address_it_was_entered_for()
+    {
+        SecretId a = _h.Vault.Add("a"), b = _h.Vault.Add("b");
+        static ChannelDocument Mail(EmailSettings e) => new("c", ChannelKind.Email, Email: e);
+        static ChannelDocument Hook(WebhookSettings w) => new("c", ChannelKind.Webhook, Webhook: w);
+        static ChannelDocument Sms(SmsSettings s) => new("c", ChannelKind.Sms, Sms: s);
+        static IEnumerable<string> Again(ChannelDocument? before, ChannelDocument after, params SecretId[] entered) => ChannelSecrets.AskAgain(before, after, entered).Select(p => p.Path + ":" + p.Reason);
+
+        var mail = new EmailSettings("smtp.example.com", "wp@example.com", Authentication: SmtpAuthentication.Password, Username: "u", Password: a);
+        foreach (var moved in new[] { mail with { Host = "other.example.com" }, mail with { Port = 25 }, mail with { Security = SmtpSecurity.None }, mail with { AllowInsecure = true } })
+        {
+            Again(Mail(mail), Mail(moved)).ShouldBe(["/email/password:enter_again"]);
+            Again(Mail(mail), Mail(moved with { Password = b }), b).ShouldBeEmpty("entered again");
+            Again(Mail(mail), Mail(moved with { Password = null })).ShouldBeEmpty("nothing is sent");
+        }
+
+        Again(Mail(mail), Mail(mail with { Host = "SMTP.example.com", From = "x@example.com", Username = "v" })).ShouldBeEmpty("the same address");
+
+        // The token goes to the mail server, so both addresses count.
+        var token = mail with { Password = null, Authentication = SmtpAuthentication.OAuth2, OAuth = new OAuthSettings("generic", "c", TokenEndpoint: "https://id.example.com/t", ClientSecret: a, RefreshToken: b) };
+        foreach (var moved in new[] { token with { Host = "other.example.com" }, token with { OAuth = token.OAuth! with { TokenEndpoint = "https://id.example.com:8443/t" } }, token with { OAuth = token.OAuth! with { Provider = "google", TokenEndpoint = null } } })
+        {
+            Again(Mail(token), Mail(moved)).ShouldBe(["/email/oAuth/clientSecret:enter_again", "/email/oAuth/refreshToken:enter_again"]);
+        }
+
+        Again(Mail(token), Mail(token with { OAuth = token.OAuth! with { TokenEndpoint = "https://id.example.com/other", Scope = "s" } })).ShouldBeEmpty();
+
+        var hook = new WebhookSettings("https://hooks.example.com/a", SigningSecret: a);
+        foreach (var moved in new[] { hook with { Url = "https://other.example.com/a" }, hook with { Url = "https://hooks.example.com:444/a" }, hook with { Url = "http://hooks.example.com/a" }, hook with { AllowHttp = true } })
+        {
+            Again(Hook(hook), Hook(moved)).ShouldBe(["/webhook/signingSecret:enter_again"]);
+        }
+
+        Again(Hook(hook), Hook(hook with { Url = "https://hooks.example.com/b" })).ShouldBeEmpty();
+
+        var sms = new SmsSettings("generic", Secret: a, SigningSecret: b, Url: "https://sms.example.com/{{to}}");
+        foreach (var moved in new[] { sms with { Url = "https://other.example.com/{{to}}" }, sms with { AllowHttp = true }, sms with { Provider = "twilio", Url = null } })
+        {
+            Again(Sms(sms), Sms(moved)).ShouldBe(["/sms/secret:enter_again", "/sms/signingSecret:enter_again"]);
+        }
+
+        Again(Sms(sms), Sms(sms with { Url = "https://sms.example.com/v2/{{to}}", Short = true })).ShouldBeEmpty();
+        Again(null, Sms(sms), a).ShouldBe(["/sms/signingSecret:enter_again"], "a new channel has no stored secret");
+        Again(Sms(sms), Sms(sms with { Secret = b })).ShouldBe(["/sms/secret:enter_again"], "nor the one of another field");
+
+        // The same for a draft, which cannot bring a secret.
+        await ChannelsAsync();
+        var stored = (await _h.Config.GetAsync(Ct)).Channels["sms"].Document;
+        var type = new ChannelObjectType(_h.Config, new ChannelValidator(_h.Vault));
+        async Task<string?[]> Draft(ChannelDocument document) => [.. (await type.ValidateAsync(new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(type.Type, _sms), EntryOperation.Update, 1,
+            NotificationsJson.ToElement(document), _h.Clock.GetUtcNow()), null!, Ct)).Select(p => p.Path)];
+        (await Draft(stored with { Enabled = false })).ShouldBeEmpty();
+        (await Draft(stored with { Sms = stored.Sms! with { Url = "https://other.example.com" } })).ShouldBe(["/sms/secret"]);
     }
 
     private readonly Guid _sms = Guid.CreateVersion7();

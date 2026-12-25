@@ -1,8 +1,10 @@
 import { locationPathNames } from '@watchpoint/model';
 import { DateTimeInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
-import { useLocations } from '../shared/queries.ts';
-import { useCalendarNames } from './hooks.ts';
+import { usePermissions } from '../permissions/permissions.ts';
+import { deviceTitle } from '../shared/names.ts';
+import { useDeviceList, useDeviceNames, useLocations } from '../shared/queries.ts';
+import { useCalendarNames, usePeopleNames, usePeopleSearch } from './hooks.ts';
 import {
   plainRanges,
   readRange,
@@ -14,11 +16,14 @@ import {
   type ReportTemplate,
 } from './model.ts';
 import { input } from './parts.tsx';
+import { reportPermissions } from './permissions.ts';
 import { PickMany } from './PickMany.tsx';
 import { useReportText } from './text.ts';
 
-/** The most locations of one parameter (RPT §4). */
-const maxLocations = 200;
+/** The most locations or persons of one parameter (RPT §4). */
+const maxItems = 200;
+/** The most devices: each is a line of its own in a chart (RPT §5). */
+const maxDevices = 8;
 
 /** The calendars to choose; one that is set and gone stays visible. */
 export function CalendarSelect(props: { id: string; value: string; onChange: (key: string) => void }) {
@@ -154,8 +159,71 @@ function LocationsField(props: {
       onText={setText}
       onAdd={(id) => props.onChange([...props.value, id])}
       onRemove={(id) => props.onChange(props.value.filter((v) => v !== id))}
-      max={maxLocations}
+      max={maxItems}
       {...(props.required ? {} : { none: t('reportPages.allLocations') })}
+    />
+  );
+}
+
+interface PickFieldProps {
+  label: string;
+  value: readonly string[];
+  required: boolean;
+  onChange: (ids: string[] | undefined) => void;
+}
+
+function DevicesField(props: PickFieldProps) {
+  const { t, culture } = useReportText();
+  const [text, setText] = useState('');
+  const nameOf = useDeviceNames(props.value);
+  const found = useDeviceList(text.trim() === '' ? {} : { text: text.trim() }, 20).data?.pages[0]?.items ?? [];
+  return (
+    <PickMany
+      label={props.label}
+      testId="report-devices"
+      chosen={props.value.map((id) => ({ id, name: nameOf(id) ?? t('reportPages.unknown') }))}
+      found={found.map((device) => ({ id: device.id, name: deviceTitle(device, culture) }))}
+      text={text}
+      onText={setText}
+      onAdd={(id) => props.onChange([...props.value, id])}
+      onRemove={(id) => {
+        const left = props.value.filter((v) => v !== id);
+        props.onChange(left.length === 0 ? undefined : left);
+      }}
+      max={maxDevices}
+    />
+  );
+}
+
+/** Users or groups by name, for who may see reports about the work of persons. */
+function PeopleField(props: PickFieldProps & { kind: 'users' | 'userGroups' }) {
+  const { t } = useReportText();
+  const [text, setText] = useState('');
+  const allowed = usePermissions().has(reportPermissions.operators);
+  const names = new Map(usePeopleNames(props.kind, props.value, allowed).data?.items.map((p) => [p.id, p.name]));
+  const found = usePeopleSearch(props.kind, text, allowed).data?.items ?? [];
+  if (!allowed) {
+    return (
+      <p className="text-sm text-wp-text-muted">
+        {props.label}: {t('reportPages.noPeople')}
+      </p>
+    );
+  }
+  return (
+    <PickMany
+      label={props.label}
+      testId={`report-${props.kind}`}
+      chosen={props.value.map((id) => ({ id, name: names.get(id) ?? t('reportPages.unknown') }))}
+      found={found}
+      text={text}
+      onText={setText}
+      onAdd={(id) => props.onChange([...props.value, id])}
+      onRemove={(id) => {
+        const left = props.value.filter((v) => v !== id);
+        props.onChange(left.length === 0 ? undefined : left);
+      }}
+      max={maxItems}
+      {...(props.required ? {} : { none: t('reportPages.everybody') })}
     />
   );
 }
@@ -202,10 +270,25 @@ export function ParameterField(props: {
           {label}
         </label>
       );
+    case 'devices':
+      return (
+        <DevicesField
+          label={label}
+          value={Array.isArray(value) ? (value as string[]) : []}
+          required={required}
+          onChange={onChange}
+        />
+      );
     case 'users':
     case 'userGroups':
       return (
-        <p className="text-sm text-wp-text-muted">{t('reportPages.notChoosable', { name: name(parameter.label) })}</p>
+        <PeopleField
+          kind={parameter.kind}
+          label={label}
+          value={Array.isArray(value) ? (value as string[]) : []}
+          required={required}
+          onChange={onChange}
+        />
       );
     default:
       break;

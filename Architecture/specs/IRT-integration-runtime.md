@@ -90,7 +90,7 @@ stateDiagram-v2
     Verified --> Active: types registered with MOD (automatic)
     Active --> Disabled: user disables
     Disabled --> Active: user enables
-    Active --> Removed: file deleted and no connection uses it
+    Active --> Removed: DELETE (user package), or an update drops it (builtin)
     Invalid --> Found: file changed
 ```
 
@@ -175,6 +175,52 @@ until M4 (ADR-003) and an in-process connector can stop the node. Outside Develo
 Development and `TrustedKeys.EmbeddedReleaseKeys` is empty, so in production builds every user or vendor
 package is refused (`irt.package.untrusted_key`) until T4.01 ships release keys with isolation. Do not plan a pilot with a third-party package before M4 (2026-11 review, D14).
 
+### 4.6 The same packages on every node (T9.02s)
+
+A user package is installed for the whole site, on one node as on a cluster.
+
+- **Content** is in the database: `package_contents` (one row per id and version: manifest and content hashes, enabled,
+  removed) and `package_chunks` (4 MB pieces, so no package is in memory as a whole). The database, not a NATS object store:
+  it needs no replica set-up, is in the backups and adds no dependency. **Backups grow by the size of the installed packages.**
+  Builtin packages are not stored: they come with each node.
+- **An upload succeeds only when the content is stored** (`irt.package.not_stored` otherwise). A file or folder put into the
+  user folder is stored too (a folder as a zip); what could not be stored is tried again.
+- **The first content wins**: the same manifest from two nodes is one installation; another content under the same version is
+  `irt.package.version_conflict`, also when nothing uses the version yet. To replace it, delete the version and upload again.
+  A refused upload leaves the file that was in use.
+- **Every 2 s** each node compares the rows with what it has, in the background, one run at a time. It writes what it lacks
+  into its user folder and verifies it as any file found there (§4.3, §4.4): the database gives bytes, never a verdict. So each
+  start verifies again, and a node may refuse what another accepted (development key, platform); its verdict is its own and
+  never changes the shared row. Packages refused because one they need had not arrived are looked at again.
+  Enabling and disabling follow. Without the database a node keeps what it has.
+- **A deleted file is never a removal.** The package stays loaded from the cache and the file is put back (log 1905, health
+  degraded for a day).
+- **Removal** is `DELETE /api/v1/packages/{id}/versions/{version}` (`config.integrations.install`, audited
+  `integrations.packageRemoved`): refused for a builtin version (`irt.package.builtin`) and while a connection is configured on
+  it or upgrades from or to it (`irt.package.in_use`; the connections are named only to a caller with
+  `config.integrations.view`). Every node unloads it and moves its file to `.removed/`; types stay (MOD §5.2). A file of a
+  removed version found in the folder is moved there too; only an upload brings the version back. 30 days after the removal
+  any node deletes the stored content, never of a version a connection or an open upgrade uses; the row stays, so that a node
+  that was off does not bring the version back. A connection made while the version was being removed wins: the node that
+  removes looks again, and any node that finds a removed version in use takes the removal back.
+- Two who bring a removed version back at once: the first content wins, as at a new installation.
+- A version a node refuses is not copied again. A fetch that fails is tried after 2 s, then twice as long each time up to
+  5 minutes, and logged once until it works.
+
+**A connection whose package version is not here** (another node named it, or this node refuses it) waits as `configured` and
+says why: `irt.connection.packageFetching`, `packageRefused` (args `code`), `packagePlatform`, `packageDisabled` or
+`packageUnavailable`. The reason follows what the node learns, and the connection starts by itself once the version is
+`Active`. A node that holds the lease of a connection it cannot run keeps it (handing it on: CLU §6).
+
+**A node that does not know a type yet** catches up before it needs it:
+
+- The registry re-reads the stored type documents (`wp_model.documents`, MOD §5.2) before it puts in force, or accepts, a
+  device or server of an unknown type. So no record of such a device is refused, also on a node that refuses the package:
+  types are data, only code needs the verified file.
+- A publish brings the packages up to date first (`ISelfRevisionedPart` `Packages`, STO §7.4) and is checked again when they
+  moved. What cannot be got within its time limit goes on in the background; a publish that needs it is refused by its
+  checks, and nothing is dropped.
+
 ## 5. Load contexts
 
 ```csharp
@@ -213,6 +259,8 @@ package code (they root the load context and prevent unloading).
 | Table | Columns | Keys |
 |---|---|---|
 | `packages` | id text, version text, state text, source text, file_path text null, problems jsonb, signed_by_dev bool, enabled bool, discovered_at, updated_at | PK (id, version) |
+| `package_contents` | id text, version text, manifest_sha256 text null, content_sha256 text null, enabled bool, removed_at timestamptz null | PK (id, version) (T9.02s) |
+| `package_chunks` | id text, version text, seq int, bytes bytea | PK (id, version, seq) |
 | `connections` | id uuid, name jsonb (LocalizedName), package_id text, package_version text, server_type text, settings jsonb, secrets jsonb (`{ fieldId: secretId }`), location_id uuid, host_mode text (`inProcess` \| `isolated` \| `remote`), host_id uuid null, enabled bool, auto_import bool, describe_interval interval, protocol_trace_until timestamptz null, row_version bigint, created_at, updated_at | PK id; index (package_id, package_version) |
 | `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, old_degraded bool, orderly_stops int, instance_abandoned bool, secrets_pending bool, run_version bigint (concurrency token: one writer per version) | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
 | `connection_upgrade_batches` | id uuid, package_id, to_version, status text, items jsonb (connection, status, upgrade id, was connected, secret ids), neighbours jsonb, requested_by, requested_at, approved_by null, expires_at null, stopped_at null, reason jsonb null, next_at null, finished_at null, cancel_requested bool, open bool, run_version bigint (concurrency token) | PK id; index requested_at (T4.09) |
@@ -433,8 +481,9 @@ connector never delays the others:
   and reconciliations of a connection run one at a time; a reconcile failure is logged (1831), not a connector fault — an
   automatic one is tried again by the watchdog 30 s later; an exception or a hang of `DescribeAsync` is a connector fault.
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
-  servers/devices and after each reconciliation, off the registry's thread (requests coalesce), and pushed to the
-  instance (event `Changed`).
+  servers/devices and after each reconciliation, off the registry's thread, and pushed to the instance
+  (event `Changed`). One rebuild at a time: requests made during one lead to one more, so an older read of the registry
+  never replaces a newer map; a rebuild that fails (log 1833) does not hold up the next.
 - **Reports before the import** (T1.16c, T1.16d): the sink holds a report whose device or server is not in the map and
   replays it, in report order, after the rebuild that contains its target; a newer report of a target never overtakes
   its held ones. It covers property, event and health reports.
@@ -568,6 +617,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/packages/{id}/versions/{version}/connectors/{serverType}/settings-schema` | same | Settings schema + secrets fields + UI hints |
 | `POST /api/v1/packages` (multipart, ≤ 500 MB) | `config.integrations.install` | Install `.wpkg` → verification result |
 | `POST /api/v1/packages/{id}/versions/{version}/enable` / `disable` | `config.integrations.install` | |
+| `DELETE /api/v1/packages/{id}/versions/{version}` | `config.integrations.install` | Removes the version from the site (§4.6) → 204 |
 | `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
 | `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
 | `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
@@ -634,9 +684,11 @@ Live stream topic `connections` (API §8): status changes.
   | `canary` | Counts the start, then runs the new version. Until it is kept, a reconciliation neither imports nor orphans | `upgraded`, or `rollingBack` |
   | `rollingBack` | Stops it | One transaction: old version, settings and secrets exactly as they were, `rolledBack` (log 1880); old version starts |
 
+- A node that runs the connection and is still getting the target version waits for it in `requested`, up to 10 minutes,
+  instead of refusing.
 - **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
   reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
-  as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted),
+  as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted; it goes before `connectionLost`),
   `connectionLost`, `cancelled` or `startedTooOften`: a third start of the trial that no orderly stop accounts for (the
   version takes the node down). A restart of the node or a failover goes on from the phase, with a fresh window; a start cut
   short by an orderly stop (or an orderly loss of the lease) does not count. While a remote host may
@@ -683,14 +735,17 @@ Live stream topic `connections` (API §8): status changes.
 - **What it would change**: `GET …/upgrades/{id}` (view or `config.approve`) adds `changes` for the connections not yet
   upgraded that the caller may view or approve: `current` and `next` settings as checked **now**, `problem` (the code of a
   refusal), `newSecrets` (field names a new value is given for, never more) and `changedSinceRequest`.
-- Old package versions become `Removed` when no connection references them and the file is
-  gone; their types stay resolvable (MOD §5.2).
+- Old package versions become `Removed` when they are deleted (§4.6); their types stay resolvable (MOD §5.2).
 
 ## 12. Errors
 
 | Code | Kind | When |
 |---|---|---|
 | `irt.package.not_found` | NotFound | |
+| `irt.package.not_stored` | Unavailable | The content could not be stored for all nodes (§4.6) |
+| `irt.package.in_use` | Conflict | DELETE while connections use the version |
+| `irt.package.builtin` | Unprocessable | DELETE of a builtin version |
+| `irt.package.removed` | Validation (package problem) | A file of a removed version |
 | `irt.package.unsigned` / `signature_invalid` / `untrusted_key` | Validation (package problem) | §4.4 |
 | `irt.package.unsafe_archive` | Validation | §4.3 step 1 |
 | `irt.package.hash_mismatch` / `file_unlisted` | Validation | §4.3 step 4 |
@@ -787,13 +842,20 @@ Live stream topic `connections` (API §8): status changes.
 | 1897 (T4.02) | Information | Remote host {HostId} certificate renewed, valid until {NotAfter} |
 | 1898 (T4.02) | Information | Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince} |
 | 1899 (T4.05j) | Warning | Connection {ConnectionId}: the source time of {Count} property values went back, last {Property} from {Previous} to {SourceTime}; the value that arrives last is kept |
+| 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
+| 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
+| 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |
+| 1903 (T9.02s) | Information | Package {PackageId} {Version} removed by {Actor} |
+| 1904 (T9.02s) | Warning | Package {PackageId} {Version} was removed: {Path} is set aside and not loaded |
+| 1905 (T9.02s) | Warning | The file of package {PackageId} {Version} was missing and is put back: {Path} |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`
 (gauge by `connection`), `watchpoint.integrations.command.duration` (histogram by `connection`,
 `outcome`), `watchpoint.integrations.packages` (gauge by `state`).
 
-Health check (`ready`): package catalogue scan completed (connections are not part of readiness).
+Health check (`ready`): package catalogue scan completed (connections are not part of readiness); degraded for a day after a missing
+package file was put back (§4.6).
 
 ## 14. Security
 
@@ -835,7 +897,7 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-022 | U | Native library resolution by RID | `native/linux-x64/libfoo.so` loaded on linux-x64 |
 | IRT-U-023 | U | Install via API path writes file and returns verification | |
 | IRT-U-024 | U | Settings schema exposed with secrets fields and UI hints | |
-| IRT-U-025 | U | Removed when file deleted and unused | Used version stays (state Active, file missing warning) |
+| IRT-U-025 | U | Removed when a builtin package is gone and unused | Used version stays (state Active, file missing warning); a stored user package is never removed by its file (§4.6) |
 | IRT-U-026 | U | Create connection validates settings | Invalid port → field error `/settings/port` |
 | IRT-U-027 | U | Create stores secrets in vault with owner | Vault fake receives owner (Integrations, newId); DB stores only secret id |
 | IRT-U-028 | U | Required secret missing → validation error | |

@@ -56,13 +56,19 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
 
         using (lease)
         {
-            var existing = (await store.GetAsync(ct).ConfigureAwait(false)).Rosters.GetValueOrDefault(id);
-            if (await store.SaveRosterAsync(id, document!, expectedVersion, ct).ConfigureAwait(false) is null)
+            StoredRoster? existing = null;
+            var saved = await store.SaveRosterAsync(id, document!, expectedVersion, stored =>
             {
-                return existing is null
-                    ? NotFound(id)
-                    : CommonErrors.VersionConflict(expectedVersion?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
-                        existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                existing = stored.Rosters.GetValueOrDefault(id);
+
+                // Checked again with the write: another node may have deleted somebody meanwhile.
+                return ContactsOf(document!).FirstOrDefault(c => !stored.Contacts.ContainsKey(new ContactId(c))) is var gone && gone != default
+                    ? Error.Conflict(NotificationErrors.ContactNotFound, ("id", gone))
+                    : null;
+            }, ct).ConfigureAwait(false);
+            if (!saved.IsSuccess)
+            {
+                return saved.Error;
             }
 
             await AuditAsync(existing is null ? "notifications.roster.created" : "notifications.roster.updated", id, existing?.Document, document, actor, ct).ConfigureAwait(false);
@@ -80,9 +86,10 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
         }
 
         var existing = (await store.GetAsync(ct).ConfigureAwait(false)).Rosters.GetValueOrDefault(id);
-        if (!await store.DeleteRosterAsync(id, ct).ConfigureAwait(false))
+        var deleted = await store.DeleteRosterAsync(id, ct).ConfigureAwait(false);
+        if (!deleted.IsSuccess)
         {
-            return NotFound(id);
+            return deleted;
         }
 
         await AuditAsync("notifications.roster.deleted", id, existing?.Document, null, actor, ct).ConfigureAwait(false);
@@ -135,13 +142,20 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
     /// <param name="draft">The entries published with the change, which may delete or change the rosters.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns><see langword="true"/> when one does.</returns>
-    public async Task<bool> UsesAsync(ContactId contact, IReadOnlyCollection<DraftEntry> draft, CancellationToken ct)
+    public async Task<bool> UsesAsync(ContactId contact, IReadOnlyCollection<DraftEntry> draft, CancellationToken ct) =>
+        Uses(await store.GetAsync(ct).ConfigureAwait(false), contact, draft);
+
+    /// <inheritdoc cref="UsesAsync"/>
+    public static bool Uses(Snapshot snapshot, ContactId contact, IReadOnlyCollection<DraftEntry> draft)
     {
         var changed = draft.Where(e => e.Ref.Type == NotificationObjectType.RosterType).ToList();
-        var live = (await store.GetAsync(ct).ConfigureAwait(false)).Rosters.Values.Where(r => changed.All(c => c.Ref.Id != r.Id.Value)).Select(r => r.Document);
+        var live = snapshot.Rosters.Values.Where(r => changed.All(c => c.Ref.Id != r.Id.Value)).Select(r => r.Document);
         return live.Concat(changed.Where(c => c.Operation != EntryOperation.Delete && c.Content is not null).Select(c => NotificationsJson.Deserialize<RosterDocument>(c.Content!.Value)!))
-            .Any(r => (r.Fallback ?? []).Concat((r.Entries ?? []).SelectMany(e => e.Recipients ?? [])).Any(x => x.Contact == contact.Value));
+            .Any(r => ContactsOf(r).Contains(contact.Value));
     }
+
+    private static IEnumerable<Guid> ContactsOf(RosterDocument roster) =>
+        (roster.Fallback ?? []).Concat((roster.Entries ?? []).SelectMany(e => e.Recipients ?? [])).Select(r => r.Contact).OfType<Guid>();
 
     /// <summary>The problems of a document.</summary>
     /// <param name="document">The document.</param>

@@ -276,6 +276,8 @@ Channel instances are configured as CFG object type `notifications.channel`. The
 `{ "document": {…}, "secrets": { "/sms/secret": "…" } }`, for `/email/password`, `/email/oAuth/clientSecret`, `/email/oAuth/refreshToken`,
 `/webhook/signingSecret`, `/sms/secret` and `/sms/signingSecret`. They go to the vault (owner = the channel) and are in no answer, document or draft. A new value is
 a new secret: the old one is used until the channel is saved, then deleted. A channel that is refused or deleted leaves none.
+A stored secret goes only to the address it was entered for: a change of host, port, scheme, provider, address of the token or "without encryption allowed"
+(`allowHttp`, `allowInsecure`) of any kind of channel needs the secret again, else it is refused (`enter_again`); a test sends through the stored channel only.
 
 ## 8. E-mail and webhook channels (T5.04)
 

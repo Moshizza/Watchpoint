@@ -81,7 +81,7 @@ internal sealed class NotificationsHarness : IDisposable
             NullLogger<DeliveryWorker>.Instance);
         Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
-        Contacts = new ContactService(Config, Outbox, Audit, Clock, Rosters);
+        Contacts = new ContactService(Config, Outbox, Audit, Clock);
     }
 
     public TestClock Clock { get; }

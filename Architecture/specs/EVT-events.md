@@ -142,6 +142,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `history.lagWarning` | HIS | warning |
 | `eventLog.recordsLost` | STA (T9.02k) | fault |
 | `eventLog.replaced` | PIP (T9.02o) | fault |
+| `automations.runsInterrupted` | AUT (T8.01) | fault |
 | `notifications.nobodyReached` | NOT (T5.05) | fault |
 | `notifications.quotaReached` | NOT (T5.05) | warning |
 | `rights.changed` | RGT | info |
