@@ -68,6 +68,7 @@ const routes = {
     items: [{ id: 'l1', kind: 'camera-of', fromId: 'd1', toId: 'd2' }],
     nextCursor: null,
   }),
+  'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
   'GET /api/v1/devices': () => ({ items: [device('c1', 'Child sensor', { parentId: 'd1' })], nextCursor: null }),
 };
 const prop = (value: object, quality = 'good', lastSeen: string | null = null) => ({
@@ -202,6 +203,17 @@ describe('device page', () => {
       expect(within(events).getAllByRole('listitem')).toHaveLength(1);
     });
     expect(within(events).getByRole('listitem').getAttribute('data-severity')).toBe('alarm');
+  });
+
+  it('UIO-U-127 the times of a device are in the time zone of the site', async () => {
+    const h = await openDevice({
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'Asia/Dubai', version: 1 }),
+    });
+    await live(h, liveState('d1', 'normal'));
+    const events = await screen.findByRole('region', { name: 'Last events' });
+    await waitFor(() => {
+      expect(within(events).getByRole('listitem').textContent).toContain('2:00 PM');
+    });
   });
 
   it('UIO-U-027 children and links tabs', async () => {

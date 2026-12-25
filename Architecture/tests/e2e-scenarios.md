@@ -177,8 +177,8 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 | Step | Action | Expected |
 |---|---|---|
 | 1 | `op4` signed in, device list of Building B open with live values, alarm console open | Values update |
-| 2 | `config1` quick-edits `op4` grants: scope Building A only | Within 2 s `op4`'s Building B list empties (live resync), Building B alarms disappear from console, open Building B device tab shows "no longer available" |
-| 3 | `op4` REST call for a Building B device | `403` |
+| 2 | `config1` quick-edits `op4` grants: scope Building A only, first for the devices, then for the alarms | Each within 2 s: `op4`'s Building B list empties (live resync), Building B alarms disappear from console; the open Building B device tab shows "Device not found" |
+| 3 | `op4` REST call for a Building B device | `404 registry.device.not_found`: the answer does not say that the device exists (REG §11) |
 | 4 | `config1` restores grant | Building B reappears without sign-in |
 
 ### E-022 — Draft, plain-language validation, publish, rollback

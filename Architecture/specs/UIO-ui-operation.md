@@ -130,7 +130,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Location | location path (last 2 levels, full on hover) |
 | Server | server display name |
 | Primary value | `display.primaryProperty` formatted |
-| Last change | time of the latest property change (relative, absolute on hover) |
+| Last change | time of the latest property change (relative, absolute on hover, in the site time zone) |
 
 Filters: text, category, type, state (multi), tags, maintenance/disabled toggles; server-side
 paging (`GET /devices` with cursor); sort by name/type/location. Double-click → device page.
@@ -143,7 +143,7 @@ breadcrumb (clickable), server, flags (maintenance, disabled, orphaned, server u
 
 | Tab | Content |
 |---|---|
-| Overview | Properties grouped by capability (capability name as section), each `PropertyValue` with quality and times; Health section (connectivity, faults with translated labels, last contact); Last events (from state `lastEvents`) |
+| Overview | Properties grouped by capability (capability name as section), each `PropertyValue` with quality and times (site time zone, as every time of this side); Health section (connectivity, faults with translated labels, last contact); Last events (from state `lastEvents`) |
 | Children | Child devices list (same list component) |
 | Links | Linked devices by link kind |
 | Attributes | Read-only attributes and custom fields (formatted; custom fields by their name, `GET /custom-fields`) |

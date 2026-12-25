@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { renderOperation } from '../test-support/harness.tsx';
 
@@ -67,6 +67,30 @@ describe('device list', () => {
     await waitFor(() => {
       expect(within(grid).getAllByText('Alarm').length).toBeGreaterThan(0);
     });
+  });
+
+  it('UIO-U-128 the time since the last change goes on, and is never ahead', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-01-02T10:00:00Z') });
+    try {
+      const h = await renderOperation({
+        signedIn: true,
+        routes: { ...tree, 'GET /api/v1/devices': () => ({ items: [device('d1', 'Door one')], nextCursor: null }) },
+      });
+      await screen.findByText('Door one');
+      await waitFor(() => expect(h.live.subscriptions.has('devices')).toBe(true));
+      const changed = (updatedAt: string, sequence: number) => {
+        act(() => h.live.emitSnapshot('devices', [{ ...liveState('d1', 'normal'), updatedAt }], sequence));
+      };
+      // The clock of the server may be a little ahead of this one.
+      changed('2026-01-02T10:00:30Z', 1);
+      expect(await screen.findByText('now')).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(5.5 * 60_000));
+      expect(await screen.findByText('5 minutes ago')).not.toBeNull();
+      changed('2026-01-02T10:06:00Z', 2);
+      expect(await screen.findByText('now')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('UIO-U-018 filters map to API query parameters', async () => {
