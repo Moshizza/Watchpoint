@@ -408,6 +408,7 @@ There is one mechanism for all of them, in the configuration database.
 | `Health` | `wp_health`: `settings` | |
 | `Maintenance` | `wp_maintenance`: `periods` | `last_notice_at`: when a reminder was sent |
 | `Reports` | `wp_reports`: `templates` | |
+| `Synoptics` | `wp_synoptics`: `documents` | |
 | `Automations` | `wp_automations`: `definitions` | |
 | `Identity` | `wp_identity`: `users` | `last_sign_in_at`, `row_version`, `updated_at`: a sign-in writes them |
 
@@ -426,7 +427,6 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
 | `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m` | Data, not configuration |
-| `wp_synoptics` | Read from the database when it is needed; of the summaries a node keeps, it asks each time whether they are still the published ones |
 
 ## 8. Settings
 
