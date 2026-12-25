@@ -41,4 +41,10 @@ public static class LicensingErrors
 
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";
+
+    /// <summary>A field of a licence request is too long or not of its form (arg <c>field</c>).</summary>
+    public const string RequestInvalid = "licensing.request.invalid";
+
+    /// <summary>There is no such licence request.</summary>
+    public const string RequestNotFound = "licensing.request.not_found";
 }

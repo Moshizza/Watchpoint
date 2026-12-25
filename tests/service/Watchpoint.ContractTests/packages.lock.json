@@ -1011,6 +1011,7 @@
           "Watchpoint.Licensing.Format": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Secrets": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
@@ -1115,7 +1116,6 @@
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
-          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },

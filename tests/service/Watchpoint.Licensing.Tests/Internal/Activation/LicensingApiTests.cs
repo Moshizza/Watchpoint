@@ -15,6 +15,8 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Requests;
+using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Licensing.Tests.Internal.Validation;
@@ -45,6 +47,13 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<IFootprintCollector>(new FakeFootprintCollector());
         services.AddSingleton<ILicenceGate>(new LicenceGate(_node.Validator, _node.Time));
         services.AddSingleton(_node.Importer);
+        services.AddSingleton(sp => new LicenceRequests(_node.Database, new FakeFootprintCollector(),
+            new UsageCalculator(new UsageCalculation.FakeRegistryReader(), new UsageCalculation.FakeLicenceClassResolver(),
+                new UsageCalculation.FakeSessionRegistry(), new UsageCalculation.FakeMobileUserSightings(),
+                new UsageCalculation.FakeRemoteHostsSource(), new UsageCalculation.FakeFeatureUsageSource(), _node.Time),
+            new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
+            new UsageCalculation.FakeRegistryReader(), new InstallationKey(_node.Database, new Requests.FakeSecretVault()), _node.Audit, _node.Time,
+            new LicensingOptions()));
         services.AddSingleton<ILicenceStepUp>(new OnceStepUp((token, _) => token.StartsWith("proof", StringComparison.Ordinal)
             ? Result.Success() : IdentityErrors.StepUpRequired(), _node.Time));
         services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);
@@ -113,6 +122,33 @@ public sealed class LicensingApiTests : IAsyncLifetime
         again.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await again.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString().ShouldBe("identity.stepup.invalid");
         _node.Audit.Records.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task LIC_U_131_Requests_need_config_licence_and_the_file_is_what_the_preview_showed()
+    {
+        using var client = Client();
+        var body = new { kind = "activation", activationCode = "ORDER-1", country = "fr" };
+        _permissions.Allow = false;
+        (await client.PostAsJsonAsync("/api/v1/licensing/requests", body, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.GetAsync("/api/v1/licensing/requests", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.GetAsync($"/api/v1/licensing/requests/{Guid.CreateVersion7()}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PostAsync($"/api/v1/licensing/requests/{Guid.CreateVersion7()}/file", null, Ct)).StatusCode
+            .ShouldBe(HttpStatusCode.Forbidden);
+
+        _permissions.Allow = true;
+        var preview = await client.PostAsJsonAsync("/api/v1/licensing/requests", body, Ct);
+        preview.StatusCode.ShouldBe(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync(Ct));
+        var request = await preview.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var id = request.GetProperty("id").GetString();
+        var file = await client.PostAsync($"/api/v1/licensing/requests/{id}/file", null, Ct);
+
+        file.Content.Headers.ContentDisposition!.FileName.ShouldEndWith(".wprq");
+        Format.LicenceRequestFile.Verify(await file.Content.ReadAsStringAsync(Ct)).Value.Document
+            .ShouldBe(request.GetProperty("document").GetString());
+        var items = (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/requests", Ct)).GetProperty("items");
+        items.GetArrayLength().ShouldBe(1);
+        items[0].GetProperty("status").GetString().ShouldBe("saved");
     }
 
     private sealed class Permissions : IPermissionEvaluator

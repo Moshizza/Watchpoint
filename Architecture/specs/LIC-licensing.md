@@ -25,7 +25,7 @@ Not in scope: the company's portal and issuance (LPT).
 
 | Uses | Used by |
 |---|---|
-| K, STO (`wp_licensing`), SEC (node identity key for signing request files; installation id), REG (device counts), MOD (licence class per type), IDN (sessions, mobile named users), IRT (packages feature keys, hosts count), CLU (node list, M9), AUD, NOT (notifications to configurators), API (system topic banners), NSec (Ed25519, MIT), System.Management (MIT, Windows WMI) | CFG (publish quota check), IDN (`ISessionAdmission` seats), IRT (connection creation for unlicensed packages), HIS (restricted mode history limit), SCR/FED/RPT (option checks), UIF (licence panel), LPT (shares `Licensing.Format`) |
+| K, STO (`wp_licensing`), SEC (the vault holds the installation key that signs request files; installation id), REG (device counts), MOD (licence class per type), IDN (sessions, mobile named users), IRT (packages feature keys, hosts count), CLU (node list, M9), AUD, NOT (notifications to configurators), API (system topic banners), NSec (Ed25519, MIT), System.Management (MIT, Windows WMI) | CFG (publish quota check), IDN (`ISessionAdmission` seats), IRT (connection creation for unlicensed packages), HIS (restricted mode history limit), SCR/FED/RPT (option checks), UIF (licence panel), LPT (shares `Licensing.Format`) |
 
 ## 3. Layout
 
@@ -180,11 +180,16 @@ and the next one tries again.
 ```csharp
 public enum RequestKind { Activation, Modification, Rehost, Renewal }
 public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence-request/1" */, Guid RequestId, RequestKind Kind,
-    string? ActivationCode /* order */, string? CurrentLicenceId, SiteInfo Site /* name, installationId, timezone, country */,
-    IReadOnlyList<NodeFootprint> Nodes, UsageSnapshot Usage, string WatchpointVersion, DateTimeOffset CreatedAt,
-    string? Message /* free text to the licensing team */);
+    string? ActivationCode /* order */, string? CurrentLicenceId, RequestSite Site /* name, installationId, timezone, country */,
+    IReadOnlyList<NodeFootprint> Nodes, RequestUsage Usage /* device units, desktop and web seats, mobile users, nodes, remote hosts,
+    feature keys */, string WatchpointVersion, DateTimeOffset CreatedAt, string? Message /* free text to the licensing team */);
 ```
 
+- The types are in `Licensing.Format`. No field is added to the document without being named here (LIC-U-046 lists them).
+  The country is what the user typed (two letters, optional): the product holds none.
+- The **preview** (`POST …/requests`) makes the canonical JSON (RFC 8785) once and stores it; what is saved or sent are
+  these very bytes, whose SHA-256 the preview shows. An activation code has at most 100 characters, a message 2,000. A preview
+  that was neither saved nor sent is replaced by the next one of the same person.
 - Built from all nodes' footprints (single node before M9; in M9 collected from every member via
   the cluster control channel). No personal data (customer contacts come from the portal
   account, not the site).
@@ -193,10 +198,14 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   status }`. The node polls `GET …/requests/{id}` every 15 min (and on check-in) until `issued`
   (licence downloaded → §9), `rejected` (message shown, configurators notified) or
   `needsCorrection`.
-- **Offline**: file `.wprq` = `{ request, signature }` signed with the node identity key (SEC) so
-  the portal can verify integrity and link the request to the installation's public key
-  (included). Downloaded from the UI; uploaded by a person to the portal.
-- Request history stored (`requests` table) with status; audit `licence.requested`.
+- **Offline**: file `.wprq` = `{ format: "watchpoint-licence-request-file/1", publicKey, request, signature }`, the
+  Ed25519 signature over the canonical JSON of `request`, so the portal can verify integrity
+  (`LicenceRequestFile.Verify`) and link the request to the installation's public key. The **installation key** is one per
+  cluster, made at the first use; the private key is only in the secrets vault (never in a log, an export or a support
+  bundle), the database holds the public key and which secret is the one. Downloaded from the UI; uploaded by a person to
+  the portal.
+- Request history stored (`requests` table) with status (`prepared`, `saved`); audit `licence.requested` each time a request leaves (file saved or
+  submitted).
 
 ## 9. Import, activation, check-in (T7.02)
 
@@ -313,7 +322,9 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 |---|---|---|
 | `GET /api/v1/licensing/status` | authenticated (summary) / `config.licence` on the desktop client (details) | Status, usage |
 | `GET /api/v1/licensing/footprints` | `config.licence` | Hashed footprints per node + match |
-| `POST /api/v1/licensing/requests` | `config.licence` | Create request; `submit: online|file` → JSON status or `.wprq` download |
+| `POST /api/v1/licensing/requests` | `config.licence` | Prepare a request: the document, its SHA-256; nothing is sent |
+| `GET /api/v1/licensing/requests/{id}` | `config.licence` | One request with its document |
+| `POST /api/v1/licensing/requests/{id}/file` | `config.licence` | The signed `.wprq` |
 | `GET /api/v1/licensing/requests` | `config.licence` | History |
 | `POST /api/v1/licensing/licence` | `config.licence` | Import `.wplic` |
 | `GET /api/v1/licensing/licences` | `config.licence` | Licence history |
@@ -323,14 +334,14 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 ## 12. Data, settings, errors, observability
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
-imported_by, current bool, accepted_installation_id), `requests` (id, kind, document jsonb, status, portal_request_id,
-submitted_at, updated_at, message), `trial` (installation_id, started_at, signature, signing_key),
+imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by),
+`installation_key` (one row: secret_id, public_key), `trial` (installation_id, started_at, signature, signing_key),
 `licence_findings` (kind, node, since, cleared_at; one open per kind and node),
 `clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
 
 | Key | Default |
 |---|---|
-| `Licensing:PortalUrl` | `https://licensing.watchpoint.example` (placeholder until the company domain exists) |
+| `Licensing:PortalUrl` | empty: no portal, nothing is ever called; `https` only |
 | `Licensing:PortalKeyPin` | SHA-256 of the portal TLS public key (shipped) |
 | `Licensing:ValidationInterval` | 10 min |
 | `Licensing:CurrentLicenceCheckInterval` | 15 s |
@@ -343,7 +354,8 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
-`licensing.portal.unreachable`, `licensing.request.rejected`.
+`licensing.portal.unreachable`, `licensing.request.rejected`, `licensing.request.invalid` (args field),
+`licensing.request.not_found`.
 
 | EventId | Level | Message |
 |---|---|---|
