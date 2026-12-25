@@ -1,0 +1,162 @@
+{
+  "key": "std.intrusionSummary",
+  "name": {
+    "default": "Intrusion summary",
+    "translations": {
+      "fr": "Synthèse intrusion",
+      "ar": "ملخص كشف التسلل"
+    }
+  },
+  "description": {
+    "default": "Whether the areas were armed when the opening hours ended, and every arming and disarming.",
+    "translations": {
+      "fr": "Si les zones étaient armées à la fin des heures d'ouverture, et tous les armements et désarmements.",
+      "ar": "هل تم تفعيل المناطق عند انتهاء ساعات العمل، وكل عمليات التفعيل والإلغاء."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousDays:7"
+      },
+      "required": true
+    },
+    {
+      "name": "locations",
+      "kind": "scope",
+      "label": {
+        "default": "Locations",
+        "translations": {
+          "fr": "Emplacements",
+          "ar": "المواقع"
+        }
+      }
+    },
+    {
+      "name": "calendar",
+      "kind": "text",
+      "label": {
+        "default": "Calendar of the opening hours (key)",
+        "translations": {
+          "fr": "Calendrier des heures d'ouverture (clé)",
+          "ar": "تقويم ساعات العمل (المفتاح)"
+        }
+      },
+      "required": true
+    }
+  ],
+  "blocks": [
+    {
+      "type": "chart",
+      "id": "results",
+      "title": {
+        "default": "Arming at the end of the opening hours",
+        "translations": {
+          "fr": "Armement à la fin des heures d'ouverture",
+          "ar": "التفعيل عند انتهاء ساعات العمل"
+        }
+      },
+      "kind": "stackedBar",
+      "x": "source",
+      "series": [
+        "count"
+      ],
+      "splitBy": "result",
+      "data": {
+        "source": "intrusion.arming",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}",
+          "calendar": "{{param.calendar}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "arming",
+      "title": {
+        "default": "End of the opening hours",
+        "translations": {
+          "fr": "Fin des heures d'ouverture",
+          "ar": "نهاية ساعات العمل"
+        }
+      },
+      "columns": [
+        {
+          "name": "expectedAt"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "result"
+        },
+        {
+          "name": "armedAt"
+        },
+        {
+          "name": "delay"
+        }
+      ],
+      "data": {
+        "source": "intrusion.arming",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}",
+          "calendar": "{{param.calendar}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "list",
+      "title": {
+        "default": "Arming and disarming",
+        "translations": {
+          "fr": "Armements et désarmements",
+          "ar": "التفعيل والإلغاء"
+        }
+      },
+      "columns": [
+        {
+          "name": "time"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "kind"
+        },
+        {
+          "name": "by"
+        }
+      ],
+      "data": {
+        "source": "intrusion.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "portrait"
+  }
+}

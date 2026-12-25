@@ -67,7 +67,7 @@ public sealed class ConfigurationTypesStartupTask(IServiceProvider services) : I
     }
 }
 
-/// <summary>Re-arms the schedules of scheduled drafts (phase <c>Runtime</c>).</summary>
+/// <summary>Re-arms the schedules of scheduled drafts, and starts to settle interrupted publishes (phase <c>Runtime</c>).</summary>
 /// <param name="services">The services.</param>
 public sealed class ConfigurationSchedulesStartupTask(IServiceProvider services) : IStartupTask
 {
@@ -78,7 +78,11 @@ public sealed class ConfigurationSchedulesStartupTask(IServiceProvider services)
     public string Name => "ConfigurationSchedules";
 
     /// <inheritdoc />
-    public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Configuration.ConfigurationModule.ResumeScheduledPublishesAsync(services, ct);
+    public async Task ExecuteAsync(CancellationToken ct)
+    {
+        await Watchpoint.Configuration.ConfigurationModule.ResumeScheduledPublishesAsync(services, ct).ConfigureAwait(false);
+        Watchpoint.Configuration.ConfigurationModule.StartPublishRecovery(services);
+    }
 }
 
 /// <summary>The scheduled drafts as triggers of SCH: also those another node took (spec SCH §5).</summary>
