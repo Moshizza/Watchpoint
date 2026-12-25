@@ -873,6 +873,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "Aucun remplacement de {stream} n'attend d'être acquitté."
+    },
     "item": {
       "not_found": "L’élément de santé {id} est introuvable."
     },
