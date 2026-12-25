@@ -173,10 +173,8 @@ describe('event journal', () => {
   });
 
   it('UIO-U-128 a title names the person, or the reference when the name is masked or erased', async () => {
-    const view = await renderOperation(<EventJournal now={() => now} />, {
-      typesBundle: { capabilities: { openable: { events: { forced: { title: 'Opened by {holderName}' } } } } },
-    } as never);
-    const title = { key: 'capabilities.openable.events.forced.title', args: {} };
+    const view = await renderOperation(<EventJournal now={() => now} />);
+    const title = { key: 'capabilities.openable.events.opened.title', args: {} };
     const holderRef = { k: 'str', v: 'H-7' };
     act(() =>
       view.live.emitSnapshot(
