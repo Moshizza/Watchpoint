@@ -336,7 +336,7 @@ public sealed partial class ConnectionApiTests
     }
 
     [Fact]
-    public async Task IRT_U_126_Who_may_approve_but_not_view_sees_the_waiting_requests_that_are_theirs_to_answer()
+    public async Task IRT_U_128_Who_may_approve_but_not_view_sees_the_waiting_requests_that_are_theirs_to_answer()
     {
         var policy = new UpgradeBatchTests.Policy { RequiresApproval = true };
         await using var h = new ConnectionHarness { Policy = policy };
