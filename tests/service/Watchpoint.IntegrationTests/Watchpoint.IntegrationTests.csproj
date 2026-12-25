@@ -68,6 +68,10 @@
     <!-- The registry and types of the state unit tests, for the state on several nodes. -->
     <Compile Include="../Watchpoint.State.Tests/Fakes/*.cs" Link="State/Fakes/%(Filename)%(Extension)" />
     <Compile Include="../Watchpoint.State.Tests/Support/Test*.cs" Link="State/Support/%(Filename)%(Extension)" />
+
+    <!-- The registry, types and rights of the command unit tests, for commands on several nodes. -->
+    <Compile Include="../Watchpoint.Commands.Tests/CommandsHarness.cs" Link="Commands/CommandsHarness.cs" />
+    <Compile Include="../Watchpoint.Commands.Tests/FakeChannel.cs" Link="Commands/FakeChannel.cs" />
   </ItemGroup>
 
   <!-- The fakes and the run's own signing key of the licensing unit tests (LIC-I-006). -->
