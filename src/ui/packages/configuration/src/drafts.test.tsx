@@ -327,9 +327,8 @@ describe('drafts', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Take over the other changes' }));
     // The first object merges by itself, the second asks.
-    const resolver = await screen.findByTestId('conflict-resolver');
-    await user.click(await within(resolver).findByRole('radio', { name: /Keep live for/ }));
-    await user.click(within(resolver).getByRole('button', { name: 'Apply' }));
+    await user.click(await screen.findByRole('radio', { name: /Keep live for/ }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     const form = await screen.findByTestId('publish-dialog');
     expect(within(form).getByRole('textbox')).toHaveProperty('value', 'Night plan');
