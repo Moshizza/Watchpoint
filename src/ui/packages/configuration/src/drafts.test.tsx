@@ -265,11 +265,7 @@ describe('drafts', () => {
       culture,
       draft: draftOf({ entries: [entry('l1')], problems: [problem] }),
     });
-    await userEvent.setup().click(
-      within(await bar())
-        .getAllByRole('button')
-        .at(-2)!,
-    );
+    await userEvent.setup().click(within(await bar()).getByRole('button', { name: publish }));
     const dialog = await screen.findByTestId('publish-dialog');
     expect(plain(within(dialog).getByTestId('publish-errors').textContent)).toContain(words);
   });
