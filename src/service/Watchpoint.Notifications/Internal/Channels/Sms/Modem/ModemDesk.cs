@@ -6,6 +6,7 @@ using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Pipeline.Contracts;
@@ -53,6 +54,24 @@ internal sealed class ModemDesk(
     /// <summary>Whether a channel is a modem.</summary>
     public static bool IsModem(ChannelDocument channel) => channel is { Kind: ChannelKind.Sms, Sms: { Provider: SmsProviders.Modem, Modem: not null } };
 
+    /// <summary>A modem that another channel has already: each would open its port and try its PIN.</summary>
+    /// <param name="document">The channel.</param>
+    /// <param name="others">The other channels, also those that are switched off.</param>
+    public static IReadOnlyList<DocumentProblem> AlreadyUsed(ChannelDocument document, IEnumerable<ChannelDocument> others) =>
+        IsModem(document) && others.Any(o => IsModem(o) && Same(document.Sms!.Modem!, o.Sms!.Modem!)) ? [new DocumentProblem("/sms/modem", NotificationErrors.ChannelInvalid, "modem_in_use")] : [];
+
+    private static bool Same(ModemSettings a, ModemSettings b)
+    {
+        static bool Equal(string? x, string? y) => string.Equals(x?.Trim(), y?.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (a.Host is { Length: > 0 } || b.Host is { Length: > 0 })
+        {
+            return Equal(a.Host, b.Host) && a.TcpPort == b.TcpPort;
+        }
+
+        // One by its name and one by its id may be the same node.
+        return Equal(a.Port, b.Port) && (Equal(a.Node, b.Node) || Guid.TryParse(a.Node, out _) != Guid.TryParse(b.Node, out _));
+    }
+
     /// <summary>Says who sends the messages of a channel now, and takes a modem that is free.</summary>
     public async Task<Turn> TurnAsync(string instance, CancellationToken ct)
     {
@@ -63,7 +82,8 @@ internal sealed class ModemDesk(
 
         var now = time.GetUtcNow();
         var modem = stored.Document.Sms!.Modem!;
-        var may = modem.Host is { Length: > 0 } || node.Is(modem.Node);
+        var serial = modem.Host is not { Length: > 0 };
+        var may = !serial || node.Is(modem.Node);
         if (may && _held.TryGetValue(instance, out var until) && until - now > Hold * 0.75)
         {
             return Turn.Mine;
@@ -72,7 +92,9 @@ internal sealed class ModemDesk(
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await RowAsync(db, instance, now, ct).ConfigureAwait(false);
         var end = now + Hold;
-        if (may && await db.Modems.Where(m => m.Instance == instance && (m.Holder == _me || m.HeldUntil < now))
+
+        // Nobody else can use a serial port: a holder that is not this process was this node before it started again.
+        if (may && await db.Modems.Where(m => m.Instance == instance && (serial || m.Holder == _me || m.HeldUntil < now))
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Holder, _me).SetProperty(m => m.HeldUntil, end), ct).ConfigureAwait(false) == 1)
         {
             _held[instance] = end;

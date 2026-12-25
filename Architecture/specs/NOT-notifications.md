@@ -333,7 +333,11 @@ Settings (`sms`): `provider: "modem"`, `secret` = the PIN of the SIM, `short` as
 it in the network of the site.
 
 - **One node uses a modem at a time**, in the whole site: a row (`modems`) says who, for 2 min, renewed every 30 s. A serial port belongs to the node that is named. A
-  gateway goes to any node, to the next one at once when that node stops, after 2 min when it dies.
+  gateway goes to any node, to the next one at once when that node stops, after 2 min when it dies. The named node has its port at once when it starts again.
+- **A modem belongs to one channel** (`modem_in_use`), in a direct change and in a draft, also when the other channel is switched off: two would open the same port and
+  try the PIN twice. The same port at a node written once by its name and once by its id counts as the same.
+- **Linux**: the account of the service must be allowed to use the port, usually by the group `dialout` (`usermod -aG dialout <account>`, then start the service
+  again); without it health says `unreachable`. The package of the service does not exist yet; it can do it later.
 - **The node is away** (2 min without a sign of life): Critical goes to another channel of the person at once, somebody on duty to the next call; the others are tried
   again as after any failure (`notifications.modem.not_ready`). No quota is used up. Every node watches and says it, so nothing depends on the one that is gone.
   A test from another node than the one with the modem answers `notifications.modem.not_ready`.

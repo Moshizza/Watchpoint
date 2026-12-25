@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Shouldly;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
@@ -333,6 +334,60 @@ public sealed class ModemTests : IAsyncDisposable
         var pin = _h.Vault.Add("1234");
         ChannelSecrets.AskAgain(Document(OverTcp, pin), Document(OverTcp with { Host = "10.0.0.9" }, pin), []).Select(p => p.Path).ShouldBe(["/sms/secret"]);
         ChannelSecrets.AskAgain(Document(OverTcp, pin), Document(OverTcp with { Baud = 9600 }, pin), []).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task NOT_U_121_A_modem_belongs_to_one_channel()
+    {
+        var serial = new ModemSettings("server-1", "/dev/ttyUSB0");
+        static IEnumerable<string> Used(ModemSettings mine, params ModemSettings[] others) =>
+            ModemDesk.AlreadyUsed(Document(mine), others.Select(o => Document(o, enabled: false))).Select(p => p.Path + ":" + p.Reason);
+        Used(serial).ShouldBeEmpty();
+        foreach (var same in new[] { serial, serial with { Node = " SERVER-1 ", Baud = 9600 }, serial with { Node = Guid.NewGuid().ToString() } })
+        {
+            // A node can be written by its name or its id: that may be the same one.
+            Used(serial, OverTcp, same).ShouldBe(["/sms/modem:modem_in_use"]);
+        }
+
+        Used(serial, serial with { Port = "/dev/ttyUSB1" }, serial with { Node = "server-2" }, OverTcp).ShouldBeEmpty();
+        Used(OverTcp, OverTcp with { Host = OverTcp.Host!.ToUpperInvariant() }).ShouldBe(["/sms/modem:modem_in_use"]);
+        Used(OverTcp, OverTcp with { TcpPort = OverTcp.TcpPort + 1 }, serial).ShouldBeEmpty();
+        ModemDesk.AlreadyUsed(new ChannelDocument("x", ChannelKind.Email, Email: new EmailSettings("h", "a@b.c")), [Document(serial)]).ShouldBeEmpty();
+
+        // In a draft, what the draft does to the other channels counts.
+        await ModemAsync(serial);
+        var type = new ChannelObjectType(_h.Config, new ChannelValidator(_h.Vault));
+        var second = Entry(Guid.CreateVersion7(), Document(serial) with { InstanceId = "second" });
+        async Task<string?[]> Draft(DraftEntry entry, params DraftEntry[] others) => [.. (await type.ValidateAsync(entry, new Draft([entry, .. others]), Ct)).Select(p => p.Path)];
+        DraftEntry Entry(Guid id, ChannelDocument? document) => new(Guid.NewGuid(), new ConfigObjectRef(type.Type, id), document is null ? EntryOperation.Delete : EntryOperation.Update, 1,
+            document is null ? null : NotificationsJson.ToElement(document), _h.Clock.GetUtcNow());
+        (await Draft(second)).ShouldBe(["/sms/modem"]);
+        (await Draft(second, Entry(_id, null))).ShouldBeEmpty("the other channel goes");
+        (await Draft(second, Entry(_id, Document(OverTcp)))).ShouldBeEmpty("the other channel gets another modem");
+        (await Draft(second, Entry(_id, Document(OverTcp)), Entry(Guid.CreateVersion7(), Document(serial)))).ShouldBe(["/sms/modem"]);
+        (await Draft(Entry(_id, Document(serial, enabled: false)))).ShouldBeEmpty("its own modem");
+    }
+
+    [Fact]
+    public async Task NOT_U_122_A_node_that_starts_again_has_its_serial_port_at_once()
+    {
+        var before = _h.Desk("server-2");
+        await ModemAsync(new ModemSettings("server-2", "/dev/ttyUSB0"));
+        (await before.TurnAsync("modem", Ct)).ShouldBe(Turn.Mine);
+
+        // It dies and starts again.
+        var after = _h.Desk("server-2");
+        (await after.TurnAsync("modem", Ct)).ShouldBe(Turn.Mine);
+        (await _h.Modems.TurnAsync("modem", Ct)).ShouldBe(Turn.Other);
+
+        // A gateway may have gone to another node meanwhile.
+        await ModemAsync(OverTcp);
+        (await _h.Desk("server-2").TurnAsync("modem", Ct)).ShouldBe(Turn.Other);
+    }
+
+    private sealed record Draft(IReadOnlyCollection<DraftEntry> Entries) : IDraftView
+    {
+        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
     }
 
     public async ValueTask DisposeAsync()
