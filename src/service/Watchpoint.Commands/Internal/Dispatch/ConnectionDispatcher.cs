@@ -170,6 +170,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         var now = _s.Time.GetUtcNow();
         var state = _s.Connections.State(Connection);
         var connected = state is ConnectionState.Connected or ConnectionState.Degraded;
+        var upgrading = !connected && _s.Connections.Upgrading(Connection);
         DateTimeOffset? wake = null;
         var starts = new List<Func<Task>>();
         lock (_gate)
@@ -184,10 +185,11 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
                         _queue.Remove(command.Id);
                         starts.Add(() => FinishQueuedAsync(command, CommandRecordKinds.Expired, null, ct));
                     }
-                    else if (_s.FailsFast(command, state))
+                    else if (_s.FailsFast(command, state, upgrading))
                     {
                         _queue.Remove(command.Id);
-                        var failure = DispatchServices.Failure(FailureCategory.ConnectionDown, CommandErrors.ConnectionDown(state.ToString()));
+                        var failure = DispatchServices.Failure(FailureCategory.ConnectionDown,
+                            upgrading ? CommandErrors.ConnectionUpgrading() : CommandErrors.ConnectionDown(state.ToString()));
                         starts.Add(() => FinishQueuedAsync(command, CommandRecordKinds.Failed, failure, ct));
                     }
                     else
@@ -648,10 +650,11 @@ internal sealed class DispatchServices(
     /// phase, <see cref="ConnectionState.Starting"/>) is not down: its commands wait, so commands requeued by the recovery
     /// (which runs before the connections start) are dispatched once the connection is up.
     /// </remarks>
-    public bool FailsFast(Command command, ConnectionState state) =>
+    /// <remarks>During an upgrade no state counts as about to run: a door that opens minutes later is worse than a refusal.</remarks>
+    public bool FailsFast(Command command, ConnectionState state, bool upgrading = false) =>
         options.FailFastWhenDisconnected
         && command.Issuer is CommandIssuer.User or CommandIssuer.Federation
-        && state is not (ConnectionState.Configured or ConnectionState.Starting);
+        && (upgrading || state is not (ConnectionState.Configured or ConnectionState.Starting));
 
     /// <summary>Whether the command's definition is batchable (CMD §10).</summary>
     public bool Batchable(Command command) =>

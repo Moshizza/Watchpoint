@@ -85,6 +85,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public RecordingAuditSink Audit { get; } = new();
 
+    public IUpgradeApproval? Approval { get; init; }
+
     public InboundRouter Router { get; }
 
     public ConnectorMeter Meter { get; }
@@ -203,7 +205,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit);
+            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit, Approval, Repository);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -326,6 +328,9 @@ internal sealed class FakeHost : IConnectionHost
 
     public Func<FakeConnector> Factory { get; set; } = () => new FakeConnector();
 
+    /// <summary>Gets or sets what sets up a new instance by the connection it is for (after <see cref="Configure"/>).</summary>
+    public Action<FakeConnector, Connection> ConfigureFor { get; set; } = (_, _) => { };
+
     public IReadOnlySet<string> Permissions { get; set; } = new HashSet<string>();
 
     public Watchpoint.Model.Documents.ConnectorLimitsDoc? Limits { get; set; }
@@ -393,6 +398,7 @@ internal sealed class FakeHost : IConnectionHost
 
         var connector = Factory();
         Configure(connector);
+        ConfigureFor(connector, connection);
         lock (_created)
         {
             _created.Add(connector);
@@ -665,6 +671,9 @@ internal sealed class FakeVault : ISecretVault
 
     public int Count => _secrets.Count;
 
+    /// <summary>Gets or sets a value indicating whether deleting a secret fails.</summary>
+    public bool FailDeletes { get; set; }
+
     public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
     {
         var id = SecretId.New();
@@ -684,6 +693,11 @@ internal sealed class FakeVault : ISecretVault
     public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
     {
         Calls.Enqueue(("delete", id, caller, null));
+        if (FailDeletes)
+        {
+            throw new InvalidOperationException("The vault is away.");
+        }
+
         _secrets.TryRemove(id, out _);
         return Task.FromResult(Result.Success());
     }

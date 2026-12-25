@@ -76,8 +76,12 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     public ConnectionManager(IConnectionRepository repository, IConnectionStoreRepository storeRepository, IPackageCatalog packages, IConnectionHost host,
         ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
-        Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null)
+        Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradeApproval? approval = null,
+        IConnectionUpgradeRepository? upgrades = null)
     {
+        _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
+        _approval = approval;
+        _storeRepository = storeRepository;
         _ownership = ownership ?? new SingleNodeWorkOwnership();
         _audit = audit;
         _repository = repository;
@@ -105,6 +109,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             Logger = logger,
             Random = random ?? Random.Shared.NextDouble,
         };
+        _services.TrialConnected = MarkConnectedAsync;
+        _services.CursorGap = NoteCursorGapAsync;
         recorder.StatusChanged += (sender, args) => StatusChanged?.Invoke(this, args);
         packages.Changed += OnPackageChanged;
         registry.Changed += OnRegistryChanged;
@@ -137,6 +143,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 await AddAsync(connection).ConfigureAwait(false);
             }
 
+            await LoadUpgradesAsync(ct).ConfigureAwait(false);
             Volatile.Write(ref _loaded, true);
             DeclareConnections();
         }
@@ -179,6 +186,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             }
         }
 
+        Observe(DeletePendingSecretsAsync(_shutdown.Token), default, "delete upgrade secrets");
+        DriveOpenUpgrades();
         _lastPurge = _time.GetUtcNow();
         _watchdog = _time.CreateTimer(_ => Watchdog(), null, _options.WatchdogInterval, _options.WatchdogInterval);
         if (_ownership.IsClustered)
@@ -197,6 +206,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }
 
         await StopFollowingAsync().WaitAsync(ct).ConfigureAwait(false);
+        await StopUpgradesAsync().WaitAsync(ct).ConfigureAwait(false);
         await Task.WhenAll(_runtimes.Values.Select(r => r.ShutdownAsync())).WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -291,6 +301,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         ArgumentNullException.ThrowIfNull(ctx);
         return await WithConnectionAsync(id, async runtime =>
         {
+            if (await UpgradingAsync(id, ct).ConfigureAwait(false) is { } busy)
+            {
+                return busy;
+            }
+
             var current = runtime.Connection;
             if (current.Version != expectedVersion)
             {
@@ -416,6 +431,13 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         ArgumentNullException.ThrowIfNull(ctx);
         return await WithConnectionAsync(id, async runtime =>
         {
+            if (await UpgradingAsync(id, ct).ConfigureAwait(false) is { } busy)
+            {
+                return busy;
+            }
+
+            // The records go with the connection: what they still have to delete is deleted first.
+            await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
             await runtime.DeleteAsync().ConfigureAwait(false);
             var connection = runtime.Connection;
             if (deleteDevices)
@@ -461,6 +483,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         if (!runtime.Connection.Enabled)
         {
             return IntegrationErrors.NotRunning(id, ConnectionColumns.StateText(runtime.Status.State));
+        }
+
+        if (await UpgradingAsync(id, ct).ConfigureAwait(false) is { } busy)
+        {
+            return busy;
         }
 
         // Restarted by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
@@ -722,7 +749,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     // ---- IPackageConnections (the catalogue) ----
 
     public bool IsInUse(PackageId id, SemVersion version) =>
-        _runtimes.Values.Any(r => r.Connection.PackageId == id && r.Connection.PackageVersion == version);
+        _runtimes.Values.Any(r => r.Connection.PackageId == id && r.Connection.PackageVersion == version) || IsUpgradeVersion(id, version);
 
     public async Task StopForPackageAsync(PackageId id, SemVersion version, string reason, CancellationToken ct)
     {
@@ -752,6 +779,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         _host.HostChanged -= OnHostChanged;
         _ownership.Changed -= OnOwnershipChanged;
         await StopFollowingAsync().ConfigureAwait(false);
+        await StopUpgradesAsync().ConfigureAwait(false);
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _watchdog?.Dispose();
         lock (_staggerTimers)
@@ -817,6 +845,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 if (!_runtimes.TryGetValue(id, out var runtime))
                 {
                     return IntegrationErrors.ConnectionNotFoundError(id);
+                }
+
+                if (await UpgradingAsync(id, ct).ConfigureAwait(false) is { } busy)
+                {
+                    return busy;
                 }
 
                 var current = runtime.Connection;
@@ -1082,6 +1115,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             var changed = stored.Where(s => !_runtimes.TryGetValue(s.Key, out var runtime) || runtime.Connection.Version != s.Value).Select(s => s.Key)
                 .Concat(_runtimes.Keys.Where(id => !stored.ContainsKey(id))).ToList();
             await Task.WhenAll(changed.Select(id => SyncAsync(id, ct))).ConfigureAwait(false);
+            await FollowUpgradesAsync(ct).ConfigureAwait(false);
             _refreshFailed = false;
         }
         catch (Exception) when (ct.IsCancellationRequested)
@@ -1171,6 +1205,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             IntegrationLog.TakenOverUnread(_logger, ex, id.Value);
         }
 
+        await TakeUpUpgradeAsync(id).ConfigureAwait(false);
         Task applied;
         lock (_ownershipGate)
         {
@@ -1183,6 +1218,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }
 
         await applied.ConfigureAwait(false);
+        DriveOpenUpgrades();
     }
 
     private async Task StopFollowingAsync()
@@ -1205,6 +1241,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         lock (_ownershipGate)
         {
             number = _ownershipChanges[id] = _ownershipChanges.GetValueOrDefault(id) + 1;
+            if (!change.Gained)
+            {
+                StopDriving(id);
+            }
+
             if (!change.Gained || !Volatile.Read(ref _loaded))
             {
                 if (_runtimes.TryGetValue(id, out var runtime))
@@ -1237,6 +1278,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         var result = await WithConnectionAsync(id, async runtime =>
         {
             target = runtime;
+            if (await UpgradingAsync(id, ct).ConfigureAwait(false) is { } busy)
+            {
+                return busy;
+            }
+
             var current = runtime.Connection;
             if (current.Enabled != enabled)
             {
@@ -1418,19 +1464,29 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         return stored;
     }
 
-    private async Task DeleteSecretsAsync(ConnectionId id, IEnumerable<SecretId> secrets)
+    private async Task<bool> DeleteSecretsAsync(ConnectionId id, IEnumerable<SecretId> secrets)
     {
+        var all = true;
         foreach (var secret in secrets.ToList())
         {
             try
             {
-                await _vault.DeleteAsync(secret, SecretAccessor.OwnerOf(id), CancellationToken.None).ConfigureAwait(false);
+                var deleted = await _vault.DeleteAsync(secret, SecretAccessor.OwnerOf(id), CancellationToken.None).ConfigureAwait(false);
+                if (!deleted.IsSuccess && deleted.Error.Code.Value != "secrets.not_found")
+                {
+                    all = false;
+                    var refused = secret.Value.ToString("D");
+                    IntegrationLog.SecretUnavailable(_logger, id.Value, refused, deleted.Error.Code.Value);
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                all = false;
                 IntegrationLog.SecretUnavailable(_logger, id.Value, secret.Value.ToString("D"), ex.GetType().Name);
             }
         }
+
+        return all;
     }
 
     private static SecretKind SecretKindOf(string? kind) => kind switch
