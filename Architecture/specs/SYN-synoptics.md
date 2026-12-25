@@ -147,19 +147,40 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 - Export bundles carry no files yet: a plan with a background imported on another site is refused with the missing file
   named (issue #551).
 
-### 5.2 Reading (T6.01, part 2)
+### 5.2 Reading (T6.01)
 
-- `GET /api/v1/synoptics?location=&kind=&text=` (list with thumbnails), `GET /api/v1/synoptics/{id}` (document, **migrated**
-  to the current schema version), `GET /api/v1/synoptics/for-location/{id}` (best synoptic: document with that location, else
-  nearest ancestor's), `GET /api/v1/synoptics/for-device/{id}` (documents containing the device, for "show on plan").
-- **What a user sees.** The whole document is given only through the draft and configuration APIs
-  (`config.synoptics.view` over its place). On the read API a user opens a plan when they may see at least one device bound
-  on it, or hold `operate.devices.view` over the whole location of the document; else it is `not found`, also in lists. The
-  server removes every element that binds anything the user may not see, whole, with no placeholder, count or id; lists (zone
-  devices, group children) are filtered and an element with an emptied list goes; command buttons also go without the command
-  right. A deleted device is a bare "missing" box (geometry only) to a user who covers the whole location of the document,
-  else removed. Background, free text and shapes are seen by everybody who may open the plan. The plan decides no right:
-  commands are checked by CMD as everywhere.
+| Method and path | Answer |
+|---|---|
+| `GET /api/v1/synoptics?location=&kind=&text=&limit=&cursor=` | `{ items: [{ id, kind, name, location, version }], nextCursor }`: the plans the caller may open (thumbnails: part 3) |
+| `GET /api/v1/synoptics/{id}` | `{ version, document }`, the document **migrated** and reduced to what the caller may see; no `ETag`, since the answer depends on rights |
+| `GET /api/v1/synoptics/for-location/{id}` | The plan placed at the location, else at the nearest one above |
+| `GET /api/v1/synoptics/for-device/{id}` | The plans that show the device, deepest location first (for "show on plan") |
+
+All need `operate.devices.view` and are operation reads (they go on while sessions cannot be confirmed, as the device reads
+do). Lists and resolution use a summary kept beside each published document. A node keeps the summaries it has read and asks
+the database at every list which publish of each plan is stored, so no node has to be told of a publish. `location` is in an
+answer only for a caller who sees that location.
+
+**What a user sees.** The whole document is given only through the draft and configuration APIs (`config.synoptics.view`
+over its place). On the read API a user opens a plan when they see at least one device bound on it, or hold
+`operate.devices.view` over the whole location of the document (the whole site for none); else it is
+`synoptics.document.not_found`, also in lists. The server removes every element that binds anything the user may not see,
+whole, with no placeholder, count or id. Lists (zone devices, group children, chart series, widget filters) are filtered,
+and an element with an emptied list goes. A command button also goes without the command right on everything it reaches;
+an automation button without `automations.run` and the whole location; a link to a plan the user may not open. Smart
+symbol definitions that no remaining element uses go. What is deleted (device, location, file, linked plan) leaves
+`{ "type": "missing", id, layer, geometry }` for a user who covers the whole location of the document, else nothing; a
+missing background sets `canvas.backgroundMissing` for them. Background, pictures (`image` elements), free text and shapes are
+seen by everybody who may open the plan, who may read their files. The plan decides no right: commands are checked by CMD as everywhere.
+
+**Editors.** A draft's problems give the same answer for a device or location that is not there and one that no editor of the
+draft (its owner and whoever saved one of its entries, CFG §4 `Editors`; an invitation alone adds nothing) knows of: seen with `operate.devices.view`, or covered by
+`config.synoptics.edit`. A plan file the published version does not use yet must be readable by one of them, else it is
+`synoptics.binding.file_missing`.
+
+**Files** (`synoptic.plan`, `synoptic.symbol`, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
+`config.synoptics.view` over the site, and by whoever may open or configure a published plan that shows the file; delete by
+the sender or an editor of the whole site.
 
 ## 6. Migrations and backgrounds (T6.01)
 
@@ -218,6 +239,13 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | Focus cycles through interactive elements in reading order (logical, RTL-aware); Enter activates |
 | Search (Ctrl+F) | Device/label search within the document → centre and pulse |
+
+### 7.4 Plans that change while open
+
+A live topic `synoptics` (server and client, T6.02) carries `{ id, version }` of the plans the caller may open and no others:
+a delta when a plan is published, a removal when the caller may no longer open it (a right goes, or the plan is deleted).
+The viewer reads the plan again on a delta, closes it on a removal, and reads it again after a reconnect. Device states come
+from the `devices` topic, which the server filters.
 
 ## 8. Alarm focus and navigation (T6.02)
 
@@ -307,7 +335,7 @@ the server.
 | `Synoptics:MaxElements` / `MaxDocumentBytes` | 20,000 / 8 MB |
 | `Synoptics:Maps:PmTilesPath` | `<Data>/maps/basemap.pmtiles` |
 
-Errors (problems of a draft): `synoptics.document.invalid` (arg `reason`), `synoptics.document.too_large`,
+Errors: `synoptics.document.not_found` (reading). Problems of a draft: `synoptics.document.invalid` (arg `reason`), `synoptics.document.too_large`,
 `synoptics.document.version_unsupported`, `synoptics.binding.device_missing`, `synoptics.binding.location_missing`,
 `synoptics.binding.file_missing`, `synoptics.binding.synoptic_missing`, `synoptics.binding.symbol_missing`,
 `synoptics.binding.automation_missing`, `synoptics.binding.property_unknown`, `synoptics.binding.command_invalid`,
