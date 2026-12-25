@@ -384,9 +384,20 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
             return cached;
         }
 
-        var entry = BuildEntry(user, permission, now);
-        _entries[key] = entry;
-        return entry;
+        // Worked out without the lock: what a change overtook is worked out again, or the change would stay without effect until the next one.
+        while (true)
+        {
+            var version = Interlocked.Read(ref _version);
+            var entry = BuildEntry(user, permission, now);
+            lock (_gate)
+            {
+                if (version == _version)
+                {
+                    _entries[key] = entry;
+                    return entry;
+                }
+            }
+        }
     }
 
     private Entry BuildEntry(UserId user, PermissionCode permission, DateTimeOffset now)
@@ -497,11 +508,7 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
             Interlocked.Increment(ref _version);
             foreach (var key in _entries.Keys.Where(affected).ToArray())
             {
-                if (!_entries.TryRemove(key, out var old))
-                {
-                    continue;
-                }
-
+                var old = _entries[key];
                 var fresh = BuildEntry(key.User, PermissionCode.FromTrusted(key.Code), now);
                 _entries[key] = fresh;
                 if (!string.Equals(old.Fingerprint, fresh.Fingerprint, StringComparison.Ordinal))
