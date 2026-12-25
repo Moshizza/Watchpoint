@@ -31,7 +31,7 @@ public sealed class LiveTests : AlarmRig
     private readonly Internal.Actions.AlarmPopupChannel _popups = new();
     private readonly FakeUserNames _names = new();
 
-    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers(), names: _names);
+    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers(), names: _names, rights: _rights);
 
     internal AlarmRuntime Runtime => _runtime;
 
@@ -134,6 +134,23 @@ public sealed class LiveTests : AlarmRig
         sink.Deltas.Select(d => (d.Id, d.State)).ShouldBe([(added.Id.Value, "active"), (added.Id.Value, "acknowledged")]);
         sink.Deltas[0].Band.ShouldBe("medium");
         _topic.Coalescable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ALM_U_239_An_alarm_says_whether_the_reader_may_acknowledge_it()
+    {
+        var rule = Load();
+        var (mine, other) = (Raise(rule, Ids.D1), Raise(rule, Ids.D2));
+        _granted.Grants = (user, permission, alarm) => new AlarmRight(user == _member && permission == AlarmPermissions.Acknowledge && alarm.Source.Device == Ids.D1);
+
+        var (subscription, sink) = await Subscribe("{}");
+        sink.Snapshot_.Where(a => a.MayAcknowledge).Select(a => a.Id).ShouldBe([mine.Id.Value]);
+
+        // The next change says it as it is then; what leaves the list says nothing.
+        _granted.Grants = (_, _, alarm) => new AlarmRight(alarm.Source.Device == Ids.D2);
+        (await _service.CommentAsync(other.Id, _op, "seen", null, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        await subscription.SettledAsync();
+        (sink.Deltas[^1].Id, sink.Deltas[^1].MayAcknowledge).ShouldBe((other.Id.Value, true));
     }
 
     [Fact]

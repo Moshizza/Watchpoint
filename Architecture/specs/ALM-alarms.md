@@ -403,6 +403,9 @@ batch is one operation per partition: when one owner does not answer, its alarms
   a right taken away stops an action that is on its way. A new right counts on every node after at most 2 s (RGT §11.1). While a node has not read the rights
   for 60 s, the actions of people are refused with `rights.unconfirmed`; those of automations go on, as for commands (CMD §7.1).
 
+- **The interface asks the same rights**: `GET /alarms/{id}` answers `rights: { acknowledge, comment, transfer, shelve, maxShelveSeconds, close, closeWithoutReport }` (the
+  longest shelving by the grant and the rule), and each alarm of the list and of the live topic says `mayAcknowledge`. A change of rights sends the live topic afresh (API §8.6).
+
 `IAlarmAuthorizer` answers these questions (the host implements it over RGT, §6.1 there). The module has no stand-in for it: without one, no action runs.
 
 ```csharp
@@ -592,7 +595,7 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 ## 12. Procedures (T2.11)
 
 **UI contract (as built by T2.14, UIO §9.1; T2.11 implements this shape).** `GET /api/v1/alarms/{id}` returns
-`{ alarm, timeline, procedure?, procedureAnswers? }`: `procedure` is the definition snapshot below in camelCase
+`{ alarm, rights, timeline, procedure?, procedureAnswers? }`: `rights` is what the reader may do (§7.3), `procedure` is the definition snapshot below in camelCase
 (`{ id, name, steps: [{ id, kind: "instruction"|"checklist"|…, label, mandatory, parameters, branches:
 [{ answer, gotoStepId }] }], version }`; checklist parameters `{ items: [label] }`; action parameters may name
 `command.device`, else the alarm's device); `procedureAnswers` maps step id → `{ value: string, falseAlarm?: bool }`.
