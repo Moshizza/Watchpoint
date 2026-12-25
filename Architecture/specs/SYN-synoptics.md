@@ -105,7 +105,7 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 "appearance": [
   { "when": { "state": ["alarm"] }, "fill": "state", "blink": true },
   { "when": { "property": "doorPosition.position", "in": ["open"] }, "icon": "door-open" },
-  { "when": { "expression": "device.prop('measurement.value') > 30" }, "badge": "hot" }
+  { "when": { "expression": "device.measurement.value > 30" }, "badge": "hot" }
 ]
 ```
 

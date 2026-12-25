@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import {
@@ -11,18 +11,20 @@ import {
   type DeviceStateView,
 } from '@watchpoint/live';
 import { ErrorView, StateBadge } from '@watchpoint/ui';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useTabs } from '../shell/tabs.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
 import { toBadgeState } from '../shared/states.ts';
+import type { TypeDefinition } from '../shared/typeInfo.ts';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { TabLink } from '../shell/TabLink.tsx';
 import { pick, readPlan, type Plan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures } from './pictures.ts';
 import { createPlanStage, type Background, type PlanStage, type View } from './stage.ts';
+import { createEvaluator } from './expressions.ts';
 import { looksOf, type LiveLook } from './looks.ts';
 import type { Pyramid } from './tiles.ts';
 import { place, wantedIn, type Wanted } from './visible.ts';
@@ -79,6 +81,62 @@ function PlanStates({ children }: { children: ReactNode }) {
 }
 
 const nothing: Wanted = { devices: [], locations: [], tooMany: false };
+
+const hasExpression = (item: DrawItem) =>
+  JSON.stringify([item.appearance ?? null, item.visibleWhen ?? null]).includes('"expression"');
+
+/** How often conditions that may depend on the time are said again. */
+const clockMs = 10_000;
+
+/** The evaluators of the elements that have expressions: their devices' types are read for it. */
+function useExpressions(items: readonly DrawItem[], devices: ReadonlyMap<string, DeviceStateView>) {
+  const api = useApiClient();
+  const evaluate = useMemo(() => createEvaluator(), []);
+  const asking = useMemo(() => items.filter(hasExpression), [items]);
+  const types = [
+    ...new Set(
+      asking.flatMap((i) => {
+        const device = devices.get(i.device ?? '');
+        return device === undefined ? [] : [`${device.typeId}/versions/${device.typeVersion}`];
+      }),
+    ),
+  ];
+  const definitions = useQueries({
+    queries: types.map((path) => ({
+      queryKey: ['type', path],
+      queryFn: () => api.request('GET', `/api/v1/types/${path}`) as Promise<TypeDefinition>,
+      staleTime: Infinity,
+    })),
+    combine: (results) =>
+      new Map(results.flatMap((r) => (r.data === undefined ? [] : [[r.data.ref.id, r.data] as const]))),
+  });
+  const site = useQuery({
+    queryKey: ['site'],
+    queryFn: () => api.request('GET', '/api/v1/site') as Promise<{ defaultTimezone?: string }>,
+    enabled: asking.length > 0,
+    staleTime: Infinity,
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (asking.length === 0) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, clockMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [asking.length]);
+  const siteTimeZone = site.data?.defaultTimezone ?? 'UTC';
+  return useCallback(
+    (item: DrawItem) => {
+      const device = devices.get(item.device ?? '');
+      return evaluate({ device, type: definitions.get(device?.typeId ?? ''), now, siteTimeZone });
+    },
+    [evaluate, devices, definitions, now, siteTimeZone],
+  );
+}
 
 /** The colour of a state: `normalActive` is `--wp-state-normal-active`. */
 function stateColour(element: Element) {
@@ -175,15 +233,20 @@ function PlanView({ plan }: { plan: Plan }) {
   const devices = useDeviceStates(wanted.devices);
   const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
   const aggregates = useAggregates(scopes);
+  const evaluatorFor = useExpressions(items, devices);
   const looks = useMemo(
     () =>
-      looksOf(items, {
-        devices,
-        counts: new Map([...aggregates.values()].map((c) => [c.scopeId, c])),
-        connected: !stale,
-        culture,
-      }),
-    [items, devices, aggregates, stale, culture],
+      looksOf(
+        items,
+        {
+          devices,
+          counts: new Map([...aggregates.values()].map((c) => [c.scopeId, c])),
+          connected: !stale,
+          culture,
+        },
+        evaluatorFor,
+      ),
+    [items, devices, aggregates, stale, culture, evaluatorFor],
   );
 
   useEffect(() => {
