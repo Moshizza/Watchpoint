@@ -13,7 +13,8 @@ namespace Watchpoint.Rights.Internal.Adapters;
 /// object has now <em>and</em> for the one it gets, so nothing is moved in or out of somebody's part behind their back. A place is a whole
 /// location: a grant for some of its devices lets nobody change the location or add to it. What has no place needs a site-wide grant.
 /// </summary>
-internal sealed class ConfigurationAuthorizer(IRightsEvaluator evaluator, IPermissionCatalogue catalogue, IRegistryReader registry, TimeProvider time) : IConfigurationAuthorizer
+internal sealed class ConfigurationAuthorizer(
+    IRightsEvaluator evaluator, IPermissionCatalogue catalogue, IRegistryReader registry, TimeProvider time, IConfigObjectTypeRegistry? types = null) : IConfigurationAuthorizer
 {
     private const string LocationType = "registry.location";
     private const string ServerType = "registry.server";
@@ -24,16 +25,59 @@ internal sealed class ConfigurationAuthorizer(IRightsEvaluator evaluator, IPermi
     private static readonly ConditionalWeakTable<IDraftView, Dictionary<LocationId, LocationId?>> _parents = [];
     private readonly RegistryPlaces _places = new(registry);
 
-    public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) =>
-        ValueTask.FromResult(evaluator.HasPermission(user, permission, time.GetUtcNow())
-            && (scope is not { } reference || !HasPlaces(permission) || Covers(user, permission, Now(reference) ?? [RegistryPlaces.Site])));
+    public async ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct)
+    {
+        if (!evaluator.HasPermission(user, permission, time.GetUtcNow()))
+        {
+            return false;
+        }
 
-    public ValueTask<bool> MayChangeAsync(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft, CancellationToken ct)
+        if (scope is not { } reference || !HasPlaces(permission))
+        {
+            return true;
+        }
+
+        var places = Placed(reference.Type) is { } placed
+            ? await NowAsync(placed, reference.Id, ct).ConfigureAwait(false)
+            : Now(reference);
+        return Covers(user, permission, places ?? [RegistryPlaces.Site]);
+    }
+
+    public async ValueTask<bool> MayChangeAsync(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(draft);
-        return ValueTask.FromResult(evaluator.HasPermission(user, permission, time.GetUtcNow()) && (!HasPlaces(permission) || CoversChange(user, permission, entry, draft)));
+        if (!evaluator.HasPermission(user, permission, time.GetUtcNow()))
+        {
+            return false;
+        }
+
+        if (!HasPlaces(permission))
+        {
+            return true;
+        }
+
+        if (Placed(entry.Ref.Type) is not { } placed)
+        {
+            return CoversChange(user, permission, entry, draft);
+        }
+
+        // Where the object is and where the change puts it: moving it needs both.
+        var before = await NowAsync(placed, entry.Ref.Id, ct).ConfigureAwait(false);
+        return (before is null || Covers(user, permission, before))
+            && (entry.Operation == EntryOperation.Delete
+                ? before is not null || Covers(user, permission, [RegistryPlaces.Site])
+                : Covers(user, permission, [At(entry.Content, placed, draft)]));
     }
+
+    /// <summary>A type that says which property of its documents places them (spec CFG §4).</summary>
+    private IConfigurableObjectType? Placed(string type) => types?.Find(type) is { LocationProperty: not null } found ? found : null;
+
+    private async ValueTask<AuthorizationTarget[]?> NowAsync(IConfigurableObjectType type, Guid id, CancellationToken ct) =>
+        await type.LoadAsync(id, ct).ConfigureAwait(false) is { } live ? [At(live.Content, type, null)] : null;
+
+    private AuthorizationTarget At(JsonElement? content, IConfigurableObjectType type, IDraftView? draft) =>
+        _places.At(Location(content, type.LocationProperty!), id => draft is null ? null : _parents.GetValue(draft, Parents).GetValueOrDefault(id));
 
     private bool CoversChange(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft)
     {

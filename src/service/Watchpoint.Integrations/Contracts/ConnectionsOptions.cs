@@ -63,6 +63,12 @@ public sealed class ConnectionsOptions
     /// <summary>Gets or sets the jitter of the restart back-off (±, as a fraction). Not a setting.</summary>
     public double RestartJitter { get; set; } = 0.2;
 
+    /// <summary>Gets or sets how long an upgraded connection has to connect and report its inventory (<c>Upgrade:HealthWindow</c>).</summary>
+    public TimeSpan UpgradeHealthWindow { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Gets or sets how long it must then stay connected for the upgrade to be kept (<c>Upgrade:Stability</c>).</summary>
+    public TimeSpan UpgradeStability { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Gets or sets the culture given to connectors (<see cref="Integration.Abstractions.Context.ConnectionInfo.Culture"/>).</summary>
     public string Culture { get; set; } = "en";
 }

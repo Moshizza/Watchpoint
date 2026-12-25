@@ -274,6 +274,29 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         }
     }
 
+    public async Task<bool> AbandonAsync()
+    {
+        // A hung DisposeAsync went this way already in part: ending the process is still to do.
+        var disposing = Interlocked.Exchange(ref _disposed, 1) == 1;
+        if (!disposing && _context is { } context)
+        {
+            context.Devices.Changed -= OnDevicesChanged;
+        }
+
+        DropRoutes();
+        var session = _session;
+        session?.Unregister(this);
+        var gone = await host.AbandonAsync(this, session).ConfigureAwait(false);
+        if (!gone && !disposing && session is { HasEnded: false })
+        {
+            // The host is asked to end the instance; whether it can, the node does not learn in time.
+            _ = CallAsync(new Request { Dispose = new Empty() }, CancellationToken.None)
+                .ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+
+        return gone;
+    }
+
     /// <summary>Hands an observation of the host to the node's sink.</summary>
     /// <param name="item">The observation.</param>
     /// <param name="replayed">An event replayed late from a remote host's buffer (<see cref="IReplayedEventSink"/>).</param>

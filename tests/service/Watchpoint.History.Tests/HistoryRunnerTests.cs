@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal.Writers;
@@ -226,6 +227,55 @@ public sealed class HistoryRunnerTests
         h.EventLog.Global.Count.ShouldBe(3);
 
         await TheLagGrowsAndIsReportedWhileTheDatabaseIsDownAsync();
+    }
+
+    [Fact]
+    public async Task HIS_U_070_Records_read_again_after_a_replaced_log_raise_no_lag_warning()
+    {
+        using var h = new HistoryHarness();
+        var replaced = h.Time.GetUtcNow().AddMinutes(-30);
+        var runner = new ConsumerRunner(h.Consumers, h.Registry, h.Settings, h.Time, h.Metrics, h.Lag, NullLogger<ConsumerRunner>.Instance, new Replaced(replaced));
+        async Task WriteAsync(long sequence, DateTimeOffset ts)
+        {
+            var acked = h.Consumers.Acked.Count;
+            h.Consumers.Enqueue(h.Property(sequence, "t.temp", WpValue.Int(sequence), ts: ts));
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            var run = runner.RunAsync(Definition(h, "his-properties"), cts.Token);
+            for (var i = 0; i < 400_000 && h.Consumers.Acked.Count == acked; i++)
+            {
+                h.Time.Advance(TimeSpan.FromMilliseconds(1));
+                await Task.Yield();
+            }
+
+            await cts.CancelAsync();
+            await run;
+            h.Consumers.Acked.Count.ShouldBe(acked + 1);
+        }
+
+        // Older than the replacement: history reads it a second time, nothing is behind.
+        await WriteAsync(1, replaced.AddHours(-2));
+        h.EventLog.Global.ShouldBeEmpty();
+
+        // Written since: a lag of it is a real one.
+        await WriteAsync(2, replaced.AddMinutes(1));
+        h.EventLog.Global.ShouldHaveSingleItem();
+    }
+
+    private sealed class Replaced(DateTimeOffset at) : IEventLogIdentity
+    {
+        public IReadOnlyList<LogReplacement> Unacknowledged => [];
+
+        public DateTimeOffset? ReplacedAt(LogStream stream) => at;
+
+        public int Generation(LogStream stream) => 1;
+
+        public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => ValueTask.FromResult(1);
+
+        public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => Task.FromResult(false);
+
+        public Task StartWatchingAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public Task StopWatchingAsync() => Task.CompletedTask;
     }
 
     private static async Task TheLagGrowsAndIsReportedWhileTheDatabaseIsDownAsync()

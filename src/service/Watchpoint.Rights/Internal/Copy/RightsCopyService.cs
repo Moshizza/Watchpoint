@@ -14,6 +14,7 @@ using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Escalation;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal.Copy;
 
@@ -74,7 +75,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
     public async Task LoadAsync(CancellationToken ct)
     {
-        _operations.Clear();
+        // Operations are only added and changed, never deleted.
         foreach (var op in await _persistence.LoadOperationsAsync(ct).ConfigureAwait(false))
         {
             _operations[op.Operation.Id] = op;
@@ -298,19 +299,25 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             return RightsErrors.CopySourceUnknown(template);
         }
 
-        var now = _time.GetUtcNow();
-        var copied = _grants.GetGrants(template)
-            .Select(g => g with { Id = RightGrantId.New(), User = user, Source = new GrantSource.DirectoryMapping(providerId, groupDn, template), CreatedAt = now, CreatedBy = template })
-            .ToList();
-        var existing = _grants.GetGrants(user);
-        var merged = CopyEngine.Combine(existing, copied, CopyMode.Merge, null, _catalogue);
-        var added = merged.Count - existing.Count;
-        if (added > 0)
+        // At a sign-in nobody can be asked: when another node changed one of the two meanwhile, the grants are calculated again from that.
+        for (var attempt = 0; attempt < 5; attempt++)
         {
-            await _grants.ReplaceAsync(user, merged, ct).ConfigureAwait(false);
+            var now = _time.GetUtcNow();
+            var given = _grants.GetGrants(template);
+            var copied = given
+                .Select(g => g with { Id = RightGrantId.New(), User = user, Source = new GrantSource.DirectoryMapping(providerId, groupDn, template), CreatedAt = now, CreatedBy = template })
+                .ToList();
+            var existing = _grants.GetGrants(user);
+            var merged = CopyEngine.Combine(existing, copied, CopyMode.Merge, null, _catalogue);
+            var added = merged.Count - existing.Count;
+            var basedOn = new Dictionary<UserId, IReadOnlyList<RightGrant>> { [template] = given, [user] = existing };
+            if (added == 0 || await _grants.TryReplaceAsync(user, merged, basedOn, ct).ConfigureAwait(false))
+            {
+                return added;
+            }
         }
 
-        return added;
+        return StorageErrors.ConcurrencyConflict("grants");
     }
 
     private static bool SameIdentities(IReadOnlyList<RightGrant> a, IReadOnlyList<RightGrant> b) =>

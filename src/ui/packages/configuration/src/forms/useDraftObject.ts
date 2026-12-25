@@ -118,3 +118,32 @@ export function useObjectSave(type: string, id: string) {
     [api, draft, update, typeOf, notify, client, queryClient, type, id],
   );
 }
+
+/**
+ * Saves an object's document in a new draft, which becomes the active one: for a change that only a draft can publish,
+ * because the server wants a confirmation of who publishes it (CFG §7.1), which a quick edit cannot carry.
+ */
+export function useSaveInNewDraft(type: string, id: string) {
+  const { api, create, update } = useDrafts();
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (
+      name: string,
+      content: Record<string, unknown>,
+      operation: EntryOperation,
+      baseVersion: number | undefined,
+    ): Promise<Problem[]> => {
+      const draft = await create(name);
+      const result = await api.setEntry(draft, {
+        ref: { type, id },
+        operation,
+        baseVersion: baseVersion ?? null,
+        content,
+      });
+      update(result.draft);
+      await queryClient.invalidateQueries({ queryKey: objectQueryKey(draft.id, type, id) });
+      return result.problems.filter((problem) => problem.object?.type === type && problem.object.id === id);
+    },
+    [api, create, update, queryClient, type, id],
+  );
+}
