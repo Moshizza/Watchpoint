@@ -472,8 +472,23 @@ second file (HIS-I-038).
 None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
-**Followers** (live views, followed partitions, system alarms, groups of commands) do not start again yet: part 2 of T9.02o. A restored
-log must not show old alarms or popups on the nodes that follow.
+**Followers.** A follower (`ILogConsumerFactory.FollowAsync`) keeps a sequence, so it would drop the new records of a replaced stream. It goes
+on instead from the first record of the new stream that is newer than the newest one known before, compared by the time the **log server**
+gave each message (never the time inside a record), less 5 s for the difference between the clocks of two servers. What it handed out
+already it recognises by record id. What is older is not handed out, so a restored log shows no old alarm, popup or command; the node that
+writes the replacement says once how many records that leaves out, and which (1680). In a recreated stream everything is newer. Each batch
+says the generation of its position; the positions of followed partitions and of the system alarms start again with it
+(`IPartitionFollower.OnLogReplaced`), and what is shown is kept. A stream of its own (`WP_AUT`) gets the same by following it.
+
+The ids are remembered by the running follower only. One that starts anew at a replacement hands out the records of the margin (5 s, plus up
+to 2 s by which the stored newest record lags) once more: a view shows a line twice, and a system alarm that counts events may count those
+few twice, which raises too early rather than not at all.
+
+**Not yet** (part 2b of T9.02o): the positions of the partitions a node runs itself and their snapshots, and STA §8.4, which still uses its
+own comparison.
+
+**The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
+writer only moves it forward, so the log was put back.
 
 **Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
 2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
@@ -870,7 +885,8 @@ Used by the state (STA §8.5). A single node opens no connection for it.
 What a person asks for is decided by the owner of the partition, whichever node the person is signed in on.
 `IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
 `<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
-id again from its memory; it neither sends nor reads the log for it, so an operation from before a restart is not recognised.
+id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
+again.
 
 - **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state only. It takes requests from
   the nodes of the cluster, over their authenticated NATS connection (§13).
@@ -1011,6 +1027,7 @@ contracts return values, not `Result`.
 | 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
 | 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
+| 1680 | Warning | Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
 | 1681 | Warning | A message of another node on {Subject} could not be handled |
 | 1682 | Error | Operation {Name} ({OperationId}) failed on partition {Partition} (§8.3) |
 

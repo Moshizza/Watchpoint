@@ -30,7 +30,7 @@ public sealed class DraftTests
     {
         var h = new ConfigHarness(registerModuleTypes: false);
         var first = new Watchpoint.Configuration.Adapters.DocumentObjectType(Watchpoint.Configuration.Adapters.ModuleObjectTypes.Registry[1], h.Source);
-        var second = new Watchpoint.Configuration.Adapters.DocumentObjectType(Watchpoint.Configuration.Adapters.ModuleObjectTypes.Registry[5], h.Source);
+        var second = new Watchpoint.Configuration.Adapters.DocumentObjectType(Watchpoint.Configuration.Adapters.ModuleObjectTypes.Registry[6], h.Source);
 
         h.Types.Register(first);
         h.Types.Register(second);

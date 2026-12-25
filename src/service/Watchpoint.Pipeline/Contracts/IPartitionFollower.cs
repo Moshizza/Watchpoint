@@ -36,6 +36,16 @@ public interface IPartitionFollower : IPartitionSubscriber
     long? GetFollowedPosition(int partition) => GetRecoveryCheckpoint(partition);
 
     /// <summary>
+    /// The log was replaced (spec PIP §5.6): positions of the earlier stream in what is shown of a followed partition are void. The state
+    /// is kept; records after <paramref name="position"/> of the new stream follow.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="position">The position in the new stream that what is shown counts as reflecting.</param>
+    void OnLogReplaced(int partition, long position)
+    {
+    }
+
+    /// <summary>
     /// Called every <c>Ingest:TickInterval</c> for each followed partition, in turn with its records: only to forget what is too old to show.
     /// </summary>
     /// <param name="context">The partition context of this call.</param>
