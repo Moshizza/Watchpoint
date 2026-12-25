@@ -19,6 +19,7 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
 using Watchpoint.Testing.Async;
@@ -106,7 +107,7 @@ public sealed class SystemAlarmFailoverTests
         await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
         AlarmRule[] rules = [RuleIn(clusterA.OwnedPartitions, "locked")];
         await using var a = await Node.StartAsync(clusterA, rules, Ct, actionsA);
-        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: actionsB.Register);
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: actionsB.Register, broker: ForgetfulBroker.Over);
         await using var b = await Node.StartAsync(clusterB, rules, Ct, actionsB);
         await a.RaiseEventAsync(Ct);
         await Eventually.UntilAsync(() => a.Count("locked") == 1 && b.Count("locked") == 1, timeout: TimeSpan.FromSeconds(30), because: "both show the alarm", ct: Ct);
@@ -114,7 +115,8 @@ public sealed class SystemAlarmFailoverTests
         var person = new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web);
 
         // The person is signed in on B; A runs the partition. The answer comes when B shows it.
-        (await b.Service.AcknowledgeAsync(alarm, person, Ct)).IsSuccess.ShouldBeTrue();
+        var seen = person with { Request = Guid.NewGuid() };
+        (await b.Service.AcknowledgeAsync(alarm, seen, Ct)).IsSuccess.ShouldBeTrue();
         (b.Find("locked").State, a.Find("locked").State, a.Find("locked").AcknowledgedBy).ShouldBe((AlarmState.Acknowledged, AlarmState.Acknowledged, person.User));
         var said = person with { Request = Guid.NewGuid() };
         (await b.Service.CommentAsync(alarm, said, "on my way", null, Ct)).IsSuccess.ShouldBeTrue();
@@ -129,7 +131,8 @@ public sealed class SystemAlarmFailoverTests
         await Eventually.UntilAsync(async () => (await b.Service.CommentAsync(alarm, late, "door is shut", null, Ct)).IsSuccess,
             timeout: TimeSpan.FromSeconds(30), because: "B does it", ct: Ct);
 
-        // What A did is in the log: B does not do it again.
+        // What A did is in the log: B does not do it again, although its first look into the log finds nothing.
+        (await b.Service.AcknowledgeAsync(alarm, seen, Ct)).ShouldBeSuccess();
         (await b.Service.CommentAsync(alarm, said, "on my way", null, Ct)).IsSuccess.ShouldBeTrue();
         (await b.CommentsAsync(Ct)).ShouldBe(["on my way", "door is shut"]);
     }

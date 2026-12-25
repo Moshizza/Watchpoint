@@ -1,7 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { useOperation } from '@watchpoint/operation';
+import { useDeviceReads, useOperation } from '@watchpoint/operation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { alarmApi } from '../alarms/alarmApi.ts';
+import { alarmKeys, useExpressionText } from '../alarms/queries.ts';
 import {
   readTemplate,
   type DataSource,
@@ -60,6 +62,41 @@ export function useSourceText() {
         or(`reports.columns.${option}`, or(`eventJournal.severity.${option}`, option)),
       ),
   };
+}
+
+/** The properties with numbers of the types of these devices that the history keeps, by name. */
+export function useNumberProperties(devices: readonly string[]): { value: string; text: string }[] {
+  const { api } = useOperation();
+  const expression = useExpressionText();
+  const reads = useDeviceReads(devices);
+  const types = new Map(
+    [...reads.values()].flatMap(({ data }) => {
+      const type = data && { id: data.type.id, version: String(data.type.version) };
+      return type ? [[`${type.id}@${type.version}`, type] as const] : [];
+    }),
+  );
+  const definitions = useQueries({
+    queries: [...types.values()].map((type) => ({
+      queryKey: alarmKeys.type(type.id, type.version),
+      queryFn: () => alarmApi(api).typeDefinition(type),
+      staleTime: Infinity,
+    })),
+  });
+  const paths = new Set(
+    definitions.flatMap(({ data }) =>
+      Object.entries(data?.properties ?? {})
+        .filter(([, p]) => (p.valueType === 'integer' || p.valueType === 'decimal') && p.history?.mode !== 'none')
+        .map(([path]) => path),
+    ),
+  );
+  return [...paths]
+    .map((path) => {
+      const at = path.lastIndexOf('.');
+      const key = `types:capabilities.${path.slice(0, at)}.properties.${path.slice(at + 1)}.name`;
+      const text = expression(key);
+      return { value: path, text: text === key || text.startsWith('⟦') || text.endsWith('.name') ? path : text };
+    })
+    .sort((a, b) => a.text.localeCompare(b.text));
 }
 
 export interface PreviewRequest {

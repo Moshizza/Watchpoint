@@ -12,6 +12,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Testing.Async;
 using Xunit;
 
@@ -33,7 +34,7 @@ public sealed class CommandOperationTests
         await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
         var (settings, pipeline) = Setup();
         await using var a = await Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
-        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
+        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false, broker: ForgetfulBroker.Over);
         await Eventually.UntilAsync(() => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount,
             timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions", ct: Ct);
         var devices = Enumerable.Range(1, 2_000).Select(i => TestIds.Device(i)).ToList();
@@ -72,6 +73,7 @@ public sealed class CommandOperationTests
         await Eventually.UntilAsync(async () => (await b.Service.RequestAsync(late, Ct)).IsSuccess, timeout: TimeSpan.FromSeconds(30), because: "B does it", ct: Ct);
         await Eventually.UntilAsync(() => b.Service.GetGroup(group.Id).ShouldBeSuccess().Children.All(c => c.CommandId is not null),
             timeout: TimeSpan.FromSeconds(30), because: "every device of the group has its command", ct: Ct);
+        // What A did is in the log: B does not do it again, although its first look into the log finds nothing.
         (await b.Service.CancelAsync(first.Id, b.Harness.User(), Ct, cancel)).ShouldBeSuccess();
 
         foreach (var door in there.Concat(here))
@@ -191,9 +193,9 @@ public sealed class CommandOperationTests
         public bool HasConnection => _cluster.Ownership.OwnsConnection(Harness.Connection);
 
         public static async Task<Node> StartAsync(
-            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false)
+            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false, Func<ILogBroker, ILogBroker>? broker = null)
         {
-            var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register), dispatch);
+            var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register, broker), dispatch);
             await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
             return node;
         }
