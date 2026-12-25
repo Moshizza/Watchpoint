@@ -24,7 +24,8 @@ internal sealed class FakeRegistryReader : IRegistryReader
 
     public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
 
-    public Result<Device> GetDevice(DeviceId id) => throw new NotSupportedException();
+    public Result<Device> GetDevice(DeviceId id) => Devices.FirstOrDefault(d => d.Id == id) is { } device
+        ? device : Kernel.Results.Error.Create(ErrorKind.NotFound, "registry.device.not_found");
 
     public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) => throw new NotSupportedException();
 
