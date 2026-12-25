@@ -10,7 +10,7 @@ using Watchpoint.Synoptics.Internal.Storage;
 namespace Watchpoint.Synoptics.Internal.Reading;
 
 /// <summary>A plan in a list.</summary>
-internal sealed record PlanItem(Guid Id, string Kind, IReadOnlyDictionary<string, string> Name, Guid? Location, long Version);
+internal sealed record PlanItem(Guid Id, string Kind, IReadOnlyDictionary<string, string> Name, Guid? Location, long Version, bool Thumbnail);
 
 /// <summary>Published plans as one user gets them (spec SYN §5.2). Every node asks the database what is published.</summary>
 internal sealed class SynopticReader(
@@ -42,6 +42,13 @@ internal sealed class SynopticReader(
             present.Contains, PlanOpening.Covers(plan.Summary, sight));
         return (view.Of(document.Content), document.Version);
     }
+
+    /// <summary>The small picture of a plan the user may open.</summary>
+    public async Task<Result<byte[]>> ThumbnailAsync(Guid id, ISight sight, CancellationToken ct) =>
+        (await PlansAsync([id], ct).ConfigureAwait(false)).TryGetValue(id, out var plan) && opening.Opens(plan.Summary, sight)
+        && await store.ThumbnailAsync(id, ct).ConfigureAwait(false) is { } png
+            ? png
+            : Error.NotFound(SynopticErrors.NotFound, ("id", id.ToString("D")));
 
     /// <summary>The plans the user may open, by id.</summary>
     public async Task<IReadOnlyList<PlanItem>> ListAsync(ISight sight, Guid? location, string? kind, string? text, CancellationToken ct) =>
@@ -95,7 +102,7 @@ internal sealed class SynopticReader(
 
     /// <summary>A plan as a list gives it: its location only to someone who sees that location.</summary>
     private static PlanItem Item(Guid id, (long Version, PlanSummary Summary) plan, ISight sight) =>
-        new(id, plan.Summary.Kind, plan.Summary.Name, plan.Summary.Location is { } at && sight.SeesLocation(LocationId.From(at)) ? at : null, plan.Version);
+        new(id, plan.Summary.Kind, plan.Summary.Name, plan.Summary.Location is { } at && sight.SeesLocation(LocationId.From(at)) ? at : null, plan.Version, plan.Summary.Thumbnail);
 
     private async Task<Dictionary<Guid, (long Version, PlanSummary Summary)>> PlansAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         (await store.SummariesAsync(ids, ct).ConfigureAwait(false)).ToDictionary(s => s.Id, s => (s.Version, PlanSummary.Read(s.Summary)));

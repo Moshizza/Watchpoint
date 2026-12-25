@@ -93,7 +93,7 @@ public sealed class HistoryRunnerTests
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => KeyValuePair.Create<string, string?>(v.Key, v.Value))).Build();
 
     [Fact]
-    public async Task HIS_U_072_A_record_of_a_device_that_is_not_known_yet_is_written_with_its_source_once_the_registry_was_compared()
+    public async Task HIS_U_073_A_record_of_a_device_that_is_not_known_yet_is_written_with_its_source_once_the_registry_was_compared()
     {
         using var h = new HistoryHarness();
         var source = h.Enrichment.Devices[HistoryHarness.Door];

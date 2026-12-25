@@ -110,12 +110,13 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
         }
     }
 
-    /// <summary>The newest version of every row in the files of a day.</summary>
-    public async Task<Dictionary<Guid, long>> KnownAsync(HistoryArchiveTable table, DateOnly day, CancellationToken ct)
+    /// <summary>The newest version of every row in the files of a day: the greatest (generation, version), see <see cref="HistoryArchiveTable.Generation"/>.</summary>
+    public async Task<Dictionary<Guid, (long Generation, long Version)>> KnownAsync(HistoryArchiveTable table, DateOnly day, CancellationToken ct)
     {
-        var known = new Dictionary<Guid, long>();
-        HistoryArchiveColumn[] columns = [.. table.Columns.Where(c => string.Equals(c.Name, table.Key, StringComparison.Ordinal)),
-            .. table.Columns.Where(c => string.Equals(c.Name, table.Version, StringComparison.Ordinal))];
+        var known = new Dictionary<Guid, (long Generation, long Version)>();
+        HistoryArchiveColumn[] columns = [.. new[] { table.Key, table.Version, table.Generation }
+            .Where(name => name is not null)
+            .Select(name => table.Columns.Single(c => string.Equals(c.Name, name, StringComparison.Ordinal)))];
         foreach (var (_, path) in Files(table.Table, day))
         {
             var file = OpenRead(path);
@@ -125,11 +126,12 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
                 {
                     var ids = (Guid?[])rows.Columns[0];
                     var versions = columns.Length > 1 ? (long?[])rows.Columns[1] : null;
+                    var generations = columns.Length > 2 ? (long?[])rows.Columns[2] : null;
                     for (var i = 0; i < rows.Count; i++)
                     {
-                        var version = versions?[i] ?? 0;
+                        var version = (generations?[i] ?? 0, versions?[i] ?? 0);
                         var id = ids[i] ?? throw new InvalidDataException("A row of the archive has no id.");
-                        known[id] = known.TryGetValue(id, out var other) && other > version ? other : version;
+                        known[id] = known.TryGetValue(id, out var other) && other.CompareTo(version) > 0 ? other : version;
                     }
                 }
             }

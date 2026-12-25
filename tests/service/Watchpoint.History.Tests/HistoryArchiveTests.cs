@@ -53,6 +53,25 @@ public sealed class HistoryArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task HIS_U_072_The_newest_state_of_a_row_is_that_of_the_newer_generation_also_next_to_older_files()
+    {
+        HistoryArchiveColumn[] before = [new("id", HistoryArchiveType.Uuid), new("seq", HistoryArchiveType.Whole)];
+        var old = new HistoryArchiveTable("alarms", before, "id", "seq");
+        var now = new HistoryArchiveTable("alarms", [.. before, new("generation", HistoryArchiveType.Whole) { Added = true }], "id", "seq")
+        {
+            Generation = "generation",
+        };
+        var id = Guid.NewGuid();
+        var day = new DateOnly(2026, 11, 3);
+        await Folder().WriteAsync(old, day, 1, Rows(new HistoryArchiveRows(1, [new Guid?[] { id }, new long?[] { 100 }])), Ct);
+        (await Folder().KnownAsync(now, day, Ct))[id].ShouldBe((0L, 100L), "a file without the column is read, as generation 0");
+
+        await Folder().WriteAsync(now, day, 2, Rows(new HistoryArchiveRows(1, [new Guid?[] { id }, new long?[] { 5 }, new long?[] { 1 }])), Ct);
+
+        (await Folder().KnownAsync(now, day, Ct))[id].ShouldBe((1L, 5L));
+    }
+
+    [Fact]
     public async Task HIS_U_041_A_file_has_its_path_says_UTC_and_gives_every_value_back()
     {
         var time = new DateTime(2026, 11, 3, 23, 59, 59, DateTimeKind.Utc).AddTicks(1234560);

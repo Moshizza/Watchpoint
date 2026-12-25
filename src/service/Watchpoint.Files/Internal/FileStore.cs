@@ -59,6 +59,18 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return row is null || categories.Find(row.Category) is not { } category ? NotFound(id) : ToInfo(row, category);
     }
 
+    public async Task<IReadOnlyList<FileInfo>> ListAsync(string category, CancellationToken ct)
+    {
+        if (categories.Find(category) is not { } known)
+        {
+            return [];
+        }
+
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.Files.AsNoTracking().Where(f => f.Category == category && f.State == (short)FileState.Available).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.OrderByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id).Select(f => ToInfo(f, known))];
+    }
+
     public async Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct)
     {
         FileRecord? row;

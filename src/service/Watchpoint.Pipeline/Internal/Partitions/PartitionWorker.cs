@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Ingest;
+using Watchpoint.Pipeline.Internal.Log;
 
 namespace Watchpoint.Pipeline.Internal.Partitions;
 
@@ -54,6 +55,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private Task? _loop;
     private int _tickDue;
     private int _generation;
+    private readonly HashSet<Guid> _held = []; // of the input appended last: what the log already held
     private LogAnchor? _applied; // the last record this partition applied, in the generation above
 
     public PartitionWorker(int partition, PartitionServices services)
@@ -450,6 +452,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
             }
 
             IReadOnlyList<long> sequences = [];
+            _held.Clear();
             var stored = 0;
             Error? failure = null;
             if (_envelopes.Count > 0)
@@ -571,10 +574,10 @@ internal sealed class PartitionWorker : IAsyncDisposable
             var envelope = _envelopes[next];
             var sequence = sequences[next];
             next++;
-            if (sequence <= applied)
+            if (sequence <= applied && _held.Contains(envelope.Id))
             {
-                // Sent again with the same id (a remote host's resend, IHO §10): the log has it already, and so do the
-                // subscribers. Its old sequence must not move the partition back.
+                // Sent again with the same id (a remote host's resend, IHO §10): the log says it has it already, so the
+                // subscribers do too. Its old sequence must not move the partition back.
                 continue;
             }
 
@@ -635,7 +638,9 @@ internal sealed class PartitionWorker : IAsyncDisposable
     {
         try
         {
-            var sequences = await _services.Writer.AppendAsync(envelopes, ct).ConfigureAwait(false);
+            var sequences = _services.Writer is EventLogWriter writer
+                ? await writer.AppendAsync(envelopes, _held, ct).ConfigureAwait(false)
+                : await _services.Writer.AppendAsync(envelopes, ct).ConfigureAwait(false);
             return (sequences, envelopes.Count, null);
         }
         catch (PipelineException ex) when (IsUnavailable(ex.Error))
