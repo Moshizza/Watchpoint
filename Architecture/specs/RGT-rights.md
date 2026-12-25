@@ -444,7 +444,8 @@ written: published, directly, by a rights copy or by a directory mapping at a si
   objects still has the version the change was made on; a rights copy and its undo are publishes, so they cannot put back what
   another node took away. The template of a directory mapping (`TryReplaceAsync`) compares, in the transaction, the stored grants of
   the user and of the template with those it started from, and is calculated again when they differ.
-  `PUT /users/{id}/grants` is a full replacement without a version: the last one counts.
+  `PUT /users/{id}/grants` replaces only the grants the caller saw (`If-Match`, §12), compared in the same way in the transaction:
+  otherwise `412 common.version.conflict`.
 - A node on its own reads once, at the start.
 
 ## 12. API
@@ -452,8 +453,8 @@ written: published, directly, by a rights copy or by a directory mapping at a si
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/permissions` | authenticated | Catalogue with labels (for editors) |
-| `GET /api/v1/users/{id}/grants` | `config.rights.view` (or self) | Grants |
-| `PUT /api/v1/users/{id}/grants` | `config.rights.edit` (quick edit via CFG) | Full replacement |
+| `GET /api/v1/users/{id}/grants` | `config.rights.view` (or self) | Grants with their `version` (a hash of the set, 0 for none; also the `ETag`) |
+| `PUT /api/v1/users/{id}/grants` | `config.rights.edit` (quick edit via CFG) | Full replacement; versioned: needs `If-Match` (T9.02m) |
 | `GET /api/v1/users/{id}/effective?permission=&device=` | `config.rights.view` (or self) | Decision + explanation (matching grants, constraints) |
 | `GET /api/v1/me/permissions` | authenticated | Permission codes held (with "anywhere" semantics) for UI gating; also in `/auth/me` |
 | `GET/POST/PATCH/DELETE /api/v1/user-groups…`, `POST …/bulk` | `config.users.view/edit` or group manager | |

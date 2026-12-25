@@ -54,6 +54,7 @@ public static class ReportsModule
         services.TryAddSingleton<ReportExecutor>();
         services.TryAddSingleton<HtmlRenderer>();
         services.TryAddSingleton<TemplateStore>();
+        services.AddConfigurationPart(ConfigurationParts.Reports, (sp, ct) => sp.GetRequiredService<TemplateStore>().LoadAsync(ct));
         services.TryAddSingleton<ReportService>();
         services.TryAddSingleton<ReportAudit>();
         services.TryAddSingleton<CsvRenderer>();

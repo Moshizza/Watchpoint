@@ -109,6 +109,8 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
     /// <inheritdoc />
     public IAuditStore CreateAuditStore(DatabaseDefinition db) => new Audit.PostgresAuditStore(sources.Get(db));
 
+    public IRevisionStore CreateRevisionStore(DatabaseDefinition db) => new PostgresRevisionStore(sources.Get(db));
+
     internal static string EmbeddedSql(string name)
     {
         using var stream = typeof(PostgresProvider).Assembly.GetManifestResourceStream("sql/" + name)

@@ -59,4 +59,7 @@ internal interface IPublishTransaction : IAsyncDisposable
 
     /// <summary>Undoes everything written; the lock is still held.</summary>
     Task RollbackAsync();
+
+    /// <summary>Undoes everything written and begins a new transaction under the same lock.</summary>
+    Task BeginAgainAsync(CancellationToken ct);
 }
