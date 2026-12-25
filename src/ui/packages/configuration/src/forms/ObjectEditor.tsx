@@ -128,20 +128,21 @@ export function ObjectEditor(props: {
     dirtyRef.current = dirty;
   });
 
-  // A newly loaded document replaces the form unless the user has unsaved changes to the same object.
+  // A newly loaded document replaces the form unless the user has unsaved changes to the same object. While rendering, not
+  // in an effect: an effect runs some time after the form is open, and would replace what was typed until then.
   const data = loaded.data;
-  const [shown, setShown] = useState<{ id: string; draftId: string | undefined } | undefined>(undefined);
+  const [shown, setShown] = useState<{ id: string; draftId: string | undefined; data: typeof data } | undefined>(
+    undefined,
+  );
   const sameObject = shown?.id === id;
   const inForm = sameObject && shown.draftId === draftId;
-  useEffect(() => {
-    if (data !== undefined && (!dirtyRef.current || !inForm)) {
-      if (!dirtyRef.current || !sameObject) {
-        setBaseline(data.content ?? {});
-        setValue(data.content ?? {});
-      }
-      setShown({ id, draftId });
+  if (data !== undefined && (!inForm || shown.data !== data)) {
+    if (!dirty || !sameObject) {
+      setBaseline(data.content ?? {});
+      setValue(data.content ?? {});
     }
-  }, [data, id, draftId, sameObject, inForm]);
+    setShown({ id, draftId, data });
+  }
 
   // Unsaved changes guard: leaving the page asks first (UIF §6).
   useEffect(
@@ -212,8 +213,7 @@ export function ObjectEditor(props: {
   }, [focusNonce, data]);
 
   // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
-  // Also until the document is in the form (one render after it is loaded): what is typed before would be saved as the
-  // whole object.
+  // Also until the document is in the form: what is typed before would be saved as the whole object.
   const loading = props.isNew !== true && (data === undefined || !inForm);
   const readOnly = loading || lock.state.kind === 'other' || props.readOnly === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
