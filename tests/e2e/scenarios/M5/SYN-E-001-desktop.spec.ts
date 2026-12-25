@@ -84,6 +84,23 @@ test('SYN-E-001 a plan on a real node', async () => {
     ],
   });
 
+  // The sparkline needs something to draw: the history has a value of the analog input before the plan is opened.
+  await expect
+    .poll(
+      async () => {
+        const to = new Date();
+        const answer = await admin.post<{ series: { points: unknown[] | null }[] }>('/api/v1/history/series', {
+          items: [{ device: analog.id, property: 'measurement.value' }],
+          from: new Date(to.getTime() - 3_600_000).toISOString(),
+          to: to.toISOString(),
+          bucket: 60,
+        });
+        return answer.series[0]?.points?.length ?? 0;
+      },
+      { timeout: 60_000 },
+    )
+    .toBeGreaterThan(0);
+
   const { page } = desktop;
   await desktop.addSite(node.url);
   await desktop.signIn(adminLogin, adminPassword);
@@ -98,9 +115,9 @@ test('SYN-E-001 a plan on a real node', async () => {
   await symbol;
   const series = await history;
   expect(series.status()).toBe(200);
-  expect(((await series.json()) as { series: { device: string; points: unknown }[] }).series).toMatchObject([
-    { device: analog.id, points: expect.any(Array) as unknown },
-  ]);
+  const [line] = ((await series.json()) as { series: { device: string; points: unknown[] }[] }).series;
+  expect(line?.device).toBe(analog.id);
+  expect(line?.points.length).toBeGreaterThan(0);
   // The current reading stands beside the sparkline, in the list too.
   await expect(list.getByRole('listitem').filter({ hasText: 'Temperature' })).toContainText(/\d/);
 
