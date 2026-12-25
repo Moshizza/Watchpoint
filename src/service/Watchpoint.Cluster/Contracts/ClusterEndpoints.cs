@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Cluster.Internal.Membership;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Cluster.Contracts;
 
@@ -21,6 +23,11 @@ public static class ClusterEndpoints
 
     /// <summary>Permission of the changes: whoever has it can give a machine every secret of the site.</summary>
     public const string EditPermission = "config.system.cluster";
+
+    /// <summary>The help page about a node that was removed: which secrets to change, and how.</summary>
+    public const string RemovedNodeHelp = "health.cluster.removed";
+
+    private const int MaxReasonLength = 1000;
 
     /// <summary>The largest request to join.</summary>
     public const int MaxJoinBytes = 16 * 1024;
@@ -38,6 +45,10 @@ public static class ClusterEndpoints
             .WithSummary("Front node URLs clients reconnect to (no internal details)");
         endpoints.MapPost("/api/v1/cluster/join-tokens", CreateJoinTokenAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_CreateJoinToken")
             .WithSummary("Create a join token, shown once: valid 15 minutes for one node").Produces<JoinTokenDto>(StatusCodes.Status201Created);
+        endpoints.MapDelete("/api/v1/cluster/nodes/{id:guid}", RemoveNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_RemoveNode")
+            .WithSummary("Remove a node that has left or does not answer; it still knows the secrets of the site").Produces<NodeRemovedDto>();
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/acknowledge-removal", AcknowledgeRemovalAsync).WithTags("Cluster").RequirePermission(EditPermission)
+            .WithName("Cluster_AcknowledgeRemoval").WithSummary("Acknowledge that a removed node still knows the secrets of the site").Produces(StatusCodes.Status204NoContent);
         endpoints.MapPost("/api/v1/cluster/join", JoinAsync).AllowAnonymous().WithTags("Cluster").WithName("Cluster_Join")
             .WithMetadata(new RequestSizeLimitAttribute(MaxJoinBytes))
             .WithSummary("A new node joins: a proof that it knows a join token, for certificates and secrets encrypted for it").Produces<JoinAnswerDto>();
@@ -49,7 +60,7 @@ public static class ClusterEndpoints
         var services = context.RequestServices;
         if (services.GetService<IClusterMembership>() is not { } membership || services.GetService<ILeaseManager>() is not { } leases)
         {
-            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, [])));
+            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, []), []));
         }
 
         var members = membership.Members.OrderBy(m => m.Name, StringComparer.Ordinal).Select(MemberDto.Of).ToList();
@@ -65,7 +76,7 @@ public static class ClusterEndpoints
         var self = membership.Members.FirstOrDefault(m => m.Id == membership.Self);
         return ApiResults.Ok(new ClusterDto(
             true, membership.Self.Value, membership.HasQuorum, (membership.HasQuorum ? self?.State : NodeState.Isolated)?.ToString().ToLowerInvariant(),
-            members, new LeaseSummaryDto(all.Count, byNode)));
+            members, new LeaseSummaryDto(all.Count, byNode), [.. (services.GetService<PeerDirectory>()?.Removed ?? []).Select(RemovedNodeDto.Of)]));
     }
 
     internal static async Task<IResult> CreateJoinTokenAsync(HttpContext http, JoinTokenBody? body)
@@ -103,6 +114,38 @@ public static class ClusterEndpoints
         }
 
         return HttpResults.From(answer, a => ApiResults.Ok(new JoinAnswerDto(a.EphemeralPublicKey, a.Nonce, a.Ciphertext, a.Tag)));
+    }
+
+    internal static async Task<IResult> RemoveNodeAsync(HttpContext http, Guid id)
+    {
+        if (http.RequestServices.GetService<NodeRemoval>() is not { } removal)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var removed = await removal.RemoveAsync(NodeId.From(id), http.CurrentUser().UserId.Value, http.RequestAborted).ConfigureAwait(false);
+        return HttpResults.From(removed, counted => ApiResults.Ok(new NodeRemovedDto(id, counted, KnowsSecrets: true, HelpKey: RemovedNodeHelp)));
+    }
+
+    internal static async Task<IResult> AcknowledgeRemovalAsync(HttpContext http, Guid id, AcknowledgeRemovalBody? body)
+    {
+        if (http.RequestServices.GetService<NodeRemoval>() is not { } removal)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        if (string.IsNullOrWhiteSpace(body?.Reason))
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/reason")]));
+        }
+
+        if (body.Reason.Length > MaxReasonLength)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.TooLongAt("/reason", MaxReasonLength)]));
+        }
+
+        var done = await removal.AcknowledgeAsync(NodeId.From(id), http.CurrentUser().UserId.Value, body.Reason.Trim(), http.RequestAborted).ConfigureAwait(false);
+        return done.IsSuccess ? Results.NoContent() : HttpResults.Problem(done.Error);
     }
 
     internal static IResult ListPublicNodes(HttpContext context)
@@ -149,7 +192,30 @@ public sealed record JoinAnswerDto(byte[] EphemeralPublicKey, byte[] Nonce, byte
 /// <param name="State">This node's state (<c>isolated</c> without quorum).</param>
 /// <param name="Members">The members.</param>
 /// <param name="Leases">The leases per owner.</param>
-public sealed record ClusterDto(bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases);
+/// <param name="Removed">The nodes that were removed.</param>
+public sealed record ClusterDto(
+    bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases, IReadOnlyList<RemovedNodeDto> Removed);
+
+/// <summary>A node that was removed; it still knows the secrets of the site.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="RemovedAt">When.</param>
+/// <param name="Acknowledged">Whether somebody said to know what that means.</param>
+public sealed record RemovedNodeDto(Guid Id, string Name, DateTimeOffset RemovedAt, bool Acknowledged)
+{
+    internal static RemovedNodeDto Of(RemovedNode node) => new(node.Id, node.Name, node.RemovedAt, node.AcknowledgedAt is not null);
+}
+
+/// <summary>Somebody knows that a removed node still has the secrets of the site.</summary>
+/// <param name="Reason">What was changed, or why nothing needs to be; for the audit.</param>
+public sealed record AcknowledgeRemovalBody(string? Reason);
+
+/// <summary>A node was removed.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="OutOfMajority">Whether it is out of the majority of the event log too; when not, remove it again.</param>
+/// <param name="KnowsSecrets">It still has the master key, the CA key and the database passwords.</param>
+/// <param name="HelpKey">The help page that says what to change.</param>
+public sealed record NodeRemovedDto(Guid Id, bool OutOfMajority, bool KnowsSecrets, string HelpKey);
 
 /// <summary>A member of the cluster.</summary>
 /// <param name="Id">The node id.</param>

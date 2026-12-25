@@ -101,10 +101,11 @@ public sealed record JoinRequest(
 /// <param name="CaCertificate">The site CA (PEM).</param>
 /// <param name="ServerCertificate">Its server certificate (PEM).</param>
 /// <param name="NodeCertificate">Its node certificate (PEM).</param>
+/// <param name="Peers">The known nodes, itself included: its event log server lets in these only.</param>
 /// <param name="Secrets">The secrets of the cluster (<c>IClusterJoinSecrets.Export</c>).</param>
 public sealed record JoinBundle(
     Guid SiteId, IReadOnlyDictionary<string, string> Settings, IReadOnlyList<string> Routes, string CaCertificate, string ServerCertificate, string NodeCertificate,
-    byte[] Secrets);
+    IReadOnlyList<ClusterPeer> Peers, byte[] Secrets);
 
 /// <summary>An encrypted <see cref="JoinBundle"/>.</summary>
 /// <param name="EphemeralPublicKey">The answering node's ephemeral ECDH P-256 key (SubjectPublicKeyInfo).</param>

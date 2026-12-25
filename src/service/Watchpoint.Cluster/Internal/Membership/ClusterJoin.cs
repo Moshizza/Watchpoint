@@ -24,6 +24,7 @@ internal sealed record ClusterStepUp(SingleUseStepUp Proofs);
 /// <param name="site">What a new node takes over.</param>
 /// <param name="members">The members known here.</param>
 /// <param name="servers">How many event log servers the cluster has; <see langword="null"/> when that cannot be found out.</param>
+/// <param name="peers">The known nodes.</param>
 /// <param name="certificates">The site CA.</param>
 /// <param name="secrets">The secrets of the cluster.</param>
 /// <param name="audit">The audit.</param>
@@ -35,6 +36,7 @@ internal sealed class ClusterJoin(
     ClusterJoinSettings site,
     Func<IReadOnlyList<NodeInfo>> members,
     Func<CancellationToken, ValueTask<int?>> servers,
+    PeerDirectory peers,
     ISiteCertificateService certificates,
     IClusterJoinSecrets secrets,
     IAuditSink audit,
@@ -47,11 +49,12 @@ internal sealed class ClusterJoin(
     /// <summary>The validity of the certificates, as of those a node makes for itself (SEC §7).</summary>
     public static readonly TimeSpan CertificateValidity = TimeSpan.FromDays(730);
 
-    private const int MaxTrackedAddresses = 10_000;
+    internal const int MaxTrackedAddresses = 10_000;
     private const int MaxNames = 16;
     private const int MaxNameLength = 100;
     private static readonly JsonSerializerOptions _json = JsonSerializerOptions.Web;
     private readonly ConcurrentDictionary<string, Window> _windows = new(StringComparer.Ordinal);
+    private long _cleaned;
 
     /// <summary>Creates a token for an administrator.</summary>
     /// <param name="actor">The administrator.</param>
@@ -86,7 +89,7 @@ internal sealed class ClusterJoin(
     /// <returns>The encrypted bundle, or the refusal.</returns>
     public async Task<Result<WrappedJoinBundle>> JoinAsync(Guid tokenId, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> proof, IPAddress? client, CancellationToken ct)
     {
-        var address = client is null ? "unknown" : (client.IsIPv4MappedToIPv6 ? client.MapToIPv4() : client).ToString();
+        var address = ClientOf(client);
         if (!Admit(address, out var retryAfter))
         {
             ClusterLog.JoinRefused(logger, address, ClusterErrors.JoinRateLimitedCode);
@@ -195,6 +198,14 @@ internal sealed class ClusterJoin(
             return used.Error;
         }
 
+        // The others let it in from here on.
+        var peer = new ClusterPeer(request.NodeId, request.Name!, KeyOf(nodeCertificate), subject);
+        var added = await peers.AddAsync(peer, ct).ConfigureAwait(false);
+        if (!added.IsSuccess)
+        {
+            return added.Error;
+        }
+
         // Recorded before it is handed out: nobody gets the secrets without a trace.
         await audit.WriteAsync(new AuditRecord(new AuditAction("cluster.nodeJoined"), AuditOutcome.Success, AuditActor.System("cluster-join"),
             [new AuditObjectRef("cluster.node", request.NodeId), new AuditObjectRef("cluster.joinToken", token.Record.Id)], null,
@@ -205,7 +216,7 @@ internal sealed class ClusterJoin(
         var copy = exported.Use(s => s.ToArray());
         var plain = JsonSerializer.SerializeToUtf8Bytes(
             new JoinBundle(node.SiteId, site.Settings, site.Routes, certificates.GetCaCertificate().ExportCertificatePem(), serverCertificate.ExportCertificatePem(),
-                nodeCertificate.ExportCertificatePem(), copy),
+                nodeCertificate.ExportCertificatePem(), [.. peers.Peers.Where(p => p.Id != peer.Id), peer], copy),
             _json);
         try
         {
@@ -216,6 +227,35 @@ internal sealed class ClusterJoin(
             CryptographicOperations.ZeroMemory(plain);
             CryptographicOperations.ZeroMemory(copy);
         }
+    }
+
+    /// <summary>What the event log servers compare: the SHA-256 of the public key.</summary>
+    /// <param name="certificate">A node certificate.</param>
+    /// <returns>Lower-case hex.</returns>
+    internal static string KeyOf(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) =>
+        Convert.ToHexStringLower(SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo()));
+
+    /// <summary>One subscriber, one count: with IPv6 that is a /64, not an address.</summary>
+    internal static string ClientOf(IPAddress? client)
+    {
+        if (client is null)
+        {
+            return "unknown";
+        }
+
+        if (client.IsIPv4MappedToIPv6)
+        {
+            return client.MapToIPv4().ToString();
+        }
+
+        if (client.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            return client.ToString();
+        }
+
+        var bytes = client.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return new IPAddress(bytes) + "/64";
     }
 
     private Error? CannotServe() => site.LocalDatabase is { } database ? ClusterErrors.DatabaseLocal(database) : null;
@@ -237,14 +277,26 @@ internal sealed class ClusterJoin(
     private bool Admit(string address, out TimeSpan retryAfter)
     {
         var now = time.GetUtcNow();
-        if (_windows.Count > MaxTrackedAddresses)
+        if (_windows.Count >= MaxTrackedAddresses && !_windows.ContainsKey(address))
         {
+            // Full. It is looked through once a minute at most; until there is room, the addresses that are new share one count.
+            var last = Interlocked.Read(ref _cleaned);
+            if (now.UtcTicks - last < TimeSpan.TicksPerMinute || Interlocked.CompareExchange(ref _cleaned, now.UtcTicks, last) != last)
+            {
+                return Count("others", now, out retryAfter);
+            }
+
             foreach (var stale in _windows.Where(w => now - w.Value.Start >= TimeSpan.FromMinutes(1)).Select(w => w.Key).ToList())
             {
                 _windows.TryRemove(stale, out _);
             }
         }
 
+        return Count(_windows.Count >= MaxTrackedAddresses ? "others" : address, now, out retryAfter);
+    }
+
+    private bool Count(string address, DateTimeOffset now, out TimeSpan retryAfter)
+    {
         var window = _windows.GetOrAdd(address, _ => new Window(now));
         lock (window)
         {

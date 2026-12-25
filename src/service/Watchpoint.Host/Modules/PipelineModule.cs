@@ -25,7 +25,7 @@ public sealed class PipelineModule : IWatchpointModule
         services.AddSingleton(sp =>
         {
             var nats = sp.GetRequiredService<NatsEndpoint>();
-            return new EventLogEndpoint(nats.Url, nats.Token);
+            return new EventLogEndpoint(nats.Url, nats.Token, nats.User);
         });
         try
         {
