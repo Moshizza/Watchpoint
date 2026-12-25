@@ -333,7 +333,8 @@ public sealed class OutboxTests : IDisposable
 
     private Task<Kernel.Results.Result<NotificationTicket>> SendAlarmAsync(IReadOnlyList<RecipientRef> recipients, AlarmId alarm, NotificationPriority priority = NotificationPriority.High, ChannelKind channel = ChannelKind.Email) =>
         _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, recipients, priority, AlarmModelJson(),
-            context: new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Alarms"), alarm)) with { Channels = [channel] }, Ct);
+            context: new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Alarms"), alarm)) with
+        { Channels = [channel] }, Ct);
 
     /// <summary>The lines "nobody was reached" on the timelines: the alarm and why.</summary>
     private List<(Guid Alarm, string? Why)> Unreached() => [.. _h.Log.Records
