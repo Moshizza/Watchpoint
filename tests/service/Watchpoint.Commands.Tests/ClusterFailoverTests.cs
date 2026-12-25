@@ -1,18 +1,19 @@
 using Shouldly;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
-using CommandPriority = Watchpoint.Commands.Contracts.CommandPriority;
 using Xunit;
+using CommandPriority = Watchpoint.Commands.Contracts.CommandPriority;
 
 namespace Watchpoint.Commands.Tests;
 
 /// <summary>
-/// Command queues follow partition ownership (spec CLU §6–§7, CMD §8): a gained partition's commands are dispatched with this
-/// node's tokens, a lost partition's commands leave this node (CLU-U-042…044, CLU-U-052).
+/// Commands when partitions and connections move (spec CLU §6–§7, CMD §7.2, §8): a gained partition's commands are dispatched with this
+/// node's tokens, a lost partition's commands wait for its next owner (CLU-U-042…044, CLU-U-052).
 /// </summary>
 [Trait("layer", "U")]
 [Trait("spec", "CLU")]
@@ -92,7 +93,7 @@ public sealed class ClusterFailoverTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CLU_U_044_The_queued_commands_of_a_lost_partition_leave_the_old_owner_and_stay_queued_for_the_new_one()
+    public async Task CLU_U_044_The_queued_commands_of_a_lost_partition_wait_at_their_connection_for_its_next_owner()
     {
         _h.Options.MaxInFlightPerConnection = 1;
         var p = Partitioning.Of(_h.Door);
@@ -111,15 +112,18 @@ public sealed class ClusterFailoverTests : IAsyncDisposable
         // q moves to another node while its command waits behind the blocker.
         Disown(q);
         _ownership.Lose(q);
-        QueuedHere().ShouldBe(0);
         _h.Channel.Complete(blocker.Value, ConnectorCommandResult.Succeeded());
         await UntilStateAsync(blocker, CommandState.Succeeded);
-        _h.Dispatch!.Of(_h.Connection)!.Signal();
-        await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System, TestContext.Current.CancellationToken);
-
-        _h.Channel.Calls.Count.ShouldBe(1, "the old owner does not dispatch the lost partition's command");
-        _h.Command(waiting).State.ShouldBe(CommandState.Queued, "the new owner's recovery queues it");
+        await Eventually.UntilAsync(() => _h.Logs.WithEventId(2442).Any(), ct: TestContext.Current.CancellationToken);
+        QueuedHere().ShouldBe(1);
+        _h.Channel.Calls.Count.ShouldBe(1, "nothing is sent that its owner has not written down");
+        _h.Command(waiting).State.ShouldBe(CommandState.Queued);
         _h.Logs.WithEventId(2440).ShouldBeEmpty();
+
+        Own(q);
+        _h.Time.Advance(ConnectionDispatcher.AskAgain);
+        await UntilCallsAsync(2);
+        _h.Channel.Calls[1].CommandId.ShouldBe(waiting.Value);
     }
 
     [Fact]

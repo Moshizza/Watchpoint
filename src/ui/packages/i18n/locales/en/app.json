@@ -445,6 +445,10 @@
           }
         },
         "system": {
+          "cluster": {
+            "label": "Manage the cluster",
+            "description": "Create join tokens for new nodes and change the nodes. A node that joins gets every secret of the site: give this only to whoever may have them."
+          },
           "health": {
             "label": "Configure health thresholds",
             "description": "Change the thresholds of the system health dashboard."

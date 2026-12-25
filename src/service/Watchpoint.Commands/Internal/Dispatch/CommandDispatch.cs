@@ -13,7 +13,15 @@ namespace Watchpoint.Commands.Internal.Dispatch;
 internal interface ICommandQueueSink
 {
     /// <summary>A command became <c>Queued</c> (on the worker of its partition: must not block).</summary>
-    void Queued(Command command);
+    /// <param name="command">The command.</param>
+    /// <param name="followed">Whether another node runs the partition.</param>
+    void Queued(Command command, bool followed);
+
+    /// <summary>A queued command came from a snapshot (on the worker of its partition, before the replay: must not block).</summary>
+    void Restored(Command command);
+
+    /// <summary>The time passed in a partition this node runs (on its worker: must not block).</summary>
+    void Tick(ICommandEmitter emitter);
 
     /// <summary>The partition is recovered (on its worker: must not block).</summary>
     void Recovered(int partition);
@@ -25,6 +33,12 @@ internal interface ICommandQueueSink
 /// </summary>
 internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
 {
+    /// <summary>How long after its timeout an outcome may still come from the node that sent a command.</summary>
+    private static readonly TimeSpan _outcomeGrace = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long after its expiry a queued command is left to the node with its queue.</summary>
+    private static readonly TimeSpan _expiryGrace = TimeSpan.FromSeconds(10);
+
     private readonly ConcurrentDictionary<ConnectionId, ConnectionDispatcher> _dispatchers = new();
     private readonly ConcurrentDictionary<Task, byte> _background = new();
     private readonly CancellationTokenSource _stop = new();
@@ -49,7 +63,7 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
     /// <summary>The dispatcher of a connection, if it has one yet.</summary>
     public ConnectionDispatcher? Of(ConnectionId connection) => _dispatchers.GetValueOrDefault(connection);
 
-    public void Queued(Command command)
+    public void Queued(Command command, bool followed)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (Volatile.Read(ref _disposed) == 1)
@@ -59,12 +73,55 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
 
         if (_s.ConnectionOf(command.Target) is not { } connection)
         {
-            // The device (or its server) was deleted: the command can never be dispatched.
-            Run(Partitioning.Of(command.Target), emitter => FailMissing(emitter, command.Id));
+            if (!followed)
+            {
+                // The device (or its server) was deleted: the command can never be dispatched.
+                Run(Partitioning.Of(command.Target), emitter => FailMissing(emitter, command.Id));
+            }
+
             return;
         }
 
-        _dispatchers.GetOrAdd(connection, c => new ConnectionDispatcher(c, _s)).Enqueue(command);
+        // The queue is where the connection runs (CMD §7.2), whichever node runs the partition.
+        if (_s.Ownership.OwnsConnection(connection))
+        {
+            _dispatchers.GetOrAdd(connection, c => new ConnectionDispatcher(c, _s)).Enqueue(command);
+        }
+    }
+
+    public void Restored(Command command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (_s.Ownership.IsClustered && !_s.Ownership.OwnsPartition(Partitioning.Of(command.Target)))
+        {
+            Queued(command, followed: true);
+        }
+    }
+
+    /// <summary>
+    /// In a cluster the queue of a command and its partition can be on different nodes. The one with the partition looks after the commands
+    /// that no node with the connection looks after any more (CMD §8).
+    /// </summary>
+    public void Tick(ICommandEmitter emitter)
+    {
+        ArgumentNullException.ThrowIfNull(emitter);
+        if (!_s.Ownership.IsClustered)
+        {
+            return;
+        }
+
+        var store = _s.Processor.Store(emitter.Partition);
+        foreach (var command in store.Commands)
+        {
+            if (command.State == CommandState.Dispatched)
+            {
+                Settle(emitter, store, command);
+            }
+            else if (command.State == CommandState.Queued)
+            {
+                EndUnattended(emitter, store, command);
+            }
+        }
     }
 
     /// <summary>
@@ -84,16 +141,13 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
             }
             else if (command.State == CommandState.Dispatched)
             {
-                emitter.Emit(Idempotent(command) && command.Attempt == 1
-                    ? _s.Codec.Envelope(CommandRecordKinds.Queued, command, new CommandQueuedBody(command.Id, command.Priority, 2), emitter.Now)
-                    : _s.Codec.Envelope(CommandRecordKinds.Failed, command,
-                        new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.Conflict, CommandErrors.OutcomeUnknown())), emitter.Now));
+                Settle(emitter, store, command);
             }
         }
 
         foreach (var command in queued.OrderBy(c => c.Priority).ThenBy(c => c.QueuedAt ?? c.RequestedAt))
         {
-            Queued(command);
+            Queued(command, followed: false);
         }
 
         // CMD §9: an expected effect that became visible while the node was down or during the replay.
@@ -121,6 +175,60 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
         }
 
         _stop.Dispose();
+    }
+
+    /// <summary>
+    /// CMD §8 for a command that was sent and has no outcome. In a cluster the node that sent it may be there and report it: it is left
+    /// alone while the connection has the token it was sent with, unless its time is over by far.
+    /// </summary>
+    private void Settle(ICommandEmitter emitter, PendingCommandStore store, Command command)
+    {
+        var again = Idempotent(command) && command.Attempt == 1;
+        if (_s.Ownership.IsClustered)
+        {
+            var moved = _s.ConnectionOf(command.Target) is { } connection && _s.Ownership.ConnectionFence(connection) > (command.Fence ?? 0);
+            var overdue = command.DispatchedAt + command.Timeout + _outcomeGrace <= emitter.Now;
+            if (!moved && !overdue)
+            {
+                return;
+            }
+
+            again &= moved && !overdue;
+            if (!store.Expiring.Add(command.Id))
+            {
+                return;
+            }
+        }
+
+        emitter.Emit(again
+            ? _s.Codec.Envelope(CommandRecordKinds.Queued, command, new CommandQueuedBody(command.Id, command.Priority, 2), emitter.Now)
+            : _s.Codec.Envelope(CommandRecordKinds.Failed, command,
+                new CommandFailedBody(command.Id, DispatchServices.Failure(FailureCategory.Conflict, CommandErrors.OutcomeUnknown())), emitter.Now));
+    }
+
+    /// <summary>A queued command whose connection no node runs, or is not looked after in time: CMD §7 steps 2 and 3.</summary>
+    private void EndUnattended(ICommandEmitter emitter, PendingCommandStore store, Command command)
+    {
+        if (_s.ConnectionOf(command.Target) is not { } connection)
+        {
+            FailMissing(emitter, command.Id);
+            return;
+        }
+
+        var attended = _s.Ownership.ConnectionFence(connection) is not null;
+        var state = _s.Connections.State(connection);
+        if (command.ExpiresAt + (attended ? _expiryGrace : TimeSpan.Zero) <= emitter.Now)
+        {
+            if (store.Expiring.Add(command.Id))
+            {
+                emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Expired, command, new CommandByBody(command.Id, null), emitter.Now));
+            }
+        }
+        else if (!attended && state == Integrations.Contracts.ConnectionState.Disabled && _s.FailsFast(command, state) && store.Expiring.Add(command.Id))
+        {
+            var failure = DispatchServices.Failure(FailureCategory.ConnectionDown, CommandErrors.ConnectionDown(state.ToString()));
+            emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Failed, command, new CommandFailedBody(command.Id, failure), emitter.Now));
+        }
     }
 
     private bool Idempotent(Command command) =>
@@ -170,17 +278,26 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
 
     private void OnStateChanged(object? sender, ConnectionId connection) => Of(connection)?.Signal();
 
-    /// <summary>A lost partition's queued commands leave this node's dispatchers (spec CLU §7); a gained one is recovered by PIP.</summary>
+    /// <summary>The queue follows the connection: a gained one gets every queued command of its devices, a lost one is emptied.</summary>
     private void OnOwnershipChanged(WorkOwnershipChange change)
     {
-        if (!change.Work.IsPartition || change.Gained)
+        if (change.Work.IsPartition)
         {
+            return; // PIP recovers a gained one; the commands of a lost one stay in the queue of their connection
+        }
+
+        var connection = change.Work.Connection;
+        if (!change.Gained)
+        {
+            Of(connection)?.Signal();
             return;
         }
 
-        foreach (var dispatcher in _dispatchers.Values)
+        var now = _s.Time.GetUtcNow();
+        foreach (var command in _s.Processor.Directory.All(now).Where(c => c.State == CommandState.Queued && _s.ConnectionOf(c.Target) == connection)
+            .OrderBy(c => c.Priority).ThenBy(c => c.QueuedAt ?? c.RequestedAt))
         {
-            dispatcher.Forget(change.Work.Partition);
+            Queued(command, followed: true);
         }
     }
 

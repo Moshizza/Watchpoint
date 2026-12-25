@@ -445,6 +445,10 @@
           }
         },
         "system": {
+          "cluster": {
+            "label": "Gérer le cluster",
+            "description": "Créer des jetons d'adhésion pour de nouveaux nœuds et modifier les nœuds. Un nœud qui rejoint le cluster reçoit tous les secrets du site : n'accordez ce droit qu'aux personnes autorisées à les détenir."
+          },
           "health": {
             "label": "Configurer les seuils de santé",
             "description": "Modifier les seuils du tableau de bord de santé du système."
