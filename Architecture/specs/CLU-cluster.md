@@ -179,6 +179,40 @@ the CA also signs the certificates of remote integration hosts, and one of these
 health warns (HLT §5) until somebody with `config.system.cluster` acknowledges it with a reason (`POST …/acknowledge-removal`, audit
 `cluster.removedNodeAcknowledged`). Changing the secrets is not automatic.
 
+### 4.3 The first node (T9.01c)
+
+A server that becomes a cluster member does not find the streams of a single server ("stream not found", nats-server 2.15.2). So the event log is copied
+once when a single node becomes the first one of a cluster. No command: `Cluster:Enabled` and a restart do it (bundled server, no `Nats:Routes`). In
+`BundledNatsStartupTask`, before the server starts (`FirstNodeConversion`):
+
+1. **Room**: the log is on the disk twice for a while. With less than its size + 10 % + 256 MB free, nothing is begun; log 1165 and health say how much is needed.
+2. A cluster of one is founded on other ports: JetStream needs two servers to form, so a helper server is there for a moment and leaves the majority again.
+   The lead goes to the server that stays first: a leader that removes itself can take the decision with it (measured).
+3. The old server runs beside the new one, and the snapshot of each stream goes straight into a restore: no file between, no client connected, the old store is
+   only read. All streams of the server, the buckets and `WP_AUT` too.
+4. Compared per stream: last number, no new hole, the front (only what is older than the stream keeps may be gone), and where each durable consumer is.
+5. Flushed to the disk; `<nats>/first-node.json` says `switching`; `store` → `store-single`, `store-new` → `store`; `peers.json` with the node itself; `done`.
+
+- **Cut off** (the power, or a service manager with a time limit): before `switching` the next start begins again, after it the next start finishes the
+  renames. A lock file lets one host at it. systemd is asked for more time every 5 s (`EXTEND_TIMEOUT_USEC`); a Windows service is already running then.
+- **It says how far it is**: log and console, every 5 s (1163).
+- **When it fails** the node goes on alone with the log it had (1166, health); the next start tries again.
+- **The old store** stays until a later start has found every stream with at least the last number copied. Its size is in health until then.
+- **The same log**: numbers, holes and positions stay, only the creation time of the streams changes. Positions stay valid (PIP §5.6).
+- **Time** (measured): 1 GB 5.5 s, 14.5 GB with 58 million records 83 s.
+- **A member that starts alone** needs a route before JetStream begins. The first node has one to itself, and a helper server without JetStream runs until
+  JetStream answers (about a second). `peers.json` alone decides that the server is a member: without `Cluster:Enabled` it stays one, a single server would
+  not find the streams.
+
+### 4.4 Copies (T9.01c)
+
+`Log:Replicas` and `Cluster:Replicas` say how many copies there should be. Where the cluster grows by itself (bundled server, not `Nats:Routes` by hand) a
+stream or bucket has as many as there are servers for: 1 with one or two servers, 3 with three, 5 with five, up to the setting; without `Log:Replicas` up to 3.
+
+- One node (lease `event-log-copies`) looks every 30 s and raises what has fewer, the small ones first, until every one has them; a refusal is said once (1171).
+- A server that leaves never lowers them. A smaller setting does, at the next start.
+- With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
+
 ## 5. Leases and fencing (T9.01)
 
 ```csharp

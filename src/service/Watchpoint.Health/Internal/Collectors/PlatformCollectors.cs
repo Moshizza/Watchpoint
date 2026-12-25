@@ -184,7 +184,7 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
         [
             new("cluster.witness", Category, Texts.Item("clusterWitness"), [], s.Servers == 2 ? HealthStatus.Warning : HealthStatus.Ok,
                 s.Servers == 2 ? Texts.Says("clusterNoWitness") : null, "health.cluster.witness"),
-            new("cluster.copies", Category, Texts.Item("clusterCopies"), s.Copies is { } copies ? [new MetricReading("cluster.copies", copies, "copies")] : [],
+            new("cluster.copies", Category, Texts.Item("clusterCopies"), [],
                 s.Copies == 1 ? HealthStatus.Warning : HealthStatus.Ok, s.Copies == 1 ? Texts.Says("clusterOneCopy") : null, "health.cluster.copies"),
             .. s.Removed.Select(r => new HealthReading($"cluster.removed.{r.Id:N}", Category, Texts.Item("clusterRemoved", ("node", r.Name)), [],
                 HealthStatus.Warning, Texts.Says("clusterRemoved", ("node", r.Name), ("at", r.At)), "health.cluster.removed")),
@@ -193,7 +193,7 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
 }
 
 /// <summary>The event log of the node that founds a cluster (HLT §5): not ready for one, or the log of before still on the disk.</summary>
-internal sealed class FirstNodeCollector(IClusterHealthSource? source, IHealthEnvironment environment) : IHealthCollector
+internal sealed class FirstNodeCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
 {
     public string Name => "FirstNode";
 
@@ -206,7 +206,6 @@ internal sealed class FirstNodeCollector(IClusterHealthSource? source, IHealthEn
             return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
         }
 
-        var self = environment.Self;
         static long Megabytes(long bytes) => (bytes + (1 << 20) - 1) >> 20;
         return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
         [
