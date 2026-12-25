@@ -47,9 +47,14 @@ internal sealed partial class NotificationRouter(
         }
 
         var now = time.GetUtcNow();
-        var requestId = Guid.CreateVersion7();
+        var requestId = request.Id ?? Guid.CreateVersion7();
 
         // 1. Deduplicate.
+        if (request.Id is not null && await outbox.HasRequestAsync(requestId, ct).ConfigureAwait(false))
+        {
+            return new NotificationTicket(requestId, 0, Duplicate: true);
+        }
+
         if (request.DeduplicationKey is { } key && await outbox.SeenAsync(key, now - options.Value.DedupWindow, ct).ConfigureAwait(false))
         {
             return new NotificationTicket(requestId, 0, Duplicate: true);
@@ -68,15 +73,16 @@ internal sealed partial class NotificationRouter(
         };
 
         // 2. Maintenance policy.
-        if (MaintenanceMode(request) is { } mode && Blocked(request, mode))
+        if ((request.Maintenance is { } then ? then.Mode : MaintenanceNow.Of(maintenance, request.Context.DeviceId, request.Context.LocationId)) is { } mode && Blocked(request, mode))
         {
             if (logger.IsEnabled(LogLevel.Information))
             {
                 NotificationsLog.SuppressedByMaintenance(logger, requestId, request.Kind.Value, mode);
             }
 
-            await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false);
-            return new NotificationTicket(requestId, 0, Suppressed: 1);
+            return await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false)
+                ? new NotificationTicket(requestId, 0, Suppressed: 1)
+                : new NotificationTicket(requestId, 0, Duplicate: true);
         }
 
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
@@ -203,7 +209,11 @@ internal sealed partial class NotificationRouter(
             record.Unreached = resolved.Count == 0 ? UnreachedReport.NoRecipient : rows.Count == 0 ? UnreachedReport.NoAddress : UnreachedReport.NoChannel;
         }
 
-        await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false);
+        if (!await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false))
+        {
+            return new NotificationTicket(requestId, 0, Duplicate: true);
+        }
+
         foreach (var instance in rows.Where(r => r.Status == (short)MessageStatus.Queued).Select(r => r.ChannelInstance!).Distinct(StringComparer.Ordinal))
         {
             signal.Notify(instance);
@@ -275,40 +285,13 @@ internal sealed partial class NotificationRouter(
         return null;
     }
 
-    private static Error Invalid(string pointer) =>
-        Error.Validation(NotificationErrors.RequestInvalid, [FieldError.Create(pointer, ErrorCode.FromTrusted(NotificationErrors.RequestInvalid))]);
-
-    /// <summary>The strictest notification mode of the active maintenance periods covering the request's device or location.</summary>
-    private MaintenanceNotificationMode? MaintenanceMode(NotificationRequest request)
-    {
-        if (maintenance is null || maintenance.Active.Count == 0)
-        {
-            return null;
-        }
-
-        var covered = maintenance.Active.Where(p => p.IsActive && (p.Scope.WholeSite
-            || (request.Context.DeviceId is { } d && maintenance.IsDeviceSuspended(d))
-            || (request.Context.LocationId is { } l && maintenance.IsLocationSuspended(l))));
-        MaintenanceNotificationMode? strictest = null;
-        foreach (var period in covered)
-        {
-            strictest = (strictest, period.Notifications) switch
-            {
-                (_, MaintenanceNotificationMode.Suppress) => MaintenanceNotificationMode.Suppress,
-                (MaintenanceNotificationMode.Suppress, _) => MaintenanceNotificationMode.Suppress,
-                (_, MaintenanceNotificationMode.CriticalOnly) => MaintenanceNotificationMode.CriticalOnly,
-                (null, var m) => m,
-                (var s, _) => s,
-            };
-        }
-
-        return strictest;
-    }
-
     /// <summary>
     /// The maintenance policy (spec NOT §4 step 2): <c>Suppress</c> lets only <c>maintenance.*</c> and <c>system.*</c> through;
     /// <c>CriticalOnly</c> lets alarm kinds through only when Critical.
     /// </summary>
+    private static Error Invalid(string pointer) =>
+        Error.Validation(NotificationErrors.RequestInvalid, [FieldError.Create(pointer, ErrorCode.FromTrusted(NotificationErrors.RequestInvalid))]);
+
     internal static bool Blocked(NotificationRequest request, MaintenanceNotificationMode mode) => mode switch
     {
         MaintenanceNotificationMode.Suppress => !request.Kind.PassesMaintenance,

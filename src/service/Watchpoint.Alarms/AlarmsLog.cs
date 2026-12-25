@@ -61,4 +61,19 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2647, Level = LogLevel.Error, Message = "The rules limited to places could not be compiled again after a device change")]
     public static partial void PlacesRecompileFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2648, Level = LogLevel.Warning, Message = "The notifications of alarm {AlarmId} could not be stored; they wait and are tried again")]
+    public static partial void NotificationWaits(ILogger logger, Guid alarmId, Exception exception);
+
+    [LoggerMessage(EventId = 2649, Level = LogLevel.Error, Message = "The notification of alarm {AlarmId} was refused (attempt {Attempt}); after the third one it is given up and counts as having reached nobody")]
+    public static partial void NotificationRefused(ILogger logger, Guid alarmId, int attempt, Exception exception);
+
+    [LoggerMessage(EventId = 2650, Level = LogLevel.Error, Message = "The notifications in alarm record {RecordId} cannot be read and are not sent")]
+    public static partial void NotificationUnreadable(ILogger logger, Guid recordId, Exception exception);
+
+    [LoggerMessage(EventId = 2651, Level = LogLevel.Warning, Message = "Reading the alarm records for notifications ({Consumer}) stopped and will go on")]
+    public static partial void NotifierStopped(ILogger logger, string consumer, Exception exception);
+
+    [LoggerMessage(EventId = 2652, Level = LogLevel.Warning, Message = "The timeline of alarm {AlarmId} does not say what became of a notification ({Outcome})")]
+    public static partial void NoteLost(ILogger logger, Guid alarmId, string outcome, Exception exception);
 }

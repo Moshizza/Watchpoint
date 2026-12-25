@@ -23,7 +23,8 @@
         "Alarme : {{alarm.title}}",
         "Source : {{source.name}} — {{source.locationPath}}",
         "Priorité : {{alarm.priorityLabel}}",
-        "Déclenchée le : {{alarm.raisedAt | time}}"
+        "Déclenchée le : {{alarm.raisedAt | time}}",
+        "{{#alarm.since}}Envoyé en retard : cela s'est produit le {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "[{{alarm.priorityLabel}}] {{alarm.title}} - {{source.name}} - {{alarm.raisedAt | time}}"
     },
@@ -34,9 +35,10 @@
         "Source : {{source.name}} — {{source.locationPath}}",
         "Priorité : {{alarm.priorityLabel}}",
         "Déclenchée le : {{alarm.raisedAt | time}}",
-        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Envoyé en retard : cela s'est produit le {{alarm.since | time}}.{{/alarm.since}}"
       ],
-      "sms": "Escalade N{{escalation.level}} : {{alarm.title}} - {{source.name}}"
+      "sms": "Escalade N{{escalation.level}} : {{alarm.title}} - {{source.name}}{{#alarm.since}} (depuis {{alarm.since | time}}){{/alarm.since}}"
     },
     "alarm.acknowledged": {
       "subject": "Prise en compte : {{alarm.title}}",
@@ -45,7 +47,8 @@
         "Source : {{source.name}} — {{source.locationPath}}",
         "Priorité : {{alarm.priorityLabel}}",
         "Prise en compte le : {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Envoyé en retard : cela s'est produit le {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "Prise en compte : {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },
@@ -56,7 +59,8 @@
         "Source : {{source.name}} — {{source.locationPath}}",
         "Priorité : {{alarm.priorityLabel}}",
         "Résolue le : {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Envoyé en retard : cela s'est produit le {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "Résolue : {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },
@@ -67,7 +71,8 @@
         "Source : {{source.name}} — {{source.locationPath}}",
         "Priorité : {{alarm.priorityLabel}}",
         "Clôturée le : {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}Responsable : {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}Envoyé en retard : cela s'est produit le {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "Clôturée : {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },

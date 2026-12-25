@@ -24,12 +24,13 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
     /// <param name="t">The transition.</param>
     /// <param name="sequenceKey">Makes the record id deterministic (a replay produces the same ids).</param>
     /// <param name="operation">The operation of a person that caused the transition: then the id comes from it (spec PIP §8.3).</param>
+    /// <param name="notify">The notifications the transition asks for (<see cref="Actions.AlarmNotifications"/>).</param>
     /// <returns>The envelope.</returns>
-    public LogEnvelope Envelope(AlarmTransition t, int sequenceKey, Guid? operation = null)
+    public LogEnvelope Envelope(AlarmTransition t, int sequenceKey, Guid? operation = null, JsonElement? notify = null)
     {
         var a = t.Alarm;
         var device = a.Source.Device;
-        var body = Body(t);
+        var body = Body(t) with { Notify = notify };
         var origin = t.Actor.User is { } user ? new RecordOrigin(RecordOriginType.User, user.Value) : RecordOrigin.System;
         return new LogEnvelope(
             operation is { } o ? PartitionOperation.RecordId(o, a.Id.Value, sequenceKey) : DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, device is { } d ? Partitioning.Of(d) : 0, device, null, origin,

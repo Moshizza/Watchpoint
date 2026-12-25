@@ -313,3 +313,28 @@ internal sealed class NotificationsCollector(INotificationHealthSource? source) 
         ];
     }
 }
+
+/// <summary>Notifications (HLT §5): how far the alarm records are read for messages; a warning above one minute. The node that reads reports it.</summary>
+internal sealed class AlarmNotifierCollector(IAlarmNotifierHealthSource? source) : IHealthCollector
+{
+    public static readonly TimeSpan Late = TimeSpan.FromMinutes(1);
+
+    public string Name => "Alarm notifications";
+
+    public string Category => HealthCategories.Notifications;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source?.Behind is not { } behind)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var late = behind > Late;
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [
+            new("notifications.alarms", Category, Texts.Item("notificationsAlarms"), [], late ? HealthStatus.Warning : HealthStatus.Ok,
+                late ? Texts.Says("notificationsLate", ("since", at - behind)) : null, "health.notifications", HealthScope.Roaming),
+        ]);
+    }
+}

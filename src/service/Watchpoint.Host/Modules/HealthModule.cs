@@ -38,6 +38,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>()));
+        services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
@@ -157,6 +158,12 @@ public sealed class HealthModule : IWatchpointModule
             var found = statistics is null ? new UnreachedNotifications(0, null) : await statistics.UnreachedAsync(since, ct).ConfigureAwait(false);
             return new NotificationSample(found.Count, found.Latest);
         }
+    }
+
+    /// <summary>The reader of the alarm records (spec ALM §14.1) as the notifications collector reads it.</summary>
+    internal sealed class AlarmNotifierSource(Func<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus?> status) : IAlarmNotifierHealthSource
+    {
+        public TimeSpan? Behind => status()?.Behind;
     }
 
     /// <summary>The objects whose calendar does not exist (spec SCH §8) as the configuration collector reads them.</summary>

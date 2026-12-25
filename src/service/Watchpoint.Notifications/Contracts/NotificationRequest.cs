@@ -47,6 +47,10 @@ public sealed record NotificationContext(
     string? Category = null,
     string? DeviceType = null);
 
+/// <summary>The maintenance mode that covered the subject when the cause of a notification happened.</summary>
+/// <param name="Mode">The mode; <see langword="null"/> when no maintenance covered it.</param>
+public sealed record MaintenanceAtCause(Watchpoint.Maintenance.Contracts.MaintenanceNotificationMode? Mode);
+
 /// <summary>A notification to send (spec NOT §4).</summary>
 /// <param name="Kind">What it is about.</param>
 /// <param name="Recipients">Who; may be empty when only subscriptions apply.</param>
@@ -57,6 +61,8 @@ public sealed record NotificationContext(
 /// <param name="Context">What it relates to.</param>
 /// <param name="Attachments">Files attached to e-mails.</param>
 /// <param name="DeduplicationKey">Requests with the same key within the deduplication window are ignored.</param>
+/// <param name="Id">The id of the request when its cause gives it one: a second request with it is ignored, however late.</param>
+/// <param name="Maintenance">The maintenance at the time of the cause, for a message made later; <see langword="null"/> asks for the present one.</param>
 public sealed record NotificationRequest(
     NotificationKind Kind,
     IReadOnlyList<RecipientRef> Recipients,
@@ -66,7 +72,9 @@ public sealed record NotificationRequest(
     NotificationPriority Priority,
     NotificationContext Context,
     IReadOnlyList<FileId>? Attachments = null,
-    string? DeduplicationKey = null);
+    string? DeduplicationKey = null,
+    Guid? Id = null,
+    MaintenanceAtCause? Maintenance = null);
 
 /// <summary>The receipt of an accepted request.</summary>
 /// <param name="RequestId">The request.</param>
