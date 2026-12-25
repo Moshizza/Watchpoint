@@ -9,6 +9,7 @@ using Shouldly;
 using Watchpoint.Storage.Certification;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -31,6 +32,42 @@ public sealed class PostgresCertificationTests(PostgresContainerFixture postgres
         inherited.Count.ShouldBeGreaterThanOrEqualTo(8);
         inherited.ShouldAllBe(name => name.StartsWith("STO_I_", StringComparison.Ordinal));
         typeof(PostgresCertificationTests).IsSubclassOf(typeof(StorageCertificationTests)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task STO_I_022_A_node_starts_while_another_one_writes_a_snapshot()
+    {
+        var (services, lifetime) = await StartNodeAsync(nameof(STO_I_022_A_node_starts_while_another_one_writes_a_snapshot));
+        await using var _ = lifetime;
+        var connections = services.GetRequiredService<IStoreConnectionFactory>();
+        var database = connections.GetDatabase(StoreKind.State);
+        var provider = connections.GetProvider(StoreKind.State);
+        await provider.BootstrapAsync(database, [], [StoreKind.State], Ct);
+        await using var writer = await connections.OpenConnectionAsync(StoreKind.State, Ct);
+        await using var transaction = await writer.BeginTransactionAsync(Ct);
+
+        // As a snapshot is written: the checkpoint first, then the items.
+        await WriteAsync("INSERT INTO wp_state.checkpoints (consumer, partition, sequence) VALUES ('state', 1, 1)");
+        var start = provider.BootstrapAsync(database, [], [StoreKind.State], Ct);
+        await using var observer = await connections.OpenConnectionAsync(StoreKind.State, Ct);
+        await Eventually.UntilAsync(async () =>
+        {
+            await using var waiting = observer.CreateCommand();
+            waiting.CommandText = "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'wp_state.checkpoints'::regclass)";
+            return (bool)(await waiting.ExecuteScalarAsync(Ct))!;
+        }, TimeSpan.FromSeconds(10), "the start waits for the writer", TimeSpan.FromMilliseconds(50), Ct);
+        await WriteAsync("INSERT INTO wp_state.items (kind, key, partition, payload, sequence) VALUES ('device', gen_random_uuid(), 1, '{}', 1)");
+        await transaction.CommitAsync(Ct);
+
+        await start;
+
+        async Task WriteAsync(string sql)
+        {
+            await using var command = writer.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(Ct);
+        }
     }
 
     protected override async Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartNodeAsync(string testName)

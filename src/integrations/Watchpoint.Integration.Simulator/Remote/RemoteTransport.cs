@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Simulator.Engine;
@@ -21,6 +22,19 @@ public sealed class RemoteTransport : IAsyncDisposable
     private string _peer = string.Empty;
     private TaskCompletionSource<JsonElement>? _pendingInventory;
 
+    /// <summary>The most events reported before the cursor is stored.</summary>
+    private const int MaxReported = 1000;
+
+    /// <summary>Events reported since the cursor was stored; used by the handling of messages only.</summary>
+    private readonly Dictionary<ulong, DeviceKey> _reported = [];
+
+    /// <summary>Events that came while a catch-up runs, by <c>seq</c>; used by the handling of messages only.</summary>
+    private readonly SortedDictionary<ulong, JsonElement> _arrived = [];
+
+    /// <summary>The catch-ups asked for in this session that are not answered.</summary>
+    private int _catchUps;
+    private CancellationTokenSource? _catchUpLimit;
+
     /// <summary>The server of each device as the last inventory said: known before the platform has imported the devices.</summary>
     private volatile Dictionary<string, string> _serverOf = new(StringComparer.Ordinal);
 
@@ -29,6 +43,12 @@ public sealed class RemoteTransport : IAsyncDisposable
 
     /// <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
     internal static TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long the server has to answer <c>catchUp</c> up to its <c>catchUpDone</c> (C-SIM §7).</summary>
+    internal static TimeSpan CatchUpTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long a stop waits for the cursor of the events already reported (C-SIM §7).</summary>
+    private static readonly TimeSpan StoreTimeout = TimeSpan.FromSeconds(5);
 
     internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor, SimTrace trace)
     {
@@ -41,6 +61,11 @@ public sealed class RemoteTransport : IAsyncDisposable
     public async ValueTask ConnectAsync(CancellationToken ct)
     {
         _webSocket = new ClientWebSocket();
+        Volatile.Write(ref _catchUps, 0);
+        _arrived.Clear();
+        _reported.Clear();
+        _catchUpLimit?.Dispose();
+        _catchUpLimit = new CancellationTokenSource();
         var uri = new Uri(_settings.Url);
         _peer = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
         await _webSocket.ConnectAsync(uri, ct);
@@ -111,39 +136,96 @@ public sealed class RemoteTransport : IAsyncDisposable
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    public async ValueTask RunAsync(CancellationToken ct)
+    /// <summary>Asks for the events after the cursor. Those that come until the answer is complete wait for it (<see cref="HandleMessage"/>).</summary>
+    public async ValueTask CatchUpAsync(CancellationToken ct)
     {
-        if (_webSocket == null)
+        if (!IsConnected || _catchUpLimit is not { } limit)
         {
             return;
         }
 
-        var buffer = new byte[64 * 1024];
-        var ms = new MemoryStream();
+        Interlocked.Increment(ref _catchUps);
+        limit.CancelAfter(CatchUpTimeout);
+        await SendMessageAsync(new Dictionary<string, object?> { ["t"] = "catchUp", ["afterSeq"] = _cursor.CatchUpAfter }, ct);
+    }
 
-        while (_webSocket.State == WebSocketState.Open && !ct.IsCancellationRequested)
+    /// <summary>
+    /// Handles the messages of the session until it ends. They are received apart: the cursor is stored once for all events that came
+    /// while it was stored before, so a slow store delays no event.
+    /// </summary>
+    public async ValueTask RunAsync(CancellationToken ct)
+    {
+        if (_webSocket == null || _catchUpLimit is not { } limit)
         {
-            ms.SetLength(0);
-            WebSocketReceiveResult result;
-            do
-            {
-                result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    await _webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", ct);
-                    return;
-                }
-                ms.Write(buffer, 0, result.Count);
-            }
-            while (!result.EndOfMessage);
+            return;
+        }
 
-            _trace.Received(_peer, ms.GetBuffer().AsSpan(0, (int)ms.Length));
-            var json = Encoding.UTF8.GetString(ms.ToArray());
-            await HandleMessageAsync(json, ct);
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+
+        // What was reported is stored although the connection stops: else the next instance reports it again.
+        using var storing = new CancellationTokenSource();
+        await using var stopped = ct.Register(() => storing.CancelAfter(StoreTimeout));
+        var messages = Channel.CreateBounded<string>(new BoundedChannelOptions(MaxReported) { SingleReader = true, SingleWriter = true });
+        var receiving = ReceiveAllAsync(messages.Writer, session.Token);
+        try
+        {
+            while (await messages.Reader.WaitToReadAsync(session.Token))
+            {
+                try
+                {
+                    while (_reported.Count < MaxReported && messages.Reader.TryRead(out var json))
+                    {
+                        HandleMessage(json);
+                    }
+                }
+                finally
+                {
+                    if (_reported.Count > 0)
+                    {
+                        await _cursor.AdvanceAsync([.. _reported.Select(r => (r.Key, r.Value))], storing.Token);
+                        _reported.Clear();
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No end of the catch-up within {CatchUpTimeout.TotalSeconds:0} s");
+        }
+        finally
+        {
+            await session.CancelAsync();
+            await receiving;
         }
     }
 
-    private async ValueTask HandleMessageAsync(string json, CancellationToken ct)
+    /// <summary>Receives until the session ends; the reader of the channel learns why.</summary>
+    private async Task ReceiveAllAsync(ChannelWriter<string> messages, CancellationToken ct)
+    {
+        try
+        {
+            while (_webSocket is { State: WebSocketState.Open } socket)
+            {
+                if (await ReceiveTextAsync(ct) is not { } json)
+                {
+                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", ct);
+                    break;
+                }
+
+                await messages.WriteAsync(json, ct);
+            }
+
+            messages.TryComplete();
+        }
+#pragma warning disable CA1031 // Thrown by the reader.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            messages.TryComplete(ex);
+        }
+    }
+
+    private void HandleMessage(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -199,35 +281,35 @@ public sealed class RemoteTransport : IAsyncDisposable
 
             case "event":
                 {
-                    string device = root.GetProperty("device").GetString()!;
-                    string ev = root.GetProperty("event").GetString()!;
-                    var deviceKey = FindDeviceKey(device);
-                    var payload = new Dictionary<string, WpValue>();
-                    if (root.TryGetProperty("payload", out var pEl))
-                    {
-                        foreach (var prop in pEl.EnumerateObject())
-                        {
-                            payload[prop.Name] = SimMapping.ToWpValue(prop.Value);
-                        }
-                    }
-                    // Exactly once across reconnects: an event at or below the cursor was applied already (a
-                    // catch-up overlapping live delivery) unless it was still held when an earlier instance stopped; the
-                    // cursor is stored only after the sink flushed.
+                    // A live event can come before the answer to the catch-up, which has it too: applied at once, it would move the
+                    // cursor past the earlier ones.
                     ulong seq = root.TryGetProperty("seq", out var seqEl) ? seqEl.GetUInt64() : 0;
-                    if (seq != 0 && !_cursor.IsNew(seq))
+                    if (seq != 0 && Volatile.Read(ref _catchUps) > 0)
+                    {
+                        _arrived.TryAdd(seq, root.Clone());
+                    }
+                    else
+                    {
+                        ReportEvent(seq, root);
+                    }
+
+                    break;
+                }
+
+            case "catchUpDone":
+                {
+                    if (Volatile.Read(ref _catchUps) == 0 || Interlocked.Decrement(ref _catchUps) > 0)
                     {
                         break;
                     }
 
-                    DateTimeOffset? at = root.TryGetProperty("at", out var atEl) && atEl.TryGetDateTimeOffset(out var parsed)
-                        ? parsed
-                        : null;
-                    _context.Sink.ReportEvent(deviceKey, ev, payload, at);
-                    if (seq != 0)
+                    _catchUpLimit?.CancelAfter(Timeout.InfiniteTimeSpan);
+                    foreach (var (seq, message) in _arrived)
                     {
-                        await _cursor.AdvanceAsync([(seq, deviceKey)], ct);
+                        ReportEvent(seq, message);
                     }
 
+                    _arrived.Clear();
                     break;
                 }
 
@@ -257,6 +339,35 @@ public sealed class RemoteTransport : IAsyncDisposable
                     pending?.TrySetResult(root.Clone());
                     break;
                 }
+        }
+    }
+
+    /// <summary>
+    /// Reports an event exactly once across reconnects: one at or below the cursor was applied already (a catch-up overlapping live
+    /// delivery) unless it was still held when an earlier instance stopped. The cursor is stored only after the sink flushed.
+    /// </summary>
+    private void ReportEvent(ulong seq, JsonElement message)
+    {
+        if (seq != 0 && (!_cursor.IsNew(seq) || _reported.ContainsKey(seq)))
+        {
+            return;
+        }
+
+        var deviceKey = FindDeviceKey(message.GetProperty("device").GetString()!);
+        var payload = new Dictionary<string, WpValue>();
+        if (message.TryGetProperty("payload", out var pEl))
+        {
+            foreach (var prop in pEl.EnumerateObject())
+            {
+                payload[prop.Name] = SimMapping.ToWpValue(prop.Value);
+            }
+        }
+
+        DateTimeOffset? at = message.TryGetProperty("at", out var atEl) && atEl.TryGetDateTimeOffset(out var parsed) ? parsed : null;
+        _context.Sink.ReportEvent(deviceKey, message.GetProperty("event").GetString()!, payload, at);
+        if (seq != 0)
+        {
+            _reported[seq] = deviceKey;
         }
     }
 
@@ -361,5 +472,6 @@ public sealed class RemoteTransport : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync(CancellationToken.None);
+        _catchUpLimit?.Dispose();
     }
 }

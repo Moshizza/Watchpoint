@@ -124,6 +124,8 @@
         "cancelled": "Commande annulée"
       },
       "automations": {
+        "held": "Exécution d'automatisation mise en pause à la main",
+        "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",
         "cancelled": "Exécution d'automatisation arrêtée à la main"
       },
@@ -769,6 +771,9 @@
       }
     },
     "automations": {
+      "runNotResumed": {
+        "title": "Une exécution d'automatisation a été arrêtée au lieu de reprendre"
+      },
       "runsInterrupted": {
         "title": "Des exécutions d'automatisations ont été interrompues"
       }

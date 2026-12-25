@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
+using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.SignIn;
 
 namespace Watchpoint.Portal.Storage;
@@ -21,6 +22,14 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<UserRole> UserRoles => Set<UserRole>();
 
     public DbSet<PortalSession> Sessions => Set<PortalSession>();
+
+    public DbSet<ServiceAccount> ServiceAccounts => Set<ServiceAccount>();
+
+    public DbSet<Product> Products => Set<Product>();
+
+    public DbSet<Order> Orders => Set<Order>();
+
+    public DbSet<OrderSite> OrderSites => Set<OrderSite>();
 
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
@@ -86,6 +95,47 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             session.HasOne<PortalUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Restrict);
             session.HasIndex(s => s.UserId);
             session.HasIndex(s => s.CreatedAt);
+        });
+        builder.Entity<ServiceAccount>(account =>
+        {
+            account.ToTable("service_accounts");
+            account.Property(a => a.Name).HasMaxLength(200);
+            account.HasIndex(a => a.TokenHash).IsUnique();
+        });
+        builder.Entity<Product>(product =>
+        {
+            product.ToTable("products");
+            product.HasKey(p => p.Code);
+            product.Property(p => p.Code).HasMaxLength(50);
+            product.Property(p => p.Name).HasMaxLength(200);
+            product.Property(p => p.Kind).HasConversion<string>().HasMaxLength(20);
+            product.Property(p => p.Value).HasMaxLength(100);
+        });
+        builder.Entity<Order>(order =>
+        {
+            order.ToTable("orders");
+            order.Property(o => o.Number).HasMaxLength(50);
+            order.Property(o => o.Model).HasConversion<string>().HasMaxLength(20);
+            order.HasIndex(o => o.Number).IsUnique();
+            order.HasOne<Organisation>().WithMany().HasForeignKey(o => o.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            order.HasOne<Organisation>().WithMany().HasForeignKey(o => o.PartnerId).OnDelete(DeleteBehavior.Restrict);
+            order.HasMany(o => o.Sites).WithOne().HasForeignKey(s => s.OrderId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<OrderSite>(site =>
+        {
+            site.ToTable("order_sites");
+            site.Property(s => s.CodeEnding).HasMaxLength(5);
+            site.Property(s => s.InstallationId).HasMaxLength(100);
+            site.HasIndex(s => new { s.OrderId, s.Number }).IsUnique();
+            site.HasIndex(s => s.CodeHash).IsUnique();
+            site.HasMany(s => s.Items).WithOne().HasForeignKey(i => i.OrderSiteId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<OrderItem>(item =>
+        {
+            item.ToTable("order_items");
+            item.Property(i => i.ProductCode).HasMaxLength(50);
+            item.Property(i => i.Kind).HasConversion<string>().HasMaxLength(20);
+            item.Property(i => i.Value).HasMaxLength(100);
         });
         builder.Entity<AuditEntry>(audit =>
         {

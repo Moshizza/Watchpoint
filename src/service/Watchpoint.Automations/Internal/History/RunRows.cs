@@ -12,6 +12,9 @@ internal enum RunStage
     /// <summary>It runs.</summary>
     Running,
 
+    /// <summary>It is held, by somebody or by maintenance.</summary>
+    Held,
+
     /// <summary>It came to its end.</summary>
     Succeeded,
 
@@ -74,6 +77,15 @@ internal sealed class RunRow
     public int Count { get; set; } = 1;
 
     public Guid? CancelledBy { get; set; }
+
+    /// <summary>Since when it is held; it stays when the run ends that way.</summary>
+    public DateTimeOffset? HeldAt { get; set; }
+
+    /// <summary>Who holds it, or did last.</summary>
+    public Guid? HeldBy { get; set; }
+
+    /// <summary>Whether maintenance holds it.</summary>
+    public bool InMaintenance { get; set; }
 }
 
 /// <summary>Row of <c>wp_automations.run_steps</c>: a step of a run, without the values of variables.</summary>
