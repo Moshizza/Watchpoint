@@ -340,7 +340,7 @@
     },
     "retention": {
       "invalid": "Le paramètre de rétention pour {category} n'est pas valide ({reason}).",
-      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé après la publication, et un retour en arrière ne le restaure pas."
+      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé après la publication, et un retour en arrière ne le restaure pas. Les journaux et les rapports sur cette période deviennent vides."
     }
   },
   "host": {

@@ -121,6 +121,11 @@
     "M2/E-014-desktop.spec.ts": 73.7,
     "M2/E-015-api.spec.ts": 61.6,
     "M2/E-016-desktop.spec.ts": 135.6,
+    "M5/E-040-desktop.spec.ts": 55.0,
+    "M5/E-042-desktop.spec.ts": 190.0,
+    "M5/E-043-api.spec.ts": 17.0,
+    "M5/E-044-desktop.spec.ts": 25.0,
+    "M5/E-045-desktop.spec.ts": 43.0,
     "M9/DSK-U-035-failover-desktop.spec.ts": 0.0,
     "ui-contract": 109.8
   }

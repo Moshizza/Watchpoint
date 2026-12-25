@@ -340,7 +340,7 @@
     },
     "retention": {
       "invalid": "The retention setting for {category} is not valid ({reason}).",
-      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back."
+      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back. Journals and reports about that time become empty."
     }
   },
   "host": {
