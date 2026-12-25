@@ -457,6 +457,16 @@
             "label": "Edit automations",
             "description": "Create and change automations."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "View synoptic configuration",
+            "description": "See plans and smart symbols in the configuration."
+          },
+          "edit": {
+            "label": "Edit synoptic configuration",
+            "description": "Change plans and smart symbols."
+          }
         }
       },
       "automations": {

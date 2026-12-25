@@ -457,6 +457,16 @@
             "label": "Modifier les automatisations",
             "description": "Créer et modifier des automatisations."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "Voir la configuration des synoptiques",
+            "description": "Voir les plans et les symboles intelligents dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier la configuration des synoptiques",
+            "description": "Modifier les plans et les symboles intelligents."
+          }
         }
       },
       "automations": {
