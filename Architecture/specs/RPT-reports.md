@@ -31,7 +31,7 @@ Log event ids: 3250–3299 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Reports/
-├── Contracts/  ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
+├── Contracts/  ScheduleTrigger.cs, IScheduleTriggers.cs and IOpeningHours.cs (SCH, given by the host), ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
 │               ReportErrors.cs, ReportPermissions.cs
 ├── Internal/
 │   ├── Catalogue/DataSourceCatalogue.cs
@@ -40,6 +40,7 @@ Watchpoint.Reports/
 │   ├── Execution/ ReportExecutor.cs, ParameterResolver.cs, BindingKeys.cs
 │   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, Paper.cs, report.css, Fonts/
 │   ├── Pdf/ PdfBrowser.cs, PdfCheck.cs
+│   ├── Schedules/ ScheduleService.cs, ScheduleStore.cs, ScheduleTimes.cs, ScheduleTriggers.cs (SCH), ScheduleCalendars.cs, ScheduleWorker.cs
 │   ├── Standard/ (standard templates, JSON)
 │   ├── Configuration/ReportTemplateObjectType.cs, Storage/ (ReportsDbContext.cs, TemplateStore.cs, Migrations/)
 │   └── ReportService.cs
@@ -146,7 +147,7 @@ A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes fi
    stored in FIL (category `report.output`, 200 MB, 90 days, sensitive). One limit of 10 min covers reading and rendering.
 5. **A file is for the person the report was made for**, as long as that person holds `reports.run` and the permission of every source in it
    (and `reports.operators` for a report by person). Nobody else can open it, not even an administrator.
-6. A run that the node could not end is `reports.interrupted` at its next start. Runs are forgotten with their files.
+6. A run that the node could not end is `reports.interrupted` at its next start; one of a schedule waits again (§8.2). Runs are forgotten with their files.
 
 ### 6.2 HTML
 
@@ -207,33 +208,49 @@ versioned contract (`v1_` prefix; breaking changes create `v2_` views).
 
 ## 8. Schedules and delivery (T5.07)
 
-```csharp
-public sealed record ReportSchedule(ReportScheduleId Id, LocalizedName Name, ReportTemplateId Template,
-    IReadOnlyDictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, IReadOnlySet<ReportFormat> Formats,
-    UserId Owner /* identity for rights */, string Culture, string TimeZone,
-    IReadOnlyList<RecipientRef> Recipients /* NOT */, string? ExportFolder, bool Enabled, long Version);
+A schedule makes a report at set times for up to 20 users: `(Id, Owner, Name, Template, Parameters, Trigger, Formats, Culture?, TimeZone,
+Recipients, Enabled, Version)`. The trigger is one of:
 
-public abstract record ScheduleTrigger
-{
-    public sealed record Cron(string Expression /* Cronos, 5 fields */) : ScheduleTrigger;
-    public sealed record CalendarEdge(string CalendarKey, EdgeKind Edge) : ScheduleTrigger;   // end of shift
-}
-```
+- `{ "type": "cron", "expression": "0 6 * * *" }`: 5 fields (Cronos) in the time zone of the schedule, at most one report per hour
+  (`reports.schedule.invalid`: `cron`, `never`, `too_often`);
+- `{ "type": "calendar", "calendar": "<key>", "edge": "start" | "end" }`: when a period of a calendar starts or ends, such as a shift.
+
+**Rights**
+- With `reports.schedule` a person has reports made for oneself (at most 50 schedules). Reports for other people, and the schedules of
+  everybody, need `reports.schedule.manage` as well.
+- **Each recipient gets a run of their own, made with their own rights** (§6.1). Who has no right on the data gets nothing; the runs of the
+  schedule say so to its owner, without the files of the others.
+- **The owner answers for the schedule.** When it is due, the owner must still be allowed to have it: enabled, with the permissions above and
+  those of every source. Otherwise the schedule stops (`reports.schedule.owner_rights`, in the audit trail); it is switched on again by hand.
+- **Who changes a schedule becomes its owner**, unless only `enabled` changes: nobody decides what is made with the rights of somebody else.
+- Creating, changing, deleting and stopping are in the audit trail (`reports.scheduleCreated`, `…Changed`, `…Deleted`, `…Stopped`).
 
 ### 8.1 Relative ranges
 
-Time range parameters accept relative values resolved at run time in the schedule's time zone:
+Time range parameters accept relative values resolved for the time the schedule is due, in its time zone:
 `today`, `yesterday`, `previousHours:N`, `previousDays:N`, `previousWeek` (ISO), `previousMonth`,
 `previousQuarter`, `previousYear`, `monthToDate`, `previousCalendarPeriod:<calendarKey>` (last
 completed active period of a calendar — shift reports). DST-safe (NodaTime local dates).
 
+A calendar in a trigger or in a range is in use (SCH §7.1): it is neither deleted nor renamed. A template does not name one (`calendar`); it is
+chosen for the report. Without a period that ended in the last 61 days there is no report (`reports.parameter.invalid`, `no_period`).
+
 ### 8.2 Running and delivery
 
-- `ScheduleRunner` uses SCH triggers (leader-only in M9). Missed runs (node down) are run once at
-  start-up if missed by < 24 h, with the range of the missed time.
-- Identity: the **owner's** current rights; if the owner is disabled or lacks a data source
-  permission, the run fails with `reports.schedule.owner_rights` and a notification to the owner
-  and to users with `config.reports.edit`.
+- The triggers are those of SCH (owner `reports`), fired on one node. What was missed is made up for **once**: the last time that is younger than
+  24 h, with its own range. A new time counts from when it was set (in a cluster within a minute), a schedule that was off from when it was switched on.
+- When it is due, one row of `runs` per recipient is added, all together. The index on schedule, time and reader lets only one node in, so a
+  time that SCH brings twice makes one report. If the reports of the time before are not all made yet, this time is left out (`reports.busy`).
+- The rows wait in the database, so many schedules at 06:00 do not refuse each other, and they take no place from the queue of the people (§6.1).
+  The node that holds the lease `reports.schedules` makes them one after the other. A node that stops leaves them to the next one; a report that was begun three
+  times ends with `reports.interrupted`.
+- In a cluster every node may make them: install the PDF browser (§6.3) on each.
+- While the licence restricts the site (LIC §10) no schedule makes reports: its time is left out (`reports.schedule.paused`) and not made up for.
+  "Run now" goes on.
+- `problemCode` of a schedule says why there was no report the last time. A template that does not exist does not stop it.
+
+Delivery (to come, second part of T5.07):
+
 - Delivery: NOT request kind `report.ready` to recipients: attachments if total ≤ 10 MB, else a
   link to the web client report-run page (recipients must sign in; external contacts only get
   attachments and are refused for templates with personal data —
@@ -256,8 +273,9 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template, template_version, reader, node, parameters,
-culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, error), `schedule_state` (schedule_id, last_run_at, next_run_at).
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules` (id, owner, document, enabled, armed_at, last_run_at, problem,
+row_version), `runs` (id, template, template_version, reader, node, parameters, culture, time_zone, status, queued_at, started_at, finished_at,
+outputs, rows, error, schedule, scheduled_at, formats, attempt). The next time of a schedule is computed, not stored.
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -267,8 +285,10 @@ culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, e
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
 | `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
 | `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
-| `GET/POST/PATCH/DELETE /api/v1/report-schedules…` | `reports.schedule` (own) / `reports.schedule.manage` | |
-| `POST /api/v1/report-schedules/{id}/run-now` | same | |
+| `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
+| `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
+| `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
+| `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
 
 ## 10. Errors, observability
@@ -276,7 +296,8 @@ culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, e
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
 `reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
 `reports.run.not_found`, `reports.interrupted`,
-`reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
+`reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
+`reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |
@@ -287,6 +308,10 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3261 | Warning | The PDF browser failed ({Reason}) |
 | 3262 | Warning | The PDF browser was ended ({Reason}) |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
+| 3271 | Warning | Schedule {Schedule} stopped: its owner {Owner} does not have the rights for it |
+| 3272 | Warning | Schedule {Schedule} made no report for {ScheduledAt}: {Reason} |
+| 3273 | Error | The reports of the schedules could not be made; trying again |
+| 3274 | Warning | The time of a changed schedule counts only from the next minute on |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).

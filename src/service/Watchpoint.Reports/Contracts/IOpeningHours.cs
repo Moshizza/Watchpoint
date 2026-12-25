@@ -14,4 +14,11 @@ public interface IOpeningHours
     /// <param name="before">Its end.</param>
     /// <returns>The periods in order, or <see langword="null"/> when there is no such calendar.</returns>
     IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before);
+
+    /// <summary>When the next period of a calendar starts or ends.</summary>
+    /// <param name="calendar">The key of the calendar.</param>
+    /// <param name="edge">Which of the two.</param>
+    /// <param name="after">After this time.</param>
+    /// <returns>The time, or <see langword="null"/> when there is none or no such calendar.</returns>
+    DateTimeOffset? NextEdge(string calendar, PeriodEdge edge, DateTimeOffset after);
 }

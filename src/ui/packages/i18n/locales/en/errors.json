@@ -984,6 +984,14 @@
     },
     "run": {
       "not_found": "There is no such report run."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {A schedule makes at most one report per hour.} never {This time never comes.} other {This is not a valid time expression.}}",
+      "not_found": "There is no such schedule.",
+      "too_many": "You already have {max} schedules. Delete one first.",
+      "calendar_unknown": "There is no calendar {calendar}.",
+      "owner_rights": "The owner of this schedule does not have the rights for it any more. It is switched off; who saves it with a change becomes its owner.",
+      "paused": "The licence pauses the schedules. A report made by hand still works."
     }
   },
   "aut": {
