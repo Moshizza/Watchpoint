@@ -17,10 +17,10 @@ function required<T>(value: T | undefined): T {
 
 const options = { culture: 'en', words: { deleted: 'gone', unavailable: 'later', broken: 'broken' } };
 
-function setup() {
+function setup(size = { width: 800, height: 600 }, colour = () => '#000000') {
   const container = document.createElement('div');
-  Object.defineProperty(container, 'clientWidth', { value: 800 });
-  Object.defineProperty(container, 'clientHeight', { value: 600 });
+  Object.defineProperty(container, 'clientWidth', { value: size.width });
+  Object.defineProperty(container, 'clientHeight', { value: size.height });
   document.body.append(container);
   const asked: string[] = [];
   const api = {
@@ -33,7 +33,7 @@ function setup() {
   const stage = createPlanStage(container, {
     pictures: createPictures(api),
     rtl: false,
-    colour: () => '#000',
+    colour,
     onBroken: broken,
   });
   return { stage, asked, broken };
@@ -141,5 +141,65 @@ describe('plan stage', () => {
     expect(asked[0]).toBe('/api/v1/synoptics/tiles/f/0/0/0.png');
     expect(asked.every((p) => /tiles\/f\/[01]\//.test(p))).toBe(true);
     stage.destroy();
+  });
+
+  it('SYN-U-159 fits a plan whose place has no size at the first size it gets', () => {
+    const { stage } = setup({ width: 0, height: 0 });
+    stage.show(scene(items([{ type: 'shape', shape: 'rect' }])));
+    expect(stage.view()).toBeUndefined();
+
+    stage.resize(800, 600);
+    expect(stage.view()).toEqual({ x: 0, y: 0, scale: 0.5, width: 1600, height: 1200 });
+
+    // Seen from there, it stays: also when the same plan is shown again.
+    stage.zoomBy(2);
+    const chosen = stage.view();
+    stage.show(scene(items([{ type: 'shape', shape: 'rect' }])));
+    stage.resize(700, 500);
+    expect(stage.view()).toEqual(chosen);
+    stage.destroy();
+  });
+
+  it('SYN-U-160 draws again with the colours of now, seen from the same place', () => {
+    let colour = '#111111';
+    const { stage } = setup({ width: 800, height: 600 }, () => colour);
+    stage.show(scene(items([{ type: 'text', text: { en: 'x' } }])));
+    stage.zoomBy(2);
+    const before = stage.view();
+    const fill = () => stage.konva.findOne('Text')?.getAttr('fill') as string;
+    expect(fill()).toBe('#111111');
+
+    colour = '#eeeeee';
+    stage.redraw();
+    expect(fill()).toBe('#eeeeee');
+    expect(stage.view()).toEqual(before);
+    stage.destroy();
+  });
+
+  it('SYN-U-158 keeps the pictures that are drawn and a limited number of others, and closes the rest', async () => {
+    const closed: string[] = [];
+    vi.stubGlobal('createImageBitmap', (blob: Blob) =>
+      blob.text().then((name) => ({ name, close: () => closed.push(name) })),
+    );
+    const api = {
+      download: (_method: string, path: string) => Promise.resolve({ blob: new Blob([path], { type: 'image/png' }) }),
+    } as unknown as ApiClient;
+    const pictures = createPictures(api, 2);
+    const drawn = pictures.hold('drawn');
+    const others = ['a', 'b', 'c'].map((path) => pictures.hold(path));
+    await Promise.all(others.map((o) => o.image));
+    others.forEach((o) => {
+      o.release();
+    });
+    await vi.waitFor(() => expect(closed).toEqual(['a']));
+    // Used again, `b` is the last used: `c` goes first.
+    pictures.hold('b').release();
+    pictures.hold('d').release();
+    await vi.waitFor(() => expect(closed).toEqual(['a', 'c']));
+
+    await drawn.image;
+    pictures.close();
+    await vi.waitFor(() => expect(closed.sort()).toEqual(['a', 'b', 'c', 'd', 'drawn']));
+    vi.unstubAllGlobals();
   });
 });

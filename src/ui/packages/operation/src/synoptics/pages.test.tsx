@@ -1,6 +1,7 @@
 import 'vitest-canvas-mock';
-import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import Konva from 'konva';
+import { describe, expect, it, vi } from 'vitest';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
 import { synopticsExtension } from './extension.tsx';
 
@@ -85,6 +86,50 @@ describe('plan pages', () => {
     rows = [];
     act(() => app.live.emitResync('synoptics', 'rightsChanged'));
     expect(await screen.findByText('No plan to show')).toBeDefined();
+  });
+
+  it('SYN-U-157 reads every page of the list', async () => {
+    const app = await open('/synoptics', {
+      'GET /api/v1/synoptics': ({ url }) =>
+        url.searchParams.get('cursor') === 'next'
+          ? { items: [{ id: 'p2', name: { en: 'Roof' } }], nextCursor: null }
+          : { items: [{ id: 'p1', name: { en: 'Ground floor' } }], nextCursor: 'next' },
+    });
+    expect(await screen.findByRole('link', { name: 'Roof' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Ground floor' })).toBeDefined();
+    app.unmount();
+  });
+
+  it('SYN-U-161 keeps zoom and position when the plan is read again, and follows the theme', async () => {
+    reads = 0;
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const app = await open('/synoptics/p1');
+    const snapshot = { id: 'p1', version: 1, view: 'a', removed: false };
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [snapshot], 1));
+    await screen.findByRole('heading', { name: 'Ground floor 1' });
+    const stage = () => Konva.stages.at(-1);
+    await waitFor(() => expect(stage()?.scaleX()).toBe(6));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    const seen = [stage()?.scaleX(), stage()?.x(), stage()?.y()];
+
+    act(() => app.live.emitDelta('synoptics', { ...snapshot, view: 'b' }, 2));
+    await screen.findByRole('heading', { name: 'Ground floor 2' });
+    await waitFor(() => expect([stage()?.scaleX(), stage()?.x(), stage()?.y()]).toEqual(seen));
+
+    const fill = () => stage()?.findOne('Rect')?.getAttr('stroke') as string | undefined;
+    // The theme changes (the test browser does not inherit custom properties, so the answer is given here).
+    const computed = vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+      getPropertyValue: () => '#123456',
+      direction: 'ltr',
+    } as unknown as CSSStyleDeclaration);
+    window.document.documentElement.setAttribute('data-theme', 'light');
+    await waitFor(() => expect(fill()).toBe('#123456'));
+    computed.mockRestore();
+    window.document.documentElement.removeAttribute('data-theme');
+    width.mockRestore();
+    height.mockRestore();
   });
 
   it('SYN-U-156 offers the plans in the navigator, as a screen and not as a journal', async () => {

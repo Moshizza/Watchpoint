@@ -5,13 +5,14 @@ import { useSynopticWatch } from '@watchpoint/live';
 import { ErrorView } from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { useTabs } from '../shell/tabs.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
 import { TabLink } from '../shell/TabLink.tsx';
 import { pick, readPlan, type Plan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures } from './pictures.ts';
-import { createPlanStage, type Background, type PlanStage } from './stage.ts';
+import { createPlanStage, type Background, type PlanStage, type View } from './stage.ts';
 import type { Pyramid } from './tiles.ts';
 
 /** `/synoptics/:id`: one plan. It follows the `synoptics` topic: read again when that says so, closed when it says so. */
@@ -59,12 +60,38 @@ function themeColour(element: Element) {
     getComputedStyle(element).getPropertyValue(variables[role]).trim() || (role === 'surface' ? '#fff' : '#666');
 }
 
+/**
+ * Where each plan of an open tab is seen from, so that reading it again does not jump back to the whole plan. Numbers
+ * only, nothing of the content; per API client, that is per application.
+ */
+const views = new WeakMap<object, Map<string, View>>();
+
+function viewsOf(owner: object): Map<string, View> {
+  let of = views.get(owner);
+  if (of === undefined) {
+    of = new Map();
+    views.set(owner, of);
+  }
+  return of;
+}
+
 function PlanView({ plan }: { plan: Plan }) {
   const t = useT('app');
   const api = useApiClient();
   const { culture } = useCulture();
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<PlanStage>();
+  const { activeId, tabs } = useTabs();
+  const viewKey = `${activeId}:${plan.id}`;
+  // Views of closed tabs go.
+  useEffect(() => {
+    const open = new Set(tabs.map((tab) => tab.id));
+    for (const key of viewsOf(api).keys()) {
+      if (!open.has(key.slice(0, key.indexOf(':')))) {
+        viewsOf(api).delete(key);
+      }
+    }
+  }, [api, tabs]);
   const items = useMemo(
     () =>
       drawList(
@@ -110,8 +137,10 @@ function PlanView({ plan }: { plan: Plan }) {
     if (element === null) {
       return undefined;
     }
+    const pictures = createPictures(api);
     const created = createPlanStage(element, {
-      pictures: createPictures(api),
+      pictures,
+      initial: viewsOf(api).get(viewKey),
       rtl: getComputedStyle(element).direction === 'rtl',
       colour: themeColour(element),
       onBroken: (broken, cause) => {
@@ -122,13 +151,24 @@ function PlanView({ plan }: { plan: Plan }) {
       created.resize(element.clientWidth, element.clientHeight);
     });
     sized.observe(element);
+    // The canvas has its own colours: drawn again when the theme changes.
+    const themed = new MutationObserver(() => {
+      created.redraw();
+    });
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
     setStage(created);
     return () => {
+      const seen = created.view();
+      if (seen !== undefined) {
+        viewsOf(api).set(viewKey, seen);
+      }
       sized.disconnect();
+      themed.disconnect();
       created.destroy();
+      pictures.close();
       setStage(undefined);
     };
-  }, [api, culture]);
+  }, [api, culture, viewKey]);
 
   useEffect(() => {
     stage?.show({

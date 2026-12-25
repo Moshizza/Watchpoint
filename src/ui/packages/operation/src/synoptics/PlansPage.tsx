@@ -27,7 +27,18 @@ export function PlansPage() {
   useLiveSubscription('synoptics', {}, { onSnapshot: again, onDelta: again, onResync: again });
   const plans = useQuery({
     queryKey: ['synoptics', reading],
-    queryFn: () => api.request('GET', '/api/v1/synoptics') as Promise<Page<PlanRow>>,
+    // Every page of the list: no plan is left out.
+    queryFn: async () => {
+      const items: PlanRow[] = [];
+      let cursor: string | null = null;
+      do {
+        const after: string = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+        const page = (await api.request('GET', `/api/v1/synoptics?limit=200${after}`)) as Page<PlanRow>;
+        items.push(...page.items);
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      return items;
+    },
     gcTime: 0,
     staleTime: Infinity,
   });
@@ -35,7 +46,7 @@ export function PlansPage() {
   if (plans.error !== null) {
     return <ErrorView title={errorText(plans.error).title} />;
   }
-  const rows = plans.data?.items;
+  const rows = plans.data;
   return (
     <section className="flex flex-col gap-2 p-4" aria-labelledby="plans-title">
       <h1 id="plans-title" className="text-lg font-semibold">

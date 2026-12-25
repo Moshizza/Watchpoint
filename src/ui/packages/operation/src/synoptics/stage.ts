@@ -16,17 +16,34 @@ export interface Scene {
   readonly labelsFrom: number;
 }
 
+/** Where the plan is seen from: numbers only, so that it can be kept when the plan is read again. */
+export interface View {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+  /** The plan's size: a view of another size is not this plan's any more. */
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface StageOptions {
   readonly pictures: Pictures;
   readonly rtl: boolean;
   /** The colour the theme gives a role. */
   readonly colour: (role: 'text' | 'muted' | 'accent' | 'surface') => string;
   readonly onBroken: (id: string, cause: unknown) => void;
+  /** The view to come back to. */
+  readonly initial?: View | undefined;
 }
 
 export interface PlanStage {
   readonly konva: Konva.Stage;
+  /** Draws the scene; the view stays unless the plan's size changed. */
   show(scene: Scene): void;
+  /** Draws again with the colours of now. */
+  redraw(): void;
+  /** `undefined` until the plan was first placed. */
+  view(): View | undefined;
   resize(width: number, height: number): void;
   /** Shows the whole plan. */
   fit(): void;
@@ -63,7 +80,10 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   let scene: Scene | undefined;
   let drawn: { item: DrawItem; node: Konva.Group; label: Konva.Node | undefined }[] = [];
   let generation = 0;
-  const tiles = new Map<string, Konva.Image | null>();
+  const tiles = new Map<string, Konva.Image>();
+  const held = new Map<Konva.Image, () => void>();
+  /** Whether the plan has its place on the screen: not while its place has no size (a hidden tab). */
+  let placed = false;
 
   const paint = (value: Paint | undefined) =>
     value === undefined ? undefined : typeof value === 'string' ? value : options.colour(value.role);
@@ -71,7 +91,11 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   const pictureNode = (path: string, box: { x: number; y: number; width: number; height: number }, vector = false) => {
     const node = new Konva.Image({ ...box, image: undefined });
     const asked = generation;
-    void options.pictures(path, vector).then((image) => {
+    const picture = options.pictures.hold(path, vector);
+    held.set(node, () => {
+      picture.release();
+    });
+    void picture.image.then((image) => {
       if (asked === generation && image !== undefined) {
         node.image(image);
         node.getLayer()?.batchDraw();
@@ -237,8 +261,15 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     return { item, node, label };
   };
 
+  const releaseAll = () => {
+    held.forEach((release) => {
+      release();
+    });
+    held.clear();
+  };
+
   /** The part of the plan on the screen, in plan units. */
-  const view = () => {
+  const seenNow = () => {
     const scale = konva.scaleX();
     return {
       left: -konva.x() / scale,
@@ -253,7 +284,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const { pyramid, file } = from;
     const sx = of.width / pyramid.width;
     const sy = of.height / pyramid.height;
-    const seen = view();
+    const seen = seenNow();
     const level = levelFor(pyramid, seen.scale * sx * window.devicePixelRatio);
     const rect = { left: seen.left / sx, top: seen.top / sy, right: seen.right / sx, bottom: seen.bottom / sy };
     // The one tile of the whole picture stays underneath, so that nothing is blank while the finer ones load.
@@ -261,7 +292,9 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const keys = new Set(wanted.map((t) => `${String(t.z)}/${String(t.x)}/${String(t.y)}`));
     for (const [key, node] of tiles) {
       if (!keys.has(key)) {
-        node?.destroy();
+        held.get(node)?.();
+        held.delete(node);
+        node.destroy();
         tiles.delete(key);
       }
     }
@@ -309,7 +342,48 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const scale = Math.min(konva.width() / scene.width, konva.height() / scene.height);
     konva.scale({ x: scale, y: scale });
     konva.position({ x: (konva.width() - scene.width * scale) / 2, y: (konva.height() - scene.height * scale) / 2 });
+    placed = true;
     viewed();
+  };
+
+  /** The first placing: where it was seen from before, else the whole plan. Waits for a size. */
+  const place = () => {
+    const back = options.initial;
+    if (scene === undefined || konva.width() === 0 || konva.height() === 0) {
+      return;
+    }
+    if (back?.width !== scene.width || back.height !== scene.height) {
+      fit();
+      return;
+    }
+    konva.scale({ x: back.scale, y: back.scale });
+    konva.position({ x: back.x, y: back.y });
+    placed = true;
+    viewed();
+  };
+
+  const draw = () => {
+    if (scene === undefined) {
+      return;
+    }
+    generation += 1;
+    releaseAll();
+    background.destroyChildren();
+    elements.destroyChildren();
+    tiles.clear();
+    drawn = scene.items.map(itemNode);
+    elements.add(...drawn.map((d) => d.node));
+    if (scene.background?.kind === 'picture') {
+      const { file, vector, opacity } = scene.background;
+      const node = pictureNode(filePath(file), { x: 0, y: 0, width: scene.width, height: scene.height }, vector);
+      node.opacity(opacity);
+      background.add(node);
+    }
+    if (placed) {
+      viewed();
+    } else {
+      place();
+    }
   };
 
   const zoomBy = (by: number, at = { x: konva.width() / 2, y: konva.height() / 2 }) => {
@@ -332,29 +406,29 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   return {
     konva,
     show(next) {
-      generation += 1;
+      placed = placed && scene?.width === next.width && scene.height === next.height;
       scene = next;
-      background.destroyChildren();
-      elements.destroyChildren();
-      tiles.clear();
-      drawn = next.items.map(itemNode);
-      elements.add(...drawn.map((d) => d.node));
-      if (next.background?.kind === 'picture') {
-        const { file, vector, opacity } = next.background;
-        const node = pictureNode(filePath(file), { x: 0, y: 0, width: next.width, height: next.height }, vector);
-        node.opacity(opacity);
-        background.add(node);
-      }
-      fit();
+      draw();
+    },
+    redraw: draw,
+    view() {
+      return scene === undefined || !placed
+        ? undefined
+        : { x: konva.x(), y: konva.y(), scale: konva.scaleX(), width: scene.width, height: scene.height };
     },
     resize(width, height) {
       konva.size({ width, height });
-      viewed();
+      if (placed) {
+        viewed();
+      } else {
+        place();
+      }
     },
     fit,
     zoomBy,
     destroy() {
       generation += 1;
+      releaseAll();
       konva.destroy();
     },
   };
