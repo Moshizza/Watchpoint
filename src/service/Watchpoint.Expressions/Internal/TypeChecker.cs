@@ -124,6 +124,11 @@ internal sealed class TypeChecker
 
     private ExprType CheckMemberAccess(MemberAccessNode member)
     {
+        if (BuildMemberPath(member) is { } declared && _environment.Variables.ContainsKey(declared[0]))
+        {
+            return CheckVariableMember(member);
+        }
+
         // Check target first
         if (member.Target is IdentifierNode id)
         {
@@ -179,6 +184,36 @@ internal sealed class TypeChecker
             }
         }
 
+        return ExprType.Unknown;
+    }
+
+    /// <summary>A member of a declared variable, such as <c>vars.count</c>: known when its type names its members.</summary>
+    private ExprType CheckVariableMember(MemberAccessNode member)
+    {
+        var target = CheckNode(member.Target);
+        if (target.Members is null && target.Kind is (ExprTypeKind.Unknown or ExprTypeKind.Object))
+        {
+            return ExprType.Unknown;
+        }
+
+        // A number, a text or a time has no members (its functions are calls, such as time.hour()).
+        var members = target.Members ?? new Dictionary<string, ExprType>();
+        if (members.TryGetValue(member.Member, out var type))
+        {
+            return type;
+        }
+
+        _diagnostics.Add(new Diagnostic(
+            DiagnosticSeverity.Error,
+            ExpressionErrors.UnknownMember,
+            new Dictionary<string, object?>
+            {
+                ["name"] = member.Member,
+                ["on"] = string.Join('.', BuildMemberPath(member.Target)!),
+                ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(member.Member, members.Keys)),
+            },
+            member.Start,
+            member.Length));
         return ExprType.Unknown;
     }
 

@@ -206,7 +206,8 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 | SCH | `scheduling.calendar`, `scheduling.holidaySet` |
 | IDN / RGT | `identity.user`, `identity.provider`, `rights.userGroup`, `rights.grants` (one document per user: all grants) |
 | HIS | `history.settings`, `history.policyOverride` |
-| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `automations.automation` (M8), `scripts.script` (M8), `federation.link` (M9)… |
+| AUT | `automations.automation` (AUT §4) |
+| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `scripts.script` (M8), `federation.link` (M9)… |
 
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
@@ -368,7 +369,8 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 `409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router the endpoint writes directly. Attribute merges take the same way
 (T3.02g; they went to the registry directly before, and the configuration pages always send them); the endpoint checks them against the type first (`400`, `/attributes/<key>`).
 **`POST /registry/batch`** makes no version, so the router lets a person's batch pass only with the publish permission of every type in it (`common.forbidden`) and when none of them needs
-approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). Later endpoints (ALM rules…) follow the same pattern.
+approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). The import of discovered
+devices is asked for by a person and follows the same rule; a device document has no native id, so a draft cannot import yet (T3.02i) and the import is refused where devices need approval. Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 

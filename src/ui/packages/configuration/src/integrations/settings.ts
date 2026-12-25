@@ -191,7 +191,7 @@ function typedValue(property: SettingsProperty, value: unknown): unknown {
 
 const durationPattern = '^P(?!$)(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+(\\.\\d+)?S)?)?$';
 
-/** The property as plain JSON Schema for Ajv: the dialect's own types become strings. */
+/** The property as plain JSON Schema: the dialect's own types become strings. */
 function plainProperty(property: SettingsProperty): Record<string, unknown> {
   const { type, ...rest } = property;
   const plain: Record<string, unknown> = { ...rest };
@@ -223,7 +223,7 @@ function plainProperty(property: SettingsProperty): Record<string, unknown> {
   return plain;
 }
 
-/** The settings schema as plain JSON Schema (one object per schema: Ajv compiles it once). */
+/** The settings schema as plain JSON Schema. */
 export function plainSchema(schema: SettingsSchema): ObjectSchema {
   return plainProperty(schema as SettingsProperty) as unknown as ObjectSchema;
 }
@@ -239,7 +239,7 @@ export function durationSeconds(iso: string): number | undefined {
   return (iso.includes('D') ? part('D', 86_400) : 0) + inTime('H', 3600) + inTime('M', 60) + inTime('S', 1);
 }
 
-/** Bounds of the durations: Ajv knows no such type. */
+/** Bounds of the durations: JSON Schema knows no such type. */
 function durationProblems(property: SettingsProperty, value: unknown, path: string): ClientProblem[] {
   if (property.type === 'duration') {
     const seconds = typeof value === 'string' ? durationSeconds(value) : undefined;
