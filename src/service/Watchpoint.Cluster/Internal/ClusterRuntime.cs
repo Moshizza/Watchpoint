@@ -5,6 +5,7 @@ using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
+using Watchpoint.Cluster.Internal.Placement;
 
 namespace Watchpoint.Cluster.Internal;
 
@@ -70,8 +71,7 @@ internal sealed class ClusterRuntime(
         _loops.Add(Loop("nodes-renew", peers.RenewAsync, stop));
         _loops.Add(Loop("renewal", renewer.RunAsync, stop));
         _loops.Add(Loop("moves-watch", moves.FollowAsync, stop));
-        _loops.Add(Loop("rebalance", rebalance, stop));
-        _ownershipLoop = Loop("ownership", ownership.RunAsync, _ownershipStopping.Token);
+        _ownershipLoop = Task.WhenAll(Loop("ownership", ownership.RunAsync, _ownershipStopping.Token), Loop("rebalance", rebalance, _ownershipStopping.Token));
         return Task.CompletedTask;
     }
 

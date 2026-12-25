@@ -17,6 +17,8 @@ internal sealed class TestCluster
 
     public InMemoryKv Leases { get; } = new();
 
+    public InMemoryKv Placement { get; } = new();
+
     public Guid SiteId { get; } = Guid.CreateVersion7();
 
     public bool Unavailable
@@ -37,6 +39,7 @@ internal sealed class TestNode
     private readonly Dictionary<string, ulong> _seenLeases = new(StringComparer.Ordinal);
     private readonly SwitchableKv _members;
     private readonly SwitchableKv _leases;
+    private readonly SwitchableKv _placement;
 
     public TestNode(TestCluster cluster, TestClock clock, ClusterSettings? settings = null, IReadOnlySet<NodeRole>? roles = null,
         Func<string?>? joinBlocked = null, Guid? siteId = null, IPlacementSource? source = null, Func<NodeLoad>? load = null)
@@ -58,7 +61,11 @@ internal sealed class TestNode
             [new Uri($"https://node-{Id.Value.ToString("N")[^12..]}.example:8443"), new Uri($"nats://node-{Id.Value.ToString("N")[^12..]}.example:6222")], "linux", siteId ?? cluster.SiteId);
         Membership = new MembershipService(_members, Identity, Settings, Quorum, clock, log, joinBlocked, load, source is null ? null : () => source.LinkedHosts);
         Failover = new FailoverMonitor(Leases, Membership, Settings, clock, log);
-        Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, new LeasePlacement(PlacementEngine.Instance, source), Failover);
+        var placement = new LeasePlacement(PlacementEngine.Instance, source);
+        _placement = new SwitchableKv(cluster.Placement);
+        Moves = new PlacementMoves(_placement, Settings, clock);
+        Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, placement, Failover, Moves);
+        Rebalancer = new Rebalancer(Moves, PlacementEngine.Instance, placement, Leases, Membership, Ownership, Settings, clock, log);
         Gate = new ClusterLeaseGate(Renewer, Leases, Membership, Ownership, Settings, clock);
     }
 
@@ -122,6 +129,10 @@ internal sealed class TestNode
 
     public OwnershipService Ownership { get; }
 
+    public PlacementMoves Moves { get; }
+
+    public Rebalancer Rebalancer { get; }
+
     public ClusterLeaseGate Gate { get; }
 
     /// <summary>Applies the watched changes of both buckets made since the last sync.</summary>
@@ -139,6 +150,11 @@ internal sealed class TestNode
                 _seenMembers[entry.Key] = entry.Revision;
                 Membership.Apply(entry);
             }
+        }
+
+        foreach (var entry in _cluster.Placement.Entries.Values)
+        {
+            Moves.Apply(entry);
         }
 
         foreach (var entry in _cluster.Leases.Entries.Values.OrderBy(e => e.Revision))

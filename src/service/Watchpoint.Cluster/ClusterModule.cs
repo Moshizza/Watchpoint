@@ -74,6 +74,15 @@ public static class ClusterModule
             var quorum = sp.GetRequiredService<QuorumMonitor>();
             leases.WriteSucceeded += quorum.ReportSuccess;
             leases.WriteFailed += quorum.ReportFailure;
+
+            // A lease that is released to move is taken at once, not at the next interval.
+            leases.Released += key =>
+            {
+                if (sp.GetRequiredService<PlacementMoves>().Pending(key, null) is not null)
+                {
+                    sp.GetRequiredService<OwnershipService>().Wake();
+                }
+            };
             return leases;
         });
         services.AddSingleton<ILeaseManager>(sp => sp.GetRequiredService<JetStreamLeaseManager>());
@@ -90,10 +99,15 @@ public static class ClusterModule
         services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
         services.AddSingleton(sp => new FailoverMonitor(
             sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), settings, Time(sp), Logger<FailoverMonitor>(sp)));
+        services.AddSingleton(sp => new LeasePlacement(PlacementEngine.Instance, sp.GetService<IPlacementSource>()));
+        services.AddSingleton(sp => new PlacementMoves(sp.GetRequiredService<ClusterBuckets>().Placement, settings, Time(sp)));
+        services.AddSingleton(sp => new Rebalancer(
+            sp.GetRequiredService<PlacementMoves>(), PlacementEngine.Instance, sp.GetRequiredService<LeasePlacement>(), sp.GetRequiredService<ILeaseManager>(),
+            sp.GetRequiredService<MembershipService>(), sp.GetRequiredService<OwnershipService>(), settings, Time(sp), Logger<Rebalancer>(sp)));
         services.AddSingleton(sp => new OwnershipService(
             sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
-            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), new LeasePlacement(PlacementEngine.Instance, sp.GetService<IPlacementSource>()),
-            sp.GetRequiredService<FailoverMonitor>()));
+            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), sp.GetRequiredService<LeasePlacement>(),
+            sp.GetRequiredService<FailoverMonitor>(), sp.GetRequiredService<PlacementMoves>()));
         services.AddSingleton<IOwnership>(sp => sp.GetRequiredService<OwnershipService>());
         services.Replace(ServiceDescriptor.Singleton<IWorkOwnership>(sp => sp.GetRequiredService<OwnershipService>()));
         services.Replace(ServiceDescriptor.Singleton<ILeaseGate>(sp => new ClusterLeaseGate(
@@ -126,7 +140,8 @@ public static class ClusterModule
             return new ClusterRuntime(
                 () => nats.Create("watchpoint-cluster"), settings, sp.GetRequiredService<ClusterBuckets>(),
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
-                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
+                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), sp.GetRequiredService<PlacementMoves>(),
+                ct => sp.GetRequiredService<Rebalancer>().RunAsync(sp.GetRequiredService<ILeaseGate>(), ct), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);

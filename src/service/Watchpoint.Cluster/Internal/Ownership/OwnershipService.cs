@@ -262,7 +262,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
                 Raise(key, gained: false, token: null);
             }
 
-            ClusterLog.HandedOver(_logger, key.Value, _time.GetElapsedTime(started).TotalMilliseconds);
+            var elapsed = _time.GetElapsedTime(started).TotalMilliseconds;
+            ClusterLog.HandedOver(_logger, key.Value, elapsed);
         }
         finally
         {

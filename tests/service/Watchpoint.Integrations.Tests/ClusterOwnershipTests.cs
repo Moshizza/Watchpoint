@@ -66,4 +66,28 @@ public sealed class ClusterOwnershipTests
         (await h.Manager.DeleteAsync(disabled, deleteDevices: false, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
         ownership.Declared.ShouldBe([id]);
     }
+
+    [Fact]
+    public async Task CLU_U_072_A_handover_of_a_connection_waits_until_its_connector_has_stopped()
+    {
+        var ownership = new TestWorkOwnership();
+        await using var h = new ConnectionHarness { Ownership = ownership };
+        var id = await h.CreateAsync();
+        await h.Manager.ActivateAsync(Ct);
+        ownership.Gain(id, 7);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var stopping = new TaskCompletionSource();
+        h.Host.Created[^1].OnStop = (_, _) => new ValueTask(stopping.Task);
+
+        var handover = ownership.HandOverAsync(id, Ct);
+        await h.WaitForAsync(id, ConnectionState.Stopping);
+        handover.IsCompleted.ShouldBeFalse();
+        stopping.SetResult();
+        await handover.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Configured);
+
+        // It can come back.
+        ownership.Gain(id, 9);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+    }
 }

@@ -4,6 +4,7 @@ Watchpoint.Kernel.Cluster.IWorkOwnership.Changed -> System.Action<Watchpoint.Ker
 Watchpoint.Kernel.Cluster.IWorkOwnership.ConnectionFence(Watchpoint.Kernel.Ids.ConnectionId connection) -> ulong?
 Watchpoint.Kernel.Cluster.IWorkOwnership.DeclareConnections(System.Collections.Generic.IReadOnlyCollection<Watchpoint.Kernel.Ids.ConnectionId>! connections) -> void
 Watchpoint.Kernel.Cluster.IWorkOwnership.IsClustered.get -> bool
+Watchpoint.Kernel.Cluster.IWorkOwnership.OnHandover(System.Func<Watchpoint.Kernel.Cluster.OwnedWork, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! finish) -> void
 Watchpoint.Kernel.Cluster.IWorkOwnership.OwnsConnection(Watchpoint.Kernel.Ids.ConnectionId connection) -> bool
 Watchpoint.Kernel.Cluster.IWorkOwnership.OwnsPartition(int partition) -> bool
 Watchpoint.Kernel.Cluster.IWorkOwnership.PartitionFence(int partition) -> ulong?
