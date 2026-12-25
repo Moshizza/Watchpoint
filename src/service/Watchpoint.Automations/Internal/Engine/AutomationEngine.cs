@@ -625,7 +625,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             {
                 if (!await RefusedAsync(compiled, run, live).ConfigureAwait(false))
                 {
-                    var system = begins.Request.Target is CommandTargetSpec.Device ? 0 : (await engine._reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
+                    var system = begins.Request!.Target is CommandTargetSpec.Device ? 0 : (await engine._reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
                     await WriteAsync(run, new RunEvent.StepStarted(begins.Strand, run.Steps + 1, begins.Step.Id, Volatile.Read(ref _observed), system)).ConfigureAwait(false);
                 }
 
@@ -685,10 +685,15 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         private async Task<bool> ReleasedAsync(CompiledAutomation compiled, RunState run, LiveAutomation? live, bool maintenance)
         {
             var stood = Now - run.HeldSince!.Value;
-            if (live is null || run.HeldFor + stood >= LongestHold)
+            if (live is null)
             {
-                await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, live is null ? AutomationErrors.AutomationDeleted : AutomationErrors.RunHeldTooLong, null, PlaceOf(run)))
-                    .ConfigureAwait(false);
+                await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.AutomationDeleted, null, PlaceOf(run))).ConfigureAwait(false);
+                return true;
+            }
+
+            if (run.HeldFor + stood >= LongestHold)
+            {
+                await NotResumedAsync(compiled, run, AutomationErrors.RunHeldTooLong, stood).ConfigureAwait(false);
                 return true;
             }
 
@@ -700,13 +705,19 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             // What the run was started for is long gone: a door must not open hours later. When somebody holds it as well, they decide.
             if (run.Holds!.Count == 1 && Now - hold.Since > compiled.Automation.Limits.MaxStartAge)
             {
-                await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.RunMaintenance, null, PlaceOf(run))).ConfigureAwait(false);
-                await engine._reports.RunNotResumedAsync(compiled.Automation.Name.Default, run.Id, run.Steps, string.Join(", ", run.Places), stood, ct).ConfigureAwait(false);
+                await NotResumedAsync(compiled, run, AutomationErrors.RunMaintenance, stood).ConfigureAwait(false);
                 return true;
             }
 
             await AppendAsync(AutomationRecords.RunResumed, new RunResumedBody(run.Id, null), run.Automation, run.Id).ConfigureAwait(false);
             return true;
+        }
+
+        /// <summary>Ends a run that stood too long, and tells the operators: what it began is not finished, whatever ended it.</summary>
+        private async Task NotResumedAsync(CompiledAutomation compiled, RunState run, string reason, TimeSpan stood)
+        {
+            await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, reason, null, PlaceOf(run))).ConfigureAwait(false);
+            await engine._reports.RunNotResumedAsync(compiled.Automation.Name.Default, run.Id, run.Steps, string.Join(", ", run.Places), stood, ct).ConfigureAwait(false);
         }
 
         /// <summary>A command has its result: the step is done, unless the run went on without it.</summary>
@@ -765,11 +776,17 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     return null;
                 }
 
-                if (sent is null && !sendsAgain)
+                if (sent is null && (!sendsAgain || sends.Request is null))
                 {
                     AutomationsLog.OutcomeUnknown(engine._logger, compiled.Automation.Key, run.Id.Value, sends.Step.Id);
                     return new StepResult(0, 0, AutomationErrors.StepOutcomeUnknown);
                 }
+            }
+
+            if (sent is null && sends.Request is null)
+            {
+                // Begun by this engine, which has sent nothing yet.
+                return new StepResult(0, 0, AutomationErrors.StepTargetInvalid);
             }
 
             if (sent is null)
@@ -780,7 +797,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     AutomationsLog.PriorityLost(engine._logger, compiled.Automation.Key);
                 }
 
-                var request = sends.Request with { Issuer = new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, first) };
+                var request = sends.Request! with { Issuer = new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, first) };
                 (sent, var failure) = await SendAsync(step, request, deadline).ConfigureAwait(false);
                 if (failure is not null)
                 {
@@ -869,7 +886,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         /// </summary>
         private async Task<(SentCommand? Sent, string? Refused)> RecordedAsync(StepAt step, RunMove.Sends sends, bool patient, bool alone)
         {
-            var (run, key) = (step.Run, sends.Request.ClientCommandId!);
+            var (run, key) = (step.Run, RunLogic.KeyOf(step.Run, step.Current.Number));
             for (var until = Now + _lastWords; ;)
             {
                 var change = results.NextChange(run);
@@ -878,7 +895,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     return (At(step)?.Sent, null);
                 }
 
-                if (sends.Request.Target is CommandTargetSpec.Device)
+                if (sends.Step.Target is CommandTarget.Device)
                 {
                     if (results.Find(run, key) is { } command)
                     {

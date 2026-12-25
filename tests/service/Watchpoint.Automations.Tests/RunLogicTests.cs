@@ -64,7 +64,7 @@ public sealed class RunLogicTests : IDisposable
             if (commands.Find(c => run.Strands[c.Strand].Current is null) is { } begins)
             {
                 run = run.After(new RunEvent.StepStarted(begins.Strand, run.Steps + 1, begins.Step.Id), _h.Time.GetUtcNow());
-                sent.Add(begins.Request);
+                sent.Add(begins.Request!);
                 continue;
             }
 
@@ -72,11 +72,11 @@ public sealed class RunLogicTests : IDisposable
             var before = run;
             foreach (var c in commands)
             {
-                if (send(c.Request) is { } answer)
+                if (send(c.Request!) is { } answer)
                 {
-                    if (sent.TrueForAll(s => s.ClientCommandId != c.Request.ClientCommandId))
+                    if (sent.TrueForAll(s => s.ClientCommandId != c.Request!.ClientCommandId))
                     {
-                        sent.Add(c.Request);
+                        sent.Add(c.Request!);
                     }
 
                     var done = RunLogic.Done(compiled, run, c.Strand, c.Step, answer);
@@ -176,9 +176,9 @@ public sealed class RunLogicTests : IDisposable
             d["edges"]!.AsArray().Add(Json("""{"from":"check","to":"again","branch":"else"}"""));
         });
         var run = Start(compiled);
-        var before = RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>().Request;
+        var before = RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>().Request!;
         run = run.After(new RunEvent.StepStarted("", run.Steps + 1, "unlock"));
-        var after = RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>().Request;
+        var after = RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>().Request!;
         after.ClientCommandId.ShouldBe(before.ClientCommandId);
         after.ClientCommandId!.Length.ShouldBeLessThanOrEqualTo(64);
 

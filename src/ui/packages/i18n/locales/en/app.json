@@ -753,7 +753,7 @@
     },
     "automations": {
       "runNotResumed": {
-        "title": "An automation run was not resumed after maintenance"
+        "title": "An automation run was ended instead of resumed"
       },
       "runsInterrupted": {
         "title": "Automation runs were interrupted"

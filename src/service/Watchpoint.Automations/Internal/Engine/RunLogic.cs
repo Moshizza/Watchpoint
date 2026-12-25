@@ -25,8 +25,11 @@ internal abstract record RunMove
     /// <summary>A command to send, after the start of the step is recorded.</summary>
     /// <param name="Strand">The flow the step is in.</param>
     /// <param name="Step">The step.</param>
-    /// <param name="Request">The command.</param>
-    internal sealed record Sends(string Strand, Step.Command Step, CommandRequest Request) : RunMove;
+    /// <param name="Request">
+    /// The command; <see langword="null"/> for a step under way whose target can no longer be made, because another flow changed a value: what was sent is waited for
+    /// all the same.
+    /// </param>
+    internal sealed record Sends(string Strand, Step.Command Step, CommandRequest? Request) : RunMove;
 
     /// <summary>Nothing, until a time or a change.</summary>
     /// <param name="Until">When to look again at the latest.</param>
@@ -97,8 +100,7 @@ internal static class RunLogic
         switch (step)
         {
             case Step.Command s:
-                // Another flow may have changed what the target is made from: what was sent already does not depend on it any more.
-                return Sends(compiled, run, key, s, context) is var move && (move is RunMove.Sends || run.Strands[key].Sent is null) ? move : null;
+                return new RunMove.Sends(key, s, Request(compiled, run, key, s, context));
             case Step.Wait:
                 return context.Now >= current.Until ? Completes(compiled, run, key, step, null) : new RunMove.Waits(current.Until!.Value, false);
             case Step.WaitUntil s:
@@ -144,7 +146,8 @@ internal static class RunLogic
                 return new RunMove.Happens(new RunEvent.Finished(s.Failed ? RunStatus.Failed : RunStatus.Succeeded, s.Failed ? AutomationErrors.FlowFailed : null,
                     s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, s.Id, CanBePersonal(run, s.Message)), Begins: true);
             case Step.Command s:
-                return Sends(compiled, run, key, s, context);
+                return Request(compiled, run, key, s, context) is { } request ? new RunMove.Sends(key, s, request)
+                    : new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)), Begins: true);
             case Step.Wait s:
                 return Starts(run, key, s, context.Now + s.Duration);
             case Step.WaitUntil s:
@@ -162,11 +165,12 @@ internal static class RunLogic
     private static RunMove.Happens Starts(RunState run, string key, Step step, DateTimeOffset until) =>
         new(new RunEvent.StepStarted(key, run.Steps + 1, step.Id, Until: until), Begins: true);
 
-    private static RunMove Sends(CompiledAutomation compiled, RunState run, string key, Step.Command step, FlowContext context) => Target(step.Target, context) is { } target
-        ? new RunMove.Sends(key, step, new CommandRequest(target, step.CommandPath, context.Fill(step.Arguments),
+    /// <summary>The command of a step; <see langword="null"/> when a placeholder in its target gives no id.</summary>
+    private static CommandRequest? Request(CompiledAutomation compiled, RunState run, string key, Step.Command step, FlowContext context) => Target(step.Target, context) is { } target
+        ? new CommandRequest(target, step.CommandPath, context.Fill(step.Arguments),
             new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, compiled.Automation.Safety), step.Reason ?? compiled.Automation.Name.Default,
-            null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id)))
-        : new RunMove.Happens(Done(compiled, run, key, step, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)), Begins: run.Strands[key].Current is null);
+            null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id))
+        : null;
 
     /// <summary>What follows from the result of a command step: the next step, the way of a <c>try</c> for failures, or the end of the run.</summary>
     /// <param name="compiled">The automation.</param>
@@ -230,8 +234,14 @@ internal static class RunLogic
     public static string KeyOf(RunState run, string strand)
     {
         ArgumentNullException.ThrowIfNull(run);
-        return string.Create(CultureInfo.InvariantCulture, $"aut:{run.Id.Value:N}:{NumberOf(run, strand)}");
+        return KeyOf(run.Id, NumberOf(run, strand));
     }
+
+    /// <summary>The key of the command of a step.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="number">The number of the step.</param>
+    /// <returns>The key.</returns>
+    public static string KeyOf(AutomationRunId run, int number) => string.Create(CultureInfo.InvariantCulture, $"aut:{run.Value:N}:{number}");
 
     private static int NumberOf(RunState run, string strand) => run.Strands[strand].Current?.Number ?? run.Steps + 1;
 

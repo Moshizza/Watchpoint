@@ -221,6 +221,8 @@ public sealed class StepTests : IDisposable
         _s.Harness.Time.Advance(AutomationEngine.LongestHold);
         await _s.UntilAsync(() => _s.Ended().Count == 3, "after a week it ends", TimeSpan.FromSeconds(5));
         _s.Ended().Skip(1).ShouldBe([$"Cancelled {AutomationErrors.RunCancelled}", $"Cancelled {AutomationErrors.RunHeldTooLong}"]);
+        await _s.UntilAsync(() => node.NotResumed.Count == 1, "the operators are told");
+        (node.NotResumed.Single().Run, node.NotResumed.Single().Steps).ShouldBe((forgotten, 1));
     }
 
     [Fact]
@@ -238,5 +240,76 @@ public sealed class StepTests : IDisposable
         second.TakeLease();
         await _s.UntilAsync(() => _s.Ended().Count == 1, "it goes on", TimeSpan.FromSeconds(1));
         (_s.Ended().Single(), second.Interrupted.Count).ShouldBe(("Succeeded", 0));
+    }
+
+    /// <summary>One way opens the door that a variable names, another one makes that variable useless.</summary>
+    private Task<AutomationId> PublishChangingTargetAsync(bool safety = false) => PublishAsync("""
+        {"id":"both","type":"parallel","join":"all","branches":[
+          {"name":"a","nodes":[{"id":"one","type":"command","target":{"deviceId":"{{vars.door}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"},"timeout":"PT10M"}]},
+          {"name":"b","nodes":[{"id":"pause","type":"wait","duration":"PT2S"},{"id":"spoil","type":"setVariable","variable":"door","value":"'nothing'"}],"edges":[{"from":"pause","to":"spoil"}]}]}
+        """, change: d =>
+    {
+        d["variables"] = new JsonArray(new JsonObject { ["name"] = "door", ["type"] = "string", ["initial"] = _s.Harness.DoorA1.Value.ToString() });
+        d["safety"] = safety;
+    });
+
+    [Fact]
+    public async Task AUT_U_134_A_command_that_was_sent_is_waited_for_after_a_takeover_although_its_target_cannot_be_made_any_more()
+    {
+        _s.Answer = null;
+        var id = await PublishChangingTargetAsync();
+        await using (var first = await EngineNode.CreateAsync(_s))
+        {
+            first.TakeLease();
+            var run = _s.Request(id);
+            await _s.UntilAsync(() => Run(first, run) is { } r && r.Strands.Values.Any(x => x.Sent is not null) && r.Vars["door"].AsString() == "nothing", "it is sent, and the variable is changed");
+            await first.StopAsync();
+        }
+
+        await using var second = await EngineNode.CreateAsync(_s);
+        second.TakeLease();
+        await _s.PassAsync(TimeSpan.FromSeconds(3));
+        _s.Ended().ShouldBeEmpty("the door has not answered");
+        _s.AnswerAll(CommandRecordKinds.Succeeded);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "the result counts");
+        (_s.Ended().Single(), _s.Taken.Count).ShouldBe(("Succeeded", 1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AUT_U_135_When_nobody_knows_whether_it_was_sent_and_the_target_is_gone_the_outcome_is_unknown(bool safety)
+    {
+        _s.Harness.Commands.OnRequest = _ => throw new PipelineException(PipelineErrors.LogUnavailable("the node is dying"));
+        var id = await PublishChangingTargetAsync(safety);
+        await using (var first = await EngineNode.CreateAsync(_s))
+        {
+            first.TakeLease();
+            var run = _s.Request(id);
+            await _s.UntilAsync(() => _s.Harness.Commands.Requests.Count > 0 && Run(first, run)?.Vars["door"].AsString() == "nothing", "it tries to send, and the variable is changed");
+            await first.StopAsync();
+        }
+
+        _s.Harness.Commands.OnRequest = r => Task.FromResult(_s.Take(r));
+        await using var second = await EngineNode.CreateAsync(_s);
+        second.TakeLease();
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it ends");
+        (_s.Ended().Single(), _s.Taken.Count).ShouldBe(($"Failed {AutomationErrors.StepOutcomeUnknown}", 0));
+    }
+
+    [Fact]
+    public async Task AUT_U_136_A_wait_for_a_value_nobody_knows_goes_on_until_the_value_is_there()
+    {
+        var id = await PublishAsync($$$"""{"id":"open","type":"waitUntil","condition":"device.doorPosition.position == 'open'","timeout":"PT5M"},{{{Open("one")}}}""",
+            """{"from":"open","to":"one","branch":"met"}""");
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+        var run = _s.Request(id);
+        await _s.UntilAsync(() => Run(node, run)?.Steps == 1, "it waits");
+        await _s.PassAsync(TimeSpan.FromSeconds(30));
+        (_s.Ended().Count, _s.Taken.Count).ShouldBe((0, 0));
+        _s.Harness.States.Set(_s.Harness.DoorA1, "doorPosition.position", Kernel.Values.WpValue.Enum("open"));
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it sees the door");
+        (_s.Ended().Single(), _s.Taken.Count).ShouldBe(("Succeeded", 1));
     }
 }

@@ -257,6 +257,8 @@ applies what happened, the same live, after a restart and on another node.
 - **`try`**: a failure inside that would end the run leads to `failed`, with its error; what is under way in it ends as in `any`. The nearest `try` around the
   step counts. It does not catch the limits of the run, an `end` with `failed`, or a run that is ended from outside.
 - An `end` ends the run, wherever it stands.
+- **A target that another way changed**: a step under way waits for the command it sent, whatever its target would be now. When a new node cannot tell whether it
+  was sent, and the target can no longer be made, the outcome is unknown (§7.1), also for `safety`.
 - One refused command does not say which step asked for it. When a node takes a run over with several commands in this state, their outcome is unknown (§7.1).
 
 ### 7.2 Which start runs
@@ -297,7 +299,8 @@ panel and in the related alarm details when the trigger is an alarm.
 
 - **A run that is held** ends the steps under way, also one that waits for a command; no other step begins. Its time does not count for `maxDuration`.
 - **By hand** (`automations.control`): `pause` and `resume`, from any node. Whoever resumes it decides whether its reason still holds, so the detail says since when it
-  stands and which steps come next. After 7 days in all it ends (`aut.run.held_too_long`): nobody may forget one for ever.
+  stands and which steps come next. After 7 days in all it ends (`aut.run.held_too_long`), with the event
+  below: nobody may forget one for ever.
 - **Maintenance** with `PauseNonSafetyAutomations`, for the whole site or a location the automation is in (one without a place: the whole site only):
   - starts do not run (`aut.start.maintenance`);
   - a run is held from the moment its next step would begin. One that waits through the whole maintenance was never held;

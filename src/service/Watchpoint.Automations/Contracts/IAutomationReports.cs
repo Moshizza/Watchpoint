@@ -12,7 +12,7 @@ public interface IAutomationReports
     /// <returns>A task.</returns>
     ValueTask RunsInterruptedAsync(int runs, IReadOnlyList<string> automations, CancellationToken ct);
 
-    /// <summary>A run was ended instead of resumed, because maintenance held it too long (spec AUT §7.5): what it began is not finished.</summary>
+    /// <summary>A run was ended instead of resumed, because maintenance or somebody held it too long (spec AUT §7.5): what it began is not finished.</summary>
     /// <param name="automation">The name of its automation.</param>
     /// <param name="run">The run.</param>
     /// <param name="steps">How many steps it had begun.</param>
