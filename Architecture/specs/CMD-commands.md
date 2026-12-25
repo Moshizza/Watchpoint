@@ -398,6 +398,9 @@ the node with the connection queues the commands of all its devices. It asks the
 - **The outcome** goes to the owner in the same way, repeated for up to 10 min; the next commands do not wait for that. An outcome of an attempt that was
   given up counts as late (metric, log 2420) and changes nothing.
 - **The connection moves:** the queue is emptied, and the node that gains it queues what is `Queued`.
+- **Clocks.** The 30 s are counted on the clock of the node with the connection alone. The 60 s after which a command is given up (§8) start at the time in the record
+  and are counted by the owner, so the clocks of two nodes meet only when the partition gets a new owner. CLU §5 allows 2 s between them. Were the new owner
+  ahead of the old one by more than 30 s and the timeout of the command, it could be sent after it is shown as "outcome unknown": once, never twice.
 
 ## 8. Recovery and failover (T2.02)
 
