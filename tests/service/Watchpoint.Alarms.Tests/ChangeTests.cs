@@ -271,7 +271,7 @@ public sealed class ChangeTests : AlarmRig
         [
             "id", "ruleId", "ruleKey", "device", "state", "priority", "band", "titleKey", "titleArgs", "raisedAt", "lastOccurrenceAt", "count",
             "conditionActive", "acknowledgedAt", "acknowledgedBy", "ownerUser", "ownerGroup", "shelvedUntil", "procedureId", "escalationLevel", "removed",
-            "louderSound", "acknowledgedByName", "ownerUserName", "ownerGroupName",
+            "louderSound", "acknowledgedByName", "ownerUserName", "ownerGroupName", "mayAcknowledge",
         ], ignoreOrder: true);
         root.GetProperty("id").GetGuid().ShouldBe(alarm.Id.Value);
         root.GetProperty("state").GetString().ShouldBe("acknowledged");

@@ -207,7 +207,7 @@ public static class AlarmEndpoints
             e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.String ? value.GetString() : null;
     }
 
-    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
+    internal sealed record DetailDto(AlarmDto Alarm, AlarmRights Rights, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
     private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
@@ -226,7 +226,7 @@ public static class AlarmEndpoints
         _ = service;
         _ = id;
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName) { Request = http.OperationId() };
+        var actor = Actor(user) with { Request = http.OperationId() };
         return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
     }
 
@@ -238,7 +238,7 @@ public static class AlarmEndpoints
         }
 
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName) { Request = http.OperationId() };
+        var actor = Actor(user) with { Request = http.OperationId() };
         var result = await service.AcknowledgeManyAsync([.. ids.Select(AlarmId.From)], actor, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(result, r => Results.Json(
             new { results = r.Items.Select(i => new { id = i.Id.Value, ok = i.Error is null, error = i.Error is null ? null : new { code = i.Error.Code.Value, args = i.Error.Args } }) }, ApiJson.Options));
@@ -254,7 +254,7 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a, user.Language)).ToList(), ApiJson.Options);
+        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a, user)).ToList(), ApiJson.Options);
     }
 
     private static async Task<IResult> CountersAsync(HttpContext http, [FromServices] IAlarmQuery query)
@@ -272,7 +272,7 @@ public static class AlarmEndpoints
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history,
         [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility,
-        [FromServices] IUserNames names, [FromServices] IWorkstationService workstations)
+        [FromServices] IUserNames names, [FromServices] IWorkstationService workstations, [FromServices] AlarmActionRights rights)
     {
         var user = http.CurrentUser();
         if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
@@ -291,10 +291,15 @@ public static class AlarmEndpoints
         var stations = await workstations.NamesAsync([.. entries.Select(TimelineDto.WorkstationOf).OfType<Guid>().Distinct()], http.RequestAborted).ConfigureAwait(false);
         var procedure = alarm.Procedure is { } pid ? (alarm.ProcedureVersion is { } v ? procedures.Version(pid, v) : null) ?? procedures.Current(pid) : null;
         return Results.Json(
-            new DetailDto(dto.Dto(alarm, user.Language), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
+            new DetailDto(dto.Dto(alarm, user), rights.Of(Actor(user), alarm), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
                 procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
             ApiJson.Options);
     }
+
+    /// <summary>A signed-in person as the actor of an action.</summary>
+    /// <param name="user">The person.</param>
+    /// <returns>The actor.</returns>
+    internal static AlarmActor Actor(ICurrentUser user) => new(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName);
 
     /// <summary>The session's workstation, for the audience check (ALM §13).</summary>
     /// <param name="user">The reader.</param>

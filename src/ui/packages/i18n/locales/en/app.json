@@ -1160,6 +1160,13 @@
       "save": "Save filter",
       "delete": "Delete saved filter"
     },
+    "refused": {
+      "actions": "You do not have the right to do this on this alarm: {actions}.",
+      "acknowledge": "You do not have the right to acknowledge this alarm.",
+      "acknowledgeAny": "You do not have the right to acknowledge any of these alarms.",
+      "comment": "You do not have the right to comment on this alarm.",
+      "steps": "You do not have the right to answer the steps of this alarm."
+    },
     "actions": {
       "acknowledge": "Acknowledge",
       "acknowledgeSelected": "Acknowledge selected ({count})",

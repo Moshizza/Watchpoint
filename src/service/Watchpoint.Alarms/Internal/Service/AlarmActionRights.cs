@@ -1,8 +1,19 @@
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Alarms.Internal.Service;
+
+/// <summary>What a reader may do to an alarm (spec ALM §7.3).</summary>
+/// <param name="Acknowledge">Acknowledge, and answer the steps of its procedure.</param>
+/// <param name="Comment">Comment.</param>
+/// <param name="Transfer">Transfer and take.</param>
+/// <param name="Shelve">Shelve and unshelve.</param>
+/// <param name="MaxShelveSeconds">For how long at most.</param>
+/// <param name="Close">Close.</param>
+/// <param name="CloseWithoutReport">Close without the report its rule asks for.</param>
+internal sealed record AlarmRights(bool Acknowledge, bool Comment, bool Transfer, bool Shelve, double MaxShelveSeconds, bool Close, bool CloseWithoutReport);
 
 /// <summary>
 /// The rights of the actions on alarms (spec ALM §7.3): asked where the actor is signed in, and once more by the owner of the partition just
@@ -70,7 +81,27 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
         };
     }
 
-    private AlarmRight Holds(AlarmActor actor, string permission, Alarm alarm) =>
+    /// <summary>What a reader who sees an alarm may do to it, for the interface: the same answers as <see cref="Check"/> gives.</summary>
+    /// <param name="reader">The reader.</param>
+    /// <param name="alarm">The alarm.</param>
+    /// <returns>The rights.</returns>
+    public AlarmRights Of(AlarmActor reader, Alarm alarm)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        var shelve = Holds(reader, AlarmPermissions.Shelve, alarm);
+        var longest = alarm.Policy.MaxShelve ?? AlarmLifecycle.DefaultMaxShelve;
+        return new AlarmRights(
+            Holds(reader, AlarmPermissions.Acknowledge, alarm).Allowed, Holds(reader, AlarmPermissions.Comment, alarm).Allowed,
+            Holds(reader, AlarmPermissions.Transfer, alarm).Allowed, shelve.Allowed, (shelve.MaxDuration < longest ? shelve.MaxDuration.Value : longest).TotalSeconds,
+            Holds(reader, AlarmPermissions.Close, alarm).Allowed, Holds(reader, AlarmPermissions.CloseWithoutReport, alarm).Allowed);
+    }
+
+    /// <summary>Whether an actor holds a right on an alarm.</summary>
+    /// <param name="actor">The actor, not the system.</param>
+    /// <param name="permission">The right.</param>
+    /// <param name="alarm">The alarm.</param>
+    /// <returns>The right.</returns>
+    public AlarmRight Holds(AlarmActor actor, string permission, Alarm alarm) =>
         authorizer.Decide(actor.User!.Value, permission, alarm, actor.Session is null ? null : actor.ClientKind);
 
     private bool Admits(UserId user, string? workstation, AlarmAudience audience) =>

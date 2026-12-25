@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
@@ -235,6 +236,8 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
         using (limited)
         {
             (await PostAsync(limited, $"api/v1/alarms/{mine.Id}/comment", new { text = "seen" })).ShouldBe((HttpStatusCode.Forbidden, "alarms.forbidden"));
+            await ReadsRightsAsync(limited, mine.Id, new { acknowledge = false, comment = false, transfer = false, shelve = true, maxShelveSeconds = 60, close = false, closeWithoutReport = false }, mayAcknowledge: false);
+            await ReadsRightsAsync(admin, mine.Id, new { acknowledge = true, comment = true, transfer = true, shelve = true, maxShelveSeconds = 86400, close = true, closeWithoutReport = true }, mayAcknowledge: true);
             (await PostAsync(limited, $"api/v1/alarms/{mine.Id}/shelve", new { durationSeconds = 120, reason = "works" })).Code.ShouldBe("alarms.shelve.too_long");
 
             // A right taken away counts for the next action.
@@ -243,6 +246,14 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
             put.IsSuccessStatusCode.ShouldBeTrue();
             (await PostAsync(limited, $"api/v1/alarms/{mine.Id}/shelve", new { durationSeconds = 30, reason = "works" })).Status.ShouldBe(HttpStatusCode.Forbidden);
         }
+    }
+
+    /// <summary>What the details and the list tell the interface about the rights of the reader.</summary>
+    private static async Task ReadsRightsAsync(HttpClient reader, Guid alarm, object rights, bool mayAcknowledge)
+    {
+        var detail = (await reader.GetFromJsonAsync<JsonNode>($"api/v1/alarms/{alarm}", Ct))!;
+        JsonNode.DeepEquals(detail["rights"], JsonSerializer.SerializeToNode(rights)).ShouldBeTrue(detail["rights"]?.ToJsonString());
+        (await reader.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!.Single(a => a.Id == alarm).MayAcknowledge.ShouldBe(mayAcknowledge);
     }
 
     private static IEnumerable<(string Path, object? Body)> Actions(Guid alarm, Guid user) =>
