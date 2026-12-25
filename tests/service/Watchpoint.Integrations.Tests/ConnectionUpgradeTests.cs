@@ -161,14 +161,19 @@ public sealed class ConnectionUpgradeTests
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
         await h.Repository.SetAsync(id, "cursor", [1], Ct);
-        var trialStarted = Offer(h, c => c.OnStart = async (connector, ct) =>
+        var moved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = Offer(h, c => c.OnStart = async (connector, ct) =>
         {
             connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
             await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct);
+            moved.TrySetResult();
             throw new InvalidOperationException("boom");
         });
 
         await StartAsync(h, id);
+
+        // The clock stands still until the trial has done its part: moving it would time out the old version's stop or the trial's start.
+        await moved.Task.WaitAsync(TestTimeouts.Default, Ct);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
 
         Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.faulted");
