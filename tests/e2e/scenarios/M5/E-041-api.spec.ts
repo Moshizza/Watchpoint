@@ -49,10 +49,10 @@ const forced = (n: number) => [
 ];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-/** Waits for the next window when this one is nearly over, so that everything that is raised at once falls into one. */
-async function earlyInWindow(): Promise<void> {
-  const left = flood - (Date.now() % flood);
-  if (left < 40_000) {
+/** Waits for the next period when less than this is left of it, so that what follows falls into one. */
+async function roomIn(period: number, needed: number): Promise<void> {
+  const left = period - (Date.now() % period);
+  if (left < needed) {
     await new Promise((resolve) => setTimeout(resolve, left + 500));
   }
 }
@@ -129,7 +129,7 @@ test('E-041 SMS to who is on duty, a summary of a flood, and a quota', async () 
   ]);
 
   // Step 3: fifteen alarms at once are five SMS and one that sums up the others.
-  await earlyInWindow();
+  await roomIn(flood, 40_000);
   provider.taken.length = 0;
   await play(range(2, 16).map(heldOpen));
   await expect.poll(() => provider.taken.length, { timeout: 30_000 }).toBe(5);
@@ -146,7 +146,9 @@ test('E-041 SMS to who is on duty, a summary of a flood, and a quota', async () 
     body: provider.channel({ perRecipientPerHour: 1 }),
     headers: { 'if-match': `"${version}"` },
   });
-  await earlyInWindow();
+  // The quota and what is said about it count for each full hour.
+  await roomIn(3_600_000, 120_000);
+  await roomIn(flood, 40_000);
   await play(range(17, 20).map(heldOpen));
   const held = async () =>
     (
