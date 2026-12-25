@@ -157,6 +157,8 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
 
     public static ILogRecordTypeRegistry Records => _shared.Value.Records;
 
+    public static IValueValidator Values => _shared.Value.Values;
+
     public ConnectionId Connection { get; } = TestIds.Of<ConnectionId>(1);
 
     public ServerId Server { get; } = TestIds.Server(1);
