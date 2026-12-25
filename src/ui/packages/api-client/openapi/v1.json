@@ -16664,7 +16664,9 @@
           "missing",
           "tampered",
           "clockRollback",
-          "featureMissing"
+          "featureMissing",
+          "trialEnding",
+          "unverifiable"
         ]
       },
       "LicenceModelKind": {
