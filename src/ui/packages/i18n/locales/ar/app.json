@@ -2865,8 +2865,8 @@
         "at": "الوقت"
       },
       "upgrades": {
-        "title": "ترقية {count, plural, one {اتصال واحد} two {اتصالين} few {# اتصالات} many {# اتصالاً} other {# اتصال}}",
-        "title_list": "الترقيات",
+        "dialogTitle": "ترقية {count, plural, one {اتصال واحد} two {اتصالين} few {# اتصالات} many {# اتصالاً} other {# اتصال}}",
+        "title": "الترقيات",
         "choose": "ترقية",
         "chooseOne": "اختيار {name} للترقية",
         "upgrading": "تجري الترقية",
@@ -2938,7 +2938,8 @@
           "oldVersionHung": "لم يتوقف الإصدار القديم",
           "rightLost": "لم يعد لدى صاحب الطلب هذا الحق",
           "rejected": "رُفضت: {reason}"
-        }
+        },
+        "secretAlone": "يجب إدخال {field}: قم بترقية هذا الاتصال وحده."
       }
     }
   },

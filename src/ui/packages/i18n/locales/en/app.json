@@ -2865,8 +2865,8 @@
         "at": "Time"
       },
       "upgrades": {
-        "title": "Upgrade {count, plural, one {# connection} other {# connections}}",
-        "title_list": "Upgrades",
+        "dialogTitle": "Upgrade {count, plural, one {# connection} other {# connections}}",
+        "title": "Upgrades",
         "choose": "Upgrade",
         "chooseOne": "Choose {name} for an upgrade",
         "upgrading": "Upgrading",
@@ -2938,7 +2938,8 @@
           "oldVersionHung": "The old version did not stop",
           "rightLost": "The person who asked no longer has the right",
           "rejected": "Rejected: {reason}"
-        }
+        },
+        "secretAlone": "{field} must be given: upgrade this connection on its own."
       }
     }
   },

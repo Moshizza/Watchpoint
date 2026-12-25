@@ -178,8 +178,11 @@ export function ConnectionsPage() {
         <UpgradeDialog
           connections={selected}
           all={connections.data ?? []}
+          // The ticks stay after giving up, so that the button can take the keyboard back.
           onClose={() => {
             setUpgrading(false);
+          }}
+          onStarted={() => {
             setChosen(new Set());
           }}
         />

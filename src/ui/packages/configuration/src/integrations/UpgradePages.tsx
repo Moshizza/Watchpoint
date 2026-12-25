@@ -51,7 +51,7 @@ export function UpgradesPage() {
   return (
     <ConfigPage
       path="/config/integrations"
-      title={t('config.integrations.upgrades.title_list')}
+      title={t('config.integrations.upgrades.title')}
       error={batches.error ?? undefined}
     >
       <IntegrationTabs current="upgrades" />
@@ -144,7 +144,7 @@ export function BatchPage() {
       path="/config/integrations"
       title={
         batch === undefined
-          ? t('config.integrations.upgrades.title_list')
+          ? t('config.integrations.upgrades.title')
           : t('config.integrations.upgrades.summary', { version: batch.toVersion, count: batch.items.length })
       }
       error={query.error ?? undefined}

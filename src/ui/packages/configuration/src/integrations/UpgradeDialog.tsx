@@ -22,6 +22,7 @@ export function UpgradeDialog(props: {
   connections: ConnectionRecord[];
   all: ConnectionRecord[];
   onClose: () => void;
+  onStarted?: () => void;
 }) {
   const t = useT('app');
   const texts = useIntegrationTexts();
@@ -117,6 +118,7 @@ export function UpgradeDialog(props: {
         queryClient.invalidateQueries({ queryKey: integrationKeys.batches }),
         queryClient.invalidateQueries({ queryKey: integrationKeys.upgrade(first.id) }),
       ]);
+      props.onStarted?.();
       props.onClose();
     } catch (failure) {
       setError(failure);
@@ -127,13 +129,22 @@ export function UpgradeDialog(props: {
     const details = failure.fieldErrors ?? [];
     return details.length === 0
       ? [texts.problem(first?.packageId ?? '', failure.code, failure.args ?? {})]
-      : details.map((e) => `${e.path}: ${texts.problem(first?.packageId ?? '', e.code, e.args ?? {})}`);
+      : details.map((e) => {
+          const problem = texts.problem(first?.packageId ?? '', e.code, e.args ?? {});
+          const secret = /^\/secrets\/(.+)$/.exec(e.path)?.[1];
+          if (secret === undefined) {
+            return `${e.path}: ${problem}`;
+          }
+          const field = texts.secretLabel(first?.packageId ?? '', first?.serverType ?? '', secret);
+          // A secret cannot be given for several connections at once.
+          return single ? `${field}: ${problem}` : t('config.integrations.upgrades.secretAlone', { field });
+        });
   };
   return (
     <Dialog
       testId="upgrade-dialog"
       wide
-      title={t('config.integrations.upgrades.title', { count: props.connections.length })}
+      title={t('config.integrations.upgrades.dialogTitle', { count: props.connections.length })}
       onClose={props.onClose}
       footer={
         <>

@@ -1,7 +1,12 @@
 import { useT } from '@watchpoint/i18n';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
-/** A modal dialog of the configuration side: labelled, Escape closes it, focus moves into it and comes back after. */
+const tabbable = ['input', 'textarea', 'select', 'button', '[tabindex]:not([tabindex="-1"])']
+  .map((selector) => `${selector}:not(:disabled)`)
+  .concat('a[href]')
+  .join(', ');
+
+/** A modal dialog of the configuration side: labelled, Escape closes it, focus moves into it, stays in it and comes back after. */
 export function Dialog(props: {
   title: string;
   onClose: () => void;
@@ -25,6 +30,16 @@ export function Dialog(props: {
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
+      }
+      // A modal dialog keeps Tab: from its last control to its first, and back.
+      if (event.key === 'Tab' && panel.current !== null) {
+        const controls = [...panel.current.querySelectorAll<HTMLElement>(tabbable)];
+        const at = document.activeElement;
+        const [from, to] = event.shiftKey ? [controls[0], controls.at(-1)] : [controls.at(-1), controls[0]];
+        if (at === from || at === panel.current || at === document.body) {
+          event.preventDefault();
+          to?.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKey);

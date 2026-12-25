@@ -2865,8 +2865,8 @@
         "at": "Heure"
       },
       "upgrades": {
-        "title": "Mettre à niveau {count, plural, one {# connexion} other {# connexions}}",
-        "title_list": "Mises à niveau",
+        "dialogTitle": "Mettre à niveau {count, plural, one {# connexion} other {# connexions}}",
+        "title": "Mises à niveau",
         "choose": "Mise à niveau",
         "chooseOne": "Choisir {name} pour une mise à niveau",
         "upgrading": "Mise à niveau en cours",
@@ -2938,7 +2938,8 @@
           "oldVersionHung": "L’ancienne version ne s’est pas arrêtée",
           "rightLost": "La personne qui a demandé n’a plus le droit",
           "rejected": "Refusée : {reason}"
-        }
+        },
+        "secretAlone": "{field} doit être saisi : mettez cette connexion à niveau seule."
       }
     }
   },

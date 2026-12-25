@@ -1258,6 +1258,67 @@ describe('package upgrades', () => {
     });
   });
 
+  it('UIF-U-142 a bulk upgrade that needs a new secret says to upgrade the connection on its own', async () => {
+    const user = userEvent.setup();
+    await renderIntegrations({
+      initialEntries: ['/config/integrations'],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: [updatable(), updatable({ id: 'c2', name: { default: 'Annex', translations: {} } })],
+      routes: {
+        ...settingsRoutes(),
+        'GET /api/v1/connections/upgrades': () => ({ items: [] }),
+        'POST /api/v1/connections/{id}/upgrade/check': () =>
+          problem(400, 'common.validation.failed', {
+            errors: [{ path: '/secrets/apiKey', code: 'common.value.required', args: {} }],
+          }),
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'Upgrades' })).toBeTruthy();
+    for (const box of await screen.findAllByRole('checkbox')) {
+      await user.click(box);
+    }
+    await user.click(await button('Upgrade chosen (2)'));
+    const dialog = await screen.findByTestId('upgrade-dialog');
+    const refused = await within(dialog).findAllByTestId('upgrade-refused');
+    expect(refused).toHaveLength(2);
+    expect(refused[0]?.textContent).toContain('upgrade this connection on its own');
+    expect(refused[0]?.textContent).not.toContain('/secrets/');
+  });
+
+  it('UIF-U-143 Tab stays in the upgrade dialog, and Escape gives the keyboard back with the choice kept', async () => {
+    const user = userEvent.setup();
+    await renderIntegrations({
+      initialEntries: ['/config/integrations'],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: [updatable()],
+      routes: {
+        ...settingsRoutes(),
+        'GET /api/v1/connections/upgrades': () => ({ items: [] }),
+        'POST /api/v1/connections/{id}/upgrade/check': () => ({ settings: {} }),
+      },
+    });
+    await user.click(await screen.findByRole('checkbox'));
+    const open = await button('Upgrade chosen (1)');
+    open.focus();
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByTestId('upgrade-dialog');
+    for (let i = 0; i < 8; i++) {
+      await user.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    for (let i = 0; i < 8; i++) {
+      await user.tab({ shift: true });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(open);
+    });
+    expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
+  });
+
   it('UIF-U-139 a single upgrade by hand warns while a batch of the package runs, and asks for approval where needed', async () => {
     const user = userEvent.setup();
     const h = await renderIntegrations({
