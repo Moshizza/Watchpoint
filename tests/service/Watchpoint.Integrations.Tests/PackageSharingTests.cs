@@ -1,0 +1,173 @@
+using Shouldly;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal.Packages;
+using Watchpoint.Integrations.Testing;
+using Watchpoint.Integrations.Tests.Support;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Model.Documents;
+
+namespace Watchpoint.Integrations.Tests;
+
+/// <summary>The same packages on every node of a site (spec IRT §4.6, T9.02s).</summary>
+[Trait("layer", "U")]
+[Trait("spec", "IRT")]
+public sealed class PackageSharingTests
+{
+    private const string File1 = "vendor.acme-1.0.0.wpkg";
+    private static readonly PackageId _acme = PackageId.FromTrusted("vendor.acme");
+    private static readonly SemVersion _v1 = new(1, 0, 0);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static TestPackage Acme() => new TestPackage().WithConnector();
+
+    [Fact]
+    public async Task IRT_U_130_A_package_installed_and_disabled_on_one_node_reaches_the_other()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        await first.InstallAsync(Acme());
+
+        await second.Catalog.SyncAsync(Ct);
+
+        var fetched = second.Catalog.Get(_acme, _v1).Value;
+        fetched.State.ShouldBe(PackageState.Active, string.Join("; ", fetched.Problems));
+        second.Types.IsRegistered(_acme, _v1).ShouldBeTrue();
+        second.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue();
+
+        (await first.Catalog.SetEnabledAsync(_acme, _v1, false, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
+        await second.Catalog.SyncAsync(Ct);
+        second.Catalog.Get(_acme, _v1).Value.State.ShouldBe(PackageState.Disabled);
+        second.Connections.Stopped.ShouldHaveSingleItem().Reason.ShouldBe("packageDisabled");
+
+        // A node that joins afterwards learns both at once.
+        await using var third = new RuntimeHarness(otherNodeOf: first);
+        await third.Catalog.ScanAsync(Ct);
+        await third.Catalog.SyncAsync(Ct);
+        third.Catalog.Get(_acme, _v1).Value.State.ShouldBe(PackageState.Disabled);
+    }
+
+    [Fact]
+    public async Task IRT_U_131_A_deleted_file_is_put_back_and_never_removes_the_package()
+    {
+        await using var h = new RuntimeHarness();
+        await h.InstallAsync(Acme());
+        File.Delete(h.UserFile(File1));
+
+        await h.Catalog.ScanAsync(Ct);
+        h.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue("its connections load it from the cache meanwhile");
+        await h.Catalog.SyncAsync(Ct);
+
+        File.Exists(h.UserFile(File1)).ShouldBeTrue();
+        var package = h.Catalog.Get(_acme, _v1).Value;
+        package.State.ShouldBe(PackageState.Active);
+        package.Problems.ShouldBeEmpty();
+        h.Catalog.RecentlyRestored.ShouldBe(["vendor.acme 1.0.0"]);
+        h.Logs.WithEventId(1905).ShouldHaveSingleItem();
+        h.Logs.WithEventId(1806).ShouldBeEmpty("nothing was removed");
+    }
+
+    [Fact]
+    public async Task IRT_U_132_Removal_is_refused_while_in_use_and_reaches_every_node()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        await first.InstallAsync(Acme());
+        await second.Catalog.SyncAsync(Ct);
+
+        first.Connections.Use("vendor.acme", "1.0.0");
+        (await first.Catalog.RemoveAsync(_acme, _v1, RuntimeHarness.Actor, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.PackageInUse);
+        first.Connections.Release("vendor.acme", "1.0.0");
+
+        (await first.Catalog.RemoveAsync(_acme, _v1, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
+        await second.Catalog.SyncAsync(Ct);
+
+        first.Catalog.List().ShouldBeEmpty();
+        second.Catalog.List().ShouldBeEmpty();
+        File.Exists(second.UserFile(File1)).ShouldBeFalse();
+        second.Types.IsRegistered(_acme, _v1).ShouldBeTrue("types stay");
+
+        // A file of a removed version does not bring it back; an upload does.
+        new TestPackage().WithConnector().WriteWpkg(second.UserFile("again.wpkg"), second.ReleaseKey);
+        await second.Catalog.ScanAsync(Ct);
+        second.Catalog.List().ShouldNotContain(p => p.State == PackageState.Active);
+        (await first.InstallAsync(Acme())).State.ShouldBe(PackageState.Active);
+        await second.Catalog.SyncAsync(Ct);
+        second.Catalog.Get(_acme, _v1).Value.State.ShouldBe(PackageState.Active);
+    }
+
+    [Fact]
+    public async Task IRT_U_133_Two_nodes_that_install_one_version_end_with_one_result()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        await first.InstallAsync(Acme());
+
+        // The same content: both succeed. Other content: refused, and the first one is what every node has.
+        (await second.InstallAsync(Acme())).State.ShouldBe(PackageState.Active);
+        await using var third = new RuntimeHarness(otherNodeOf: first);
+        var other = await third.InstallAsync(new TestPackage().WithConnector().WithFile("docs/readme.md", "other"));
+        other.State.ShouldBe(PackageState.Invalid);
+        RuntimeHarness.ErrorCodes(other).ShouldBe([IntegrationErrors.PackageVersionConflict]);
+
+        await third.Catalog.SyncAsync(Ct);
+        third.Catalog.Get(_acme, _v1).Value.State.ShouldBe(PackageState.Active);
+        (await first.Store.ListSharedAsync(Ct)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task IRT_U_134_A_node_verifies_what_it_fetches_and_refuses_on_its_own()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(trustReleaseKey: false, otherNodeOf: first);
+        await first.InstallAsync(Acme());
+
+        await second.Catalog.SyncAsync(Ct);
+        await second.Catalog.SyncAsync(Ct);
+
+        var refused = second.Catalog.List().ShouldHaveSingleItem();
+        refused.State.ShouldBe(PackageState.Invalid);
+        RuntimeHarness.ErrorCodes(refused).ShouldBe([IntegrationErrors.PackageUntrustedKey]);
+        second.Types.IsRegistered(_acme, _v1).ShouldBeFalse();
+        second.Logs.WithEventId(1902).ShouldHaveSingleItem("not fetched again and again");
+        first.Catalog.Get(_acme, _v1).Value.State.ShouldBe(PackageState.Active);
+    }
+
+    [Fact]
+    public async Task IRT_U_135_Without_the_store_a_node_keeps_what_it_has_and_refuses_an_upload()
+    {
+        await using var h = new RuntimeHarness();
+        await h.InstallAsync(Acme());
+        h.Store.Unreachable = true;
+
+        await h.Catalog.SyncAsync(Ct);
+        using var upload = new MemoryStream(new TestPackage("vendor.later").WithConnector().ToWpkg(h.ReleaseKey));
+        var result = await h.Catalog.InstallAsync(upload, "vendor.later-1.0.0.wpkg", RuntimeHarness.Actor, Ct);
+
+        result.Error.Code.Value.ShouldBe(IntegrationErrors.PackageNotStored);
+        h.Catalog.GetLoadable(_acme, _v1).IsSuccess.ShouldBeTrue();
+
+        // Stored as soon as the store is back.
+        h.Store.Unreachable = false;
+        await h.Catalog.SyncAsync(Ct);
+        (await h.Store.ListSharedAsync(Ct)).Select(r => r.Id).Order().ShouldBe(["vendor.acme", "vendor.later"]);
+    }
+
+    [Fact]
+    public async Task IRT_U_136_The_content_of_a_removed_version_goes_after_30_days()
+    {
+        await using var h = new RuntimeHarness();
+        await h.InstallAsync(Acme());
+        (await h.Catalog.RemoveAsync(_acme, _v1, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
+
+        h.Clock.Advance(PackageCatalog.RemovedRetention - TimeSpan.FromMinutes(1));
+        await h.Catalog.SyncAsync(Ct);
+        (await h.Store.ListSharedAsync(Ct)).ShouldHaveSingleItem().ContentSha256.ShouldNotBeNull();
+
+        h.Clock.Advance(TimeSpan.FromMinutes(2));
+        await h.Catalog.SyncAsync(Ct);
+        var row = (await h.Store.ListSharedAsync(Ct)).ShouldHaveSingleItem();
+        row.ContentSha256.ShouldBeNull();
+        row.RemovedAt.ShouldNotBeNull("the row stays, so that an old node does not bring the version back");
+    }
+}

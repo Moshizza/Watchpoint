@@ -26,7 +26,7 @@ internal readonly record struct ScanOutcome(int Processed, int Deferred);
 /// (or nothing) and leaves no cache folder, type registration or load context behind.
 /// </para>
 /// </summary>
-internal sealed class PackageCatalog : IPackageCatalog, IDisposable
+internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
 {
     private const string StagingFolder = ".staging";
     private const string DevKeysFolder = "dev-keys";
@@ -187,6 +187,9 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
 
             // Written under a name the watcher ignores, then renamed into place: the scan never sees a partial file.
             var temp = Path.Combine(_options.PackagesPath, $".{fileName}.{Guid.NewGuid():N}.tmp");
+
+            // A file in use under this name is kept until the upload is accepted.
+            var previous = _entries.Values.Any(e => IsUsable(e) && PathEquals(e.SourcePath, target)) && File.Exists(target) ? temp + ".previous" : null;
             try
             {
                 await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -206,6 +209,11 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
                     }
                 }
 
+                if (previous is not null)
+                {
+                    File.Move(target, previous);
+                }
+
                 File.Move(temp, target, overwrite: true);
             }
             finally
@@ -215,8 +223,28 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
 
             IntegrationLog.PackageInstalled(_logger, fileName, actor);
             var source = new PackageSource(target, PackageInfo.UserSource, IsFolder: false, Fingerprint.Of(target, isFolder: false));
-            var entry = await ProcessAsync(source, ct).ConfigureAwait(false);
-            return entry is not null ? entry.Info : IntegrationErrors.UnsafeArchive("unreadable");
+            var entry = await ProcessAsync(source, ct, upload: true).ConfigureAwait(false);
+            if (previous is not null)
+            {
+                if (entry is { Info.State: PackageState.Invalid })
+                {
+                    // Refused: the node goes on with the file it had.
+                    Volatile.Write(ref _entries, _entries.Remove(entry.Key));
+                    File.Move(previous, target, overwrite: true);
+                }
+                else
+                {
+                    File.Delete(previous);
+                }
+            }
+
+            if (entry is null)
+            {
+                return IntegrationErrors.UnsafeArchive("unreadable");
+            }
+
+            // Success means that every node can get it (spec IRT §4.6).
+            return entry.Info.State == PackageState.Invalid || IsShared(entry) ? entry.Info : IntegrationErrors.NotStored(entry.Info.Id, entry.Info.Version);
         }
         finally
         {
@@ -253,6 +281,21 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
 
                 // Connections first: once the state is published nothing may start on this version.
                 await _connections.StopForPackageAsync(id, version, "packageDisabled", ct).ConfigureAwait(false);
+            }
+
+            try
+            {
+                await _store.SetEnabledAsync(id.Value, version.ToString(), enabled, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                IntegrationLog.PackageStoreFailed(_logger, ex, id, version);
+                return IntegrationErrors.NotStored(id, version);
+            }
+
+            if (_shared.TryGetValue((id.Value, version.ToString()), out var shared))
+            {
+                _shared[(id.Value, version.ToString())] = shared with { Enabled = enabled };
             }
 
             IntegrationLog.PackageStateSet(_logger, id, version, target, actor);
@@ -313,12 +356,16 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
         Volatile.Read(ref _entries).Values.GroupBy(e => e.Info.State).ToDictionary(g => g.Key, g => g.Count());
 
     /// <inheritdoc/>
-    public void Dispose() => _gate.Dispose();
+    public void Dispose()
+    {
+        _gate.Dispose();
+        _syncGate.Dispose();
+    }
 
     // ------------------------------------------------------------------ processing (under the gate)
 
     /// <summary>Verifies one source and publishes its entry; <see langword="null"/> when the source is still being written.</summary>
-    private async Task<Entry?> ProcessAsync(PackageSource source, CancellationToken ct)
+    private async Task<Entry?> ProcessAsync(PackageSource source, CancellationToken ct, bool upload = false)
     {
         var staging = Path.Combine(_options.CachePath, StagingFolder, Guid.NewGuid().ToString("N"));
         string? createdCache = null;
@@ -370,6 +417,11 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
                     Info = current.Info with { FilePath = source.Path, Source = source.Source, Problems = WithoutCode(current.Info.Problems, IntegrationErrors.PackageFileMissing) },
                 };
                 await DropOtherEntriesOfSourceAsync(source, key, ct).ConfigureAwait(false);
+                if (upload)
+                {
+                    await ShareAsync(same, revive: true, ct).ConfigureAwait(false);
+                }
+
                 await PublishAsync(same, current.Info.State, ct, raise: current.FileMissing).ConfigureAwait(false);
                 return same;
             }
@@ -384,6 +436,23 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
                 };
                 await PublishAsync(kept, current.Info.State, ct).ConfigureAwait(false);
                 return kept;
+            }
+
+            // Another node may have stored this version with other content, or removed it (spec IRT §4.6).
+            if (source.Source == PackageInfo.UserSource && _shared.TryGetValue((manifest.Id.Value, manifest.Version.ToString()), out var known))
+            {
+                if (known.RemovedAt is not null && !upload)
+                {
+                    SetAside(source.Path, RemovedFolder);
+                    IntegrationLog.PackageRemovedFileSetAside(_logger, manifest.Id, manifest.Version, source.Path);
+                    return await PublishInvalidAsync(source, manifest, [PackageProblems.Error(IntegrationErrors.PackageRemoved, PackageProblems.ManifestFile)],
+                        verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
+                }
+
+                if (known.RemovedAt is null && known.ManifestSha256 is not null && known.ManifestSha256 != verification.ManifestSha256)
+                {
+                    return await PublishInvalidAsync(source, manifest, [Conflict(manifest, "")], verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
+                }
             }
 
             // Verified: move the staging folder into the cache, then register the types.
@@ -413,12 +482,23 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
                 return await PublishInvalidAsync(source, manifest, PackageProblems.FromError(registered.Error, PackageProblems.ManifestFile), verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
             }
 
-            var state = row is { Enabled: false } ? PackageState.Disabled : PackageState.Active;
+            var enabled = _shared.TryGetValue((manifest.Id.Value, manifest.Version.ToString()), out var agreed) && agreed.RemovedAt is null
+                ? agreed.Enabled
+                : row is not { Enabled: false };
+            var state = enabled ? PackageState.Active : PackageState.Disabled;
             var entry = new Entry(key, source.Path, source.Fingerprint, false,
                 BuildInfo(manifest, state, source, verification.Problems, verification.SignedByDevelopmentKey, discoveredAt, verification.HasLocator),
                 manifest, verification.ManifestSha256, cacheDir, folder, verification.Schemas);
             createdCache = null;
             await DropOtherEntriesOfSourceAsync(source, key, ct).ConfigureAwait(false);
+            if (source.Source == PackageInfo.UserSource && await ShareAsync(entry, revive: upload, ct).ConfigureAwait(false) is { } stored
+                && stored.ManifestSha256 != entry.ManifestSha256)
+            {
+                // Two nodes installed this version with different content at once: the other one was first.
+                DeleteCache(cacheDir);
+                return await PublishInvalidAsync(source, manifest, [Conflict(manifest, "")], verification.SignedByDevelopmentKey, ct).ConfigureAwait(false);
+            }
+
             await PublishAsync(entry, current?.Info.State, ct).ConfigureAwait(false);
             if (state == PackageState.Active)
             {
@@ -487,7 +567,10 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
     {
         var info = entry.Info;
         var usable = info.State is PackageState.Active or PackageState.Disabled or PackageState.Verified;
-        if (usable && (_connections.IsInUse(info.Id, info.Version) || _pool.IsLoaded(info.Id, info.Version)))
+
+        // A deleted file is never the removal of a stored package: the next sync puts it back (spec IRT §4.6).
+        if (usable && ((info.Source == PackageInfo.UserSource && IsShared(entry)) || _connections.IsInUse(info.Id, info.Version)
+            || _pool.IsLoaded(info.Id, info.Version)))
         {
             if (!entry.FileMissing)
             {

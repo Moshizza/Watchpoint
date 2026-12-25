@@ -98,6 +98,9 @@ public sealed class RepositoryStandardLibrary : IStandardLibrary
 /// <summary>The connections seen by the package catalogue.</summary>
 internal sealed class FakeConnections : IPackageConnections
 {
+    public Task<IReadOnlyList<PackageUser>> ListUsersAsync(PackageId id, SemVersion version, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PackageUser>>(IsInUse(id, version) ? [new PackageUser(Guid.NewGuid(), "Door controller")] : []);
+
     private readonly Lock _lock = new();
     private readonly HashSet<string> _inUse = new(StringComparer.Ordinal);
     private readonly List<(string Package, string Version, string Reason)> _stopped = [];

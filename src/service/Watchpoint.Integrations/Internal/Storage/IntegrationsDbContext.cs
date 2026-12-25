@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -30,12 +31,44 @@ internal sealed class PackageRecord
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>Row of <c>wp_integrations.package_contents</c> (spec IRT §4.6).</summary>
+internal sealed class PackageContentRecord
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Version { get; set; } = string.Empty;
+
+    public string? ManifestSha256 { get; set; }
+
+    public string? ContentSha256 { get; set; }
+
+    public bool Enabled { get; set; } = true;
+
+    public DateTimeOffset? RemovedAt { get; set; }
+}
+
+/// <summary>Row of <c>wp_integrations.package_chunks</c>: the content of a version in pieces, so that it is never in memory as a whole.</summary>
+internal sealed class PackageChunkRecord
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Version { get; set; } = string.Empty;
+
+    public int Seq { get; set; }
+
+    public byte[] Bytes { get; set; } = [];
+}
+
 /// <summary>Configuration-store context of the integration runtime (schema <c>wp_integrations</c>).</summary>
 internal class IntegrationsDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
     public const string ModuleName = "Integrations";
 
     public DbSet<PackageRecord> Packages => Set<PackageRecord>();
+
+    public DbSet<PackageContentRecord> PackageContents => Set<PackageContentRecord>();
+
+    public DbSet<PackageChunkRecord> PackageChunks => Set<PackageChunkRecord>();
 
     public DbSet<ConnectionRecord> Connections => Set<ConnectionRecord>();
 
@@ -60,6 +93,12 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
         var package = modelBuilder.Entity<PackageRecord>();
         package.ToTable("packages");
         package.HasKey(p => new { p.Id, p.Version });
+        var content = modelBuilder.Entity<PackageContentRecord>();
+        content.ToTable("package_contents");
+        content.HasKey(c => new { c.Id, c.Version });
+        var chunk = modelBuilder.Entity<PackageChunkRecord>();
+        chunk.ToTable("package_chunks");
+        chunk.HasKey(c => new { c.Id, c.Version, c.Seq });
         var connection = modelBuilder.Entity<ConnectionRecord>();
         connection.ToTable("connections");
         connection.HasKey(c => c.Id);
@@ -163,6 +202,45 @@ internal sealed class InitialIntegrationsMigration : Migration
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "packages", schema: "wp_integrations");
 }
 
+[DbContext(typeof(IntegrationsPostgresDbContext))]
+[Migration("20261226000000_PackageContents")]
+internal sealed class PackageContentsMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "package_contents",
+            schema: "wp_integrations",
+            columns: table => new
+            {
+                id = table.Column<string>(type: "text", nullable: false),
+                version = table.Column<string>(type: "text", nullable: false),
+                manifest_sha256 = table.Column<string>(type: "text", nullable: true),
+                content_sha256 = table.Column<string>(type: "text", nullable: true),
+                enabled = table.Column<bool>(type: "boolean", nullable: false),
+                removed_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
+            },
+            constraints: table => table.PrimaryKey("pk_package_contents", x => new { x.id, x.version }));
+        migrationBuilder.CreateTable(
+            name: "package_chunks",
+            schema: "wp_integrations",
+            columns: table => new
+            {
+                id = table.Column<string>(type: "text", nullable: false),
+                version = table.Column<string>(type: "text", nullable: false),
+                seq = table.Column<int>(type: "integer", nullable: false),
+                bytes = table.Column<byte[]>(type: "bytea", nullable: false),
+            },
+            constraints: table => table.PrimaryKey("pk_package_chunks", x => new { x.id, x.version, x.seq }));
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(name: "package_chunks", schema: "wp_integrations");
+        migrationBuilder.DropTable(name: "package_contents", schema: "wp_integrations");
+    }
+}
+
 /// <summary>Package states in the configuration store.</summary>
 internal sealed class EfPackageStore(IDbContextFactory<IntegrationsDbContext> factory, TimeProvider time) : IPackageStore
 {
@@ -194,4 +272,145 @@ internal sealed class EfPackageStore(IDbContextFactory<IntegrationsDbContext> fa
         record.UpdatedAt = time.GetUtcNow();
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
+
+    private const int ChunkBytes = 4 * 1024 * 1024;
+
+    public async Task<IReadOnlyList<SharedPackage>> ListSharedAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var records = await db.PackageContents.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        return [.. records.Select(Shared)];
+    }
+
+    public async Task<SharedPackage> ShareAsync(string id, string version, string manifestSha256, Stream content, bool enabled, bool revive,
+        CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var record = await db.PackageContents.AsTracking().FirstOrDefaultAsync(c => c.Id == id && c.Version == version, ct).ConfigureAwait(false);
+            if (record is { ManifestSha256: not null } && (record.RemovedAt is null || !revive))
+            {
+                return Shared(record);
+            }
+
+            content.Position = 0;
+            var strategy = db.Database.CreateExecutionStrategy();
+            try
+            {
+                return await strategy.ExecuteAsync(async () =>
+                {
+                    content.Position = 0;
+                    db.ChangeTracker.Clear();
+                    await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                    var row = await db.PackageContents.AsTracking().FirstOrDefaultAsync(c => c.Id == id && c.Version == version, ct).ConfigureAwait(false);
+                    if (row is null)
+                    {
+                        row = new PackageContentRecord { Id = id, Version = version, Enabled = enabled };
+                        db.PackageContents.Add(row);
+                    }
+                    else if (row.RemovedAt is not null)
+                    {
+                        row.Enabled = enabled;
+                    }
+
+                    // The row first: another node that stores the same version waits on its key, and then finds it.
+                    row.ManifestSha256 = manifestSha256;
+                    row.RemovedAt = null;
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    await db.PackageChunks.Where(c => c.Id == id && c.Version == version).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    var buffer = new byte[ChunkBytes];
+                    for (var seq = 0; ; seq++)
+                    {
+                        var read = await content.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false);
+                        if (read == 0)
+                        {
+                            break;
+                        }
+
+                        hash.AppendData(buffer, 0, read);
+                        var piece = db.PackageChunks.Add(new PackageChunkRecord { Id = id, Version = version, Seq = seq, Bytes = buffer.AsSpan(0, read).ToArray() });
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        piece.State = EntityState.Detached;
+                    }
+
+                    var stored = db.PackageContents.Attach(row);
+                    row.ContentSha256 = Convert.ToHexStringLower(hash.GetHashAndReset());
+                    stored.Property(r => r.ContentSha256).IsModified = true;
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    await transaction.CommitAsync(ct).ConfigureAwait(false);
+                    return Shared(row);
+                }).ConfigureAwait(false);
+            }
+            catch (DbUpdateException) when (attempt == 0)
+            {
+                // Another node inserted the row first: read what it stored.
+            }
+        }
+    }
+
+    public async Task CopyContentAsync(string id, string version, Stream destination, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var expected = await db.PackageContents.AsNoTracking().Where(c => c.Id == id && c.Version == version).Select(c => c.ContentSha256)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (var seq = 0; ; seq++)
+        {
+            var bytes = await db.PackageChunks.AsNoTracking().Where(c => c.Id == id && c.Version == version && c.Seq == seq).Select(c => c.Bytes)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            if (bytes is null)
+            {
+                break;
+            }
+
+            hash.AppendData(bytes);
+            await destination.WriteAsync(bytes, ct).ConfigureAwait(false);
+        }
+
+        if (expected is null || Convert.ToHexStringLower(hash.GetHashAndReset()) != expected)
+        {
+            throw new InvalidDataException($"The stored content of {id} {version} is missing or does not match its hash.");
+        }
+    }
+
+    public async Task SetEnabledAsync(string id, string version, bool enabled, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        if (await db.PackageContents.Where(c => c.Id == id && c.Version == version)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.Enabled, enabled), ct).ConfigureAwait(false) == 0)
+        {
+            db.PackageContents.Add(new PackageContentRecord { Id = id, Version = version, Enabled = enabled });
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task RemoveAsync(string id, string version, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var now = time.GetUtcNow();
+        await db.PackageContents.Where(c => c.Id == id && c.Version == version)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.RemovedAt, (DateTimeOffset?)now), ct).ConfigureAwait(false);
+    }
+
+    public async Task<int> PurgeAsync(DateTimeOffset removedBefore, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var limit = removedBefore.ToUniversalTime();
+        var old = await db.PackageContents.AsNoTracking().Where(c => c.RemovedAt < limit && c.ContentSha256 != null).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var row in old)
+        {
+            await db.PackageChunks.Where(c => c.Id == row.Id && c.Version == row.Version
+                    && db.PackageContents.Any(p => p.Id == row.Id && p.Version == row.Version && p.RemovedAt < limit))
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await db.PackageContents.Where(c => c.Id == row.Id && c.Version == row.Version && c.RemovedAt < limit)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.ManifestSha256, (string?)null).SetProperty(c => c.ContentSha256, (string?)null), ct)
+                .ConfigureAwait(false);
+        }
+
+        return old.Count;
+    }
+
+    private static SharedPackage Shared(PackageContentRecord r) => new(r.Id, r.Version, r.ManifestSha256, r.ContentSha256, r.Enabled, r.RemovedAt);
 }

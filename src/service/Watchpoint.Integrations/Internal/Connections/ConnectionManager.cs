@@ -760,6 +760,21 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         await Task.WhenAll(affected.Select(r => r.SetPackageAvailableAsync(false, reason))).WaitAsync(ct).ConfigureAwait(false);
     }
 
+    async Task<IReadOnlyList<PackageUser>> IPackageConnections.ListUsersAsync(PackageId id, SemVersion version, CancellationToken ct) =>
+        await ListPackageUsersAsync(id, version, ct).ConfigureAwait(false);
+
+    internal async Task<IReadOnlyList<PackageUser>> ListPackageUsersAsync(PackageId id, SemVersion version, CancellationToken ct)
+    {
+        var connections = await _repository.ListAsync(ct).ConfigureAwait(false);
+        var open = _upgrades is null ? [] : await _upgrades.ListOpenAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. connections
+                .Where(c => c.PackageId == id && (c.PackageVersion == version || open.Any(u => u.Connection == c.Id && (u.From == version || u.To == version))))
+                .Select(c => new PackageUser(c.Id.Value, c.Name.Default)),
+        ];
+    }
+
     // ---- IIngestFloodingListener ----
 
     public void OnFloodingChanged(ConnectionId connection, bool flooding, int pending)
