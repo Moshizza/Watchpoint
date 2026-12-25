@@ -17,6 +17,14 @@ internal sealed class PriorityCommandQueue
     /// <summary>The number of queued commands of a priority.</summary>
     public int CountOf(CommandPriority priority) => _lanes[(int)priority].Count;
 
+    /// <summary>Puts a command back at the head of its lane, before what came for its device meanwhile.</summary>
+    public void EnqueueFirst(Command command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Remove(command.Id);
+        _index[command.Id] = _lanes[(int)command.Priority].AddFirst(command);
+    }
+
     /// <summary>Adds a command at the end of its lane; <see langword="false"/> when it is already queued.</summary>
     public bool Enqueue(Command command)
     {
@@ -51,6 +59,13 @@ internal sealed class PriorityCommandQueue
         }
 
         return null;
+    }
+
+    /// <summary>Removes every command.</summary>
+    public void Clear()
+    {
+        Array.ForEach(_lanes, lane => lane.Clear());
+        _index.Clear();
     }
 
     /// <summary>Removes a command; <see langword="false"/> when it is not queued.</summary>

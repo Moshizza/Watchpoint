@@ -331,8 +331,7 @@ node the person is signed in on.
 
 ## 7. Dispatch (T2.02)
 
-- One `ConnectionDispatcher` per connection on the node running that connection (M1–M8: the
-  only node). It owns a `PriorityCommandQueue` (four FIFO lanes by priority) fed by
+- One `ConnectionDispatcher` per connection on the node running that connection (§7.2). It owns a `PriorityCommandQueue` (four FIFO lanes by priority) fed by
   `command.queued` / `command.approved` records (the subscriber posts the command id to the
   dispatcher of the target's connection) and on recovery from the pending store.
 - Dispatch loop:
@@ -384,6 +383,22 @@ While the node has not read the rights for 60 s (RGT §11.1, `ICommandAuthorizer
 over; then it expires. What the service does by itself (automations, scripts, alarm actions) goes on with the rights read last: an
 outage of the database must not stop it.
 
+### 7.2 A connection and its partitions on different nodes (T9.02b)
+
+The queue is where the connection runs; the node that runs the partition of the device decides and writes. Every node reads every command (§8.1), so
+the node with the connection queues the commands of all its devices. It asks the owner of the partition before each step, with the operation
+`commands.dispatch` (PIP §8.3); on one node both are the same.
+
+- **Before sending** it looks at the device and the rights (§7.1). The owner looks at the state, the expiry and that no other node has a newer lease of the
+  connection, and writes `command.dispatched` with the token of that lease. Only then is the command sent, with the same token.
+- **No answer.** Nothing is sent. The same question is asked again after 1 s with the same id: when the first one was written, also by an owner that is gone,
+  the answer is yes and the command is sent once.
+- **A partition without an owner** holds up only its own commands. After 500 ms it holds no place among the commands in flight, and it is asked with one command
+  at a time until it answers. The order of the commands of a device stays.
+- **The outcome** goes to the owner in the same way, repeated for up to 10 min; the next commands do not wait for that. An outcome of an attempt that was
+  given up counts as late (metric, log 2420) and changes nothing.
+- **The connection moves:** the queue is emptied, and the node that gains it queues what is `Queued`.
+
 ## 8. Recovery and failover (T2.02)
 
 - After recovery, commands found in `Queued` are requeued; in `AwaitingApproval` keep waiting
@@ -395,6 +410,11 @@ outage of the database must not stop it.
   (`command.queued` record with attempt); otherwise `command.failed` with category `Conflict` and
   key `errors.commands.outcome_unknown` ("The outcome is unknown after a restart; check the device
   state").
+- **In a cluster** (T9.02b) the node that sent a command may still be there. The owner of the partition, new or not, leaves a command in `Dispatched`
+  alone while its connection has the token it was sent with. With a newer token the rule above applies. Without an outcome 60 s after its timeout it is
+  `errors.commands.outcome_unknown` and not sent again. The owner looks at this every second, and also ends queued commands that no node looks after: at
+  their expiry when no node has the connection (10 s later when one has), and at once with `errors.commands.connection.down` when the connection is switched off
+  and a person asked (§7 step 3).
 
 ### 8.1 The commands of other nodes (T9.02b)
 
@@ -406,7 +426,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 - **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
-- Requests, cancels and approvals go to the node that runs the partition (§6.2). The queue of a connection that runs elsewhere follows in T9.02b (4c).
+- Requests, cancels and approvals go to the node that runs the partition (§6.2); sending is in §7.2.
 
 ## 9. Verification (T2.03)
 
@@ -579,7 +599,7 @@ none finished in the last 24 h), plus connector failure messages. Failure messag
 | 2430 | Information | Group {GroupId} completed: {Counters} |
 | 2440 | Error | Command dispatch of connection {ConnectionId} failed |
 | 2441 | Warning | Group {GroupId}: a group record could not be appended |
-| 2442 | Debug | Command {CommandId} left to the new owner of partition {Partition} (cluster, CLU §7) |
+| 2442 | Debug | Command {CommandId} waits for an owner of partition {Partition} (cluster, §7.2) |
 | 2443 | Warning | A record about a command could not be written to the audit; it is tried again unless it could not be made (§6.1) |
 | 2444 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 

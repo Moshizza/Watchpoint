@@ -38,6 +38,9 @@ internal sealed class CommandProcessor
         }
     }
 
+    /// <summary>The commands of all partitions.</summary>
+    public CommandDirectory Directory => _directory;
+
     public PendingCommandStore Store(int partition) => _stores[partition];
 
     /// <summary>Receives the commands that become <c>Queued</c> outside a recovery replay (the dispatch, CMD §7).</summary>
@@ -69,9 +72,9 @@ internal sealed class CommandProcessor
                 if (record.Envelope.Kind.StartsWith("command.", StringComparison.Ordinal) && _codec.Registry.CanRead(record))
                 {
                     var changed = Apply(store, record, recovering, followed);
-                    if (changed is { State: CommandState.Queued } queued && !recovering)
+                    if (changed is { State: CommandState.Queued } queued && (followed || !recovering))
                     {
-                        Sink?.Queued(queued);
+                        Sink?.Queued(queued, followed);
                     }
 
                     if (changed is not null)
@@ -113,6 +116,7 @@ internal sealed class CommandProcessor
             }
         }
 
+        Sink?.Tick(emitter);
         foreach (var watch in Verifier.TakeExpired(emitter.Partition, now))
         {
             EmitVerification(store, watch, CommandRecordKinds.Unverified, _state?.Current(watch.Device, watch.Effect.Property), emitter);
@@ -163,6 +167,11 @@ internal sealed class CommandProcessor
             store.Put(command, command.VerifiedAt ?? command.CompletedAt ?? now);
             _directory.Publish(command);
             Remember(command);
+            if (command.State == CommandState.Queued)
+            {
+                Sink?.Restored(command);
+            }
+
             if (command.State == CommandState.Dispatched)
             {
                 Verifier.Dispatched(partition, command);
@@ -377,7 +386,8 @@ internal sealed class CommandProcessor
                 var queued = _codec.Body<CommandQueuedBody>(record);
                 return command with { QueuedAt = at, Priority = queued.Priority, Attempt = queued.Attempt };
             case CommandRecordKinds.Dispatched:
-                return command with { DispatchedAt = at, Attempt = _codec.Body<CommandDispatchedBody>(record).Attempt };
+                var dispatched = _codec.Body<CommandDispatchedBody>(record);
+                return command with { DispatchedAt = at, Attempt = dispatched.Attempt, Fence = dispatched.Fence };
             case CommandRecordKinds.Succeeded:
                 return command with { CompletedAt = at };
             case CommandRecordKinds.Failed:
@@ -404,6 +414,9 @@ internal sealed class CommandProcessor
             _directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent);
         }
     }
+
+    /// <summary>An outcome came when the command had left <c>Dispatched</c>, or was sent again.</summary>
+    public void Late(string kind, CommandId id, CommandState? state) => Ignore(kind, id.Value, state?.ToString() ?? "unknown", followed: false);
 
     private void Ignore(string kind, Guid commandId, string state, bool followed)
     {
