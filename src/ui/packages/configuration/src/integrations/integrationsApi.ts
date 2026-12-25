@@ -110,6 +110,53 @@ export interface ConnectionRecord {
   protocolTraceUntil: string | null;
   version: number;
   status: ConnectionStatusRecord;
+  /** The newest active package version the connection could move to (IRT §11). */
+  updateAvailable?: string | null;
+  upgrading?: boolean;
+}
+
+export type UpgradePhase = 'requested' | 'switching' | 'canary' | 'rollingBack' | 'upgraded' | 'rolledBack' | 'refused';
+
+/** The newest upgrade of a connection. */
+export interface UpgradeRecord {
+  fromVersion: string;
+  toVersion: string;
+  phase: UpgradePhase;
+  reason: Message | null;
+  startedAt: string;
+  finishedAt: string | null;
+  eventsMissingSince: string | null;
+  instanceAbandoned: boolean;
+}
+
+export type BatchStatus =
+  'awaitingApproval' | 'running' | 'completed' | 'stopped' | 'cancelled' | 'rejected' | 'expired';
+
+export interface UpgradeChange {
+  connectionId: string;
+  current: Record<string, unknown>;
+  next: Record<string, unknown> | null;
+  problem: string | null;
+  newSecrets: string[];
+  changedSinceRequest: boolean;
+}
+
+/** A bulk upgrade, or a request for an upgrade that waits for a second person. */
+export interface UpgradeBatch {
+  id: string;
+  toVersion: string;
+  status: BatchStatus;
+  items: { connectionId: string; status: 'pending' | 'running' | 'upgraded' | 'failed' }[];
+  requestedBy: string;
+  requestedByName?: string | null;
+  requestedAt: string;
+  approvedBy: string | null;
+  expiresAt: string | null;
+  stoppedAt: string | null;
+  reason: Message | null;
+  nextAt: string | null;
+  finishedAt: string | null;
+  changes?: UpgradeChange[];
 }
 
 export interface NewConnection {
@@ -323,6 +370,24 @@ export function integrationsApi(api: ApiClient) {
       id: string,
       request: { nativeIds: string[]; overrides: Record<string, ImportOverride>; defaultLocation: string },
     ) => post<unknown>(`${connectionPath(id)}/discovered/import`, request),
+    checkUpgrade: (id: string, toVersion: string, secrets: Record<string, string>) =>
+      post<{ settings: Record<string, unknown> }>(`${connectionPath(id)}/upgrade/check`, { toVersion, secrets }),
+    startUpgrade: (id: string, toVersion: string, secrets: Record<string, string>) =>
+      post<unknown>(`${connectionPath(id)}/upgrade`, { toVersion, secrets }),
+    upgrade: async (id: string) => (await get<UpgradeRecord | undefined>(`${connectionPath(id)}/upgrade`)) ?? null,
+    cancelUpgrade: (id: string) => post<unknown>(`${connectionPath(id)}/upgrade/cancel`),
+    createBatch: (toVersion: string, connectionIds: string[], canaryId: string) =>
+      post<UpgradeBatch>('/api/v1/connections/upgrades', { toVersion, connectionIds, canaryId }),
+    batches: async () => (await get<Items<UpgradeBatch>>('/api/v1/connections/upgrades')).items,
+    batch: (id: string) => get<UpgradeBatch>(`/api/v1/connections/upgrades/${part(id)}`),
+    approveBatch: (id: string) => post<UpgradeBatch>(`/api/v1/connections/upgrades/${part(id)}/approve`),
+    rejectBatch: (id: string, reason: string) =>
+      post<unknown>(`/api/v1/connections/upgrades/${part(id)}/reject`, { reason }),
+    cancelBatch: (id: string) => post<unknown>(`/api/v1/connections/upgrades/${part(id)}/cancel`),
+    approvalRequired: async () =>
+      (await get<{ approvalRequiredFor: string[] }>('/api/v1/config/settings')).approvalRequiredFor.includes(
+        'integrations.connection',
+      ),
     hosts: () => all<HostRecord>('/api/v1/hosts'),
     servers: (id: string) => all<ConnectionServer>(`/api/v1/servers?connection=${part(id)}&view=configuration`),
   };

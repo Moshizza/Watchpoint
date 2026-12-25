@@ -191,11 +191,13 @@ public static class ConfigurationModule
         provider.GetRequiredService<PublishRecoveryService>().Start();
     }
 
-    private sealed class UpgradePolicy(ConfigurationSettings settings, IConfigurationAuthorizer authorizer) : Integrations.Contracts.IUpgradePolicy
+    private sealed class UpgradePolicy(ConfigurationSettings settings, IConfigurationAuthorizer authorizer, IUserDirectory users) : Integrations.Contracts.IUpgradePolicy
     {
         private static readonly string[] _start = ["config.integrations.edit", "config.publish"];
         private static readonly string[] _approve = ["config.approve"];
         private static readonly string[] _view = ["config.integrations.view"];
+
+        public string? NameOf(Kernel.Ids.UserId user) => users.Get(user).TryGetValue(out var found, out _) ? found.DisplayName : null;
 
         public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
 

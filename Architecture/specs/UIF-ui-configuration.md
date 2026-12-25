@@ -248,6 +248,19 @@ type `integrations.connection`), with the same settings form and test. A connect
 there: the document does not name the host. **Secrets** are never part of a draft: they are replaced one by one
 and saved on their own (`PATCH /connections/{id}`), at once; the form says so before they are saved.
 
+### 7.4 Package upgrades (T4.09, IRT §11)
+
+- The connections list marks `update x.y.z` and `upgrading`; with `config.integrations.edit` and `config.publish`,
+  connections of one package are chosen with check boxes (Space) and upgraded together.
+- The dialog shows what the server's check answers for each connection (settings before and after for one, refusals for
+  each), asks the secrets a single one needs, lets the first of several be chosen among the connected ones, says when a
+  second person must approve, and warns, with a box to tick, before a single upgrade while a batch of the same package
+  runs or waits.
+- The connection page shows the upgrade under way or the last one and gives it up.
+- `/config/integrations/upgrades` lists bulk and requested upgrades; `…/{id}` shows one. A waiting request is also listed
+  on the drafts page for holders of `config.approve`; its page shows who asked, until when, and per connection what would
+  change as the server checks it now (saying when that differs from the request); the requester sees no approve button.
+
 ## 8. Registry editors (T3.12)
 
 - **DevicesGrid** (`DataGrid` server-side): columns name, type, location, server, tags,

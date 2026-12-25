@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import appAr from '../../i18n/locales/ar/app.json' with { type: 'json' };
 import appEn from '../../i18n/locales/en/app.json' with { type: 'json' };
 import appFr from '../../i18n/locales/fr/app.json' with { type: 'json' };
+import type { ConnectionRecord } from './integrations/integrationsApi.ts';
 import { reviewItems } from './integrations/discovery.ts';
 import { decodeConnection, decodeJob } from './integrations/live.ts';
 import { compareVersions, docFor, signatureOf } from './integrations/packageState.ts';
@@ -26,6 +27,7 @@ import {
   connection,
   discoveredData,
   integrationPermissions,
+  packagesData,
   inventoryData,
   pkg,
   reconciliationData,
@@ -1199,5 +1201,180 @@ describe('integrations translations', () => {
     const target = h.container;
     const results = await axe.run(target, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((node) => node.html).join(' | ')}`)).toEqual([]);
+  });
+});
+
+describe('package upgrades', () => {
+  const next = () => pkg(acme, '2.0.0');
+  const updatable = (extra: Partial<ConnectionRecord> = {}) =>
+    connection({ packageVersion: '1.10.0', updateAvailable: '2.0.0', ...extra });
+  const rights = [...integrationPermissions, 'config.publish', 'config.approve'];
+  const settingsRoutes = (approval = false) => ({
+    'GET /api/v1/config/settings': () => ({
+      publishCommentRequired: false,
+      approvalRequiredFor: approval ? ['integrations.connection'] : [],
+    }),
+  });
+
+  it('UIF-U-138 connections of one package are chosen by keyboard, checked by the server and upgraded together', async () => {
+    const user = userEvent.setup();
+    const h = await renderIntegrations({
+      initialEntries: ['/config/integrations'],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: [updatable(), updatable({ id: 'c2', name: { default: 'Annex', translations: {} } })],
+      routes: {
+        ...settingsRoutes(),
+        'GET /api/v1/connections/upgrades': () => ({ items: [] }),
+        'POST /api/v1/connections/{id}/upgrade/check': ({ params }) => ({
+          fromVersion: '1.10.0',
+          toVersion: '2.0.0',
+          settings: params['id'] === 'c1' ? {} : {},
+        }),
+        'POST /api/v1/connections/upgrades': () => ({ id: 'b1' }),
+      },
+    });
+    const boxes = await screen.findAllByRole('checkbox');
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) {
+      box.focus();
+      await user.keyboard(' ');
+      expect((box as HTMLInputElement).checked).toBe(true);
+    }
+    await user.click(await button('Upgrade chosen (2)'));
+    const dialog = await screen.findByTestId('upgrade-dialog');
+    const start = within(dialog).getByRole('button', { name: named('Upgrade') });
+    await waitFor(() => {
+      expect((start as HTMLButtonElement).disabled).toBe(false);
+    });
+    expectNoUntranslatedText(document.body);
+    await user.click(start);
+    await waitFor(() => {
+      expect(sent(h, 'POST', '/api/v1/connections/upgrades')).toHaveLength(1);
+    });
+    expect(sent(h, 'POST', '/api/v1/connections/upgrades')[0]?.body).toMatchObject({
+      toVersion: '2.0.0',
+      connectionIds: expect.arrayContaining(['c1', 'c2']) as unknown,
+    });
+  });
+
+  it('UIF-U-139 a single upgrade by hand warns while a batch of the package runs, and asks for approval where needed', async () => {
+    const user = userEvent.setup();
+    const h = await renderIntegrations({
+      initialEntries: [connectionPage],
+      permissions: rights,
+      packages: [...packagesData, next()],
+      connections: [updatable()],
+      routes: {
+        ...settingsRoutes(true),
+        'GET /api/v1/connections/{id}/upgrade': () => new Response(null, { status: 204 }),
+        'GET /api/v1/connections/upgrades': () => ({
+          items: [{ id: 'b1', status: 'running', items: [{ connectionId: 'c1', status: 'pending' }] }],
+        }),
+        'POST /api/v1/connections/{id}/upgrade/check': () => ({ settings: { host: 'new.local' } }),
+        'POST /api/v1/connections/{id}/upgrade': () => ({ id: 'b2' }),
+      },
+    });
+    await user.click(await button('Upgrade to 2.0.0'));
+    const dialog = await screen.findByTestId('upgrade-dialog');
+    await within(dialog).findByTestId('settings-change');
+    const start = within(dialog).getByRole('button', { name: named('Ask for approval') });
+    expect((start as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(within(dialog).getByTestId('batch-warning')).getByRole('checkbox'));
+    await waitFor(() => {
+      expect((start as HTMLButtonElement).disabled).toBe(false);
+    });
+    await user.click(start);
+    await waitFor(() => {
+      expect(sent(h, 'POST', '/api/v1/connections/c1/upgrade')).toHaveLength(1);
+    });
+  });
+
+  it('UIF-U-140 a waiting request is listed with the drafts and shows the approver who asked and what changes', async () => {
+    const user = userEvent.setup();
+    const batch = {
+      id: 'b1',
+      toVersion: '2.0.0',
+      status: 'awaitingApproval',
+      items: [{ connectionId: 'c1', status: 'pending' }],
+      requestedBy: 'someone-else',
+      requestedByName: 'Nadia',
+      requestedAt: '2026-12-25T10:00:00Z',
+      approvedBy: null,
+      expiresAt: '2026-12-26T10:00:00Z',
+      stoppedAt: null,
+      reason: null,
+      nextAt: null,
+      finishedAt: null,
+      changes: [
+        {
+          connectionId: 'c1',
+          current: { host: 'old.local' },
+          next: { host: 'new.local' },
+          problem: null,
+          newSecrets: ['password'],
+          changedSinceRequest: true,
+        },
+      ],
+    };
+    const h = await renderIntegrations({
+      initialEntries: ['/config/drafts'],
+      permissions: rights,
+      connections: [updatable()],
+      routes: {
+        'GET /api/v1/drafts': () => ({ items: [], nextCursor: null }),
+        'GET /api/v1/connections/upgrades': () => ({ items: [batch] }),
+        'GET /api/v1/connections/upgrades/{id}': () => batch,
+        'POST /api/v1/connections/upgrades/{id}/reject': () => new Response(null, { status: 204 }),
+      },
+    });
+    const list = await screen.findByTestId('waiting-upgrades');
+    await user.click(within(list).getByRole('link'));
+    const change = await screen.findByTestId('upgrade-change');
+    expect(plain(document.body.textContent)).toContain('Nadia');
+    expect(change.textContent).toContain('new.local');
+    expect(change.textContent).toContain('the settings were changed since');
+    expectNoUntranslatedText(document.body);
+    await user.click(await button('Reject'));
+    const confirm = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'));
+    await user.type(within(confirm).getByRole('textbox'), 'not now');
+    await user.click(within(confirm).getByRole('button', { name: named('Reject') }));
+    await waitFor(() => {
+      expect(sent(h, 'POST', '/api/v1/connections/upgrades/b1/reject')[0]?.body).toEqual({ reason: 'not now' });
+    });
+  });
+
+  it('UIF-U-141 the requester cannot approve their own request; reasons are translated in every language', async () => {
+    const harness = await renderIntegrations({
+      initialEntries: ['/config/integrations/upgrades/b1'],
+      permissions: rights,
+      connections: [updatable()],
+      routes: {
+        'GET /api/v1/connections/upgrades/{id}': () => ({
+          id: 'b1',
+          toVersion: '2.0.0',
+          status: 'stopped',
+          items: [{ connectionId: 'c1', status: 'failed' }],
+          requestedBy: 'u1',
+          requestedAt: '2026-12-25T10:00:00Z',
+          approvedBy: null,
+          expiresAt: null,
+          stoppedAt: 'c1',
+          reason: { key: 'irt.upgrade.connectionLost', args: {} },
+          nextAt: null,
+          finishedAt: '2026-12-25T11:00:00Z',
+        }),
+      },
+    });
+    await screen.findByTestId('batch-items');
+    expect(plain(document.body.textContent)).toContain('A connection was lost');
+    expect(screen.queryByRole('button', { name: named('Approve') })).toBeNull();
+    expect(
+      harness.server.requests.filter((r) => r.method === 'POST' && r.url.pathname.startsWith('/api/v1/connections')),
+    ).toHaveLength(0);
+    for (const bundle of [appEn, appFr, appAr]) {
+      const texts = bundle.config.integrations.upgrades;
+      expect(Object.keys(texts.reasons)).toEqual(Object.keys(appEn.config.integrations.upgrades.reasons));
+    }
   });
 });

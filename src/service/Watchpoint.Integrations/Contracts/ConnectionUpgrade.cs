@@ -77,6 +77,11 @@ public interface IUpgradePolicy
     /// <param name="ct">Cancels the operation.</param>
     /// <returns><see langword="true"/> when allowed.</returns>
     ValueTask<bool> IsAllowedAsync(UserId user, ConnectionId connection, UpgradeRight right, CancellationToken ct);
+
+    /// <summary>The display name of a user, for the person asked to approve; <see langword="null"/> when unknown.</summary>
+    /// <param name="user">The user.</param>
+    /// <returns>The name.</returns>
+    string? NameOf(UserId user) => null;
 }
 
 /// <summary>Where a bulk upgrade, or a request for an upgrade, stands.</summary>

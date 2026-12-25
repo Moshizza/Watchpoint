@@ -375,7 +375,8 @@ public static class ConnectionEndpoints
         }
 
         var changes = await batches.GetChangesAsync(batchId, user.UserId, ct).ConfigureAwait(false);
-        return EndpointResults.Json(StatusCodes.Status200OK, writer => Write(writer, batch, changes));
+        var requestedByName = http.RequestServices.GetService<IUpgradePolicy>()?.NameOf(batch.RequestedBy);
+        return EndpointResults.Json(StatusCodes.Status200OK, writer => Write(writer, batch, changes, requestedByName));
     }
 
     private static async Task<IResult> CreateBatchAsync(HttpContext http, IUpgradeBatches batches, CancellationToken ct)
@@ -419,7 +420,7 @@ public static class ConnectionEndpoints
     private static IResult Accepted(UpgradeBatch batch) =>
         EndpointResults.Json(StatusCodes.Status202Accepted, writer => Write(writer, batch), $"/api/v1/connections/upgrades/{batch.Id:D}");
 
-    private static void Write(Utf8JsonWriter writer, UpgradeBatch batch, IReadOnlyList<UpgradeChange>? changes = null)
+    private static void Write(Utf8JsonWriter writer, UpgradeBatch batch, IReadOnlyList<UpgradeChange>? changes = null, string? requestedByName = null)
     {
         static string Text(Enum value) => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
         static string? Time(DateTimeOffset? at) => at?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
@@ -439,6 +440,7 @@ public static class ConnectionEndpoints
 
         writer.WriteEndArray();
         writer.WriteString("requestedBy", batch.RequestedBy.Value.ToString("D"));
+        writer.WriteString("requestedByName", requestedByName);
         writer.WriteString("requestedAt", batch.RequestedAt.UtcDateTime);
         writer.WriteString("approvedBy", batch.ApprovedBy?.Value.ToString("D"));
         writer.WriteString("expiresAt", Time(batch.ExpiresAt));

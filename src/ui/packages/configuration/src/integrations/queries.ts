@@ -24,6 +24,9 @@ export const integrationKeys = {
   servers: (id: string) => ['integrations', 'servers', id] as const,
   job: (id: string) => ['integrations', 'job', id] as const,
   hosts: ['integrations', 'hosts'] as const,
+  upgrade: (id: string) => ['integrations', 'upgrade', id] as const,
+  batches: ['integrations', 'batches'] as const,
+  batch: (id: string) => ['integrations', 'batches', id] as const,
 };
 
 export function usePackages() {
