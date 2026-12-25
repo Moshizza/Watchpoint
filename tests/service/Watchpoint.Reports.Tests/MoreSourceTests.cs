@@ -2,7 +2,9 @@ using System.Text.Json;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.History.Contracts;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Reports.Contracts;
@@ -32,14 +34,19 @@ public sealed class MoreSourceTests
     private readonly FakeAudit _audit = new();
     private readonly FakeMaintenance _maintenance = new();
     private readonly FakeUserNames _users = new((TestIds.User(7), "Ana Lopez"), (TestIds.User(8), "Bilal Haddad"));
-    private readonly LocationNames _locations = new(new Places());
+    private readonly FakeSeries _series = new();
+    private readonly FakeGroups _groups = new();
+    private readonly Places _places = new();
+    private readonly LocationNames _locations;
+
+    public MoreSourceTests() => _locations = new(_places);
 
     private Dictionary<string, IReportDataSource> All() => new IReportDataSource[]
     {
         new AlarmStatsSource(_alarms, _locations), new AlarmListSource(_alarms, _locations, _users), new EventCountsSource(_events, _events, _locations), new EventListSource(_events, _locations),
         new NotesSource(_events, _locations, _users), new AccessSummarySource(_events, _locations), new AccessDenialsSource(_events, _locations), new AvailabilitySource(_events, _locations),
-        new IntrusionListSource(_events, _locations), new IntrusionArmingSource(_events, _locations, new OpeningHours()), new OperatorsSource(_alarms, _users), new CommandListSource(_commands, _users),
-        new CommandStatsSource(_commands, _users), new AuditSource(_audit), new MaintenanceSource(_maintenance, _locations, _users),
+        new IntrusionListSource(_events, _locations), new IntrusionArmingSource(_events, _locations, new OpeningHours()), new OperatorsSource(_alarms, _users, _groups), new CommandListSource(_commands, _users, _groups),
+        new CommandStatsSource(_commands, _users, _groups), new PropertySeriesSource(_series, _places, new FakeTypes()), new AuditSource(_audit), new MaintenanceSource(_maintenance, _locations, _users),
     }.ToDictionary(s => s.Descriptor.Key);
 
     private async Task<List<Dictionary<string, object?>>> ReadAsync(string source, string more = "", string range = """{"relative":"previousDays:7"}""", int rows = 200)
@@ -221,6 +228,165 @@ public sealed class MoreSourceTests
         (await ReadAsync("commands.list", range: Day))[3].ShouldContainKeyAndValue("reason", "=HYPERLINK(1)");
         _commands.Asked.ShouldAllBe(a => !a.Mine);
     }
+
+    private async Task<Result<DataSet>> SeriesAsync(string range, string period, string zone = "Europe/Paris", int[]? devices = null, Reader? reader = null, IHistoryWindow? window = null)
+    {
+        var ids = string.Join(',', (devices ?? [1, 2]).Select(d => $"\"{TestIds.Device(d).Value}\""));
+        var arguments = R.Json($$"""{"range":{{range}},"devices":[{{ids}}],"property":"temperature.value","period":"{{period}}"}""").EnumerateObject().ToDictionary(m => m.Name, m => m.Value);
+        return await new PropertySeriesSource(_series, _places, new FakeTypes(), window).ReadAsync(arguments, new ReportContext(reader ?? new Reader(), "en", zone, R.Now, 10), R.Ct);
+    }
+
+    [Fact]
+    public async Task RPT_U_066_The_values_of_a_property_are_put_together_per_period_and_a_period_without_one_is_a_gap()
+    {
+        _places.Add(1, "Cold room");
+        _places.Add(2, "Archive");
+
+        // 21 December in Paris begins at 23:00 UTC of the 20th.
+        static DateTimeOffset At(int day, int hour) => new(2026, 12, day, hour, 0, 0, TimeSpan.Zero);
+        _series.Add(1, At(20, 22), -50, -50, -50, 9);
+        _series.Add(1, At(20, 23), 2, 4, 6, 1);
+        _series.Add(1, At(21, 12), 3, 8, 9, 3);
+        _series.Add(1, At(23, 1), 0, 0, 0, 2);
+        _series.Add(2, At(21, 5), 18, 19, 20, 4);
+
+        const string Range = """{"from":"2026-12-20T23:00:00Z","to":"2026-12-23T23:00:00Z"}""";
+        var set = (await SeriesAsync(Range, "day")).ShouldBeSuccess();
+        set.Rows.Select(r => (((DateTimeOffset)r[0]!).ToUniversalTime(), r[1], r[3], r[4], r[5], r[6])).ShouldBe([
+            (At(20, 23), "Cold room", 7.0, 2.0, 9.0, "°C"), (At(20, 23), "Archive", 19.0, 18.0, 20.0, "°C"), (At(22, 23), "Cold room", 0.0, 0.0, 0.0, "°C"),
+        ]);
+        set.Rows[0][2].ShouldBe("capabilities.temperature.properties.value.name");
+        set.Periods.ShouldNotBeNull().Count.ShouldBe(3);
+        set.BlockNotes.ShouldBe([new BlockNote("reports.notes.recordedMean", "mean")]);
+        _series.Asked.ShouldAllBe(q => q.Bucket == TimeSpan.FromHours(1) && q.Path == FakeTypes.Temperature);
+
+        // In a chart the day without a value is empty, not 0.
+        var chart = new ChartBlock("c", R.Data("property.series"), ChartKind.Line, "period", ["mean"], "source");
+        var model = ChartModel.Of(chart, set, n => n, new ValueFormatter("en", "Europe/Paris", new ReportTexts().For("en")));
+        model.Series.Select(s => $"{s.Name}: {string.Join(' ', s.Values.Select(v => v is null ? "-" : v.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)))}").ShouldBe(["Cold room: 7 - 0", "Archive: 19 - -"], ignoreOrder: true);
+
+        // The hour in which the range starts counts in whole, and in a zone with half hours the hour belongs to the day it starts in.
+        (await SeriesAsync("""{"from":"2026-12-20T23:30:00Z","to":"2026-12-21T01:00:00Z"}""", "hour")).ShouldBeSuccess().Rows.ShouldHaveSingleItem()[3].ShouldBe(4.0);
+        _series.Add(1, At(22, 18), 30, 30, 30, 1);
+        (await SeriesAsync("""{"from":"2026-12-21T18:30:00Z","to":"2026-12-23T18:30:00Z"}""", "day", "Asia/Kolkata", [1])).ShouldBeSuccess().Rows
+            .Select(r => (((DateTimeOffset)r[0]!).ToUniversalTime(), r[3])).ShouldBe([(new DateTimeOffset(2026, 12, 21, 18, 30, 0, TimeSpan.Zero), 30.0), (new DateTimeOffset(2026, 12, 22, 18, 30, 0, TimeSpan.Zero), 0.0)]);
+    }
+
+    [Fact]
+    public async Task RPT_U_066_The_last_hours_are_read_from_the_values_themselves()
+    {
+        _places.Add(1, "Cold room");
+        _series.Add(1, R.Now.AddHours(-4), 1, 1, 1, 1);
+        _series.Add(1, R.Now.AddMinutes(-30), 5, 5, 5, 1);
+        var set = (await SeriesAsync("""{"relative":"previousHours:6"}""", "day", devices: [1])).ShouldBeSuccess();
+        set.Rows.ShouldHaveSingleItem()[3].ShouldBe(3.0);
+        _series.Asked.Select(q => (q.From, q.To, q.Bucket)).ShouldBe([
+            (R.Now.AddHours(-6), R.Now.AddHours(-3), TimeSpan.FromHours(1)), (R.Now.AddHours(-3), R.Now, TimeSpan.FromMinutes(30)),
+        ]);
+    }
+
+    [Fact]
+    public async Task RPT_U_066_A_device_whose_history_the_reader_may_not_see_is_left_out_without_its_name()
+    {
+        _places.Add(1, "Cold room");
+        _places.Add(2, "Archive");
+        _series.Add(1, R.Now.AddHours(-30), 1, 1, 1, 1);
+        _series.Add(2, R.Now.AddHours(-30), 2, 2, 2, 1);
+        const string Week = """{"relative":"previousDays:7"}""";
+        var set = (await SeriesAsync(Week, "week", reader: new Reader { VisibleDevices = [TestIds.Device(1)] })).ShouldBeSuccess();
+        set.Rows.ShouldAllBe(r => (string)r[1]! == "Cold room");
+        set.BlockNotes.ShouldNotBeNull().Select(n => n.Key).ShouldBe(["reports.notes.hiddenDevices", "reports.notes.recordedMean"]);
+        _series.Asked.ShouldAllBe(q => q.Device == TestIds.Device(1));
+
+        // One that was removed reads the same: the report does not say which it is.
+        var gone = (await SeriesAsync(Week, "week", devices: [1, 5])).ShouldBeSuccess();
+        gone.BlockNotes.ShouldBe(set.BlockNotes);
+        gone.Rows.Count.ShouldBe(set.Rows.Count);
+
+        // Each block with this data says it, in the language of the reader.
+        var data = R.Data("property.series", $$$"""{"range":"{{param.range}}","devices":["{{{TestIds.Device(1).Value}}}","{{{TestIds.Device(2).Value}}}"],"property":"temperature.value","period":"day"}""");
+        var template = R.Template(new TableBlock("t", data), new ChartBlock("c", data, ChartKind.Line, "period", ["mean"], "source"), new KpiBlock("k", [new KpiItem(R.Text("Warmest"), data, "largest", Aggregate.Max)]));
+        foreach (var (culture, note) in new[] { ("en", "Some of the chosen devices are not included."), ("fr", "Certains des équipements choisis ne sont pas inclus."), ("ar", "بعض الأجهزة المختارة غير مدرجة.") })
+        {
+            var html = new HtmlRenderer(new ReportTexts()).Render((await R.Executor([.. All().Values]).RunAsync(new ReportRequest(template, new Dictionary<string, JsonElement>(), culture, "Europe/Paris", 200),
+                new Reader("operate.history.view") { VisibleDevices = [TestIds.Device(1)] }, R.Ct)).ShouldBeSuccess(), R.Ct);
+            html.Split(note).Length.ShouldBe(4);
+            html.ShouldNotContain("Archive");
+
+            // The table and the chart show the mean and say what it is; the largest value needs no word.
+            html.Split(Html.Encode(new ReportTexts().For(culture).Of("reports.notes.recordedMean"))).Length.ShouldBe(3);
+        }
+
+        var asked = _series.Asked.Count;
+        (await SeriesAsync(Week, "week", window: new Window(R.Now.AddDays(-2)))).ShouldFailWith(HistoryWindows.Refused);
+        _series.Asked.Count.ShouldBe(asked);
+    }
+
+    [Theory]
+    [InlineData(0, "temperature.value", "/blocks/0/data/arguments/devices", "missing")]
+    [InlineData(8, "temperature.value", null, null)]
+    [InlineData(9, "temperature.value", "/blocks/0/data/arguments/devices", "too_many")]
+    [InlineData(1, "temperature", "/blocks/0/data/arguments/property", "property")]
+    [InlineData(1, "{{param.which}}", "/parameters/1/kind", "unknown")]
+    public void RPT_U_066_One_to_eight_devices_and_one_property_are_chosen(int devices, string property, string? path, string? reason)
+    {
+        var ids = string.Join(',', Enumerable.Range(1, devices).Select(d => $"\"{TestIds.Device(d).Value}\""));
+        var template = R.Template(new TableBlock("t", R.Data("property.series", $$$"""{"range":"{{param.range}}","devices":[{{{ids}}}],"property":"{{{property}}}","period":"day"}""")));
+        if (property.StartsWith("{{", StringComparison.Ordinal))
+        {
+            template = template with { Parameters = [template.Parameters[0], new ReportParameter("which", ParameterKind.Property, R.Text("Which"))] };
+        }
+
+        var problems = new TemplateValidator(new DataSourceCatalogue(All().Values)).Validate(template);
+        (problems.Count == 0 ? null : problems[0]).ShouldBe(path is null ? null : new TemplateProblem(path, reason!));
+    }
+
+    [Fact]
+    public async Task RPT_U_067_The_persons_and_groups_chosen_are_the_only_ones_shown()
+    {
+        _alarms.StatsRows = _ => [Work(7, 12), Work(8, 3), Work(9, 1)];
+        _commands.Rows.AddRange([FakeCommands.Row("doorMode.unlock", CommandHistoryState.Verified), FakeCommands.Row("doorMode.unlock", CommandHistoryState.Failed, user: 8), FakeCommands.Row("doorMode.lock", CommandHistoryState.Verified, user: 9)]);
+        string Users(params int[] users) => $$""","users":[{{string.Join(',', users.Select(u => $"\"{TestIds.User(u).Value}\""))}}]""";
+        string Group(params int[] members) => $$""","userGroups":["{{_groups.Add(R.Text("Night shift"), [.. members.Select(m => TestIds.User(m))])}}"]""";
+        const string Day = """{"relative":"previousHours:24"}""";
+        async Task<int> Shown(string people)
+        {
+            var operators = (await ReadAsync("operators.performance", people, Day)).Count;
+            (await ReadAsync("commands.stats", people + ""","groupBy":"user" """, Day)).Count.ShouldBe(operators);
+            (await ReadAsync("commands.list", people, Day)).Count.ShouldBe(operators);
+            return operators;
+        }
+
+        (await Shown("")).ShouldBe(3);
+        _commands.Issuers.ShouldBeNull();
+        (await Shown(Users())).ShouldBe(3);
+        (await Shown(Users(7))).ShouldBe(1);
+        (await Shown(Group(8, 9))).ShouldBe(2);
+        (await Shown(Users(7) + Group(7, 8))).ShouldBe(2);
+
+        // A group that nobody is in, or that is gone, is nobody.
+        (await Shown(Group())).ShouldBe(0);
+        (await Shown($$""","userGroups":["{{Guid.CreateVersion7()}}"]""")).ShouldBe(0);
+
+        static HistoryAlarmStatsRow Work(int user, long count) => new(null, null, null, null, null, null, TestIds.User(user).Value, count, count, count, 0, 30, 60, 90, 120, 240);
+    }
+
+    [Fact]
+    public async Task RPT_U_067_Choosing_persons_makes_a_report_about_them()
+    {
+        const string Range = """ "range":"{{param.range}}" """;
+        TableBlock Commands(string id, string more) => new(id, R.Data("commands.list", "{" + Range + more + "}"));
+        var fixedOnes = R.Template(Commands("a", ""), Commands("b", $$""","users":["{{TestIds.User(7).Value}}"]"""), Commands("c", ""","userGroups":"{{param.team}}" """));
+        var executor = R.Executor([.. All().Values]);
+        new DataSourceCatalogue(All().Values).ByPerson(fixedOnes.Blocks).ShouldBe(["/blocks/1/data/arguments/users", "/blocks/2/data/arguments/userGroups"]);
+        (await executor.ForbiddenSourceAsync(fixedOnes, new Reader("commands.viewAll"), R.Ct)).ShouldBe("reports.operators");
+        (await executor.ForbiddenSourceAsync(fixedOnes, new Reader("reports.operators"), R.Ct)).ShouldBeNull();
+        executor.SensitiveSources(fixedOnes).ShouldBe(["commands.list"]);
+        executor.StaysInside(fixedOnes).ShouldBeTrue();
+        executor.IsByPerson(R.Template(Commands("a", ""))).ShouldBeFalse();
+    }
+
+    private sealed record Window(DateTimeOffset? OldestShown) : IHistoryWindow;
 
     [Theory]
     [InlineData("std.alarmStatistics")]

@@ -183,9 +183,14 @@ public sealed class PublishRuleTests : IDisposable
     }
 
     [Fact]
-    public async Task AUT_U_091_An_enabled_automation_says_that_nothing_runs_it_yet()
+    public async Task AUT_U_091_An_automation_to_be_started_by_hand_says_that_nobody_can_yet()
     {
-        (await _h.Documents.ValidateAsync(Harness.Entry(_h.Document()), new Harness.View(_h.Alice), Harness.Ct)).Lines().ShouldBe(["warning aut.engine.not_available /enabled"]);
+        var manual = JsonNode.Parse($$$"""
+            { "key": "by-hand", "name": { "default": "By hand" }, "identity": "{{{_h.Robot.Value}}}", "trigger": { "kind": "manual" },
+              "concurrency": { "policy": "queue" }, "nodes": [ { "id": "done", "type": "end" } ] }
+            """)!.AsObject();
+        (await _h.Documents.ValidateAsync(Harness.Entry(manual), new Harness.View(_h.Alice), Harness.Ct)).Lines().ShouldBe(["warning aut.engine.not_available /enabled"]);
+        (await _h.Documents.ValidateAsync(Harness.Entry(_h.Document()), new Harness.View(_h.Alice), Harness.Ct)).ShouldBeEmpty();
         (await _h.Documents.ValidateAsync(Harness.Entry(Off()), new Harness.View(_h.Alice), Harness.Ct)).ShouldBeEmpty();
     }
 

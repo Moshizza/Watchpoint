@@ -164,6 +164,13 @@ export interface JobAccepted {
   status: string;
 }
 
+/** What `POST /drafts/{id}/discovered` did: how many devices went in, and why the others did not (CFG §6.1). */
+export interface DiscoveredAdded {
+  draft: Draft;
+  added: number;
+  refused: { nativeId: string; code: string; args: Record<string, unknown> }[];
+}
+
 /** Publish settings shown by the publish dialog (UIF §5.4). */
 export interface ConfigSettings {
   publishCommentRequired: boolean;
@@ -196,6 +203,20 @@ export function configApi(api: ApiClient) {
       draft: Pick<Draft, 'id' | 'version'>,
       body: { ref: ObjectRef; operation: EntryOperation; baseVersion?: number | null; content?: unknown },
     ) => call<EntryResult>('PUT', `${drafts}/${enc(draft.id)}/entries`, { body, headers: ifMatch(draft.version) }),
+    /** Puts discovered devices of a connection into the draft, at most 500 at once. */
+    addDiscovered: (
+      draft: Pick<Draft, 'id' | 'version'>,
+      body: {
+        connectionId: string;
+        nativeIds: string[];
+        overrides: Record<string, { locationId?: string; tags?: string[] }>;
+        defaultLocation: string;
+      },
+    ) =>
+      call<DiscoveredAdded>('POST', `${drafts}/${enc(draft.id)}/discovered`, {
+        body,
+        headers: ifMatch(draft.version),
+      }),
     getEntry: (draftId: string, entryId: string) =>
       call<Entry>('GET', `${drafts}/${enc(draftId)}/entries/${enc(entryId)}`),
     removeEntry: (draft: Pick<Draft, 'id' | 'version'>, entryId: string) =>

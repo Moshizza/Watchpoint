@@ -2,9 +2,10 @@ import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
-import { stepUpRequired, type Problem } from '../shared/configApi.ts';
+import { stepUpRequired, type DiffChange, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
@@ -70,6 +71,12 @@ export interface EditorParts {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The fields that differ between two documents, with both values. */
+const changesBetween = (before: Doc, after: Doc): DiffChange[] =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => !same(before[key], after[key]))
+    .map((key) => ({ path: `/${key}`, before: before[key], after: after[key] }));
+
 /**
  * The editor page of one object (UIF §6): title, toolbar (save, revert, delete, history), one section per schema group
  * (`x-wp-ui.groups`) rendered by `SchemaForm`, custom parts for the typed fields; client validation merged with
@@ -112,6 +119,8 @@ export function ObjectEditor(props: {
   const [value, setValue] = useState<Doc>({});
   const [serverProblems, setServerProblems] = useState<Problem[] | undefined>(undefined);
   const [status, setStatus] = useState<'saved' | 'draft' | 'conflict' | 'confirm' | undefined>(undefined);
+  // What someone else changed since this document was loaded, while that is in the way of a save.
+  const [theirs, setTheirs] = useState<readonly DiffChange[]>([]);
   const [error, setError] = useState<unknown>(undefined);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [takingOver, setTakingOver] = useState(false);
@@ -123,20 +132,21 @@ export function ObjectEditor(props: {
     dirtyRef.current = dirty;
   });
 
-  // A newly loaded document replaces the form unless the user has unsaved changes to the same object.
+  // A newly loaded document replaces the form unless the user has unsaved changes to the same object. While rendering, not
+  // in an effect: an effect runs some time after the form is open, and would replace what was typed until then.
   const data = loaded.data;
-  const [shown, setShown] = useState<{ id: string; draftId: string | undefined } | undefined>(undefined);
+  const [shown, setShown] = useState<{ id: string; draftId: string | undefined; data: typeof data } | undefined>(
+    undefined,
+  );
   const sameObject = shown?.id === id;
   const inForm = sameObject && shown.draftId === draftId;
-  useEffect(() => {
-    if (data !== undefined && (!dirtyRef.current || !inForm)) {
-      if (!dirtyRef.current || !sameObject) {
-        setBaseline(data.content ?? {});
-        setValue(data.content ?? {});
-      }
-      setShown({ id, draftId });
+  if (data !== undefined && (!inForm || shown.data !== data)) {
+    if (!dirty || !sameObject) {
+      setBaseline(data.content ?? {});
+      setValue(data.content ?? {});
     }
-  }, [data, id, draftId, sameObject, inForm]);
+    setShown({ id, draftId, data });
+  }
 
   // Unsaved changes guard: leaving the page asks first (UIF §6).
   useEffect(
@@ -207,8 +217,7 @@ export function ObjectEditor(props: {
   }, [focusNonce, data]);
 
   // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
-  // Also until the document is in the form (one render after it is loaded): what is typed before would be saved as the
-  // whole object.
+  // Also until the document is in the form: what is typed before would be saved as the whole object.
   const loading = props.isNew !== true && (data === undefined || !inForm);
   const readOnly = loading || lock.state.kind === 'other' || props.readOnly === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
@@ -221,6 +230,8 @@ export function ObjectEditor(props: {
       const outcome = await save(operation === 'delete' ? undefined : sent, operation, loaded.data?.baseVersion);
       if (outcome.kind === 'conflict') {
         setStatus('conflict');
+        const fresh = (await loaded.refetch()).data?.content;
+        setTheirs(fresh == null ? [] : changesBetween(baseline, fresh));
         return;
       }
       setBaseline(value);
@@ -269,6 +280,7 @@ export function ObjectEditor(props: {
       props.onRevert?.();
     }
     setStatus(undefined);
+    setTheirs([]);
   };
 
   const groups = schema?.['x-wp-ui']?.groups ?? [];
@@ -370,6 +382,7 @@ export function ObjectEditor(props: {
           <button type="button" className={buttonClass} onClick={() => void reload(false)}>
             {t('config.editor.reload')}
           </button>
+          {theirs.length === 0 ? null : <FieldDiff changes={theirs} />}
         </div>
       ) : null}
       {status === 'confirm' && draft === undefined && dirty ? (

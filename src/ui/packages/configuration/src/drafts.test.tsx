@@ -277,7 +277,7 @@ describe('drafts', () => {
     expect((await within(dialog).findByTestId('publish-result')).textContent).toBe('Publication scheduled.');
   });
 
-  it('UIF-U-150 a publish that others were faster than takes their changes over, object by object, and comes back to the form', async () => {
+  it('UIF-U-154 a publish that others were faster than takes their changes over, object by object, and comes back to the form', async () => {
     const user = userEvent.setup();
     const versions = { l1: 3, l2: 3 };
     let version = 4;

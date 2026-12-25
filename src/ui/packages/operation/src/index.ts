@@ -21,3 +21,13 @@ export * from './shared/session.ts';
 export * from './sounds/webAudio.ts';
 export { operationSide, sideOf, useTabs, type LeaveGuard, type TabSide, type TabsApi } from './shell/tabs.tsx';
 export { TabLink } from './shell/TabLink.tsx';
+export { useDeviceReads } from './shared/queries.ts';
+export { ParameterField, ParameterForm } from './reports/ParameterForm.tsx';
+export { ReportPreview } from './reports/TemplatePages.tsx';
+export {
+  defaultsOf,
+  givenParameters,
+  type ParameterKind,
+  type ReportParameter,
+  type ReportTemplate,
+} from './reports/model.ts';

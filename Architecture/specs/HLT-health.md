@@ -73,8 +73,9 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 | Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
+| Automations (T8.01) | `configuration.automations`: automations that are on and cannot run, and those for safety that lost their priority; how many, not which (AUT §11, log 2912, 2930) | cannot run → Error; priority lost → Warning |
 | Configuration of a node (T9.02m) | `configuration.current.<node>`, only in a cluster: parts of the configuration that this node could not bring up to date for 60 s after another node changed them (STO §7.4; which ones: log 1223, the registry 1507) | any → Error |
-| Notifications (T5.05) | `notifications.unreached`: messages about alarms that reached nobody in the last 24 h, and when the latest was (NOT §7; site-wide, from the database) | any → Warning |
+| Notifications (T5.05) | `notifications.unreached`: messages about alarms that reached nobody in the last 24 h, and when the latest was (NOT §7; site-wide, from the database). `notifications.alarms`: how far the alarm records are read for messages (ALM §14.1; from the node that reads) | any → Warning; behind > 1 min → Warning |
 
 History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
 refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since

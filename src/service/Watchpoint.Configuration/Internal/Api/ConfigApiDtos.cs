@@ -166,6 +166,18 @@ internal sealed record CreateDraftBody(JsonElement Name);
 /// <summary>Body of <c>PUT /drafts/{id}/entries</c>.</summary>
 internal sealed record EntryBody(RefDto? Ref, EntryOperation? Operation, long? BaseVersion, JsonElement? Content);
 
+/// <summary>Body of <c>POST /drafts/{id}/discovered</c>: as for the direct import, with the connection.</summary>
+internal sealed record AddDiscoveredBody(Guid ConnectionId, IReadOnlyList<string>? NativeIds, IReadOnlyDictionary<string, DiscoveredOverridesBody>? Overrides, Guid? DefaultLocation);
+
+/// <summary>What whoever imports a device decides about it.</summary>
+internal sealed record DiscoveredOverridesBody(LocalizedName? Name, Guid? LocationId, IReadOnlyList<Guid>? Tags);
+
+/// <summary>A device that did not go into the draft, and why.</summary>
+internal sealed record DiscoveredRefusalDto(string NativeId, string Code, IReadOnlyDictionary<string, object?> Args);
+
+/// <summary>What adding discovered devices to a draft did.</summary>
+internal sealed record DiscoveredAddedDto(DraftDto Draft, int Added, IReadOnlyList<DiscoveredRefusalDto> Refused);
+
 /// <summary>Body of <c>POST /drafts/{id}/publish</c>.</summary>
 internal sealed record PublishBody(string? Comment, DateTimeOffset? PublishAt, string? StepUpToken = null);
 

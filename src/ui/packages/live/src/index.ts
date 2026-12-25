@@ -7,3 +7,4 @@ export * from './decode.ts';
 export * from './devices.ts';
 export * from './hooks.ts';
 export * from './topics.ts';
+export * from './synoptics.ts';

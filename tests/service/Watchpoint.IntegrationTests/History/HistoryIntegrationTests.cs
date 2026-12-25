@@ -352,6 +352,11 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         onlyFailed.Items.Select(c => c.Id).ShouldBe([id2]);
         var byIssuer = (await node.Queries.QueryCommandsAsync(new CommandHistoryQuery(requested.AddMinutes(-1), requested.AddMinutes(1), IssuerUser: UserId.From(user)), new PageRequest(10), Ct)).ShouldBeSuccess();
         byIssuer.Items.Count.ShouldBe(2);
+        foreach (var (issuers, count) in new[] { (new[] { UserId.New(), UserId.From(user) }, 2), ([UserId.New()], 0), ([], 0) })
+        {
+            (await node.Queries.QueryCommandsAsync(new CommandHistoryQuery(requested.AddMinutes(-1), requested.AddMinutes(1), Issuers: issuers), new PageRequest(10), Ct)).ShouldBeSuccess().Items.Count.ShouldBe(count);
+        }
+
         var otherScope = new HistoryScope(null, [DeviceId.New()]);
         (await node.Queries.QueryCommandsAsync(new CommandHistoryQuery(requested.AddMinutes(-1), requested.AddMinutes(1), Scope: otherScope), new PageRequest(10), Ct)).ShouldBeSuccess().Items.ShouldBeEmpty();
         var ownScope = new HistoryScope(null, [door]);

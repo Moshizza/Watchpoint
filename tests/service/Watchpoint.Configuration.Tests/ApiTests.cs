@@ -120,7 +120,7 @@ public sealed class ApiTests
         await using var h = await StartAsync();
         var configuration = h.Endpoints.Where(e => e.Metadata.GetMetadata<ConfigurationEndpointMarker>() is not null).ToList();
         var names = configuration.Select(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IEndpointNameMetadata>()?.EndpointName).ToList();
-        names.Count.ShouldBe(29);
+        names.Count.ShouldBe(30);
         names.ShouldAllBe(n => n != null && (n.StartsWith("Drafts_") || n.StartsWith("Versions_") || n.StartsWith("Locks_") || n.StartsWith("Config_")));
         configuration.ShouldAllBe(e => e.Metadata.GetMetadata<AuthenticationRequired>() != null);
 
@@ -336,7 +336,7 @@ public sealed class ApiTests
     }
 
     [Fact]
-    public async Task CFG_U_132_Locks_and_versions_carry_the_name_of_the_person()
+    public async Task CFG_U_136_Locks_and_versions_carry_the_name_of_the_person()
     {
         const string synoptic = "synoptics.synoptic";
         var type = new DocumentObjectType(new ObjectTypeDefinition(synoptic, "Synoptics", ConfigHarness.Permissions("config.synoptics"), "{}", []) { SupportsSoftLock = true }, new FakeSource());

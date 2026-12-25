@@ -55,7 +55,7 @@ public sealed record ReportTemplate(string Key, LocalizedName Name, LocalizedNam
     IReadOnlyList<ReportBlock> Blocks, PageSetup Page);
 public sealed record ReportParameter(string Name /* ^[a-z][a-zA-Z0-9]{0,31}$ */, ParameterKind Kind, LocalizedName Label, JsonElement? Default,
     bool Required, IReadOnlyList<string>? Options /* Enum */);
-public enum ParameterKind { TimeRange, Scope /* locations */, Users, UserGroups, Priority, Text, Number, Boolean, Enum }
+public enum ParameterKind { TimeRange, Scope /* locations */, Users, UserGroups, Priority, Text, Number, Boolean, Enum, Devices, Property /* arguments only */ }
 
 public abstract record ReportBlock(string Id);      // JSON member "type": title | text | kpi | table | chart | group | pageBreak
 public sealed record TitleBlock(string Id, LocalizedName Text, int Level /* 1–3 */);
@@ -74,12 +74,13 @@ public sealed record PageSetup(PaperSize Size /* A4 | Letter */, PageOrientation
 - An argument whose value is `"{{param.x}}"` is the value of that parameter, of the same kind. Texts may hold `{{param.x}}`,
   `{{site.name}}`, `{{range.from}}`, `{{range.to}}` and, within a group, `{{group}}`. What a value holds is not read again.
 - Values: a time range is `{ "from", "to" }` or `{ "relative": "previousDays:7" }` (§8.1), at most 366 days; locations, users and groups are
-  lists of ids (≤ 200); a text has at most 200 characters.
+  lists of ids (≤ 200), devices of 1 to 8 (`too_many`); a text has at most 200 characters. A property is a path (`climate.temperature`) and only
+  an argument: which properties there are depends on the devices.
 - Templates of the site are the CFG object type `reports.template` (`config.reports.view`, `config.reports.edit`, `config.publish`). The
   standard ones (`std.*`) ship with the product and are read-only: a copy is made to change one.
 - Validation, at every check of a draft and again before a run: sources, arguments and columns exist, numbers where something is measured,
   parameters exist, ids are unique, the key is free and not `std.*`, groups at most 3 deep, at most 100 blocks. A problem is
-  `reports.template.invalid` with the path and a stable reason. Unknown JSON members are refused.
+  `reports.template.invalid` with the path, a stable reason and, for some, the `name` it is about. Unknown JSON members are refused.
 
 ## 5. Data sources (T5.06)
 
@@ -114,18 +115,26 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 | `commands.list` / `commands.stats` | commands / numbers per command, device, user, state | none: the own ones; with `commands.viewAll` those of others |
 | `audit.list` | audit trail. **Sensitive** | `admin.audit.view` |
 | `maintenance.periods` | maintenance periods | `config.maintenance` or `admin.audit.view` |
+| `property.series` | per period and device: mean, smallest and largest value of one numeric property, with its unit | `operate.history.view` |
 
 - A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
   record there is no report.
 - `alarms.list` names who acknowledged and closed an alarm, `commands.list` who gave a command, and notes and arming their author, as the history does. A template that **groups,
   splits or charts by** such a column, or asks `commands.stats` for numbers per user (also by a parameter), is a
-  report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
+  report about named people: to edit or publish it (`reports.template.invalid`, `needs_operators`) and to run it needs
   `reports.operators`, and each run is audited.
 - `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
   counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no
   events (EVT §5): the server is listed, not each device.
 - `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
-- `property.series` (values of a property) comes with the template editor (T5.07), which can choose devices.
+- `property.series`: 1 to 8 `devices`, one `property`, a `range` and a `period`. A device whose history the reader may not see is left out, and
+  each block with this data says that some are missing, without a name or a number; a deleted one reads the same. **A period without a value is a
+  gap, never 0.** The mean is that of the recorded values, not weighted by how long each lasted, and a block that shows it says so. It reads the numbers per hour (HIS §10), and
+  the last 3 hours from the values themselves, because those numbers come later. The hour in which the range starts counts in whole; in a time zone with half hours an
+  hour belongs to the period it starts in. The window of a restricted site applies (LIC §10).
+- `operators.performance`, `commands.list` and `commands.stats` take `users` and `userGroups`: only the work of these people, both together. The
+  members of a group are those of the time of the run; a group without members, or a deleted one, is nobody and not everybody. **To choose persons makes a report about
+  named people**, as grouping by them does.
 - The alarms of deleted rules are only for who sees everything (ALM §13). For the others a line of the report says that they are not included,
   without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
@@ -281,11 +290,23 @@ Operation side (`operation/src/reports`): the entry **Reports** of the navigator
   `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts. A contact without an e-mail address cannot be chosen.
 - The choice to attach the files says that they stay in the mailbox. A schedule of somebody else says that who changes it becomes its owner. What
   somebody else saved meanwhile is not overwritten.
-- Parameters of the kinds `users` and `userGroups` cannot be chosen here yet; no standard report has one.
+- Devices are chosen by name among those the person sees. Users and groups are offered only with `reports.operators`; without it the field says so.
 
-- Configuration side: template editor — block list with drag-and-drop, block property forms,
-  data source picker with argument forms (schemas) and column pickers, live preview with sample
-  parameters, duplicate standard template.
+### 8.5 Template editor (T5.07)
+
+Configuration side (`configuration/src/reports`): **Report templates** (`/config/report-templates`, `config.reports.view`) lists the templates of the site and the
+standard ones. A standard one is changed as a copy, which gets a key of the site (`std.x` → `site.x`). Templates are changed in a draft (UIF §5), never by a quick edit.
+
+- **What is asked** (parameters), the **content** (blocks) and the paper. Blocks, figures, columns and parameters are ordered by dragging, with Alt+↑/↓ on the
+  handle or with buttons; a move is announced. A group holds blocks of its own, at most 3 deep.
+- **Data**: a source of the catalogue; each argument is taken from a parameter of its kind, has a fixed value or is not set. A new source takes the parameters of the
+  same name and kind, and what still fits stays. Columns are offered from the source, numbers only where something is measured. A sensitive source says so.
+- **The preview** is made again 0.8 s after the last change, one at a time, with values to try. It is the document of the server, made with the **rights of
+  who edits** and audited as any other run, in the frame of §8.4: a text of the template is never markup (§6.2). While the template is not complete, the last
+  preview stays and the reason is shown.
+- The problems of the server (§4) stand at the block, the data or the field they are about, in words.
+- The property of `property.series` is chosen among the numeric ones that the types of the devices have and the history keeps. When the devices are asked,
+  those the preview is tried with say which. Choosing persons says what it means for the report (§5).
 
 Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
@@ -300,6 +321,8 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
+| `GET /api/v1/report-template-documents`, `{id or key}` | `config.reports.view` | The templates of the site and the standard ones, as they are stored |
+| `POST /api/v1/report-template-documents/preview` `{ document, parameters?, culture?, timeZone? }` | `config.reports.edit` and `reports.run` | `{ html }` of a template that is not saved |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
 | `GET /api/v1/report-formats` | `reports.run` | `{ items: [{ format, available, reason? }] }` for this node |
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
@@ -308,6 +331,7 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
 | `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
 | `GET /api/v1/report-schedules/recipients` | `reports.schedule.manage` | Enabled persons and contacts to choose: `{ kind, id, name, hasEmail? }`, by a part of the name (`text`) or by `id` (≤ 100), in pages. Addresses are neither shown nor searched |
+| `GET /api/v1/report-people` and `…/groups` | `reports.operators` | Persons, also disabled ones, and user groups to choose: `{ id, name }`, by a part of the name (`text`) or by `id` (≤ 100), in pages |
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |

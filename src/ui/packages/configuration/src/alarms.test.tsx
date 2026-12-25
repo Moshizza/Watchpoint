@@ -289,7 +289,7 @@ describe('alarm rule editor', () => {
     expect(problems.children).toHaveLength(0);
   });
 
-  it('UIF-U-151 a mistyped name is said with what may be meant; the fix puts it into the expression', async () => {
+  it('UIF-U-155 a mistyped name is said with what may be meant; the fix puts it into the expression', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
     const extra = await screen.findByTestId('extra-condition');
     const code = await within(extra).findByRole('textbox', { name: 'Extra condition' });

@@ -41,4 +41,31 @@ public static class LicensingErrors
 
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";
+
+    /// <summary>A field of a licence request is too long or not of its form (arg <c>field</c>).</summary>
+    public const string RequestInvalid = "licensing.request.invalid";
+
+    /// <summary>There is no such licence request.</summary>
+    public const string RequestNotFound = "licensing.request.not_found";
+
+    /// <summary>A member of the cluster has not said what its hardware is yet (arg <c>nodes</c>).</summary>
+    public const string RequestNodeUnknown = "licensing.request.node_unknown";
+
+    /// <summary>The secrets vault does not give the installation key.</summary>
+    public const string RequestKeyUnavailable = "licensing.request.key_unavailable";
+
+    /// <summary>No licensing portal is configured; requests go by file.</summary>
+    public const string PortalNotConfigured = "licensing.portal.not_configured";
+
+    /// <summary>The licensing portal did not answer.</summary>
+    public const string PortalUnreachable = "licensing.portal.unreachable";
+
+    /// <summary>The portal refused the request (arg <c>status</c>).</summary>
+    public const string RequestRejected = "licensing.request.rejected";
+
+    /// <summary>What is to be sent is not what was previewed.</summary>
+    public const string RequestChanged = "licensing.request.changed";
+
+    /// <summary>The request was already sent or answered.</summary>
+    public const string RequestNotOpen = "licensing.request.not_open";
 }

@@ -5,4 +5,6 @@ export const reportPermissions = {
   schedule: 'reports.schedule',
   /** Schedules for other people, and those of everybody. */
   manage: 'reports.schedule.manage',
+  /** Reports about the work of persons. */
+  operators: 'reports.operators',
 } as const;

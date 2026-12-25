@@ -17,12 +17,30 @@ internal sealed class PriorityCommandQueue
     /// <summary>The number of queued commands of a priority.</summary>
     public int CountOf(CommandPriority priority) => _lanes[(int)priority].Count;
 
-    /// <summary>Adds a command at the end of its lane; <see langword="false"/> when it is already queued.</summary>
+    /// <summary>Puts a command back at the head of its lane, before what came for its device meanwhile.</summary>
+    public void EnqueueFirst(Command command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (_index.TryGetValue(command.Id, out var node) && node.Value.Attempt > command.Attempt)
+        {
+            command = node.Value;
+        }
+
+        Remove(command.Id);
+        _index[command.Id] = _lanes[(int)command.Priority].AddFirst(command);
+    }
+
+    /// <summary>Adds a command at the end of its lane; <see langword="false"/> when it is already queued (a later attempt takes its place).</summary>
     public bool Enqueue(Command command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (_index.ContainsKey(command.Id))
+        if (_index.TryGetValue(command.Id, out var node))
         {
+            if (node.Value.Attempt < command.Attempt)
+            {
+                node.Value = command; // the earlier attempt was given up (CMD §8)
+            }
+
             return false;
         }
 
@@ -51,6 +69,13 @@ internal sealed class PriorityCommandQueue
         }
 
         return null;
+    }
+
+    /// <summary>Removes every command.</summary>
+    public void Clear()
+    {
+        Array.ForEach(_lanes, lane => lane.Clear());
+        _index.Clear();
     }
 
     /// <summary>Removes a command; <see langword="false"/> when it is not queued.</summary>

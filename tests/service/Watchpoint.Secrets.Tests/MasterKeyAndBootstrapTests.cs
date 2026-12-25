@@ -16,6 +16,32 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     [Fact]
+    public void SEC_U_022_What_a_cluster_join_seals_and_shares()
+    {
+        var join = new ClusterJoinSecrets(_harness.Keys, _harness.Bootstrap);
+        var sealedValue = join.Seal("token|1", "value"u8);
+        sealedValue.AsSpan().IndexOf("value"u8).ShouldBe(-1);
+        join.Open("token|1", sealedValue).Value.Use(v => v.ToArray()).ShouldBe("value"u8.ToArray());
+        join.Open("token|2", sealedValue).Error.Code.Value.ShouldBe("secrets.integrity.failed");
+        join.Open("token|1", sealedValue.AsSpan(0, 10)).IsSuccess.ShouldBeFalse();
+        using (var other = new SecretsHarness())
+        {
+            new ClusterJoinSecrets(other.Keys, other.Bootstrap).Open("token|1", sealedValue).IsSuccess.ShouldBeFalse("another cluster");
+        }
+
+        sealedValue[^1] ^= 1;
+        join.Open("token|1", sealedValue).IsSuccess.ShouldBeFalse();
+
+        _harness.CreateCertificates().Initialize();
+        _harness.Bootstrap.Write("database.default", "password"u8).IsSuccess.ShouldBeTrue();
+        _harness.Bootstrap.Write("mail.password", "mine"u8).IsSuccess.ShouldBeTrue();
+        using var exported = join.Export(["database.default", "database.history", "node-tls.key"]).Value;
+        using var json = exported.Use(e => System.Text.Json.JsonDocument.Parse(e.ToArray()));
+        json.RootElement.GetProperty("masterKey").GetBytesFromBase64().ShouldBe(_harness.Keys.Ring.Current.Bytes.ToArray());
+        json.RootElement.GetProperty("bootstrap").EnumerateObject().Select(p => p.Name).Order().ToList().ShouldBe(["database.default", "site-ca.key"]);
+    }
+
+    [Fact]
     public void SEC_U_012_File_key_provider_creates_0400_key()
     {
         if (OperatingSystem.IsWindows())

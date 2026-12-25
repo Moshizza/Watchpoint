@@ -1,8 +1,10 @@
 import { locationPathNames } from '@watchpoint/model';
 import { DateTimeInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
-import { useLocations } from '../shared/queries.ts';
-import { useCalendarNames } from './hooks.ts';
+import { usePermissions } from '../permissions/permissions.ts';
+import { deviceTitle } from '../shared/names.ts';
+import { useDeviceList, useDeviceNames, useLocations } from '../shared/queries.ts';
+import { useCalendarNames, usePeopleNames, usePeopleSearch } from './hooks.ts';
 import {
   plainRanges,
   readRange,
@@ -14,11 +16,14 @@ import {
   type ReportTemplate,
 } from './model.ts';
 import { input } from './parts.tsx';
+import { reportPermissions } from './permissions.ts';
 import { PickMany } from './PickMany.tsx';
 import { useReportText } from './text.ts';
 
-/** The most locations of one parameter (RPT §4). */
-const maxLocations = 200;
+/** The most locations or persons of one parameter (RPT §4). */
+const maxItems = 200;
+/** The most devices: each is a line of its own in a chart (RPT §5). */
+const maxDevices = 8;
 
 /** The calendars to choose; one that is set and gone stays visible. */
 export function CalendarSelect(props: { id: string; value: string; onChange: (key: string) => void }) {
@@ -45,11 +50,14 @@ function RangeField(props: {
   required: boolean;
   /** Whether fixed dates can be chosen: not for a schedule, whose reports would all be the same. */
   dates: boolean;
+  /** Whether a period of a calendar can be chosen: not in a template (RPT §8.1). */
+  calendars: boolean;
   onChange: (value: unknown) => void;
 }) {
   const { t, zone } = useReportText();
-  // What is typed is kept here: a half-filled range has no value.
-  const [form, setForm] = useState<RangeForm>(() => readRange(props.value));
+  // What is typed is kept here: a half-filled range has no value. A value set from outside replaces it.
+  const [typed, setForm] = useState<RangeForm>(() => readRange(props.value));
+  const form = JSON.stringify(writeRange(typed)) === JSON.stringify(props.value) ? typed : readRange(props.value);
   const set = (patch: Partial<RangeForm>) => {
     const next = { ...form, ...patch };
     if (next.choice === 'dates' && next.from === '') {
@@ -67,7 +75,7 @@ function RangeField(props: {
     ...plainRanges,
     'previousDays',
     'previousHours',
-    'calendar',
+    ...(props.calendars || form.choice === 'calendar' ? (['calendar'] as const) : []),
     ...(props.dates || form.choice === 'dates' ? (['dates'] as const) : []),
   ];
   return (
@@ -151,17 +159,82 @@ function LocationsField(props: {
       onText={setText}
       onAdd={(id) => props.onChange([...props.value, id])}
       onRemove={(id) => props.onChange(props.value.filter((v) => v !== id))}
-      max={maxLocations}
+      max={maxItems}
       {...(props.required ? {} : { none: t('reportPages.allLocations') })}
     />
   );
 }
 
-function Field(props: {
+interface PickFieldProps {
+  label: string;
+  value: readonly string[];
+  required: boolean;
+  onChange: (ids: string[] | undefined) => void;
+}
+
+function DevicesField(props: PickFieldProps) {
+  const { t, culture } = useReportText();
+  const [text, setText] = useState('');
+  const nameOf = useDeviceNames(props.value);
+  const found = useDeviceList(text.trim() === '' ? {} : { text: text.trim() }, 20).data?.pages[0]?.items ?? [];
+  return (
+    <PickMany
+      label={props.label}
+      testId="report-devices"
+      chosen={props.value.map((id) => ({ id, name: nameOf(id) ?? t('reportPages.unknown') }))}
+      found={found.map((device) => ({ id: device.id, name: deviceTitle(device, culture) }))}
+      text={text}
+      onText={setText}
+      onAdd={(id) => props.onChange([...props.value, id])}
+      onRemove={(id) => {
+        const left = props.value.filter((v) => v !== id);
+        props.onChange(left.length === 0 ? undefined : left);
+      }}
+      max={maxDevices}
+    />
+  );
+}
+
+/** Users or groups by name, for who may see reports about the work of persons. */
+function PeopleField(props: PickFieldProps & { kind: 'users' | 'userGroups' }) {
+  const { t } = useReportText();
+  const [text, setText] = useState('');
+  const allowed = usePermissions().has(reportPermissions.operators);
+  const names = new Map(usePeopleNames(props.kind, props.value, allowed).data?.items.map((p) => [p.id, p.name]));
+  const found = usePeopleSearch(props.kind, text, allowed).data?.items ?? [];
+  if (!allowed) {
+    return (
+      <p className="text-sm text-wp-text-muted">
+        {props.label}: {t('reportPages.noPeople')}
+      </p>
+    );
+  }
+  return (
+    <PickMany
+      label={props.label}
+      testId={`report-${props.kind}`}
+      chosen={props.value.map((id) => ({ id, name: names.get(id) ?? t('reportPages.unknown') }))}
+      found={found}
+      text={text}
+      onText={setText}
+      onAdd={(id) => props.onChange([...props.value, id])}
+      onRemove={(id) => {
+        const left = props.value.filter((v) => v !== id);
+        props.onChange(left.length === 0 ? undefined : left);
+      }}
+      max={maxItems}
+      {...(props.required ? {} : { none: t('reportPages.everybody') })}
+    />
+  );
+}
+
+/** One parameter as a field; also a fixed value of the same kind in the template editor. */
+export function ParameterField(props: {
   id: string;
   parameter: ReportParameter;
   value: unknown;
   dates: boolean;
+  calendars?: boolean;
   onChange: (value: unknown) => void;
 }) {
   const { t, name } = useReportText();
@@ -171,7 +244,15 @@ function Field(props: {
   switch (parameter.kind) {
     case 'timeRange':
       return (
-        <RangeField id={id} label={label} value={value} required={required} dates={props.dates} onChange={onChange} />
+        <RangeField
+          id={id}
+          label={label}
+          value={value}
+          required={required}
+          dates={props.dates}
+          calendars={props.calendars !== false}
+          onChange={onChange}
+        />
       );
     case 'scope':
       return (
@@ -189,10 +270,25 @@ function Field(props: {
           {label}
         </label>
       );
+    case 'devices':
+      return (
+        <DevicesField
+          label={label}
+          value={Array.isArray(value) ? (value as string[]) : []}
+          required={required}
+          onChange={onChange}
+        />
+      );
     case 'users':
     case 'userGroups':
       return (
-        <p className="text-sm text-wp-text-muted">{t('reportPages.notChoosable', { name: name(parameter.label) })}</p>
+        <PeopleField
+          kind={parameter.kind}
+          label={label}
+          value={Array.isArray(value) ? (value as string[]) : []}
+          required={required}
+          onChange={onChange}
+        />
       );
     default:
       break;
@@ -245,7 +341,7 @@ export function ParameterForm(props: {
   return (
     <div className="flex flex-col gap-3" data-testid="report-parameters">
       {props.template.parameters.map((parameter) => (
-        <Field
+        <ParameterField
           key={parameter.name}
           id={`${base}-${parameter.name}`}
           parameter={parameter}

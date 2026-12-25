@@ -20,6 +20,14 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<TrialRecord> Trial => Set<TrialRecord>();
 
+    public DbSet<LicenceRequestRecord> Requests => Set<LicenceRequestRecord>();
+
+    public DbSet<InstallationKeyRecord> InstallationKeys => Set<InstallationKeyRecord>();
+
+    public DbSet<NodeFootprintRecord> NodeFootprints => Set<NodeFootprintRecord>();
+
+    public DbSet<CheckInRecord> CheckIns => Set<CheckInRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_licensing");
@@ -92,6 +100,54 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.StartedAt).HasColumnName("started_at");
             b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
             b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
+        });
+
+        modelBuilder.Entity<LicenceRequestRecord>(b =>
+        {
+            b.ToTable("requests");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
+            // Text, not jsonb: the signature covers these very bytes.
+            b.Property(e => e.Document).HasColumnName("document").IsRequired();
+            b.Property(e => e.Sha256).HasColumnName("sha256").IsRequired();
+            b.Property(e => e.Status).HasColumnName("status").IsRequired();
+            b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.Property(e => e.CreatedBy).HasColumnName("created_by");
+            b.Property(e => e.Message).HasColumnName("message");
+            b.Property(e => e.NextPollAt).HasColumnName("next_poll_at");
+            b.Property(e => e.Failures).HasColumnName("failures");
+        });
+
+        modelBuilder.Entity<InstallationKeyRecord>(b =>
+        {
+            b.ToTable("installation_key");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.SecretId).HasColumnName("secret_id");
+            b.Property(e => e.PublicKey).HasColumnName("public_key").IsRequired();
+        });
+
+        modelBuilder.Entity<NodeFootprintRecord>(b =>
+        {
+            b.ToTable("node_footprints");
+            b.HasKey(e => e.NodeId);
+            b.Property(e => e.NodeId).HasColumnName("node_id");
+            b.Property(e => e.Version).HasColumnName("version");
+            b.Property(e => e.Components).HasColumnName("components").IsRequired();
+            b.Property(e => e.SeenAt).HasColumnName("seen_at");
+        });
+
+        modelBuilder.Entity<CheckInRecord>(b =>
+        {
+            b.ToTable("check_in");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.LicenceId).HasColumnName("licence_id").IsRequired();
+            b.Property(e => e.LastSuccessAt).HasColumnName("last_success_at");
+            b.Property(e => e.NextAt).HasColumnName("next_at");
+            b.Property(e => e.Failures).HasColumnName("failures");
+            b.Property(e => e.Flag).HasColumnName("flag");
         });
 
         modelBuilder.Entity<MobileSightingRecord>(b =>
@@ -190,4 +246,67 @@ internal sealed class TrialRecord
     public string Signature { get; set; } = string.Empty;
 
     public string SigningKey { get; set; } = string.Empty;
+}
+
+/// <summary>A licence request (spec LIC §8): the text the user saw, and what became of it.</summary>
+internal sealed class LicenceRequestRecord
+{
+    public Guid Id { get; set; }
+
+    public string Kind { get; set; } = string.Empty;
+
+    public string Document { get; set; } = "{}";
+
+    public string Sha256 { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Guid CreatedBy { get; set; }
+
+    /// <summary>What the portal said of it, or why its answer was not imported.</summary>
+    public string? Message { get; set; }
+
+    public DateTimeOffset? NextPollAt { get; set; }
+
+    public int Failures { get; set; }
+}
+
+/// <summary>Which secret holds the installation's private key, and its public key; a single row.</summary>
+internal sealed class InstallationKeyRecord
+{
+    public int Id { get; set; }
+
+    public Guid SecretId { get; set; }
+
+    public string PublicKey { get; set; } = string.Empty;
+}
+
+/// <summary>The hashed footprint a node wrote of itself (spec LIC §8).</summary>
+internal sealed class NodeFootprintRecord
+{
+    public string NodeId { get; set; } = string.Empty;
+
+    public int Version { get; set; }
+
+    public string Components { get; set; } = "{}";
+
+    public DateTimeOffset SeenAt { get; set; }
+}
+
+/// <summary>The check-ins of the online-validated licence (spec LIC §9); a single row.</summary>
+internal sealed class CheckInRecord
+{
+    public int Id { get; set; }
+
+    public string LicenceId { get; set; } = string.Empty;
+
+    public DateTimeOffset? LastSuccessAt { get; set; }
+
+    public DateTimeOffset? NextAt { get; set; }
+
+    public int Failures { get; set; }
+
+    public string? Flag { get; set; }
 }

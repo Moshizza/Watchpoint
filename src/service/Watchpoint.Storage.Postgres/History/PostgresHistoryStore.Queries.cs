@@ -121,6 +121,11 @@ internal sealed partial class PostgresHistoryStore
             q.Where("issuer_user = @issuer", ("issuer", user, NpgsqlDbType.Uuid));
         }
 
+        if (f.Issuers is { } issuers)
+        {
+            q.Where("issuer_user = ANY(@issuers)", ("issuers", issuers.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+        }
+
         if (f.States is { Count: > 0 })
         {
             q.Where("state = ANY(@states)", ("states", f.States.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Smallint));

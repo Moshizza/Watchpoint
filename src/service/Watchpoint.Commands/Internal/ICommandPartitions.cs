@@ -33,6 +33,10 @@ internal sealed class CommandWaiters
     public Task Register(Guid recordId) =>
         _waiting.GetOrAdd(recordId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
+    /// <summary>Whether an operation of a partition (PIP §8.3) got no sure answer: it can be repeated with its id.</summary>
+    public static bool IsUnanswered(PipelineException ex) =>
+        ex.Error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode;
+
     /// <summary>Nobody waits for the record any more.</summary>
     public void Forget(Guid recordId) => _waiting.TryRemove(recordId, out _);
 

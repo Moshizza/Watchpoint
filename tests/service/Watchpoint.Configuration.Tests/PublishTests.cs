@@ -503,7 +503,7 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
-    public async Task CFG_U_133_The_base_of_an_object_never_published_before_is_what_the_first_publish_replaced()
+    public async Task CFG_U_137_The_base_of_an_object_never_published_before_is_what_the_first_publish_replaced()
     {
         _h.LiveLocation(1, "Lobby"); // imported, not published: no version holds its document
         var mine = await _h.DraftAsync((LocationType, 1, EntryOperation.Update, """{"name":{"default":"Lobby A"},"kind":"zone"}""", 1));
