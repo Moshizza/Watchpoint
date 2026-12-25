@@ -55,7 +55,7 @@ public sealed class ActionTests : IDisposable
         codec.Register();
         _loggers = LoggerFactory.Create(b => b.AddProvider(_logs));
         var runner = new AlarmActionRunner(
-            [new CommandActionHandler(new FixedIdentity(), _commands), new NotifyActionHandler(_hook), new PopupActionHandler(_popups)],
+            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups)],
             _partitions, _time, _metrics, _loggers.CreateLogger<AlarmActionRunner>());
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, actions: runner);
         _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _time), _partitions), new FallbackAlarmPermissions(), _time);
@@ -121,48 +121,45 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_116_Action_Notify_calls_hook()
+    public async Task ALM_U_116_Action_Notify_is_in_the_record_of_its_transition()
     {
         var rule = Use(Action(AlarmActionOn.Acknowledged, AlarmActionKind.Notify, """{ "channels": ["email"], "recipients": [{ "group": "x" }], "template": "alarm" }"""));
         var alarm = Raise(rule, Ids.D1);
-        _partitions.Effects.ShouldBeEmpty("notify runs on acknowledged only");
+        Asked("alarm.raised").ShouldBeNull("notify runs on acknowledged only");
 
         (await _service.AcknowledgeAsync(alarm.Id, new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web), Ct)).IsSuccess.ShouldBeTrue();
-        _partitions.Effects.ShouldHaveSingleItem().Kind.ShouldBe("alarm.notify");
-        await RunEffects();
 
-        var sent = _hook.Sent.ShouldHaveSingleItem();
-        sent.Reason.ShouldBe("action");
-        sent.Alarm.Id.ShouldBe(alarm.Id);
-        sent.Alarm.State.ShouldBe(AlarmState.Acknowledged);
-        (sent.On, sent.At).ShouldBe((AlarmActionOn.Acknowledged, sent.Alarm.AcknowledgedAt));
-        sent.Parameters!.Value.GetProperty("template").GetString().ShouldBe("alarm");
-        Executed().ShouldHaveSingleItem().GetProperty("on").GetString().ShouldBe("acknowledged");
+        var asked = Asked("alarm.acknowledged").ShouldNotBeNull();
+        (asked.Alarm.Id, asked.Alarm.State).ShouldBe((alarm.Id, AlarmState.Acknowledged));
+        var item = asked.Items.ShouldHaveSingleItem();
+        item.Action.ShouldBe(0);
+        item.Parameters!.Value.GetProperty("template").GetString().ShouldBe("alarm");
+        _partitions.Effects.ShouldBeEmpty("it is sent once the record is in the log, not from here");
+        _hook.Tries.ShouldBe(0);
     }
 
     [Fact]
-    public async Task ALM_U_118_Actions_skipped_during_recovery()
+    public void ALM_U_118_Actions_skipped_during_recovery()
     {
-        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Notify, "{}"), Action(AlarmActionOn.Resolved, AlarmActionKind.Notify, "{}"));
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Command, _open), Action(AlarmActionOn.Raised, AlarmActionKind.Notify, "{}"));
         var recovering = new FakeEmitter(Partitioning.Of(Ids.D1), _t0, _partitions.Records, recovering: true, effects: _partitions.Effects);
 
-        // The evaluation of replayed records raises and resolves again: the records go out, the actions do not.
+        // The evaluation of replayed records raises again: the record goes out, the command does not. A record the log has already is not
+        // written a second time; one it does not have was never sent, so its message goes out with it.
         _runtime.Handle(recovering, [new AlarmRequest.Raise(rule.Id, Ids.D1, _t0, true, 400, "event")]);
-        _runtime.Handle(recovering, [new AlarmRequest.Resolve(rule.Id, Ids.D1, _t0.AddSeconds(1), true)]);
 
-        _partitions.Records.Select(r => r.Kind).ShouldBe(["alarm.raised", "alarm.resolved"]);
         _partitions.Effects.ShouldBeEmpty();
-        _hook.Sent.ShouldBeEmpty();
+        Asked("alarm.raised").ShouldNotBeNull();
 
-        // Out of recovery, the same transitions run them.
+        // Out of recovery, the same transition runs it.
         Raise(rule, Ids.D2);
-        _partitions.Effects.Count.ShouldBe(1);
+        _partitions.Effects.ShouldHaveSingleItem().Kind.ShouldBe("alarm.command");
     }
 
     [Fact]
-    public void ALM_U_148_A_transition_applied_after_the_replay_runs_no_actions()
+    public void ALM_U_148_A_transition_applied_after_the_replay_runs_no_command_but_is_notified()
     {
-        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Notify, "{}"));
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Command, _open), Action(AlarmActionOn.Raised, AlarmActionKind.Notify, "{}"));
         var after = new FakeEmitter(Partitioning.Of(Ids.D1), _t0, _partitions.Records, effects: _partitions.Effects);
 
         // The request comes from a replayed record; the partition no longer replays when it is applied (ALM §9).
@@ -170,6 +167,7 @@ public sealed class ActionTests : IDisposable
 
         _partitions.Records.Select(r => r.Kind).ShouldBe(["alarm.raised"]);
         _partitions.Effects.ShouldBeEmpty();
+        Asked("alarm.raised").ShouldNotBeNull("the alarm was in no log before: nobody was told");
     }
 
     [Fact]
@@ -273,15 +271,21 @@ public sealed class ActionTests : IDisposable
             Action(AlarmActionOn.Raised, AlarmActionKind.Snapshot, """{ "cameras": "linked" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Bookmark, """{ "cameras": "linked", "text": "t" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Script, """{ "scriptId": "s", "function": "f" }"""),
-            Action(AlarmActionOn.Raised, AlarmActionKind.Notify, "{}"));
+            Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"));
         var alarm = Raise(rule, Ids.D1);
 
-        _partitions.Effects.ShouldHaveSingleItem().Kind.ShouldBe("alarm.notify");
+        _partitions.Effects.ShouldHaveSingleItem().Kind.ShouldBe("alarm.popup");
         _logs.WithEventId(2631).Select(l => l.RenderedMessage).ShouldBe(
             _unavailableKinds.Select(k => $"Alarm action {k} for {alarm.Id.Value} ignored: its module is not available"));
         _logs.WithEventId(2631).ShouldAllBe(l => l.Level == LogLevel.Warning);
         _partitions.Records.Select(r => r.Kind).ShouldBe(["alarm.raised"], "nothing on the timeline");
     }
+
+    private const string _open = """{ "target": "source", "command": "lockable.lock" }""";
+
+    private AlarmNotifications? Asked(string kind) => _partitions.Records.Single(r => r.Kind == kind).Body.Deserialize<AlarmTransitionBody>(AlarmJson.Options)!.Notify is { } notify
+        ? notify.Deserialize(AlarmJson.Info<AlarmNotifications>())
+        : null;
 
     private static readonly string[] _unavailableKinds = ["Automation", "Snapshot", "Bookmark", "Script"];
 
