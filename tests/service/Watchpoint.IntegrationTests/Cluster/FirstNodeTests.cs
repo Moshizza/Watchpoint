@@ -63,7 +63,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
 
         await a.StartAsync(cluster: true);
         (await ReadAsync(a)).ShouldBe(before);
-        a.First.Problem.ShouldBeNull();
+        a.First.Problem.ShouldBeNull(WhyNot());
         a.First.OldLogBytes!.Value.ShouldBeGreaterThan(0);
         a.Systemd.Sent.ShouldContain(s => s.StartsWith("EXTEND_TIMEOUT_USEC=", StringComparison.Ordinal));
         (await a.Peers.CountServersAsync(Ct)).ShouldBe(1);
@@ -103,7 +103,9 @@ public sealed class FirstNodeTests : IAsyncDisposable
 
         // The first one is gone: nothing is lost, and nobody lowers the copies.
         await a.StopAsync();
-        await Eventually.UntilAsync(async () => await ReadOrNullAsync(b) == before with { Created = now, Last = before.Last + 1, Records = before.Records + 1 }, TimeSpan.FromSeconds(30), "all there", ct: Ct);
+        var expected = before with { Created = now, Last = before.Last + 1, Records = before.Records + 1 };
+        await Eventually.UntilAsync(async () => await ReadOrNullAsync(b) is not null, TimeSpan.FromSeconds(30), "the others answer", ct: Ct);
+        (await ReadAsync(b)).ShouldBe(expected);
         (await b.Copies.RaiseAsync(Ct)).ShouldBeTrue();
         (await b.InfoAsync("LOG")).Config.NumReplicas.ShouldBe(3);
     }
@@ -184,9 +186,11 @@ public sealed class FirstNodeTests : IAsyncDisposable
         await a.StopAsync();
         await a.StartAsync(cluster: true);
         (await ReadAsync(a)).ShouldBe(before);
-        a.First.Problem.ShouldBeNull();
+        a.First.Problem.ShouldBeNull(WhyNot());
         a.Factory.ChecksPeers.ShouldBeTrue();
     }
+
+    private string WhyNot() => string.Join("; ", _logs.WithEventId(1166).Select(e => e.Exception?.ToString()));
 
     /// <summary>Records with holes, a front that is gone, a consumer in the middle, a bucket, and a stream with nothing in it.</summary>
     private static async Task FillAsync(Node node)

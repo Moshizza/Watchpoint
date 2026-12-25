@@ -49,7 +49,7 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
 
     private static readonly TimeSpan _progressInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _requestTimeout = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan _formTimeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan _formTimeout = TimeSpan.FromSeconds(20);
 
     /// <summary>The end of a restore checks the whole stream.</summary>
     private static readonly TimeSpan _finishTimeout = TimeSpan.FromMinutes(30);
@@ -271,22 +271,16 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
 
         var megabytes = Megabytes(size);
         LogStarting(_logger, megabytes);
-        var (oldPort, newPort, routePort) = (FreePort(), FreePort(), FreePort());
         string[] keys = [_factory.OwnKey()];
-        await using var newServer = await StartAsync(NewServer, new NatsServerPlan(_factory.ServerName, newPort, NewPath, NoLimit)
-        {
-            // Not the real port: no other node may find a cluster here yet.
-            ClusterListen = string.Create(CultureInfo.InvariantCulture, $"127.0.0.1:{routePort}"),
-            Routes = [NatsProcessSpecFactory.LocalRoute(routePort)],
-            Keys = keys,
-        }, ct).ConfigureAwait(false);
+        var (newServer, newPort) = await FoundAsync(keys, ct).ConfigureAwait(false);
+        await using var stopNew = newServer.ConfigureAwait(false);
         await using var target = new JetStreamApi(_factory.TemporaryEndpoint(newPort));
-        await FoundAsync(target, newPort, routePort, keys, ct).ConfigureAwait(false);
-
         var moved = new List<Moved>();
         if (single)
         {
-            await using var oldServer = await StartAsync(OldServer, new NatsServerPlan(_factory.ServerName, oldPort, _factory.JetStreamPath, NoLimit), ct).ConfigureAwait(false);
+            var (oldServer, oldPort, _) = await StartOnFreePortsAsync(OldServer, (port, _) => new NatsServerPlan(_factory.ServerName, port, _factory.JetStreamPath, NoLimit), ct)
+                .ConfigureAwait(false);
+            await using var stopOld = oldServer.ConfigureAwait(false);
             await using var source = new JetStreamApi(_factory.TemporaryEndpoint(oldPort));
             await source.WaitAsync(_requestTimeout, _time, ct).ConfigureAwait(false);
             var streams = await source.ListAsync(ct).ConfigureAwait(false);
@@ -303,8 +297,46 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
         return new State(Phase.Switching, moved);
     }
 
+    /// <summary>The new server with a cluster of its own. Nothing is copied yet, so what went wrong, a port taken by somebody else for one, is begun again.</summary>
+    private async Task<(Running Server, int Port)> FoundAsync(string[] keys, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            Running? server = null;
+            try
+            {
+                (server, var port, var routePort) = await StartOnFreePortsAsync(NewServer, (port, routes) => new NatsServerPlan(_factory.ServerName, port, NewPath, NoLimit)
+                {
+                    // Not the real port: no other node may find a cluster here yet.
+                    ClusterListen = string.Create(CultureInfo.InvariantCulture, $"127.0.0.1:{routes}"),
+                    Routes = [NatsProcessSpecFactory.LocalRoute(routes)],
+                    Keys = keys,
+                }, ct).ConfigureAwait(false);
+                await using var target = new JetStreamApi(_factory.TemporaryEndpoint(port));
+                await FormAsync(target, port, routePort, keys, attempt * _formTimeout, ct).ConfigureAwait(false);
+                return (server, port);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (server is not null)
+                {
+                    await server.DisposeAsync().ConfigureAwait(false);
+                }
+
+                if (attempt == 3)
+                {
+                    throw;
+                }
+
+                LogFoundAgain(_logger, ex.Message);
+                DeleteFolder(NewPath);
+                DeleteFolder(HelperPath);
+            }
+        }
+    }
+
     /// <summary>A cluster forms with two servers at least; then the second one leaves it, and one of one is a majority.</summary>
-    private async Task FoundAsync(JetStreamApi target, int port, int routePort, string[] keys, CancellationToken ct)
+    private async Task FormAsync(JetStreamApi target, int port, int routePort, string[] keys, TimeSpan timeout, CancellationToken ct)
     {
         await using (await StartAsync(Helper, HelperPlan(routePort, HelperPath, keys), ct).ConfigureAwait(false))
         {
@@ -319,7 +351,7 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
                     break;
                 }
 
-                if (_time.GetElapsedTime(began) > _formTimeout)
+                if (_time.GetElapsedTime(began) > timeout)
                 {
                     throw new TimeoutException($"The cluster of the event log did not form: {servers} servers, led by {leader ?? "none"}.");
                 }
@@ -340,7 +372,7 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
         }
 
         DeleteFolder(HelperPath);
-        await target.WaitAsync(_formTimeout, _time, ct).ConfigureAwait(false);
+        await target.WaitAsync(timeout, _time, ct).ConfigureAwait(false);
     }
 
     private async Task CopyStreamAsync(JetStreamApi source, JetStreamApi target, string name, CancellationToken ct)
@@ -399,13 +431,23 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
             throw new InvalidOperationException($"The copy of the stream {before.Name} is not complete: {before} became {after}.");
         }
 
-        var positions = await target.ConsumersAsync(before.Name, ct).ConfigureAwait(false);
-        foreach (var (consumer, position) in await source.ConsumersAsync(before.Name, ct).ConfigureAwait(false))
+        // A cluster puts the consumers in their place after it has answered that the restore is complete (measured).
+        var expected = await source.ConsumersAsync(before.Name, ct).ConfigureAwait(false);
+        var began = _time.GetTimestamp();
+        while (true)
         {
-            if (!positions.TryGetValue(consumer, out var copied) || copied != position)
+            var positions = await target.ConsumersAsync(before.Name, ct).ConfigureAwait(false);
+            if (expected.FirstOrDefault(c => !positions.TryGetValue(c.Key, out var copied) || copied != c.Value).Key is not { } consumer)
+            {
+                break;
+            }
+
+            if (_time.GetElapsedTime(began) > _requestTimeout)
             {
                 throw new InvalidOperationException($"The consumer {consumer} of the stream {before.Name} is not where it was.");
             }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), _time, ct).ConfigureAwait(false);
         }
 
         return new Moved(before.Name, before.Created, after.Created, after.LastSequence);
@@ -462,9 +504,32 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
     private async Task<Running> StartAsync(string name, NatsServerPlan plan, CancellationToken ct)
     {
         var handle = await _supervisor.StartAsync(_factory.CreateTemporary(name, plan), ct).ConfigureAwait(false);
-        return handle.State == SupervisedProcessState.Running
-            ? new Running(handle, Path.Combine(_factory.StorePath, name + ".conf"))
-            : throw new SupervisorException(HostErrors.ProcessFailed(name), $"The server {name} did not start: {handle.LastExitReason ?? handle.State.ToString()}.");
+        var running = new Running(handle, Path.Combine(_factory.StorePath, name + ".conf"));
+        if (handle.State == SupervisedProcessState.Running)
+        {
+            return running;
+        }
+
+        var reason = handle.LastExitReason ?? handle.State.ToString();
+        await running.DisposeAsync().ConfigureAwait(false);
+        throw new SupervisorException(HostErrors.ProcessFailed(name), $"The server {name} did not start: {reason}.");
+    }
+
+    /// <summary>A port that is free now can be taken before the server has it.</summary>
+    private async Task<(Running Server, int Port, int RoutePort)> StartOnFreePortsAsync(string name, Func<int, int, NatsServerPlan> plan, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (port, routePort) = (FreePort(), FreePort());
+            try
+            {
+                return (await StartAsync(name, plan(port, routePort), ct).ConfigureAwait(false), port, routePort);
+            }
+            catch (SupervisorException) when (attempt < 5)
+            {
+                // Another one.
+            }
+        }
     }
 
     private State? ReadState()
@@ -517,6 +582,9 @@ public sealed partial class FirstNodeConversion : IEventLogMoves, IFirstNodeStat
 
     [LoggerMessage(EventId = 1169, Level = LogLevel.Warning, Message = "The event log of before the cluster could not be deleted yet: {Folder}")]
     private static partial void LogNotForgotten(ILogger logger, Exception exception, string folder);
+
+    [LoggerMessage(EventId = 1172, Level = LogLevel.Warning, Message = "The cluster of one did not form, tried again: {Reason}")]
+    private static partial void LogFoundAgain(ILogger logger, string reason);
 
     private enum Phase
     {

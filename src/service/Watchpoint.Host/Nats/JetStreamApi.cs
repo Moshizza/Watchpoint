@@ -97,6 +97,12 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
         .ToDictionary(c => c.GetProperty("name").GetString()!,
             c => (c.GetProperty("delivered").GetProperty("stream_seq").GetInt64(), c.GetProperty("ack_floor").GetProperty("stream_seq").GetInt64()), StringComparer.Ordinal);
 
+    /// <summary>The fewest complete copies the positions of a stream's durable consumers have; they get theirs after the stream has its own (measured).</summary>
+    public async Task<int?> ConsumerCopiesAsync(string stream, CancellationToken ct) =>
+        (await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct).ConfigureAwait(false))
+        .Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
+        .Min(c => (int?)UpToDate(c));
+
     /// <summary>Whether the record of a number is gone, or old enough to go.</summary>
     public async Task<bool> IsExpiredAsync(JetStreamInfo stream, long sequence, DateTimeOffset now, CancellationToken ct)
     {

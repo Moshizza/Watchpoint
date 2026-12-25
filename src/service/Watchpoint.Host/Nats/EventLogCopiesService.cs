@@ -43,7 +43,7 @@ public sealed partial class EventLogCopiesService(
         : !factory.ChecksPeers ? 1
         : await peers.CountServersAsync(ct).ConfigureAwait(false) ?? 1;
 
-    /// <summary>The fewest complete copies any stream has.</summary>
+    /// <summary>The fewest complete copies any stream has, with the positions of its durable consumers.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The copies, or <see langword="null"/> when the log does not answer.</returns>
     public async ValueTask<int?> FewestCopiesAsync(CancellationToken ct)
@@ -52,7 +52,15 @@ public sealed partial class EventLogCopiesService(
         {
             await using var api = new JetStreamApi(factory.Endpoint(), "watchpoint-copies");
             var streams = await api.ListAsync(ct).ConfigureAwait(false);
-            return streams.Count == 0 ? null : streams.Min(s => s.UpToDate);
+            int? fewest = null;
+            foreach (var stream in streams)
+            {
+                // A record without the position of who reads it is half a copy: the consumer stops with its only server.
+                var copies = Math.Min(stream.UpToDate, await api.ConsumerCopiesAsync(stream.Name, ct).ConfigureAwait(false) ?? int.MaxValue);
+                fewest = Math.Min(copies, fewest ?? int.MaxValue);
+            }
+
+            return fewest;
         }
         catch (Exception ex) when (ex is NatsException or InvalidOperationException)
         {

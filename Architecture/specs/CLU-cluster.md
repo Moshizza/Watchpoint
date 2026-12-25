@@ -190,7 +190,8 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
    The lead goes to the server that stays first: a leader that removes itself can take the decision with it (measured).
 3. The old server runs beside the new one, and the snapshot of each stream goes straight into a restore: no file between, no client connected, the old store is
    only read. All streams of the server, the buckets and `WP_AUT` too.
-4. Compared per stream: last number, no new hole, the front (only what is older than the stream keeps may be gone), and where each durable consumer is.
+4. Compared per stream: last number, no new hole, the front (only what is older than the stream keeps may be gone), and where each durable consumer is
+   (a cluster puts the consumers in place after it has answered that the restore is complete, so they are waited for).
 5. Flushed to the disk; `<nats>/first-node.json` says `switching`; `store` → `store-single`, `store-new` → `store`; `peers.json` with the node itself; `done`.
 
 - **Cut off** (the power, or a service manager with a time limit): before `switching` the next start begins again, after it the next start finishes the
@@ -210,6 +211,7 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
 stream or bucket has as many as there are servers for: 1 with one or two servers, 3 with three, 5 with five, up to the setting; without `Log:Replicas` up to 3.
 
 - One node (lease `event-log-copies`) looks every 30 s and raises what has fewer, the small ones first, until every one has them; a refusal is said once (1171).
+- The positions of the durable consumers get their copies after the stream has its own; until then a copy is not complete and does not count.
 - A server that leaves never lowers them. A smaller setting does, at the next start.
 - With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
 
