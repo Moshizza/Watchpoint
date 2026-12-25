@@ -4,9 +4,23 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Api;
+using Watchpoint.IntegrationTests.Identity;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Licensing;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Licensing.Tests.Internal.Validation;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -112,23 +126,69 @@ public sealed class RestrictedModeTests(RestrictedNodeFixture node) : IClassFixt
     }
 }
 
+/// <summary>
+/// Real sign-ins against a licence with a seat limit. In process, because only a test can have a licence of its own: a
+/// built product trusts its release keys alone, and the trial has no seat limit.
+/// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "LIC")]
-public sealed class SeatTests(ApiNodeFixture node) : IClassFixture<ApiNodeFixture>
+public sealed class SeatTests(PostgresContainerFixture postgres)
 {
+    private const string Password = "Qv7#mK2!pL9@wZ4r";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task LIC_I_006_Web_seats_run_out_with_one_more_for_an_administrator()
+    public async Task LIC_I_006_Desktop_and_web_seats_run_out_with_one_more_for_an_administrator()
     {
-        // The trial has the five web seats of its edition; the administrator has one more.
-        for (var seat = 1; seat <= 6; seat++)
+        await using var database = await postgres.CreateDatabaseAsync(nameof(SeatTests), Ct);
+        var folder = Directory.CreateTempSubdirectory("wp-lic-seats-").FullName;
+        await using var node = await IdentityIntegrationTests.NodeAsync(database, configure: services =>
         {
-            await node.SignInAsync("web", Ct);
+            services.AddWatchpointLicensing(o => o.DataDirectory = folder);
+
+            // Sign-ins end with a session, also the administrator's, without a second factor to enrol.
+            services.Replace(ServiceDescriptor.Singleton(new MfaOptions(MfaRequirement.None)));
+
+            // The product's validator, trusting the key of this run and reading no real hardware or registry.
+            services.Replace(ServiceDescriptor.Singleton(sp =>
+            {
+                var factory = sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+                var time = sp.GetRequiredService<TimeProvider>();
+                var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), sp.GetRequiredService<ISessionRegistry>(),
+                    new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
+                return new LicenceValidator(factory, new FakeFootprintCollector(), new ClockGuard(factory, Path.Combine(folder, "guard.json"), time), usage,
+                    new InstallationIdProvider(Guid.Empty, Path.Combine(folder, "installation-id")), new TodayReleaseDateProvider(time), time,
+                    NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+            }));
+        });
+        var factory = node.Services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        await LicenceDbFixtures.InsertCurrentAsync(factory,
+            LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"desktopSeats":2,"webSeats":1}""")));
+        await node.Services.GetRequiredService<LicenceValidator>().ValidateAsync(Ct);
+        var users = node.Services.GetRequiredService<IUserDirectory>();
+        foreach (var (login, administrator) in new[] { ("operator", false), ("boss", true) })
+        {
+            (await users.CreateAsync(new NewUser(Login: login, DisplayName: login, Administrator: administrator), Password,
+                new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
         }
 
-        var refused = await Should.ThrowAsync<InvalidOperationException>(() => node.SignInAsync("web", Ct));
+        var authentication = node.Services.GetRequiredService<IAuthenticationService>();
+        var next = 0;
+        async Task<Result<SignInOutcome>> SignInAsync(string login, ClientKind kind) => await authentication.SignInLocalAsync(
+            new SignInRequest(login, Password, new ClientContext(kind, "client-" + (++next).ToString(CultureInfo.InvariantCulture))), Ct);
 
-        refused.Message.ShouldContain("licensing.seats.exhausted");
+        foreach (var (kind, seats) in new[] { (ClientKind.Desktop, 2), (ClientKind.Web, 1) })
+        {
+            for (var seat = 0; seat < seats; seat++)
+            {
+                (await SignInAsync("operator", kind)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+            }
+
+            var refused = await SignInAsync("operator", kind);
+            refused.Error.Code.Value.ShouldBe(LicensingErrors.SeatsExhausted);
+            (await SignInAsync("boss", kind)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+            (await SignInAsync("boss", kind)).Error.Code.Value.ShouldBe(LicensingErrors.SeatsExhausted);
+        }
     }
 }

@@ -161,14 +161,15 @@ public static class EventsEndpoints
         }
 
         var system = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), http.RequestAborted).ConfigureAwait(false);
-        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(e.ReceivedTime) is { } old)
-        {
-            return HttpResults.Problem(old);
-        }
-
         if (e.Source is null && !system)
         {
             return HttpResults.Problem(EventErrors.NotFound(id));
+        }
+
+        // Asked last, after every "not found": who may not see an event does not learn that an old one exists.
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(e.ReceivedTime) is { } old)
+        {
+            return HttpResults.Problem(old);
         }
 
         var personal = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), http.RequestAborted).ConfigureAwait(false);

@@ -1042,7 +1042,8 @@
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
       "closed": "Fermée",
-      "loadMore": "Charger plus"
+      "loadMore": "Charger plus",
+      "limited": "Le site est restreint : seules les alarmes depuis le {{date}} sont affichées. Les plus anciennes sont conservées."
     },
     "console": "Console d'alarmes",
     "tab": "Alarmes",

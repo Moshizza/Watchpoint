@@ -193,4 +193,16 @@ describe('alarm history of a device', () => {
     await within(tab.section).findByTestId('stale-note');
     expect(tab.rows()).toEqual(['a1']);
   });
+
+  it('LIC-U-127 a restricted site shows the alarm history from the date it still gives, and says so', async () => {
+    const oldest = new Date(Date.now() - 7 * day).toISOString();
+    await openTab((call) =>
+      Date.parse(call.url.searchParams.get('from') ?? '') < Date.parse(oldest)
+        ? problem(403, 'licensing.restricted.history', { args: { from: oldest } })
+        : { items: [past('p1')], nextCursor: null },
+    );
+
+    expect(await screen.findByTestId('past-alarm-row')).toBeTruthy();
+    expect(plain(screen.getByRole('note').textContent)).toContain('only alarms since');
+  });
 });
