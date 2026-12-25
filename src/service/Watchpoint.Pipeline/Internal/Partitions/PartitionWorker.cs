@@ -21,7 +21,8 @@ internal sealed record PartitionServices(
     TimeProvider Time,
     PipelineMetrics Metrics,
     ILogger Logger,
-    IEventLogIdentity? Identity = null)
+    IEventLogIdentity? Identity = null,
+    RecordsAside? Aside = null)
 {
     /// <summary>The soft budget of subscriber calls, shared by every worker (spec PIP §7.3, log 1646).</summary>
     public SubscriberBudget Budget { get; } = new(Options.SubscriberBudget, Time);
@@ -125,6 +126,8 @@ internal sealed class PartitionWorker : IAsyncDisposable
             RemoveReplayed(_recoveryFollowUps, records);
         }
 
+        // What waits for the registry and was not in a loaded snapshot is handed out once, when the registry has it (spec PIP §7.6).
+        var replayed = _services.Aside?.Again(Partition, records) ?? records;
         for (var i = 0; i < _services.Subscribers.Count; i++)
         {
             if (checkpoints[i] is not { } checkpoint)
@@ -133,17 +136,17 @@ internal sealed class PartitionWorker : IAsyncDisposable
             }
 
             var first = 0;
-            while (first < records.Count && records[first].Sequence <= checkpoint)
+            while (first < replayed.Count && replayed[first].Sequence <= checkpoint)
             {
                 first++;
             }
 
-            if (first == records.Count)
+            if (first == replayed.Count)
             {
                 continue;
             }
 
-            var slice = first == 0 ? records : records.Skip(first).ToList();
+            var slice = first == 0 ? replayed : replayed.Skip(first).ToList();
             Invoke(_services.Subscribers[i], slice[0].Envelope.Id, s => s.OnRecords(_context, slice));
         }
 
@@ -742,10 +745,36 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _applied = new LogAnchor(Sequence, records[^1].Envelope.Id);
         _context.CurrentSequence = Sequence;
         _context.Now = _services.Time.GetUtcNow();
-        Invoke(null, records[0].Envelope.Id, s => s.OnRecords(_context, records));
+
+        // What the subscribers emitted is of targets they know; what was observed may be of a device another node just created (spec PIP §7.6).
+        var ready = depth == 0 && _services.Aside is { } aside ? aside.Known(Partition, records) : records;
+        if (ready.Count > 0)
+        {
+            Invoke(null, ready[0].Envelope.Id, s => s.OnRecords(_context, ready));
+        }
+
         if (_context.TakeFollowUps() is { } followUps)
         {
             await AppendFollowUpsAsync(followUps, depth + 1, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Hands out the records of this partition that waited for the registry (spec PIP §7.6). Runs on the worker's loop, as posted work.</summary>
+    public void DispatchAside()
+    {
+        if (_services.Aside is not { } aside)
+        {
+            return;
+        }
+
+        var (withPosition, without) = aside.Take(Partition);
+        foreach (var subscriber in _services.Subscribers)
+        {
+            var records = subscriber.GetRecoveryCheckpoint(Partition) is null ? without : withPosition;
+            if (records.Count > 0)
+            {
+                Invoke(subscriber, records[0].Envelope.Id, s => s.OnRecords(_context, records));
+            }
         }
     }
 

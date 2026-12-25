@@ -44,6 +44,39 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_085_Callers_at_the_same_time_share_a_comparison_that_begins_after_the_call()
+    {
+        using var follower = new RegistryFollower(_writer, _clock, NullLogger<RegistryFollower>.Instance);
+        await using (var db = _factory.CreateDbContext())
+        {
+            db.Revision.Add(new Internal.Storage.RevisionRecord { Value = 0 });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // Each round another node wrote something: whoever calls after it finds it.
+        for (var round = 1; round <= 5; round++)
+        {
+            await using (var db = _factory.CreateDbContext())
+            {
+                await db.Revision.ExecuteUpdateAsync(s => s.SetProperty(r => r.Value, round), Ct);
+            }
+
+            await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => follower.CatchUpAsync(Ct)));
+            _reader.Revision.ShouldBe(round);
+        }
+
+        // A failure is the failure of those who wait for it, not of the next.
+        await using (var db = _factory.CreateDbContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE revision RENAME TO away", Ct);
+            await Should.ThrowAsync<Exception>(() => follower.CatchUpAsync(Ct));
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE away RENAME TO revision", Ct);
+        }
+
+        await follower.CatchUpAsync(Ct);
+    }
+
+    [Fact]
     public async Task REG_U_084_A_database_whose_revision_went_back_is_read_whole_and_a_node_on_its_own_follows_nobody()
     {
         (await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpdateSite(_reader.Site), new RegistryChange.UpsertLocation(Root)]), _context, Ct)).IsSuccess.ShouldBeTrue();

@@ -60,7 +60,7 @@ public sealed class ReportsModule : IWatchpointModule
     /// <summary>The schedules pause while the licence restricts the site (spec LIC §10).</summary>
     private sealed class LicencePause(ILicenceGate? licence) : ISchedulePause
     {
-        public bool Paused => licence?.Status.State is LicenceState.Restricted or LicenceState.Unlicensed;
+        public bool Paused => licence?.ReportSchedulesPaused == true;
     }
 
     /// <summary>The schedules as triggers of SCH.</summary>

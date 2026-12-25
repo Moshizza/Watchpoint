@@ -227,6 +227,12 @@ internal sealed class StateRecovery : IStateLifecycle
             }
         }
 
+        // Nothing in memory went past the records that wait for the registry any more: the replay gives them (spec PIP §7.6).
+        foreach (var partition in partitions.Where(p => !kept.Any(k => k.Partition == p)))
+        {
+            _snapshotter.Aside?.Loaded(partition);
+        }
+
         var duration = (long)_time.GetElapsedTime(started).TotalMilliseconds;
         StateLog.GainedLoaded(_logger, partitions.Count, duration);
     }
