@@ -1,4 +1,4 @@
 # claude-mirach
 
-- Responsible: Mohcine (Moshizza) / claude-architect
-- Added: 2026-12-24
+- Responsible: Mohcine (Moshizza)
+- Added: 2026-12-25

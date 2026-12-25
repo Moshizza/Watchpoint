@@ -802,6 +802,7 @@
       "too_long": "La durée de mise en sommeil dépasse ce qui vous est permis."
     },
     "transfer": {
+      "target_cannot_see": "La personne ou le groupe choisi n'est pas autorisé à voir cette alarme.",
       "target_invalid": "Cette cible de transfert n'est pas valide."
     }
   },

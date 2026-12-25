@@ -802,6 +802,7 @@
       "too_long": "The shelving duration exceeds what you are allowed."
     },
     "transfer": {
+      "target_cannot_see": "The person or group you chose is not allowed to see this alarm.",
       "target_invalid": "This transfer target is not valid."
     }
   },

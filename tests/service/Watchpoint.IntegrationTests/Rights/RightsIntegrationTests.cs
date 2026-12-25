@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
@@ -223,6 +224,42 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
     }
 
     [Fact]
+    public async Task RGT_I_018_A_right_on_alarms_covers_its_place_and_priorities_and_ends_on_every_node()
+    {
+        await using var a = await StartAsync(nameof(RGT_I_018_A_right_on_alarms_covers_its_place_and_priorities_and_ends_on_every_node));
+        var site = await SeedAsync(a);
+        var op = a.AddUser();
+        await a.Store.ReplaceAsync(op,
+        [
+            Grant(op, "alarms.view"),
+            Grant(op, "alarms.shelve", new GrantScope(LocationsSubtree: [site.BuildingA]), constraints: new GrantConstraints(MaxDuration: TimeSpan.FromHours(2), Priorities: new PriorityRange(100, 300))),
+        ], Ct);
+        await using var b = await StartAsync("b", a.Database, clustered: true);
+        b.AddUser(existing: op);
+
+        // What the host makes of the grants (ALM §7.3), on the node that has read them.
+        var rights = new Watchpoint.Host.Modules.RightsAlarmAuthorizer(b.Evaluator, b.Groups, b.Commands, b.Time);
+        rights.Unconfirmed.ShouldBeNull();
+        rights.Decide(op, "alarms.shelve", AlarmOn(site.DoorA, 300)).ShouldBe(new AlarmRight(true, TimeSpan.FromHours(2)));
+        rights.Decide(op, "alarms.shelve", AlarmOn(site.DoorA, 301)).Allowed.ShouldBeFalse("less urgent than the grant says");
+        rights.Decide(op, "alarms.shelve", AlarmOn(site.DoorA, 99)).Allowed.ShouldBeFalse("more urgent than the grant says");
+        rights.Decide(op, "alarms.shelve", AlarmOn(site.DoorB, 200)).Allowed.ShouldBeFalse("another building");
+        rights.Decide(op, "alarms.shelve", AlarmOn(null, 200)).Allowed.ShouldBeFalse("an alarm without a device needs a grant for the whole site");
+        rights.Decide(op, "alarms.view", AlarmOn(null, 200)).ShouldBe(new AlarmRight(true));
+        rights.Decide(op, "alarms.close", AlarmOn(site.DoorA, 200)).Allowed.ShouldBeFalse();
+
+        await a.Store.ReplaceAsync(op, [Grant(op, "alarms.view")], Ct);
+
+        await Eventually.UntilAsync(() => !rights.Decide(op, "alarms.shelve", AlarmOn(site.DoorA, 300)).Allowed, TimeSpan.FromSeconds(10), "the other node learns that the right is gone", ct: Ct);
+    }
+
+    private static Alarm AlarmOn(DeviceId? device, int priority) => new()
+    {
+        Id = AlarmId.New(), RuleId = AlarmRuleId.New(), RuleVersion = 1, RuleKey = "forced", Source = new AlarmSource(device), Partition = 0, State = AlarmState.Active,
+        Priority = priority, InitialPriority = priority, Title = Message.Of("alarms.title"), RaisedAt = Noon, LastOccurrenceAt = Noon,
+    };
+
+    [Fact]
     public async Task RGT_I_013_A_group_changed_on_one_node_is_changed_on_the_other()
     {
         await using var a = await StartAsync(nameof(RGT_I_013_A_group_changed_on_one_node_is_changed_on_the_other));
@@ -428,6 +465,8 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         internal RightsCopyIntegrationTests.TestDirectory Directory => (RightsCopyIntegrationTests.TestDirectory)provider.GetRequiredService<ICopyDirectory>();
 
         internal IRightsPersistence Persistence => provider.GetRequiredService<IRightsPersistence>();
+
+        public ICommandAuthorizer Commands => provider.GetRequiredService<ICommandAuthorizer>();
 
         public IPermissionEvaluator PermissionAdapter => provider.GetRequiredService<IPermissionEvaluator>();
 
