@@ -4,6 +4,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
 using Watchpoint.Testing.Async;
 
@@ -57,6 +58,27 @@ public sealed class ConnectionUpgradeTests
 
     private static async Task StartAsync(ConnectionHarness h, ConnectionId id) =>
         (await h.Manager.StartUpgradeAsync(id, _next, _apiKey, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+
+    [Fact]
+    public async Task LIC_U_119_An_upgrade_of_an_existing_connection_never_asks_the_licence()
+    {
+        var admission = new OnceAdmission();
+        await using var h = new ConnectionHarness { Admission = admission };
+        var offered = Offer(h);
+        var id = await h.StartedAsync();
+        admission.Refuse = true;
+
+        await StartAsync(h, id);
+        await offered;
+    }
+
+    private sealed class OnceAdmission : IConnectionAdmission
+    {
+        public bool Refuse { get; set; }
+
+        public Result Admit(PackageInfo package, string serverType) =>
+            Refuse ? Error.Create(ErrorKind.Unprocessable, "licensing.restricted.connection") : Result.Success();
+    }
 
     [Fact]
     public async Task IRT_U_062_Upgrade_rolls_back_when_not_connected_within_window()

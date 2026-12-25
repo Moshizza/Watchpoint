@@ -429,6 +429,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_licensing` | Every node checks the licence again every 10 min |
 | `wp_model`, packages in `wp_integrations` | Written when a package is installed; the other nodes know its types after a restart (#386) |
 | `wp_secrets`, `wp_files`, `wp_audit`, `wp_api`, `wp_commands`, `wp_maintenance.impact_tokens` | Read from the database when they are needed |
+| `wp_reports`: `schedules` | Read from the database when they are needed; SCH asks for their triggers every minute (RPT §8.2) |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
 | `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m` | Data, not configuration |

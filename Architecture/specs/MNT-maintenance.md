@@ -131,7 +131,7 @@ running.
 
 - `EndAsync` by any `config.maintenance` holder; `ExtendAsync` changes `ExpectedEnd` (same
   bounds), audit `maintenance.extended`. Both check the stored period while they write: of two nodes, one ends it.
-- Timers (every 30 s, for the active periods as they are now; only the node with the lease `maintenance.timers` fires them, CLU §5;
+- Timers (every 30 s, for the active periods as they are now; only the node with the lease `maintenance-timers` fires them, CLU §5;
   single node: always). Each notice and the automatic end happen **once**: the database notes the last notice
   (`last_notice_at`) and the end, on condition that the period is unchanged. So nothing is repeated when the lease moves or a node restarts, and a
   period that another node has just extended is not ended. A failure is logged (3761) and tried again at the next tick:

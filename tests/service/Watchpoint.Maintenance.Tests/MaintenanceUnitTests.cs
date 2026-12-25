@@ -452,7 +452,7 @@ public sealed class MaintenanceUnitTests
         using var cts = new CancellationTokenSource();
         await h.Timer.StartAsync(cts.Token);
         await h.Clock.WaitForTimersAsync(1, Ct); // the timer of the ticks
-        h.Lease.Asked.ShouldBe(["maintenance.timers"]);
+        h.Lease.Asked.ShouldBe(["maintenance-timers"]);
         h.Clock.AdvanceTo(first.ExpectedEnd);
         await Eventually.UntilAsync(() => Ended(first), ct: Ct);
 

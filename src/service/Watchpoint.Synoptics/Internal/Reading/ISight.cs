@@ -20,6 +20,9 @@ internal interface ISight
 
     bool MayRunAutomations();
 
+    /// <summary>Whether the user looks at plans at all: sees some devices, or some plan configuration.</summary>
+    bool Browses();
+
     /// <summary>Whether the user's configuration right over plans holds for the location; for none, for the site.</summary>
     bool Configures(LocationId? location, bool change);
 
@@ -55,6 +58,8 @@ internal sealed class RightsSights(IRightsEvaluator evaluator, TimeProvider time
         public bool MayCommand(DeviceId device, string command) => true;
 
         public bool MayRunAutomations() => true;
+
+        public bool Browses() => true;
 
         public bool Configures(LocationId? location, bool change) => true;
 
@@ -93,6 +98,8 @@ internal sealed class RightsSights(IRightsEvaluator evaluator, TimeProvider time
         public bool MayCommand(DeviceId device, string command) => Allowed(PermissionCode.FromTrusted("commands." + command), new AuthorizationTarget.Device(device));
 
         public bool MayRunAutomations() => evaluator.HasPermission(user, _run, now);
+
+        public bool Browses() => evaluator.HasPermission(user, _view, now) || evaluator.HasPermission(user, _configure, now);
 
         public bool Configures(LocationId? location, bool change) => Allowed(change ? _change : _configure, Whole(location));
 
