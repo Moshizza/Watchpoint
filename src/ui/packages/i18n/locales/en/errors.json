@@ -201,6 +201,7 @@
       "conflict": "Other changes were published since you started; resolve the conflicts first.",
       "in_progress": "Another publish is in progress; try again in a moment.",
       "not_supported": "Objects of type {type} cannot be published yet.",
+      "interrupted": "The publish was interrupted because the service stopped. Nothing was changed: publish again.",
       "failed": "The publish failed and nothing was changed ({reason})."
     },
     "approval": {
