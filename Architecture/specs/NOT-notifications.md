@@ -220,7 +220,7 @@ rendered subject/body per culture with real data.
   node endpoint `/api/v1/notifications/callbacks/{provider}` with signature validation) update
   `delivered`.
 - **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed` are
-  posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
+  (and `nobodyReached`, below) posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
   (`HistoryRecordKinds.AlarmNotificationStatus`, body `AlarmNotificationStatusBody`) appended with
   `IEventLogWriter` to the partition of the alarm's device (system alarms: `WP_SYS`). ALM skips them
   (lifecycle and replay), HIS stores them as alarm timeline rows only (the alarm row is untouched),
@@ -228,6 +228,20 @@ rendered subject/body per culture with real data.
 - Claims are leases (`claimed_until`, default 2 min): a message claimed by a worker that stopped is
   claimed again after the lease (delivered once after a restart). Webhook requests carry
   `X-Watchpoint-Message-Id` so receivers can deduplicate a retried delivery.
+- A worker sends the messages of its batch one after the other and renews the claim of each right before sending it; a message whose claim
+  another worker has meanwhile is left to that one (T5.05). The outcome is written only by the worker that holds the claim; a success of the
+  former holder still counts while the message is not finished, a late failure does not. What remains: a node that dies, or a send that takes longer than the lease, after the
+  provider said yes and before the outcome is written → sent twice. Twice rather than never.
+- **Nobody reached** (T5.05): a message about an alarm (kinds `alarm.*`) that nobody gets never disappears silently. It is so when the
+  request has no recipient (`noRecipient`: empty group or roster, nobody who may see the alarm), no usable address (`noAddress`), no channel
+  that could send it (`noChannel`), or when its last message failed for good and none was sent (`notDelivered`). What the site chose does not
+  count: maintenance, and quiet hours of every recipient. Then:
+  - `requests.unreached` keeps the reason, in the same transaction as the request; retrying a dead letter clears it;
+  - the timeline of the alarm gets `alarm.notificationStatus` with status `nobodyReached` and the reason in `error`;
+  - the system event `notifications.nobodyReached { alarmId, reason, count }`, at most one every 10 minutes per node, `count` = messages
+    since the last one: a flood of alarms gives no flood of events, and an alarm rule on this event cannot call itself without end;
+  - the health item `notifications.unreached` (HLT §5) is a warning for 24 h.
+- A wrong ad-hoc address in an alarm rule does not refuse the whole request: its own message fails, the others are sent.
 - An instance has one live channel, shared by its worker and the test endpoint. When the instance is changed, the next use creates
   the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
@@ -331,7 +345,7 @@ public sealed record RosterEntry(string? Calendar /* SCH key */, IReadOnlyList<W
 
 Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `time_zone`,
 `text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`),
-`requests` (id, kind, template_key, model, priority, context, dedup_key, created_at), `channels`,
+`requests` (id, kind, template_key, model, priority, context, dedup_key, created_at, unreached), `channels`,
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windows` (transient),
 `quota_counters` (channel, window start, count), `inbound_sms` (T5.05).
@@ -395,11 +409,12 @@ inbound SMS ack off by default and limited to verified phones.
 | 3111 | Warning | Message {MessageId} via {Channel} failed ({Outcome}): {Error}; attempt {Attempt} |
 | 3112 | Error | Message {MessageId} dead-lettered |
 | 3113 | Information | Message {MessageId} falls back from {From} to {To} |
-| 3114 | Warning | Alarm timeline record of message {MessageId} could not be written |
+| 3114 | Warning | Alarm timeline record of alarm {AlarmId} could not be written |
 | 3115 | Warning | Delivery worker {Channel} failed; retrying |
 | 3116 | Information | Purged {Count} notification messages older than {Before} |
 | 3117 | Warning | Delivery callback of {Provider} refused: invalid signature |
 | 3118 | Warning | Notification hook of {Source} failed |
+| 3119 | Warning | A message about alarm {AlarmId} reached nobody ({Reason}) |
 | 3120 | Warning | Quota reached for {Channel}: {Quota} |
 | 3121 | Information | Flood summary sent to {Recipient}: {Count} alarms |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
