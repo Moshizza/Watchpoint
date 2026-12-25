@@ -126,12 +126,13 @@ end all sessions of the person.
 
 - **Order**: number of the ERP (used once), customer and partner by the company's numbers for them, licence model, `until` (last day of
   support for `perpetual`, of the term for `subscription`, of the licence for `trial`, `demo` and `nfr`; at most 10 years ahead), and its
-  lines: product code, quantity, site (1 when not given, at most 100). An order is not changed: a wrong one is cancelled and entered again.
+  lines: product code, quantity, site (1 when not given, at most 100). It can have a list of countries that it is for (`countries`, two-letter
+  codes with a space between them). An order is not changed: a wrong one is cancelled and entered again.
 - **Product table**, kept by the staff: product code → an edition, a feature key (`int.*`, `opt.*`) or a number of device units, seats,
   mobile users, nodes or remote hosts for each piece. An order keeps the meaning that the table had when it came in. A site has at most
   one edition and each feature once. An unknown or disabled product code refuses the order.
 - **Import**: `POST orders` (JSON, one order) or `POST orders/import` (CSV, RFC 4180, UTF-8, comma or semicolon; columns `order`,
-  `customer`, `partner`, `model`, `until` as `yyyy-MM-dd`, `site`, `product`, `quantity`, in any order). Lines with the same number are one
+  `customer`, `partner`, `model`, `until` as `yyyy-MM-dd`, `site`, `product`, `quantity` and, if wanted, `countries`, in any order). Lines with the same number are one
   order. At most 1,000 lines. All orders are taken or none; the refusal names every wrong line and its field (`lines`).
 - **Service account**: the token of a program such as the ERP (`Authorization: Bearer`, shown once, kept as SHA-256). It can bring
   orders and nothing else; it gets the activation codes in the answer. A `staff.admin` makes and ends it.
@@ -172,27 +173,55 @@ end all sessions of the person.
 
 ### 6.2 Anomaly detection (shown to reviewers; never auto-rejects)
 
-| Check | Flag |
+Computed when somebody of the staff reads the request; customers and partners never see them.
+
+| Check | Shown when |
 |---|---|
-| Requested usage vs order quantities | Usage above ordered units/seats |
-| Footprint component hashes already licensed to another site | "Footprint already used by site X" |
-| Re-hosts count for the site in 12 months | > 2 |
-| Virtualisation kind `container` with hardware-bound type | Suggest online-validated |
-| Request from a country outside allowed constraints | Export constraint |
-| Installation id seen from different public IPs via check-in (duplicates) | Possible cloning |
-| Version older than minimum supported | Info |
+| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has) |
+| `hardwareElsewhere` | Three of the five hashes of a node (the product's own rule) are in an approved or issued request of another installation; with its id |
+| `manyRehosts` | More than two moves to other hardware in 12 months, this one included |
+| `countryNotInOrder` | The site says a country that is not in the order's list, when the order has one |
+| `severalAddresses` | The check-ins that are kept came from more than one address |
+| `oldVersion` | The version is below `Portal:OldestVersion` |
+| `otherKey` | The key is not the registered one; approving registers it (§6.3) |
+
+A request does not say whether a site runs in a container, so there is no check of it.
 
 Flags of an installation (T7.03): `RequestWithOtherKey` (with: whether the hardware is that of the last request with the registered key),
 `CheckInWithOtherKey` and `CheckInsTooOften` (§8). One of each kind waits at a time. A flag never changes an answer by itself: a person sees
-its reason and decides.
+its reason and decides. It is closed with a remark (500 characters), which is kept. Whether an installation runs twice is a decision of its own,
+with a remark in the audit; from then on its check-ins say `duplicate`, until somebody takes it back.
 
 ### 6.3 Review workflow
 
-States: `submitted → inReview (assigned) → approved | rejected | needsCorrection`; comments
-thread visible to the customer/partner (internal notes separate); approval chooses the order
-lines to apply and produces a licence draft (§7) shown as a diff vs the current licence
-(quotas, features, nodes, dates). Four-eyes option for high-value licences (setting:
-`Issuance:SecondApprovalAbove` units), approval by a second `staff.licensing` user.
+`submitted → inReview → approved | rejected | needsCorrection`, and `approved → issued` (§7). A request that is rejected or needs a correction
+is over; the site sends a new one.
+
+- Somebody of `staff.licensing` takes a request (`assign`), also over from a colleague. Every change names the revision that the person saw; when
+  another one was faster the answer is `portal.conflict` and nothing changed. Every change is in the audit.
+- **Approving** chooses the lines of the orders that the licence is made of: lines of orders of that customer that are not cancelled, from
+  parts that no other installation has. Together they have exactly one edition; its quotas and what was bought on top are added up. The parts
+  belong to the installation from then on, as if it had used their codes.
+- **Nobody approves their own work**: not whoever entered the order, replaced one of its codes or changed it otherwise (read from the audit), and
+  not whoever uploaded the request (`portal.request.own_order`).
+- **Two people**: when the licence has more device units than `Portal:SecondApprovalAbove`, a second person approves the same lines. Other lines
+  start again with that person as the first.
+- **New key**: approving a request with a key that is not the registered one registers it, and the old one is over. Everybody who approves
+  confirms that apart (`registerNewKey`), otherwise the answer is `portal.request.key_not_confirmed`.
+- **Rejecting** and asking for a correction need a message (2,000 characters), which the site shows.
+- **Comments**: one thread for the customer, the partner and the team. Notes of the team are apart (`internal`) and never in an answer to others;
+  they see that a comment is from the team, not from whom. No answer has the activation code.
+- The draft of the licence next to the current one comes with the issuing (§7).
+
+| Method and path (`/api/v1`) | Permission | Description |
+|---|---|---|
+| `GET requests` | `ReadRequests` | 100 a page in the order of arrival; `status`, `installation`, `after` = last id |
+| `GET requests/{id}/review` | `ReadRequests` | The request and the thread; for the staff also who works on it, the checks and the lines |
+| `POST requests/{id}/comments` | `CreateRequests` or `ReviewRequests` | `{ text, internal }` |
+| `POST requests/{id}/assign`, `…/approve`, `…/reject`, `…/correction` | `ReviewRequests` | `{ revision }` with `lines` and `registerNewKey`, or `message` |
+| `GET installations` | `ReadSites` | 100 a page, `after` = last id; for the staff with the number of open flags |
+| `PUT installations/{id}/duplicate` | `ReviewRequests` | `{ duplicate, remark }` |
+| `GET flags`, `POST flags/{id}/close` | `ReviewRequests` | The open flags with their reason; `{ remark }` |
 
 ## 7. Issuance and signer (T7.03)
 
@@ -270,8 +299,8 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 | EventId | Level | Message |
 |---|---|---|
 | 6000 | Information | Request {RequestId} ({Kind}) received by {Channel} |
-| 6010 | Information | Request {RequestId} approved by {User}; licence {LicenceId} v{Version} issued |
-| 6011 | Information | Request {RequestId} rejected by {User} |
+| 6010 | Information | Request {RequestId} approved by {UserId} |
+| 6011 | Information | Request {RequestId} rejected or returned by {UserId} |
 | 6020 | Warning | Anomaly {Anomaly} on request {RequestId} |
 | 6030 | Warning | Flag {Kind} on installation {InstallationId} |
 | 6040 | Information | Signer signed payload {PayloadHash} with key {KeyId} |
@@ -290,7 +319,7 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | LPT-U-001…008 | Accounts and roles: permissions matrix (001), every endpoint asks for one (002), partner→customer visibility (003), MFA enforcement (004, 005), session timeouts (006), changes that count at once (007), refusals and locking (008) |
 | LPT-U-009…015 | Orders: model validation, ERP CSV/JSON import with product mapping, activation code format/check digit, consumption rules |
 | LPT-U-016…022 | Intake: online request validation, `.wprq` signature verification, activation code ownership, consumed code refusal, rate limit |
-| LPT-U-023…030 | Anomaly detection: each check with fixtures |
+| LPT-U-023…026 | What the lines of orders give together, and each check with fixtures (027…030 are not used) |
 | LPT-U-031…036 | Review workflow states, comments vs internal notes, assignment, second approval threshold |
 | LPT-U-037…042 | Licence builder: payload from order + request + previous licence; version increments; edition defaults; dates per model |
 | LPT-U-043…046 | Signer: policy checks, PKCS#11 (SoftHSM2 in tests), key file with 2-of-3 shares, audit log |
@@ -330,6 +359,8 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | `Portal:KnownProxies` | None. The addresses of the proxies in front; needed when a proxy ends TLS |
 | `Portal:RequestsPerMinute`, `Portal:SignInsPerMinute` | 300, 10 |
 | `Portal:SiteRequestsPerHour` | 30 |
+| `Portal:SecondApprovalAbove` | None: one person approves |
+| `Portal:OldestVersion` | None: no check |
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
@@ -341,5 +372,6 @@ Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.0
 `portal.secondFactor.not_open`, `portal.secondFactor.code_wrong`, `portal.password.link_invalid`, `portal.password.too_weak`,
 `portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`, `portal.user.too_many_links`,
 `portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`,
-`portal.conflict`, `portal.request.invalid`, `portal.request.refused`, `portal.request.too_many`, `portal.checkIn.invalid`,
+`portal.conflict`, `portal.request.invalid`, `portal.request.refused`, `portal.request.too_many`, `portal.request.lines_invalid`,
+`portal.request.own_order`, `portal.request.key_not_confirmed`, `portal.forbidden`, `portal.checkIn.invalid`,
 `portal.checkIn.clock`, `portal.checkIn.refused`, `portal.order.invalid`, `portal.order.csv_invalid` (the last two with `lines`: `line` and `what`).
