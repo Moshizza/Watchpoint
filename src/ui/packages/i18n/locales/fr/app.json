@@ -762,6 +762,11 @@
       "recovered": {
         "title": "Santé du système rétablie"
       }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "Un message d’alarme n’a atteint personne"
+      }
     }
   },
   "signIn": {
@@ -2900,7 +2905,8 @@
       "security": "Sécurité",
       "licence": "Licence",
       "backups": "Sauvegardes",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Enregistrements d’audit de {node}",
@@ -2944,7 +2950,8 @@
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
-      "historyArchiveNode": "Archivage de l’ancien historique sur {node}"
+      "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
+      "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2981,7 +2988,8 @@
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
-      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
+      "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi."
     },
     "recommendations": {
       "pipeline": {

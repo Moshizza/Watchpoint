@@ -336,6 +336,21 @@ public interface IBackupHealthSource
     ValueTask<BackupSample> SampleAsync(CancellationToken ct);
 }
 
+/// <summary>The messages about alarms that reached nobody (NOT §7).</summary>
+/// <param name="Unreached">How many in the period asked for.</param>
+/// <param name="Latest">When the latest was, or null.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest);
+
+/// <summary>Reads the state of the notifications.</summary>
+public interface INotificationHealthSource
+{
+    /// <summary>Reads now.</summary>
+    /// <param name="since">The oldest message counted.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct);
+}
+
 /// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>
 /// <param name="Calendars">The missing calendar keys, sorted.</param>
 /// <param name="AlarmRules">Alarm rules that name one.</param>

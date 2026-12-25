@@ -101,6 +101,56 @@ public sealed class OutboxTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_080_A_slow_channel_and_a_second_node_send_each_message_once()
+    {
+        var user = await ReadyAsync();
+        for (var i = 0; i < 4; i++)
+        {
+            await SendAsync(user);
+        }
+
+        // Every send takes a minute and a half; the claim of the four lasts two. The other node looks for work during each send.
+        var otherNodeLooks = true;
+        _h.WhileSending = async _ =>
+        {
+            _h.Clock.Advance(TimeSpan.FromSeconds(90));
+            if (otherNodeLooks)
+            {
+                otherNodeLooks = false;
+                await _h.Worker.RunOnceAsync("email-default", Ct);
+                otherNodeLooks = true;
+            }
+        };
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+
+        _h.Delivered.GroupBy(d => d.Message.MessageId).Select(g => g.Count()).ShouldBe([1, 1, 1, 1]);
+        (await _h.MessagesAsync()).ShouldAllBe(m => m.Status == (short)MessageStatus.Sent && m.Attempts == 1);
+    }
+
+    [Fact]
+    public async Task NOT_U_080_A_node_that_lost_its_claim_while_sending_does_not_undo_what_the_other_wrote()
+    {
+        var user = await ReadyAsync();
+        await SendAsync(user);
+
+        // The first send hangs for longer than the claim and then fails; meanwhile the other node sent the message.
+        var first = true;
+        _h.WhileSending = async _ =>
+        {
+            if (first)
+            {
+                first = false;
+                _h.Clock.Advance(TimeSpan.FromMinutes(3));
+                await _h.Worker.RunOnceAsync("email-default", Ct);
+                _h.Outcome = (_, _) => DeliveryResult.Transient("timeout");
+            }
+        };
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+
+        (await _h.MessagesAsync()).Single().Status.ShouldBe((short)MessageStatus.Sent);
+    }
+
+    [Fact]
     public async Task NOT_U_017_Retry_delays_and_permanent_vs_transient_classification()
     {
         var policy = new RetryPolicy([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)], 3);
@@ -230,16 +280,22 @@ public sealed class OutboxTests : IDisposable
         await _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [new RecipientRef.User(user)], NotificationPriority.Critical, AlarmModelJson(), context: system), Ct);
         _h.Outcome = (_, _) => DeliveryResult.Permanent("550 rejected");
         await _h.Worker.RunOnceAsync("email-default", Ct);
-        var failed = _h.Log.Records[^1];
+        var failed = _h.Log.Records[1];
         failed.Stream.ShouldBe(LogStream.Sys);
         _h.LogRegistry.DeserializeBody<AlarmNotificationStatusBody>(failed.Envelope.Kind, failed.Envelope.Body).ShouldBe(
             new AlarmNotificationStatusBody(system.AlarmId!.Value.Value, "Ada", "email", "failed", "550 rejected"));
+
+        // It was the only message of the alarm: nobody was reached.
+        var nobody = _h.Log.Records[2];
+        nobody.Stream.ShouldBe(LogStream.Sys);
+        _h.LogRegistry.DeserializeBody<AlarmNotificationStatusBody>(nobody.Envelope.Kind, nobody.Envelope.Body).ShouldBe(
+            new AlarmNotificationStatusBody(system.AlarmId!.Value.Value, "", "", "nobodyReached", "notDelivered"));
 
         // Non-alarm messages never write timeline records.
         await SendAsync(user);
         _h.Outcome = (_, _) => DeliveryResult.Sent();
         await _h.Worker.RunOnceAsync("email-default", Ct);
-        _h.Log.Records.Count.ShouldBe(2);
+        _h.Log.Records.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -274,4 +330,85 @@ public sealed class OutboxTests : IDisposable
         _h.Clock.Advance(TimeSpan.FromMinutes(6));
         (await _h.Admin.CallbackAsync("webhook", "signed-hook", body, signature, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
     }
+
+    private Task<Kernel.Results.Result<NotificationTicket>> SendAlarmAsync(IReadOnlyList<RecipientRef> recipients, AlarmId alarm, NotificationPriority priority = NotificationPriority.High, ChannelKind channel = ChannelKind.Email) =>
+        _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, recipients, priority, AlarmModelJson(),
+            context: new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Alarms"), alarm)) with { Channels = [channel] }, Ct);
+
+    /// <summary>The lines "nobody was reached" on the timelines: the alarm and why.</summary>
+    private List<(Guid Alarm, string? Why)> Unreached() => [.. _h.Log.Records
+        .Where(r => r.Envelope.Kind == HistoryRecordKinds.AlarmNotificationStatus)
+        .Select(r => _h.LogRegistry.DeserializeBody<AlarmNotificationStatusBody>(r.Envelope.Kind, r.Envelope.Body))
+        .Where(b => b.Status == "nobodyReached").Select(b => (b.AlarmId, b.Error))];
+
+    [Fact]
+    public async Task NOT_U_081_An_alarm_message_for_nobody_is_said_on_the_timeline_as_an_event_and_in_health()
+    {
+        var user = await ReadyAsync();
+        _h.Rights.Grant(user, "alarms.view");
+        var (empty, noAddress, noChannel, reached) = (NewAlarm(), NewAlarm(), NewAlarm(), NewAlarm());
+
+        await SendAlarmAsync([new RecipientRef.Group(_h.Groups.Add())], empty);
+        await SendAlarmAsync([new RecipientRef.User(user)], noAddress, channel: ChannelKind.Sms);
+        await SendAlarmAsync([new RecipientRef.Address(ChannelKind.Webhook, "gone")], noChannel, channel: ChannelKind.Webhook);
+        await SendAlarmAsync([new RecipientRef.Address(ChannelKind.Email, "ops@example.com")], reached);
+        await SendAsync(user); // not about an alarm
+
+        Unreached().ShouldBe([(empty.Value, "noRecipient"), (noAddress.Value, "noAddress"), (noChannel.Value, "noChannel")]);
+        _h.Events.Kinds.ShouldBe(["notifications.nobodyReached"]);
+        _h.Events.Payloads.Single()["alarmId"].AsString().ShouldBe(empty.Value.ToString());
+        (await _h.Outbox.UnreachedAsync(_h.Clock.GetUtcNow().AddHours(-24), Ct)).ShouldBe(new UnreachedNotifications(3, _h.Clock.GetUtcNow()));
+        _h.Clock.Advance(TimeSpan.FromHours(25));
+        (await _h.Outbox.UnreachedAsync(_h.Clock.GetUtcNow().AddHours(-24), Ct)).ShouldBe(new UnreachedNotifications(0, null));
+    }
+
+    [Fact]
+    public async Task NOT_U_081_One_wrong_address_does_not_keep_the_message_from_the_others()
+    {
+        await _h.AddChannelsAsync();
+        await SendAlarmAsync([new RecipientRef.Address(ChannelKind.Email, "not an address"), new RecipientRef.Address(ChannelKind.Email, "ops@example.com")], NewAlarm());
+        (await _h.MessagesAsync()).Select(m => m.Address).ShouldBe(["not an address", "ops@example.com"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task NOT_U_082_An_alarm_message_that_failed_for_everybody_is_said_once()
+    {
+        await _h.AddChannelsAsync();
+        RecipientRef first = new RecipientRef.Address(ChannelKind.Email, "a@example.com");
+        RecipientRef second = new RecipientRef.Address(ChannelKind.Email, "b@example.com");
+        var (nobody, one) = (NewAlarm(), NewAlarm());
+
+        // One of two arrives: somebody knows.
+        _h.Outcome = (_, m) => m.Address == "a@example.com" ? DeliveryResult.Permanent("no such mailbox") : DeliveryResult.Sent("p");
+        await SendAlarmAsync([first, second], one);
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        Unreached().ShouldBeEmpty();
+
+        // None of two arrives.
+        _h.Outcome = (_, _) => DeliveryResult.Permanent("no such mailbox");
+        await SendAlarmAsync([first, second], nobody);
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        Unreached().ShouldBe([(nobody.Value, "notDelivered")]);
+        _h.Events.Kinds.ShouldBe(["notifications.nobodyReached"]);
+        (await _h.Outbox.UnreachedAsync(_h.Clock.GetUtcNow().AddHours(-1), Ct)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task NOT_U_083_A_flood_of_alarms_without_recipient_gives_one_event_in_ten_minutes()
+    {
+        await _h.AddChannelsAsync();
+        var nobody = new RecipientRef.Group(_h.Groups.Add());
+        for (var i = 0; i < 50; i++)
+        {
+            await SendAlarmAsync([nobody], NewAlarm());
+        }
+
+        Unreached().Count.ShouldBe(50, "every alarm says it itself");
+        _h.Events.Payloads.Select(p => p["count"].AsInt()).ShouldBe([1]);
+        _h.Clock.Advance(TimeSpan.FromMinutes(10));
+        await SendAlarmAsync([nobody], NewAlarm());
+        _h.Events.Payloads.Select(p => p["count"].AsInt()).ShouldBe([1, 50]);
+    }
+
+    private static AlarmId NewAlarm() => AlarmId.From(Guid.CreateVersion7());
 }

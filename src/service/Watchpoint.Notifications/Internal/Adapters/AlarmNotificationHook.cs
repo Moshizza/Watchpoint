@@ -65,7 +65,9 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
             }
         }
 
-        if (recipients.Count == 0)
+        // An escalation step without groups only raises the level. An action without a recipient still goes to the router: subscribers may
+        // want it, and otherwise the alarm says that nobody was reached.
+        if (recipients.Count == 0 && notification.Reason == "escalated")
         {
             return null;
         }

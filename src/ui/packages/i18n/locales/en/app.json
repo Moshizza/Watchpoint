@@ -762,6 +762,11 @@
       "recovered": {
         "title": "System health recovered"
       }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "A message about an alarm reached nobody"
+      }
     }
   },
   "signIn": {
@@ -2900,7 +2905,8 @@
       "security": "Security",
       "licence": "Licence",
       "backups": "Backups",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Audit records of {node}",
@@ -2944,7 +2950,8 @@
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
       "eventLogReplaced": "Event log {stream} was replaced",
-      "historyArchiveNode": "Archive of old history on {node}"
+      "historyArchiveNode": "Archive of old history on {node}",
+      "notificationsUnreached": "Alarm messages that reached nobody"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2981,7 +2988,8 @@
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
-      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
+      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why."
     },
     "recommendations": {
       "pipeline": {
