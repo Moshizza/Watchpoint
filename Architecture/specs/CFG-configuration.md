@@ -65,6 +65,7 @@ public interface IConfigurableObjectType
     PermissionCode PermissionFor(ConfigAccess access);     // View | Edit | Publish
     JsonElement? Schema { get; }                           // document schema (DocumentSchema subset, §5): replaces DocumentTypeInfo
     bool SupportsSoftLock { get; }                         // synoptics, scripts, procedures, automations, connections, devices, locations
+    IReadOnlyList<string> LockFreeMembers => [];           // what a quick edit may change under somebody else's lock (§9)
     bool Tabular { get; }                                  // CSV/XLSX import/export supported (TabularMapping: T3.03)
 
     Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct);
@@ -77,7 +78,18 @@ public interface IConfigurableObjectType
     // References this document makes to other objects (for delete checks and import mapping).
     IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content);
 
+    // T6.01, all optional. Objects the document points at without needing them: mapped on import like references, never blocking
+    // a delete or a publish (the module reports what is missing); an import warns when a target is not there.
+    IReadOnlyList<ConfigObjectRef> GetSoftReferences(JsonElement content) => [];
+    // Files the document uses, each with the category it must be of. While a draft can be published it references them
+    // (owner `configuration`, entity `draft`), written by the draft store in the transaction of the draft change, so that an
+    // upload only a draft uses is not collected (FIL §7). Published versions are referenced by the module's applier.
+    IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) => [];
+    // The property of the document that holds its location id, for types whose grants can be limited to locations.
+    string? LocationProperty => null;
 }
+// IDraftView also says whether the draft undoes or restores a version (IsRollback: what it brings back may name things that
+// are gone, a warning for the module) and gives the live document of an object (GetLiveAsync).
 
 // T3.02: applying is per module, not per type (one optional applier per module; a type whose module has none is not
 // publishable: config.publish.not_supported, args type, module).
@@ -382,7 +394,8 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 `409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router the endpoint writes directly. Attribute merges take the same way
 (T3.02g; they went to the registry directly before, and the configuration pages always send them); the endpoint checks them against the type first (`400`, `/attributes/<key>`).
 **`POST /registry/batch`** makes no version, so the router lets a person's batch pass only with the publish permission of every type in it (`common.forbidden`) and when none of them needs
-approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). Later endpoints (ALM rules…) follow the same pattern.
+approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). The import of discovered
+devices is asked for by a person and follows the same rule; a device document has no native id, so a draft cannot import yet (T3.02i) and the import is refused where devices need approval. Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 
@@ -514,7 +527,8 @@ public interface ILockService
 Only for types with `SupportsSoftLock` (else `config.lock.not_supported`); acquiring needs the type's edit permission. A lock
 does not prevent others from viewing or from adding the object to their drafts in read-only mode; draft edits of the object
 (`SetEntry`, rebase, imports) by anyone but the holder are refused while the lock lasts (`config.lock.held_by`, 409, args
-`user`, `since`). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
+`user`, `since`), and quick edits too, but for the `LockFreeMembers` of the type: a quick edit that changes only `maintenance` or
+`enabled` of a device passes, because that must be possible at any time; the open editor finds the newer version when it saves (T3.12e). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
 change is a compare and swap on the lock the caller saw; in memory without the configuration database). Expiry has no timer:
 an expired lock is removed when it is next read. Every change (`Acquired`, `Renewed`, `Released`, `Broken` with admin and
 reason, `Expired`) goes to `ISoftLockNotifier`, which the live topic `config` implements (API, T1.20/UIF; not broadcast

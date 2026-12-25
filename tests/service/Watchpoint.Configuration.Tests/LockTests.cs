@@ -30,6 +30,29 @@ public sealed class LockTests
     }
 
     [Fact]
+    public async Task CFG_U_124_Maintenance_and_enabled_of_a_device_pass_the_lock_of_somebody_else()
+    {
+        var h = NewHarness();
+        h.Source.Put("registry.server", Id(1), 1, "{}");
+        h.Source.Put("registry.location", Id(2), 1, "{}");
+        string Device(bool maintenance, bool enabled, string attributes = "{}") =>
+            $$"""{"type":"ac.door@1.0.0","serverId":"{{Id(1)}}","locationId":"{{Id(2)}}","enabled":{{(enabled ? "true" : "false")}},"maintenance":{{(maintenance ? "true" : "false")}},"attributes":{{attributes}}}""";
+        var door = Ref("registry.device", 3);
+        h.Source.Put(door.Type, door.Id, 4, Device(false, true));
+        (await h.Locks.AcquireAsync(door, Bob, _ct)).ShouldBeSuccess();
+        EntryRequest Edit(string content) => new(door, EntryOperation.Update, 4, Doc(content));
+
+        (await h.Quick.ApplyAsync([Edit(Device(true, false))], Alice, null, _ct)).ShouldBeSuccess().Status.ShouldBe(QuickEditStatus.Published);
+
+        // Anything else with it, or an edit in a draft, waits for the lock.
+        (await h.Quick.ApplyAsync([Edit(Device(true, true, """{"fps":{"k":"int","v":1}}"""))], Alice, null, _ct)).ShouldFailWith("config.lock.held_by");
+        (await h.Quick.ApplyAsync([Edit(Device(true, true).Replace(",\"attributes\":{}", "", StringComparison.Ordinal))], Alice, null, _ct)).ShouldFailWith("config.lock.held_by");
+        (await h.Quick.ApplyAsync([new EntryRequest(door, EntryOperation.Delete, 4, null)], Alice, null, _ct)).ShouldFailWith("config.lock.held_by");
+        var draft = await h.NewDraftAsync();
+        (await h.Drafts.SetEntryAsync(draft.Id, Alice, draft.Version, Edit(Device(true, true)), _ct)).ShouldFailWith("config.lock.held_by");
+    }
+
+    [Fact]
     public async Task CFG_U_051_A_soft_lock_is_acquired_renewed_expires_and_is_released()
     {
         var h = NewHarness();

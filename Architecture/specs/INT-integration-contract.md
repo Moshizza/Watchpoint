@@ -277,6 +277,11 @@ Rules:
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
 
+**Cursors and package versions** (T4.09, IRT §11). A connection can be upgraded and rolled back, and after a rollback the
+older version may meet a cursor the newer one wrote. The package author must: write cursors with a format version; read what
+older versions wrote; and, for a cursor it cannot read, **never read everything again** — start from now, save its own
+cursor, and report `Health.Report(Connected, ConnectorMessage.Of("cursorGap"))` once, so that the gap is visible.
+
 ### 7.2 Device map
 
 ```csharp

@@ -43,6 +43,9 @@ internal sealed class PartitionStateStore(int partition, PartitionAggregates agg
     /// <summary>Gets or sets a value indicating whether another node owns the partition: nothing is scheduled to become stale here.</summary>
     public bool Followed { get; set; }
 
+    /// <summary>Gets the properties whose stale mark came or went since the last look; <see langword="null"/> when nobody asks (a single node).</summary>
+    public HashSet<(Guid Entity, PropertyPath Path)>? StaleChanges { get; set; }
+
     /// <summary>Gets or sets the last event log sequence applied to this partition.</summary>
     public long Sequence { get; set; }
 

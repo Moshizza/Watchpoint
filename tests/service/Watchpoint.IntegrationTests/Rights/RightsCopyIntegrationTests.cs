@@ -289,6 +289,20 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         var record = sink.Records.Single(r => r.Action.Value == "config.changedDirectly");
         (record.Actor.Id, record.Reason, record.Objects.Single().Type, record.Objects.Single().Id).ShouldBe((publisher.Value, "works", "registry.device", site.DoorA.Value));
         sink.Records.Count(r => r.Action.Value == "config.published").ShouldBe(2);
+
+        // The import of a discovered device is asked for by a person too.
+        var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId, new InventoryReport([], [new InventoryDevice("new-1", server.NativeId, null, door, "new-1",
+            new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), [])], IsComplete: false), new ReconcileOptions(false, site.BuildingA), Ct)).IsSuccess.ShouldBeTrue();
+        string[] found = ["new-1"];
+        Task<(int Status, string Body)> ImportAsync(UserId user) => SendAsync(user, HttpMethod.Post, $"/connections/{server.ConnectionId.Value}/discovered/import", new { nativeIds = found });
+        (await ImportAsync(editor)).Status.ShouldBe(403);
+        registry.FindDeviceByNativeId(server.Id, "new-1").IsSuccess.ShouldBeFalse();
+        (await ImportAsync(publisher)).Status.ShouldBeInRange(200, 204);
+        var imported = sink.Records.Where(r => r.Action.Value == "config.changedDirectly").ToList();
+        imported.Count.ShouldBe(2, "the reconciliation of the node itself has no record");
+        imported[1].Objects.Single().Id.ShouldBe(registry.FindDeviceByNativeId(server.Id, "new-1").Value.Id.Value);
     }
 
     [Theory]

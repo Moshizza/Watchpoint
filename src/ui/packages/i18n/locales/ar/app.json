@@ -170,6 +170,10 @@
         "checkpointCreated": "إنشاء نقطة تحقق للتدقيق",
         "retentionPurged": "تطهير سجلات التدقيق",
         "exported": "تصدير سجل التدقيق"
+      },
+      "licence": {
+        "activated": "تم استيراد الترخيص",
+        "importRefused": "رُفض استيراد الترخيص"
       }
     }
   },
@@ -457,6 +461,20 @@
             "label": "تعديل الأتمتة",
             "description": "إنشاء الأتمتة وتغييرها."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "عرض إعدادات المخططات",
+            "description": "عرض المخططات والرموز الذكية في الإعدادات."
+          },
+          "edit": {
+            "label": "تعديل إعدادات المخططات",
+            "description": "تغيير المخططات والرموز الذكية."
+          }
+        },
+        "licence": {
+          "label": "إدارة الترخيص",
+          "description": "عرض صفحة الترخيص وطلب ترخيص واستيراده."
         }
       },
       "automations": {
@@ -678,6 +696,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "سجلات من سجل الأحداث مفقودة"
+      },
+      "replaced": {
+        "title": "استُبدل سجل الأحداث"
       }
     },
     "history": {
@@ -2087,7 +2108,8 @@
         "maintenance": "الصيانة",
         "integrations": "التكاملات",
         "privacy": "الخصوصية",
-        "audit": "التدقيق"
+        "audit": "التدقيق",
+        "licence": "الترخيص"
       },
       "columns": {
         "occurredAt": "الوقت",
@@ -2513,7 +2535,10 @@
         "degraded": "يعمل بقيود",
         "initializeRefused": "رفض الموصل البدء ({code})",
         "faulted": "فشل الموصل ({operation}: {exception})",
-        "reconnectTimeout": "لا اتصال منذ مدة طويلة؛ المحاولات مستمرة"
+        "reconnectTimeout": "لا اتصال منذ مدة طويلة؛ المحاولات مستمرة",
+        "isolatedDidNotStop": "لم يتوقف الموصل سابقًا؛ وهو يعمل الآن في عملية خاصة به",
+        "oldInstanceMayRun": "قد تكون النسخة السابقة على المضيف البعيد لا تزال تعمل",
+        "oldInstanceStillEnding": "النسخة السابقة لا تنتهي؛ سيبدأ الاتصال من جديد بعد انتهائها"
       },
       "failures": {
         "unreachable": "النظام لا يجيب على هذا العنوان.",
@@ -2851,6 +2876,7 @@
       "configuration": "الإعدادات"
     },
     "items": {
+      "auditBacklog": "سجلات التدقيق في {node}",
       "auditChain": "سلسلة التدقيق",
       "backup": "آخر نسخة احتياطية",
       "certificate": "الشهادة {name} ({subject})",
@@ -2865,6 +2891,7 @@
       "eventLogCluster": "عنقود سجل الأحداث",
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogPositions": "مواضع سجل الأحداث",
+      "eventLogReplaced": "استُبدل سجل الأحداث {stream}",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
       "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
@@ -2877,6 +2904,7 @@
       "historyCompression": "ضغط السجل",
       "historyCompressionNode": "ضغط السجل على {node}",
       "historyPrivacyNode": "إزالة البيانات الشخصية على {node}",
+      "historyArchiveNode": "أرشفة السجل القديم على {node}",
       "historyRetention": "الاحتفاظ بالسجل",
       "historyRetentionNode": "الاحتفاظ بالسجل على {node}",
       "host": "مضيف التكامل {name}",
@@ -2893,6 +2921,9 @@
     },
     "messages": {
       "auditChainBroken": "سلسلة التدقيق منقطعة: ربما عُدّلت بعض السجلات.",
+      "auditInFiles": "{count, plural, zero {لا سجلات تدقيق} one {سجل تدقيق واحد} two {سجلا تدقيق} few {# سجلات تدقيق} many {# سجل تدقيق} other {# سجل تدقيق}} في ملف على العقدة، وتُقرأ عند بدء الخدمة التالي.",
+      "auditLost": "{count, plural, zero {لا سجلات أوامر مفقودة} one {سجل أمر واحد مفقود} two {سجلا أوامر مفقودان} few {# سجلات أوامر مفقودة} many {# سجل أوامر مفقود} other {# سجل أوامر مفقود}} من التدقيق لأنه لم يقبل شيئًا لمدة طويلة. سجل الأوامر التاريخي يحتويها.",
+      "auditWaiting": "{count, plural, zero {لا سجلات تدقيق تنتظر} one {سجل تدقيق واحد ينتظر} two {سجلا تدقيق ينتظران} few {# سجلات تدقيق تنتظر} many {# سجل تدقيق ينتظر} other {# سجل تدقيق ينتظر}} الكتابة منذ {since}. تحقق من قاعدة البيانات.",
       "backupNever": "لا توجد نسخة احتياطية ناجحة بعد.",
       "clockPeer": "فارق {offset} ث مقارنةً بـ {peer}.",
       "connectionFlooding": "الاتصال يُغرق خط المعالجة.",
@@ -2901,6 +2932,8 @@
       "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
       "eventLogRecordsLost": "فُقد سجل الأحداث أو استُعيد؛ قد تكون بعض السجلات مفقودة",
+      "eventLogReplaced": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، وأحدث سجل الآن بتاريخ {now}.",
+      "eventLogReplacedEmpty": "قد تكون سجلات من {stream} مفقودة: أحدث سجل كان معروفًا بتاريخ {had}، والسجل فارغ الآن.",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
       "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
@@ -2909,13 +2942,19 @@
       "historyNoCompression": "لا يوجد ضغط بدون TimescaleDB.",
       "historyNoJob": "لم يُعثر في قاعدة البيانات على أي مهمة سجل من هذا النوع.",
       "historyPassFailing": "فشلت هذه العملية على العقدة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
+      "historyArchiveWaiting": "أيام من السجل تنتظر الأرشفة: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
+      "historyArchiveFailing": "فشلت الأرشفة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}). أيام من السجل تنتظر في قاعدة البيانات: {days}، دون تقدم منذ {late, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} other {# يومًا}}.",
+      "historyArchiveNotHere": "لا توجد أرشفة على هذه العقدة، لكنها مفعّلة على عقدة أخرى أو كانت مفعّلة خلال الأسبوع الماضي. لا تحذف هذه العقدة السجل القديم في هذه الأثناء. اضبط الأرشفة بالطريقة نفسها على كل العقد.",
       "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
       "licenceRestricted": "الترخيص يقيّد المنتج.",
       "fileStoreNotThisDatabase": "مجلد الملفات لا يخص قاعدة البيانات هذه: لا يجري التنظيف ولا الفحص. تحقق من الاتصال بقاعدة البيانات ومن تركيب القرص؛ يذكر السجل الإعداد الذي يقبله.",
       "fileSweepHeld": "توجد ملفات مخزنة كثيرة لا تعرفها قاعدة البيانات وقد أُبقي عليها. تحقق من قاعدة البيانات؛ يذكر السجل الإعداد الذي يحذفها.",
       "scriptHostDown": "مضيف البرامج النصية متوقف.",
-      "calendarMissing": "لا تزال تقاويم غير موجودة مستخدمة: {calendars}. غير سارٍ لهذا السبب: قواعد الإنذار: {rules}، المستخدمون ذوو الصلاحيات المجدولة: {grants}. أعد إنشاء هذه التقاويم أو اختر غيرها."
+      "calendarMissing": "لا تزال تقاويم غير موجودة مستخدمة: {calendars}. غير سارٍ لهذا السبب: قواعد الإنذار: {rules}، المستخدمون ذوو الصلاحيات المجدولة: {grants}. أعد إنشاء هذه التقاويم أو اختر غيرها.",
+      "licenceTampered": "تم تغيير الترخيص أو سجلاته خارج المنتج. استورد ترخيصًا صالحًا قبل {until}.",
+      "licenceTrialEnding": "تنتهي الفترة التجريبية في {until}. استورد ترخيصًا قبل ذلك: سيتم تقييد الموقع ابتداءً من ذلك اليوم.",
+      "licenceUnverifiable": "لا يستطيع هذا الإصدار التحقق من الترخيص المخزن (مفتاح أو تنسيق غير معروف). حدّث المنتج أو استورد ترخيصًا حاليًا قبل {until}."
     },
     "recommendations": {
       "pipeline": {
@@ -3014,7 +3053,8 @@
       "history": {
         "jobFailures": "الإخفاقات المتتالية",
         "jobHoursSinceSuccess": "الساعات منذ آخر نجاح",
-        "jobMissedRuns": "عمليات التشغيل الفائتة"
+        "jobMissedRuns": "عمليات التشغيل الفائتة",
+        "sizeBytes": "حجم السجل"
       }
     },
     "ui": {

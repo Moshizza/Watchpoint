@@ -50,7 +50,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
     private readonly ILoggerFactory _loggerFactory;
 
     public CommandsHarness(Action<CommandsOptions>? configure = null, ICommandAuthorizer? authorizer = null, bool dispatch = false,
-        IWorkOwnership? ownership = null, FakeSys? sys = null)
+        IWorkOwnership? ownership = null, FakeSys? sys = null, int auditCapacity = 10_000)
     {
         Sys = sys ?? new FakeSys();
         configure?.Invoke(Options);
@@ -65,17 +65,18 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         Authorizer.Approvers.Add(Supervisor);
 
         Metrics = new CommandMetrics(Meters);
+        AuditTrail = new CommandAudit(Time, _loggerFactory.CreateLogger<CommandAudit>(), Audit, Names, auditCapacity);
         Codec = new CommandRecordCodec(_shared.Value.Records);
         Directory = new CommandDirectory(Options);
-        Processor = new CommandProcessor(Directory, Codec, new CommandWaiters(), Metrics, _loggerFactory.CreateLogger<CommandProcessor>(), State);
+        Processor = new CommandProcessor(Directory, Codec, new CommandWaiters(), Metrics, _loggerFactory.CreateLogger<CommandProcessor>(), State, AuditTrail);
         Partitions = new FakePartitions(Processor, Time);
         StepUpGuard = new StepUpGuard(StepUp);
         var rights = authorizer ?? Authorizer;
         Validator = new CommandValidator(Registry, Types, _shared.Value.Values, rights, StepUpGuard, Connections, Options);
         Groups = new GroupCommandCoordinator(Sys, _shared.Value.Records, Time, _loggerFactory.CreateLogger<GroupCommandCoordinator>());
-        var waiting = new CommandRights(rights, Registry, Types, Audit);
+        var waiting = new CommandRights(rights, Registry, Types);
         Service = new CommandService(Validator, Processor, Directory, Partitions, Codec, Registry, Types, _shared.Value.Values, rights, StepUpGuard, Time, Metrics,
-            Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time), waiting);
+            Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time), waiting, AuditTrail);
         if (dispatch)
         {
             var services = new DispatchServices(Processor, Partitions, Codec, Channel, Connections, Registry, Types, Options, Time,
@@ -86,6 +87,10 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
 
     /// <summary>What was written to the audit.</summary>
     public RecordingAudit Audit { get; } = new();
+
+    public CommandAudit AuditTrail { get; }
+
+    public FakeNames Names { get; } = new();
 
     /// <summary>The current property values the verification reads (the state module's, CMD §9).</summary>
     public FakeState State { get; } = new();
@@ -210,6 +215,15 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         return Partitions.DeliverAsync(Partitioning.Of(command.Target), Codec.Envelope(kind, command, body, Time.GetUtcNow()));
     }
 
+    /// <summary>The records another node wrote for one of its partitions, as the follower of this node hands them on (PIP §7.5).</summary>
+    public void Follow(IEnumerable<LogRecord> records)
+    {
+        foreach (var partition in records.GroupBy(r => r.Envelope.P))
+        {
+            Processor.OnRecords(partition.Key, [.. partition], recovering: true, followed: true);
+        }
+    }
+
     public Task TickAsync(DeviceId? device = null) => Partitions.TickAsync(Partitioning.Of(device ?? Door));
 
     /// <summary>Stops the dispatch (if any), then disposes the rest.</summary>
@@ -222,6 +236,8 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         }
 
         await Groups.DisposeAsync();
+        Audit.Refuse = false;
+        await AuditTrail.DisposeAsync();
 
         Dispose();
     }
@@ -335,11 +351,24 @@ internal sealed class RecordingAudit : IAuditSink
 {
     public ConcurrentQueue<AuditRecord> Records { get; } = [];
 
+    /// <summary>The audit takes nothing.</summary>
+    public volatile bool Refuse;
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Refuse)
+        {
+            throw new InvalidOperationException("no audit");
+        }
+
         Records.Enqueue(record);
         return ValueTask.CompletedTask;
     }
+}
+
+internal sealed class FakeNames : IUserNames
+{
+    public string? NameOf(UserId? id) => id == TestIds.User(1) ? "Olga Operator" : id == TestIds.User(2) ? "Sam Supervisor" : null;
 }
 
 internal sealed class FakeStepUp : IStepUpValidator
@@ -434,6 +463,10 @@ internal sealed class FakeSys : ICommandSysRecords
 
 internal sealed class FakeConnections : ICommandConnections
 {
+    public HashSet<ConnectionId> UpgradingNow { get; } = [];
+
+    public bool Upgrading(ConnectionId connection) => UpgradingNow.Contains(connection);
+
     private readonly Dictionary<ConnectionId, ConnectionState> _states = [];
 
     public event EventHandler<ConnectionId>? StateChanged;

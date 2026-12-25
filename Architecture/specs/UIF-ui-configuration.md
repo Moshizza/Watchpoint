@@ -227,8 +227,8 @@ Steps:
    proposed location (own choice, else with its parent, else the default location, REG §9); select all/none,
    per subtree; set location/tags for selection; devices of unknown types (`irt.inventory.type_unknown`)
    flagged and devices already imported shown, neither selectable. **Import** creates exactly the selected
-   devices **at once** (`POST …/discovered/import`, needs `config.registry.edit`). The summary is read back
-   from the server and names what was not imported.
+   devices **at once** (`POST …/discovered/import`, needs `config.registry.edit` and `config.publish`). The summary is read back
+   from the server and names what was not imported. Refused (e.g. because devices need approval, CFG §6.4), the page says why and keeps the selection.
 
 ### 7.3 Connection details (`/config/integrations/connections/:id`)
 

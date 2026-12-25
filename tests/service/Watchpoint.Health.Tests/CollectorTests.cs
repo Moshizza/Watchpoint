@@ -80,6 +80,22 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_092_A_replaced_event_log_is_shown_also_while_the_log_does_not_answer()
+    {
+        var sample = new EventLogSample(1, 1, 1, 100, [], 100, null, TimeSpan.FromDays(7), TimeSpan.FromSeconds(5), false);
+        foreach (var source in (IEventLogHealthSource[])[new ReplacedEventLog(sample), new ReplacedEventLog(null)])
+        {
+            var items = await new EventLogCollector(source).CollectAsync(T0, TestContext.Current.CancellationToken);
+
+            var item = items.Single(i => i.ItemId == "log.replaced.WP_LOG");
+            item.State.ShouldBe(HealthStatus.Warning);
+            item.Message!.Key.ShouldBe("health.messages.eventLogReplaced");
+            item.Message.Args!["had"].ShouldBe(T0.AddHours(-1));
+            item.Message.Args["now"].ShouldBe(T0);
+        }
+    }
+
+    [Fact]
     public async Task HLT_U_004_Event_log()
     {
         var source = new FakeEventLog(new EventLogSample(2, 3, 95, 100, [new ConsumerLagSample("history", 20_000), new ConsumerLagSample("alarms", 10)],
@@ -217,6 +233,27 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_094_Audit_records_that_wait_or_are_lost_show_on_the_node_that_has_them()
+    {
+        var source = new FakeSecurity(new SecuritySample([], AuditChainValid: true, FailedSignInsPerHour: null));
+        (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).ShouldNotContain(r => r.ItemId.StartsWith("security.auditBacklog"));
+
+        async Task<(HealthStatus Status, string? Message)> Run(AuditBacklogSample sample)
+        {
+            source.Sample = source.Sample with { AuditBacklog = sample };
+            var reading = (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).Single(r => r.ItemId == $"security.auditBacklog.{_node.Id:N}");
+            reading.Scope.ShouldBe(HealthScope.Node);
+            return (reading.State!.Value, reading.Message?.Key);
+        }
+
+        (await Run(new(0, null, 0, 0))).ShouldBe((HealthStatus.Ok, null));
+        (await Run(new(40, At(0).AddSeconds(-59), 0, 0))).ShouldBe((HealthStatus.Ok, null), "a full second or two is normal");
+        (await Run(new(40, At(0).AddSeconds(-60), 3, 0))).ShouldBe((HealthStatus.Warning, "health.messages.auditWaiting"));
+        (await Run(new(0, null, 3, 0))).ShouldBe((HealthStatus.Warning, "health.messages.auditInFiles"));
+        (await Run(new(0, null, 3, 1))).ShouldBe((HealthStatus.Error, "health.messages.auditLost"));
+    }
+
+    [Fact]
     public async Task HLT_U_011_Licence()
     {
         async Task<HealthItem> Run(LicenceSample sample) => (await RunAsync(new LicenceCollector(new FakeLicence(sample))))["licence"];
@@ -290,6 +327,13 @@ public sealed class CollectorTests
     private sealed class FakeEventLog(EventLogSample sample) : IEventLogHealthSource
     {
         public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(sample);
+    }
+
+    private sealed class ReplacedEventLog(EventLogSample? sample) : IEventLogHealthSource
+    {
+        public IReadOnlyList<ReplacedStreamSample> Replaced => [new("WP_LOG", 1, T0.AddHours(-1), T0)];
+
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
     }
 
     private sealed class SilentEventLog : IEventLogHealthSource

@@ -17,9 +17,13 @@ public sealed class LicensingModule : IWatchpointModule
         {
             options.DataDirectory = context.Paths.Data;
             options.SiteId = context.Node.Site.Id;
+            options.NodeId = context.Node.Node.Id.ToString();
         });
         services.AddStartupTask<LicensingStartupTask>();
     }
+
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => Watchpoint.Licensing.LicensingEndpoints.MapLicensingEndpoints(endpoints);
 
     /// <summary>Phase <c>Edge</c>: runs the first validation, before the host starts integration connections (phase <c>Connections</c>).</summary>
     private sealed class LicensingStartupTask(IServiceProvider services) : IStartupTask

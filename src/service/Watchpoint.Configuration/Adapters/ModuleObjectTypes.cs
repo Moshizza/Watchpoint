@@ -69,6 +69,7 @@ public static class ModuleObjectTypes
             [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")])
         {
             SupportsSoftLock = true,
+            LockFreeMembers = ["maintenance", "enabled"],
             Tabular = true,
             Mapping = new([
                 _nameColumn, Column("/type", "Device type", "Type d'équipement", "نوع الجهاز"), Column("/serverId", "Server", "Serveur", "الخادم"),

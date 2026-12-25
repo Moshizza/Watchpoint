@@ -52,6 +52,8 @@ public static class StateModule
         services.AddSingleton(sp => new Live.VisibleAggregates(sp.GetRequiredService<StateStore>(), sp.GetRequiredService<IStateChangeFeed>()));
         services.AddSingleton<IPartitionWork, DispatcherPartitionWork>();
         services.AddSingleton<ServerAvailabilityCascade>();
+        services.AddSingleton<StateSharing>();
+        services.AddHostedService(sp => sp.GetRequiredService<StateSharing>());
         services.AddSingleton<StateSubscriber>();
         services.AddSingleton<IPartitionSubscriber>(sp => sp.GetRequiredService<StateSubscriber>());
         services.AddSingleton<ILastValueSource>(sp => sp.GetRequiredService<StateStore>());
