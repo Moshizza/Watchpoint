@@ -2328,6 +2328,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drafts/{id}/discovered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import discovered devices with the draft: one entry per device, up to 500 (If-Match: draft version) */
+        post: operations["Drafts_AddDiscovered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drafts/{id}/entries/{entryId}": {
         parameters: {
             query?: never;
@@ -4403,6 +4420,16 @@ export interface components {
             /** Format: int32 */
             generation: number;
         };
+        AddDiscoveredBody: {
+            /** Format: uuid */
+            connectionId: string;
+            nativeIds: null | string[];
+            overrides: null | {
+                [key: string]: components["schemas"]["DiscoveredOverridesBody"];
+            };
+            /** Format: uuid */
+            defaultLocation: null | string;
+        };
         AggregatesBody: {
             scopes: null | components["schemas"]["ScopeBody"][];
         };
@@ -4632,6 +4659,12 @@ export interface components {
             templateUserId: null | components["schemas"]["UserId"];
             /** @description The user groups the user is put in while they belong to Group. */
             userGroupIds: unknown[];
+        };
+        DiscoveredOverridesBody: {
+            name: null | components["schemas"]["LocalizedName"];
+            /** Format: uuid */
+            locationId: null | string;
+            tags: null | string[];
         };
         EmailSettings: {
             host: string;
@@ -16197,6 +16230,93 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["EntryBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Drafts_AddDiscovered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddDiscoveredBody"];
             };
         };
         responses: {

@@ -2850,7 +2850,14 @@
         "import": "{count, plural, =0 {Import} one {Import # device} other {Import # devices}}",
         "imported": "{count} of {requested} devices imported.",
         "notImported": "{count, plural, one {Not imported: {names}} other {# not imported: {names}}}",
-        "needsRegistry": "Importing needs the permission to edit devices."
+        "needsRegistry": "Importing needs the permission to edit devices.",
+        "needsApproval": "Devices need approval here: import them with a draft.",
+        "addToDraft": "{count, plural, =0 {Add to the draft} one {Add # device to the draft} other {Add # devices to the draft}}",
+        "draftName": "Import of devices",
+        "inDraft": "{count} of {requested} devices are in the draft “{draft}”. They are created when it is published.",
+        "openDraft": "Open the draft",
+        "notInDraft": "{count, plural, one {# device did not go in:} other {# devices did not go in:}}",
+        "tooMany": "At most {max} devices at once: select fewer."
       },
       "status": {
         "title": "Status",

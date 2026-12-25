@@ -807,6 +807,81 @@ describe('connection wizard', () => {
       'These changes need approval before they are published.',
     );
     expect(plain(within(review).getByTestId('review-count').textContent)).toBe('1 of 4 selected');
+    // The settings changed since the page read them: the way that works is offered now.
+    expect(await button('Add 1 device to the draft')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: named('Import 1 device') })).toBeNull();
+  });
+
+  it('UIF-U-149 where devices need approval they go into a draft, and each one left out has its reason', async () => {
+    const user = userEvent.setup();
+    const sent: { ifMatch: string | null; body: Record<string, unknown> }[] = [];
+    const draft = (version: number, entries: number) => ({
+      id: 'draft-1',
+      name: { default: 'Import of devices', translations: {} },
+      owner: 'u1',
+      collaborators: [],
+      status: 'open',
+      entries: Array.from({ length: entries }, (_, i) => ({
+        entryId: `e${String(i)}`,
+        ref: { type: 'registry.device', id: `d${String(i)}` },
+        operation: 'create',
+        baseVersion: null,
+        updatedAt: '2026-12-25T10:00:00Z',
+      })),
+      problems: [],
+      errors: 0,
+      warnings: 0,
+      version,
+    });
+    const { h, review } = await toReview(user, {
+      routes: {
+        'GET /api/v1/config/settings': () => ({
+          publishCommentRequired: false,
+          approvalRequiredFor: ['registry.device'],
+        }),
+        'POST /api/v1/drafts': () => draft(1, 0),
+        'GET /api/v1/drafts/{id}': () => draft(sent.length + 1, sent.length),
+        'POST /api/v1/drafts/{id}/discovered': ({ request, body }) => {
+          sent.push({
+            ifMatch: request.headers.get('If-Match'),
+            body: body as Record<string, unknown>,
+          });
+          return {
+            draft: draft(2, 1),
+            added: 1,
+            refused: [
+              {
+                nativeId: 'cam-2',
+                code: 'registry.discovered.parent_missing',
+                args: { nativeId: 'cam-2', parentNativeId: 'enc-9' },
+              },
+            ],
+          };
+        },
+      },
+    });
+    await user.click(within(review).getByRole('checkbox', { name: named('Select Entrance') }));
+    await user.click(within(review).getByRole('checkbox', { name: named('Select Parking') }));
+    expect(screen.queryByRole('button', { name: named('Import 2 devices') })).toBeNull();
+    expect(plain(review.textContent)).toContain('Devices need approval here');
+    await user.click(await button('Add 2 devices to the draft'));
+    const summary = await screen.findByTestId('draft-summary');
+    expect(plain(summary.textContent)).toContain('1 of 2 devices are in the draft “Import of devices”.');
+    expect(plain(summary.textContent)).toContain('Parking: cam-2 belongs to enc-9, which is not registered.');
+    expect(within(summary).getByRole('link', { name: 'Open the draft' }).getAttribute('href')).toContain(
+      '/config/drafts/draft-1',
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.ifMatch).toBe('"1"');
+    expect(sent[0]?.body).toMatchObject({ connectionId: expect.any(String) as string, nativeIds: ['cam-1', 'cam-2'] });
+    // The one left out stays selected, and the next try goes to the same draft.
+    expect(plain(within(review).getByTestId('review-count').textContent)).toBe('1 of 4 selected');
+    await user.click(await button('Add 1 device to the draft'));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.ifMatch).toBe('"2"');
+    expect(h.stored).toHaveLength(0);
   });
 
   it('UIF-U-043 import applies at once to exactly the selection; summary', async () => {

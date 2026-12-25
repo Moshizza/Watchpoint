@@ -9284,6 +9284,84 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/drafts/{id}/discovered": {
+      "post": {
+        "tags": [
+          "Configuration"
+        ],
+        "summary": "Import discovered devices with the draft: one entry per device, up to 500 (If-Match: draft version)",
+        "operationId": "Drafts_AddDiscovered",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddDiscoveredBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "412": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "428": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-config": true
+      }
+    },
     "/api/v1/drafts/{id}/entries/{entryId}": {
       "get": {
         "tags": [
@@ -17597,6 +17675,46 @@
           }
         }
       },
+      "AddDiscoveredBody": {
+        "required": [
+          "connectionId",
+          "nativeIds",
+          "overrides",
+          "defaultLocation"
+        ],
+        "type": "object",
+        "properties": {
+          "connectionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nativeIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "overrides": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiscoveredOverridesBody"
+            }
+          },
+          "defaultLocation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "AggregatesBody": {
         "required": [
           "scopes"
@@ -18604,6 +18722,43 @@
           }
         },
         "description": "A directory group → Watchpoint template and user groups mapping (spec IDN §8, §9; RGT §8)."
+      },
+      "DiscoveredOverridesBody": {
+        "required": [
+          "name",
+          "locationId",
+          "tags"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedName"
+              }
+            ]
+          },
+          "locationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "tags": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
       },
       "EmailSettings": {
         "required": [

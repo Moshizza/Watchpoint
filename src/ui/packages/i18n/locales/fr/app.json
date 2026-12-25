@@ -2850,7 +2850,14 @@
         "import": "{count, plural, =0 {Importer} one {Importer # équipement} other {Importer # équipements}}",
         "imported": "{count} équipements importés sur {requested}.",
         "notImported": "{count, plural, one {Non importé : {names}} other {# non importés : {names}}}",
-        "needsRegistry": "L'import nécessite la permission de modifier les équipements."
+        "needsRegistry": "L'import nécessite la permission de modifier les équipements.",
+        "needsApproval": "Ici, les appareils exigent une approbation : importez-les avec un brouillon.",
+        "addToDraft": "{count, plural, =0 {Ajouter au brouillon} one {Ajouter # appareil au brouillon} other {Ajouter # appareils au brouillon}}",
+        "draftName": "Import d’appareils",
+        "inDraft": "{count} appareils sur {requested} sont dans le brouillon « {draft} ». Ils seront créés à sa publication.",
+        "openDraft": "Ouvrir le brouillon",
+        "notInDraft": "{count, plural, one {# appareil n’a pas été ajouté :} other {# appareils n’ont pas été ajoutés :}}",
+        "tooMany": "{max} appareils au plus à la fois : sélectionnez-en moins."
       },
       "status": {
         "title": "État",
