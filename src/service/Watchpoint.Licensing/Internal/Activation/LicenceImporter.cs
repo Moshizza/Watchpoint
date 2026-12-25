@@ -38,16 +38,28 @@ internal sealed class LicenceImporter(
 
     public Action? AfterStore { get; set; }
 
-    public async Task<Result<ImportedLicence>> ImportAsync(string content, UserId user, CancellationToken ct)
+    private readonly record struct Source(UserId? User, Guid? Request)
+    {
+        public AuditActor Actor => User is { } user ? AuditActor.User(user.Value, user.ToString()) : AuditActor.System("licensing.portal");
+    }
+
+    public Task<Result<ImportedLicence>> ImportAsync(string content, UserId user, CancellationToken ct) =>
+        ImportAsync(content, new Source(user, null), ct);
+
+    /// <summary>A licence the portal sent: the same checks as a file, audited as the system with the request it answers.</summary>
+    public Task<Result<ImportedLicence>> ImportFromPortalAsync(string content, Guid? request, CancellationToken ct) =>
+        ImportAsync(content, new Source(null, request), ct);
+
+    private async Task<Result<ImportedLicence>> ImportAsync(string content, Source source, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(content);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var result = await AcceptAsync(content, user, ct).ConfigureAwait(false);
+            var result = await AcceptAsync(content, source, ct).ConfigureAwait(false);
             if (!result.TryGetValue(out _, out var refused))
             {
-                await RecordAsync("licence.importRefused", AuditOutcome.Failure, user, new JsonObject { ["code"] = refused.Code.Value }, ct).ConfigureAwait(false);
+                await RecordAsync("licence.importRefused", AuditOutcome.Failure, source, new JsonObject { ["code"] = refused.Code.Value }, ct).ConfigureAwait(false);
             }
 
             return result;
@@ -60,7 +72,7 @@ internal sealed class LicenceImporter(
 
     public void Dispose() => _gate.Dispose();
 
-    private async Task<Result<ImportedLicence>> AcceptAsync(string content, UserId user, CancellationToken ct)
+    private async Task<Result<ImportedLicence>> AcceptAsync(string content, Source source, CancellationToken ct)
     {
         if (!LicenceDocument.Parse(content, keys).TryGetValue(out var document, out var error))
         {
@@ -106,7 +118,7 @@ internal sealed class LicenceImporter(
                 Version = payload.Version,
                 Document = content,
                 ImportedAt = time.GetUtcNow(),
-                ImportedBy = user.Value,
+                ImportedBy = source.User?.Value,
                 Current = true,
             });
             try
@@ -151,9 +163,9 @@ internal sealed class LicenceImporter(
             }
         }
 
-        await RecordAsync("licence.activated", AuditOutcome.Success, user,
+        await RecordAsync("licence.activated", AuditOutcome.Success, source,
             new JsonObject { ["licenceId"] = payload.LicenceId, ["version"] = payload.Version, ["clockReset"] = reset }, CancellationToken.None).ConfigureAwait(false);
-        LicensingLog.LicenceImported(logger, payload.LicenceId, payload.Version, user.Value);
+        LicensingLog.LicenceImported(logger, payload.LicenceId, payload.Version, source.User?.Value ?? Guid.Empty);
 
         // The licence is stored; an evaluation that fails now is repeated by the scheduler.
         try
@@ -168,9 +180,16 @@ internal sealed class LicenceImporter(
         return new ImportedLicence(payload.LicenceId, payload.Version, reset);
     }
 
-    private async Task RecordAsync(string action, AuditOutcome outcome, UserId user, JsonObject details, CancellationToken ct) =>
-        await audit.WriteAsync(new AuditRecord(new AuditAction(action), outcome, AuditActor.User(user.Value, user.ToString()), [],
-            null, Element(details), AuditSeverity.Sensitive), ct).ConfigureAwait(false);
+    private async Task RecordAsync(string action, AuditOutcome outcome, Source source, JsonObject details, CancellationToken ct)
+    {
+        if (source.Request is { } request)
+        {
+            details["requestId"] = request;
+        }
+
+        await audit.WriteAsync(new AuditRecord(new AuditAction(action), outcome, source.Actor, [], null, Element(details), AuditSeverity.Sensitive), ct)
+            .ConfigureAwait(false);
+    }
 
     private static JsonElement Element(JsonObject details)
     {

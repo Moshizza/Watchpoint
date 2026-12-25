@@ -57,6 +57,9 @@ internal sealed partial class PipelineOptions
     /// <summary>Maximum size of <c>WP_CFG</c> and of <c>WP_SYS</c>.</summary>
     public long GlobalMaxBytes { get; set; } = 2 * Gibibyte;
 
+    /// <summary>Maximum size of <c>WP_AUT</c>, unless the other global streams are smaller; its records live as long as those of <c>WP_LOG</c>.</summary>
+    public const long AutomationMaxBytes = Gibibyte;
+
     /// <summary>The JetStream duplicate window (dedup by <c>Nats-Msg-Id</c>).</summary>
     public TimeSpan DuplicateWindow { get; set; } = TimeSpan.FromMinutes(2);
 

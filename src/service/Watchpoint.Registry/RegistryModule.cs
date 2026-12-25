@@ -64,6 +64,7 @@ public static class RegistryModule
         services.TryAddSingleton(sp => sp.GetRequiredService<IRegistryWriter>() as IRegistryTransactionalWriter
             ?? throw new InvalidOperationException("The registry writer does not write in a caller's transaction."));
         services.TryAddSingleton<IInventoryReconciler, InventoryReconciler>();
+        services.TryAddSingleton<IDiscoveredDevices, DiscoveredDevices>();
 
         return services;
     }

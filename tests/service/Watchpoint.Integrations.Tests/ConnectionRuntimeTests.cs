@@ -139,11 +139,11 @@ public sealed class ConnectionRuntimeTests
         (await h.WaitForAsync(a, ConnectionState.Starting)).Since.ShouldBe(t0);
 
         // The clock moves to each start and stays there until it happened; running on would make a busy machine's start look late.
-        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        await h.AdvanceAsync(TimeSpan.FromMilliseconds(200));
         (await h.WaitForAsync(b, ConnectionState.Starting)).Since.ShouldBe(t0.AddMilliseconds(200));
         await h.RecordedAsync(c);
         h.States(c).ShouldBeEmpty("C is not due yet");
-        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        await h.AdvanceAsync(TimeSpan.FromMilliseconds(200));
         (await h.WaitForAsync(c, ConnectionState.Starting)).Since.ShouldBe(t0.AddMilliseconds(400));
         await Eventually.UntilAsync(() => h.Host.Created.Count >= 3, because: "the three connectors are created", ct: Ct);
         h.Manager.GetStatus(disabled).State.ShouldBe(ConnectionState.Disabled);
@@ -197,7 +197,7 @@ public sealed class ConnectionRuntimeTests
 
         var status = h.Manager.GetStatus(id);
         status.Reason!.Key.ShouldBe("irt.connection.initializeRefused");
-        h.Clock.Advance(TimeSpan.FromHours(1));
+        await h.AdvanceAsync(TimeSpan.FromHours(1));
         await Eventually.UntilAsync(() => h.Host.Released == 1, because: "the refused instance is released", ct: Ct);
         h.Host.Created.Count.ShouldBe(1, "no automatic restart");
         h.Host.Created.Single().StopCalls.ShouldBe(1, "an initialised instance is stopped");
@@ -224,9 +224,9 @@ public sealed class ConnectionRuntimeTests
             // Faulted is published before the instance is torn down, and StopTimeout runs on the same clock: a jump of
             // the clock during the teardown would abandon the instance (IRT §7.3).
             await Eventually.UntilAsync(() => h.Host.Released == i + 1, because: $"crashed instance {i + 1} is torn down", ct: Ct);
-            h.Clock.AdvanceTo(faultedAt + expected[i] - TimeSpan.FromTicks(1));
+            await h.AdvanceToAsync(faultedAt + expected[i] - TimeSpan.FromTicks(1));
             h.Host.Created.Count.ShouldBe(i + 1, $"restart {i + 1} not before {expected[i]}");
-            h.Clock.Advance(TimeSpan.FromTicks(1));
+            await h.AdvanceAsync(TimeSpan.FromTicks(1));
             (await h.WaitForAsync(id, ConnectionState.Starting, i + 2)).Since.ShouldBe(faultedAt + expected[i]);
         }
 
@@ -249,7 +249,7 @@ public sealed class ConnectionRuntimeTests
         var first = h.Host.Created.Single();
 
         // The back-off (1 s) is over while the crashed instance is still stopping.
-        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(1));
         await Eventually.UntilAsync(() => h.Manager.GetStatus(id).RestartCount == 1, because: "the restart is due", ct: Ct);
         await h.Manager.Runtime(id)!.RecordedAsync();
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Faulted, "no new instance beside the old one");
@@ -270,9 +270,9 @@ public sealed class ConnectionRuntimeTests
         connector.Context.Health.Report(ConnectorStatus.Disconnected, ConnectorMessage.Of("lost"));
         var reconnecting = await h.WaitForAsync(id, ConnectionState.Reconnecting);
         reconnecting.Reason!.Key.ShouldBe("packages.vendor.acme.lost");
-        h.Clock.Advance(h.Options.FaultAfter - TimeSpan.FromTicks(1));
+        await h.AdvanceAsync(h.Options.FaultAfter - TimeSpan.FromTicks(1));
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Reconnecting);
-        h.Clock.Advance(TimeSpan.FromTicks(1));
+        await h.AdvanceAsync(TimeSpan.FromTicks(1));
         (await h.WaitForAsync(id, ConnectionState.Faulted)).Reason!.Key.ShouldBe("irt.connection.reconnectTimeout");
 
         // Display only: the same instance keeps trying and its report brings the connection back.
@@ -286,7 +286,7 @@ public sealed class ConnectionRuntimeTests
         (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Disabled);
         connector.StopCalls.ShouldBe(1);
-        h.Clock.Advance(h.Options.FaultAfter * 2);
+        await h.AdvanceAsync(h.Options.FaultAfter * 2);
         await h.RecordedAsync(id);
         h.States(id).ShouldBe([ConnectionState.Starting, ConnectionState.Connected, ConnectionState.Reconnecting, ConnectionState.Faulted,
             ConnectionState.Connected, ConnectionState.Reconnecting, ConnectionState.Stopping, ConnectionState.Disabled]);
@@ -442,14 +442,14 @@ public sealed class ConnectionRuntimeTests
         // Each check of the watchdog ends before the clock moves on: it measures the silence when it runs.
         for (var silent = TimeSpan.Zero; !h.Logs.WithEventId(1862).Any() && silent <= h.Options.SilenceTimeout + h.Options.WatchdogInterval; silent += h.Options.WatchdogInterval)
         {
-            h.Clock.Advance(h.Options.WatchdogInterval);
+            await h.AdvanceAsync(h.Options.WatchdogInterval);
             await h.RecordedAsync(id);
         }
 
         var silence = (TimeSpan)h.Logs.WithEventId(1862).Single().Properties["Silence"]!;
         silence.ShouldBeGreaterThanOrEqualTo(h.Options.SilenceTimeout);
         silence.ShouldBeLessThan(h.Options.SilenceTimeout + h.Options.WatchdogInterval + TimeSpan.FromSeconds(1));
-        h.Clock.Advance(TimeSpan.FromMinutes(10));
+        await h.AdvanceAsync(TimeSpan.FromMinutes(10));
         await h.RecordedAsync(id);
         h.Logs.WithEventId(1862).Count().ShouldBe(1, "a warning once per silence");
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
@@ -521,7 +521,7 @@ public sealed class ConnectionRuntimeTests
         var connector = h.Host.Created.Single();
         await Eventually.UntilAsync(() => connector.DescribeCalls == 1, because: "first connect", ct: Ct);
 
-        h.Clock.Advance(Connection.DefaultDescribeInterval - h.Options.WatchdogInterval);
+        await h.AdvanceAsync(Connection.DefaultDescribeInterval - h.Options.WatchdogInterval);
         connector.DescribeCalls.ShouldBe(1);
         await h.AdvanceUntilAsync(() => connector.DescribeCalls == 2, h.Options.WatchdogInterval, "rediscovery after the interval");
 
@@ -624,6 +624,62 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_126_A_slow_reload_of_the_device_map_does_not_undo_a_newer_one()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var first = h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => ((Watchpoint.Integrations.Internal.Context.DeviceMap)devices).Ready, because: "the map is loaded after the connect", ct: Ct);
+        using var newerRead = new ManualResetEventSlim();
+        var loads = 0;
+        var overlapped = false;
+        h.Registry.OnQueried = () =>
+        {
+            if (Interlocked.Increment(ref loads) == 1)
+            {
+                // The first reload has read the registry and is slow to swap the map; it ends early only when a second one runs beside it.
+                overlapped = newerRead.Wait(TimeSpan.FromMilliseconds(500));
+            }
+            else
+            {
+                newerRead.Set();
+            }
+        };
+
+        h.Registry.RaiseDevicesChanged(first);
+        await Eventually.UntilAsync(() => Volatile.Read(ref loads) == 1, because: "the first reload runs", ct: Ct);
+        h.Registry.RaiseDevicesChanged(h.Registry.AddDevice(server, "d2"));
+
+        await Eventually.UntilAsync(() => Volatile.Read(ref loads) >= 2 && devices.All.Count == 2, because: "the new device is in the map", ct: Ct);
+        overlapped.ShouldBeFalse("a reload that read the registry earlier must not swap its map in after a newer one");
+    }
+
+    [Fact]
+    public async Task IRT_U_126_A_reload_that_fails_does_not_block_the_next_one()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var first = h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => ((Watchpoint.Integrations.Internal.Context.DeviceMap)devices).Ready, because: "the map is loaded after the connect", ct: Ct);
+        h.Registry.OnQueried = () => throw new InvalidOperationException("registry away");
+        h.Registry.RaiseDevicesChanged(first);
+        await Eventually.UntilAsync(() => h.Logs.WithEventId(1833).Any(), because: "the failed reload is logged", ct: Ct);
+
+        h.Registry.OnQueried = null;
+        h.Registry.RaiseDevicesChanged(h.Registry.AddDevice(server, "d2"));
+
+        await Eventually.UntilAsync(() => devices.All.Count == 2, because: "the next reload runs", ct: Ct);
+    }
+
+    [Fact]
     public async Task IRT_U_059_Command_channel_not_connected_returns_ConnectionDown()
     {
         await using var h = new ConnectionHarness();
@@ -668,7 +724,7 @@ public sealed class ConnectionRuntimeTests
         var failed = await h.Manager.ExecuteAsync(id, Command("d1", h.Clock.GetUtcNow().AddSeconds(5)), Ct);
         failed.Failure.ShouldBe(FailureCategory.InternalError);
         (await h.WaitForAsync(id, ConnectionState.Faulted)).Reason!.Key.ShouldBe("irt.connection.faulted");
-        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await h.AdvanceAsync(TimeSpan.FromSeconds(1));
         await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
         var counters = h.Manager.GetStatus(id).Counters;
         counters.CommandsFailed.ShouldBe(2);
@@ -714,7 +770,7 @@ public sealed class ConnectionRuntimeTests
         await using var longer = new ConnectionHarness();
         longer.Host.Limits = new ConnectorLimitsDoc(SilenceTimeout: TimeSpan.FromHours(3));
         await longer.StartedAsync();
-        longer.Clock.Advance(longer.Options.SilenceTimeout + TimeSpan.FromMinutes(5));
+        await longer.AdvanceAsync(longer.Options.SilenceTimeout + TimeSpan.FromMinutes(5));
         await Task.Yield();
         longer.Logs.WithEventId(1862).ShouldBeEmpty("the type allows 3 hours of silence");
     }

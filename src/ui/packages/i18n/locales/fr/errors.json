@@ -1,5 +1,12 @@
 {
   "registry": {
+    "discovered": {
+      "not_found": "{nativeId} ne fait pas (ou plus) partie des appareils découverts de cette connexion.",
+      "ignored": "{nativeId} est marqué comme ignoré.",
+      "changed": "L’appareil découvert {nativeId} a changé depuis ({field}). Ajoutez-le de nouveau au brouillon.",
+      "parent_missing": "{nativeId} dépend de {parentNativeId}, qui n’est pas enregistré. Importez cet appareil avec lui.",
+      "in_draft": "{nativeId} est déjà dans ce brouillon."
+    },
     "write": {
       "busy": "Un autre nœud enregistre une modification importante du registre. Rien n'a été enregistré : réessayez dans un instant."
     },
@@ -908,7 +915,10 @@
       "node_unknown": "Le matériel de ces membres du cluster n’est pas encore connu : {nodes}. Démarrez-les, puis préparez de nouveau la demande.",
       "key_unavailable": "Le coffre des secrets ne donne pas la clé de l’installation. Vérifiez le coffre, puis réessayez.",
       "invalid": "Un champ de la demande est trop long ou n’a pas la forme attendue.",
-      "not_found": "Cette demande n’existe plus. Préparez-la à nouveau."
+      "not_found": "Cette demande n’existe plus. Préparez-la à nouveau.",
+      "rejected": "Le portail a refusé la demande ({status}).",
+      "changed": "La demande n’est plus celle que vous avez vue. Préparez-la à nouveau.",
+      "not_open": "Cette demande a déjà été envoyée ou traitée."
     },
     "restricted": {
       "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",
@@ -919,6 +929,10 @@
     },
     "seats": {
       "exhausted": "Tous les postes {kind} de la licence sont occupés. Déconnectez-en un d'abord."
+    },
+    "portal": {
+      "not_configured": "Aucun portail de licences n’est configuré. Enregistrez la demande dans un fichier et déposez-le sur le portail.",
+      "unreachable": "Le portail de licences ne répond pas. Réessayez plus tard ou enregistrez la demande dans un fichier."
     }
   },
   "health": {
@@ -990,7 +1004,7 @@
   },
   "reports": {
     "template": {
-      "invalid": "{reason, select, missing {Il manque une valeur ici.} format {Ce nom n’est pas valide : il commence par une minuscule et n’a que des lettres et des chiffres (une clé peut aussi avoir des points).} too_long {Ce texte est trop long.} too_many {Il y en a trop.} too_deep {Les groupes sont trop imbriqués.} duplicate {Ce nom est utilisé deux fois.} range {Ce nombre est hors des limites.} parameter_unknown {Aucune question ne porte le nom {name}.} placeholder_unknown {Le mot {name} entre doubles accolades n’est pas connu.} parameter_kind {La question est d’un autre type.} option_unknown {Cette valeur ne fait pas partie des choix.} column_unknown {Les données n’ont pas cette colonne.} column_not_numeric {Cette colonne n’a pas de nombres.} no_time_range {Ces données n’ont pas de période à comparer.} one_only {Choisissez une seule colonne de valeurs.} source_unknown {Ces données n’existent pas.} argument_unknown {Les données n’ont pas ce réglage.} standard {Les clés qui commencent par std. sont réservées aux rapports standard.} needs_operators {Un rapport sur le travail de personnes demande le droit correspondant.} calendar {Un modèle ne nomme pas de calendrier : il est choisi à la création du rapport.} content_invalid {Le modèle est illisible.} other {Cette valeur n’est pas valide ({reason}).}}",
+      "invalid": "{reason, select, missing {Il manque une valeur ici.} format {Ce nom n’est pas valide : il commence par une minuscule et n’a que des lettres et des chiffres (une clé peut aussi avoir des points).} too_long {Ce texte est trop long.} too_many {Il y en a trop.} too_deep {Les groupes sont trop imbriqués.} duplicate {Ce nom est utilisé deux fois.} range {Ce nombre est hors des limites.} parameter_unknown {Aucune question ne porte le nom {name}.} placeholder_unknown {Le mot {name} entre doubles accolades n’est pas connu.} parameter_kind {La question est d’un autre type.} option_unknown {Cette valeur ne fait pas partie des choix.} column_unknown {Les données n’ont pas cette colonne.} column_not_numeric {Cette colonne n’a pas de nombres.} no_time_range {Ces données n’ont pas de période à comparer.} one_only {Choisissez une seule colonne de valeurs.} source_unknown {Ces données n’existent pas.} argument_unknown {Les données n’ont pas ce réglage.} standard {Les clés qui commencent par std. sont réservées aux rapports standard.} needs_operators {Un rapport sur le travail de personnes demande le droit correspondant.} property {Ce n’est pas une propriété.} ids {Choisissez dans la liste.} calendar {Un modèle ne nomme pas de calendrier : il est choisi à la création du rapport.} content_invalid {Le modèle est illisible.} other {Cette valeur n’est pas valide ({reason}).}}",
       "not_found": "Le rapport {template} n'existe pas."
     },
     "datasource": {
@@ -1034,7 +1048,7 @@
       "not_available": "« {type} » n'est pas encore disponible dans cette version. Retirez-le pour publier l'automatisation."
     },
     "engine": {
-      "not_available": "Cette version enregistre les automatisations mais ne les exécute pas encore."
+      "not_available": "Cette version ne peut pas encore démarrer une automatisation à la main."
     },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
@@ -1085,7 +1099,27 @@
     },
     "step": {
       "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
-      "value_unknown": "La valeur de la variable est inconnue ou d'un autre type."
+      "value_unknown": "La valeur de la variable est inconnue ou d'un autre type.",
+      "timed_out": "Tous les équipements n'ont pas répondu à temps.",
+      "command_failed": "Au moins un équipement n'a pas exécuté la commande.",
+      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
+    },
+    "run": {
+      "automation_deleted": "L'automatisation a été supprimée.",
+      "replaced": "Une exécution plus récente a pris la place de celle-ci.",
+      "interrupted": "Le journal des automatisations a perdu des enregistrements. On ne sait pas ce que cette exécution a fait en dernier ; elle a donc été arrêtée.",
+      "internal": "L'exécution a rencontré une erreur interne. Le journal du service contient les détails.",
+      "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
+    },
+    "start": {
+      "too_old": "La raison de ce démarrage était trop ancienne.",
+      "disabled": "L'automatisation a été désactivée entre-temps.",
+      "running": "L'automatisation était déjà en cours.",
+      "parallel_limit": "Le nombre d'exécutions simultanées autorisé était déjà atteint.",
+      "queue_full": "Trop de démarrages attendaient ; le plus ancien a été abandonné.",
+      "rate_limit": "L'automatisation a démarré plus souvent en une minute que sa limite ne le permet.",
+      "site_limit": "Toutes les automatisations ensemble ont atteint la limite du site.",
+      "loop": "Cette automatisation avait elle-même provoqué ce démarrage, directement ou par d'autres."
     }
   },
   "synoptics": {

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
@@ -22,6 +24,7 @@ internal sealed record LiveAutomation(AutomationId Id, long Version, DateTimeOff
 internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler compiler, ILogger<AutomationCatalog> logger) : IDisposable
 {
     private readonly SemaphoreSlim _loading = new(1, 1);
+    private readonly ConcurrentDictionary<(AutomationId, long), CompiledAutomation> _replaced = new();
     private volatile Snapshot _current = new(new Dictionary<AutomationId, LiveAutomation>(), new TriggerIndex([]));
 
     /// <summary>Gets the automations.</summary>
@@ -46,10 +49,17 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
                 var live = new LiveAutomation(AutomationId.From(row.Id), row.Version, row.PublishedAt, compilation.Compiled,
                     [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error)]);
                 automations[live.Id] = live;
+                _replaced.TryRemove((live.Id, live.Version), out _);
                 if (live.Compiled is null)
                 {
                     AutomationsLog.CannotRun(logger, row.Key, string.Join(", ", live.Problems.Select(p => $"{p.Code} {p.Path}")));
                 }
+            }
+
+            foreach (var old in _current.Automations.Values.Where(a => a.Compiled is not null && automations.GetValueOrDefault(a.Id)?.Version != a.Version))
+            {
+                // A run that is on it goes on without the database.
+                _replaced[(old.Id, old.Version)] = old.Compiled!;
             }
 
             _current = new Snapshot(automations, new TriggerIndex(automations.Values));
@@ -57,6 +67,49 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
         finally
         {
             _loading.Release();
+        }
+    }
+
+    /// <summary>A version, in force or replaced.</summary>
+    /// <param name="id">The automation.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>What runs; <see langword="null"/> when the version is gone or cannot run any more.</returns>
+    public async ValueTask<CompiledAutomation?> FindAsync(AutomationId id, long version, CancellationToken ct)
+    {
+        if (All.TryGetValue(id, out var live) && live.Version == version)
+        {
+            return live.Compiled;
+        }
+
+        if (_replaced.TryGetValue((id, version), out var known))
+        {
+            return known;
+        }
+
+        if (await store.FindVersionAsync(id.Value, version, ct).ConfigureAwait(false) is not { } document)
+        {
+            return null;
+        }
+
+        using var json = JsonDocument.Parse(document);
+        if (compiler.Compile(id.Value, json.RootElement.Clone(), _ => true).Compiled is { } compiled)
+        {
+            _replaced[(id, version)] = compiled;
+            return compiled;
+        }
+
+        return null;
+    }
+
+    /// <summary>Forgets replaced versions that no run is on.</summary>
+    /// <param name="used">The versions of the runs.</param>
+    public void Forget(IReadOnlySet<(AutomationId Id, long Version)> used)
+    {
+        ArgumentNullException.ThrowIfNull(used);
+        foreach (var key in _replaced.Keys.Where(k => !used.Contains(k)))
+        {
+            _replaced.TryRemove(key, out _);
         }
     }
 

@@ -6,7 +6,7 @@ using Watchpoint.Reports.Internal.Execution;
 
 namespace Watchpoint.Reports.Internal.Providers;
 
-/// <summary>Names of locations with those above them, the site left out: <c>Building A / Floor 1</c>.</summary>
+/// <summary>Names of locations with those above them, the site left out: <c>Building A / Floor 1</c>; and of devices.</summary>
 internal sealed class LocationNames(IRegistryReader registry) : IReportNames
 {
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
@@ -30,4 +30,14 @@ internal sealed class LocationNames(IRegistryReader registry) : IReportNames
         var scope = await reader.GetVisibleScopeAsync(_view, ct).ConfigureAwait(false);
         return [.. ids.Where(id => scope.IsEverything || scope.Locations?.Contains(id) == true).Select(id => NameOf(id.Value, culture)).OfType<string>()];
     }
+
+    public async Task<IReadOnlyList<string>> DevicesAsync(IReadOnlyList<DeviceId> ids, ICurrentUser reader, string culture, CancellationToken ct)
+    {
+        var scope = await reader.GetVisibleScopeAsync(_view, ct).ConfigureAwait(false);
+        return [.. ids.Where(id => Sees(scope, id)).Select(id => registry.GetDevice(id).TryGetValue(out var device, out _) ? NameOf(device, culture) : null).OfType<string>()];
+    }
+
+    internal static bool Sees(IVisibleScope scope, DeviceId id) => scope.IsEverything || scope.Devices?.Contains(id) == true;
+
+    internal static string NameOf(Device device, string culture) => device.DisplayName?.Resolve(culture) ?? device.VendorName;
 }

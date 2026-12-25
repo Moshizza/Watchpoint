@@ -90,6 +90,12 @@ public sealed class TestClock : FakeTimeProvider
 }
 ```
 
+Move the clock only when the code under test has done everything it can do without it. A call bounded by a timeout on
+this clock may not have had its turn yet on a busy machine; the timeout then ends it, and the test sees another result.
+A harness for code with background work offers that wait once, for all its tests (`ConnectionHarness.AdvanceAsync` and
+`AdvanceUntilAsync` in `Watchpoint.Integrations.Tests`: no mailbox item, start, stop or inventory under way, and every
+upgrade has judged the newest state).
+
 ### 4.2 `TestIds`
 
 `TestIds.Device(1)` → `DeviceId` with value `00000000-0000-7000-8000-000000000001`; one
@@ -164,7 +170,9 @@ Rules: the ceiling is wide enough for shared-runner CPU and disk I/O noise (abou
 limit) and narrow enough to catch a broken implementation (an order of magnitude slower). The test
 writes the measured value and the limit applied to the test output, so CI runs still record the
 numbers. Only the timing limit changes: correctness assertions are identical in every environment.
-Unit tests never measure wall-clock time: they use `TestClock`. Timeouts that only bound a wait
+Unit tests never measure wall-clock time: they use `TestClock`. A performance row of layer U checks a count that is
+the same on every machine (bytes allocated, calls) and its time only with `WATCHPOINT_STRICT_TIMING=1` (STA-U-031). No
+workflow sets that variable: the strict limits are checked by whoever runs a benchmark by hand. Timeouts that only bound a wait
 (`Eventually`, polling deadlines followed by a correctness assertion) are not timing limits.
 
 ### 4.8 `TestPorts`

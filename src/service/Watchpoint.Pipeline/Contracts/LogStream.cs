@@ -14,4 +14,7 @@ public enum LogStream
 
     /// <summary><c>WP_SYS</c>: system records not bound to a device, globally ordered.</summary>
     Sys = 2,
+
+    /// <summary><c>WP_AUT</c>: the runs of automations, globally ordered.</summary>
+    Aut = 3,
 }
