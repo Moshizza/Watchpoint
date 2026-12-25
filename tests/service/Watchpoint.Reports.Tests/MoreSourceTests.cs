@@ -124,7 +124,12 @@ public sealed class MoreSourceTests
         var rows = (await ReadAsync("devices.availability")).ToDictionary(r => (string)r["source"]!, r => (Hours: (double)r["offline"]! / 3600, Outages: (long)r["outages"]!, Faults: (long)r["faults"]!));
         rows.ShouldBe(new Dictionary<string, (double, long, long)>
         {
-            ["Door 1"] = (4, 2, 0), ["Door 2"] = (2, 1, 0), ["Door 3"] = (24, 1, 0), ["Door 4"] = (168, 1, 0), ["Door 6"] = (0, 0, 1), ["Door 7"] = (6, 1, 0),
+            ["Door 1"] = (4, 2, 0),
+            ["Door 2"] = (2, 1, 0),
+            ["Door 3"] = (24, 1, 0),
+            ["Door 4"] = (168, 1, 0),
+            ["Door 6"] = (0, 0, 1),
+            ["Door 7"] = (6, 1, 0),
         }, ignoreOrder: true);
         ((double)(await ReadAsync("devices.availability")).Single(r => (string)r["source"]! == "Door 3")["availability"]!).ShouldBe(6d / 7, 1e-9);
 

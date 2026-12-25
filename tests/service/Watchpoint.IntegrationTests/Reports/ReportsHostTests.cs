@@ -90,6 +90,9 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
 public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<ReportsNodeFixture>
 {
+    private static readonly string[] _formats = ["html", "xlsx", "csv"];
+    private static readonly string[] _pdf = ["pdf"];
+
     private const string Range = """{"relative":"previousDays:7"}""";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -165,6 +168,66 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
             return runs.Count >= 2;
         }, TimeSpan.FromSeconds(30), "the runs are in the audit trail", Ct);
         runs!.Select(r => r!["details"]!["template"]!.GetValue<string>()).Distinct().ShouldBe(["std.auditReport", "std.operatorPerformance"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task RPT_I_009_The_files_of_a_run_are_for_its_reader_only()
+    {
+        using var partial = node.Client(node.Partial);
+        using var started = await partial.PostAsJsonAsync("api/v1/reports/runs", new { template = "std.alarmStatistics", formats = _formats, parameters = new { range = JsonNode.Parse(Range) } }, Ct);
+        started.StatusCode.ShouldBe(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(Ct));
+        var job = JsonNode.Parse(await started.Content.ReadAsStringAsync(Ct))!["jobId"]!.GetValue<Guid>();
+        JsonNode? done = null;
+        await ApiNodeFixture.PollAsync(async () => (done = JsonNode.Parse(await partial.GetStringAsync($"api/v1/jobs/{job}", Ct)))!["status"]!.GetValue<string>() != "running", TimeSpan.FromSeconds(60), "the report is made", Ct);
+        done!["status"]!.GetValue<string>().ShouldBe("succeeded", done.ToJsonString());
+
+        var id = done["result"]!["run"]!.GetValue<Guid>();
+        var run = JsonNode.Parse(await partial.GetStringAsync($"api/v1/reports/runs/{id}", Ct))!;
+        run["status"]!.GetValue<string>().ShouldBe("succeeded");
+        var outputs = run["outputs"]!.AsArray();
+        outputs.Select(o => o!["format"]!.GetValue<string>()).ShouldBe(_formats);
+        JsonNode.Parse(await partial.GetStringAsync("api/v1/reports/runs", Ct))!["items"]!.AsArray().Select(r => r!["id"]!.GetValue<Guid>()).ShouldContain(id);
+
+        // The page cannot run or load anything, wherever it is opened from.
+        var file = $"api/v1/files/{outputs[0]!["fileId"]!.GetValue<Guid>()}/content";
+        using (var html = await partial.GetAsync(file, Ct))
+        {
+            html.StatusCode.ShouldBe(HttpStatusCode.OK, await html.Content.ReadAsStringAsync(Ct));
+            html.Content.Headers.ContentDisposition!.DispositionType.ShouldBe("attachment");
+            html.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("sandbox");
+            var text = await html.Content.ReadAsStringAsync(Ct);
+            text.ShouldContain("Seen door");
+            text.ShouldNotContain("Hidden door");
+            text.ShouldContain("Alarms of deleted rules are not included.");
+        }
+
+        // Nobody else, not even an administrator, who sees that there was a run.
+        using var admin = node.Client(node.AdminToken);
+        using (var other = await admin.GetAsync(file, Ct))
+        {
+            other.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        JsonNode.Parse(await admin.GetStringAsync($"api/v1/reports/runs/{id}", Ct))!["outputs"]!.AsArray().ShouldBeEmpty();
+        using var runner = node.Client(node.Runner);
+        using (var hidden = await runner.GetAsync($"api/v1/reports/runs/{id}", Ct))
+        {
+            hidden.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        using var all = await runner.GetAsync("api/v1/reports/runs?all=true", Ct);
+        all.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task RPT_I_010_A_node_without_a_browser_says_that_it_has_no_PDF()
+    {
+        using var partial = node.Client(node.Partial);
+        var formats = JsonNode.Parse(await partial.GetStringAsync("api/v1/report-formats", Ct))!["items"]!.AsArray();
+        formats.Select(f => (f!["format"]!.GetValue<string>(), f["available"]!.GetValue<bool>(), (string?)f["reason"])).ShouldBe([("html", true, null), ("xlsx", true, null), ("csv", true, null), ("pdf", false, "not_installed")]);
+        using var refused = await partial.PostAsJsonAsync("api/v1/reports/runs", new { template = "std.alarmStatistics", formats = _pdf, parameters = new { range = JsonNode.Parse(Range) } }, Ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe("reports.pdf.unavailable");
     }
 
     private static int Count(string html, string text) => html.Split($"<bdi>{text}</bdi>").Length - 1;

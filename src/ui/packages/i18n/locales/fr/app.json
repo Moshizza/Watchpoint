@@ -2937,6 +2937,7 @@
       "licence": "Licence",
       "load": "Charge de {node}",
       "memory": "Mémoire de {node}",
+      "pdf": "Documents PDF sur {node}",
       "pipelineBacklog": "File du pipeline sur {node}",
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
@@ -2973,6 +2974,8 @@
       "licenceRestricted": "La licence restreint le produit.",
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
+      "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
+      "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
@@ -3321,6 +3324,12 @@
       "late": "En retard",
       "missed": "Non armé"
     },
+    "parameters": "Paramètres",
+    "report": "Rapport",
+    "figures": "Chiffres clés",
+    "figure": "Chiffre",
+    "value": "Valeur",
+    "valueBefore": "Période précédente",
     "notes": {
       "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
     }
