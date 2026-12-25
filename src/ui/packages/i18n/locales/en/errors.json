@@ -865,7 +865,7 @@
       "expired": "The licence has expired.",
       "too_large": "The licence file is too large.",
       "no_release_key": "This build has no release key, so no licence can be imported.",
-      "superseded": "Version {version} of this licence is already in place; an earlier one cannot replace it.",
+      "superseded": "Version {version} of this licence was already accepted; an earlier one cannot replace it.",
       "import_conflict": "Another licence was imported at the same moment. Try again."
     },
     "quota": {

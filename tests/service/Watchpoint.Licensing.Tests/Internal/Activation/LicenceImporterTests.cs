@@ -88,6 +88,19 @@ public sealed class LicenceImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_105_An_earlier_version_does_not_come_back_after_another_licence()
+    {
+        (await _node.Importer.ImportAsync(Licence("LIC-A", version: 3), _user, Ct)).ShouldBeSuccess();
+        (await _node.Importer.ImportAsync(Licence("LIC-B"), _user, Ct)).ShouldBeSuccess();
+
+        var earlier = await _node.Importer.ImportAsync(Licence("LIC-A", version: 2), _user, Ct);
+
+        earlier.Error.Code.Value.ShouldBe(LicensingErrors.Superseded);
+        earlier.Error.Args["version"].ShouldBe(3);
+        (await _node.Importer.ImportAsync(Licence("LIC-A", version: 3), _user, Ct)).ShouldBeSuccess();
+    }
+
+    [Fact]
     public async Task LIC_U_055_A_licence_issued_after_the_last_one_ends_a_clock_rollback_on_every_node()
     {
         using var other = new ImportHarness(_node);

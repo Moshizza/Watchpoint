@@ -865,7 +865,7 @@
       "expired": "La licence a expiré.",
       "too_large": "Le fichier de licence est trop volumineux.",
       "no_release_key": "Cette version ne contient aucune clé de publication : aucune licence ne peut être importée.",
-      "superseded": "La version {version} de cette licence est déjà en place ; une version antérieure ne peut pas la remplacer.",
+      "superseded": "La version {version} de cette licence a déjà été acceptée ; une version antérieure ne peut pas la remplacer.",
       "import_conflict": "Une autre licence a été importée au même moment. Réessayez."
     },
     "quota": {

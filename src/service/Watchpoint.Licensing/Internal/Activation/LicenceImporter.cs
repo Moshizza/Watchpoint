@@ -81,20 +81,20 @@ internal sealed class LicenceImporter(
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
             var accepted = await db.Licences.AsTracking().ToListAsync(ct).ConfigureAwait(false);
+            // An earlier version of a licence would bring back what a later one took away, also after another licence: every
+            // accepted row counts, by its columns, whether or not its document still verifies.
+            var highest = accepted.Where(r => r.LicenceId == payload.LicenceId).Select(r => r.Version).DefaultIfEmpty(payload.Version).Max();
+            if (highest > payload.Version)
+            {
+                return Error.Create(ErrorKind.Conflict, LicensingErrors.Superseded, ("version", highest));
+            }
+
             foreach (var row in accepted)
             {
-                if (!LicenceDocument.Parse(row.Document, keys).TryGetValue(out var earlier, out _))
+                if (LicenceDocument.Parse(row.Document, keys).TryGetValue(out var earlier, out _))
                 {
-                    continue;
+                    lastIssued = lastIssued is { } latest && latest > earlier.Payload.IssuedAt ? latest : earlier.Payload.IssuedAt;
                 }
-
-                // An older version of the same licence would bring back what a later one took away.
-                if (row.Current && earlier.Payload.LicenceId == payload.LicenceId && earlier.Payload.Version > payload.Version)
-                {
-                    return Error.Create(ErrorKind.Conflict, LicensingErrors.Superseded, ("version", earlier.Payload.Version));
-                }
-
-                lastIssued = lastIssued is { } latest && latest > earlier.Payload.IssuedAt ? latest : earlier.Payload.IssuedAt;
             }
 
             foreach (var row in accepted.Where(r => r.Current))

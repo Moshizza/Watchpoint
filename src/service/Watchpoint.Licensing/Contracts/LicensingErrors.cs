@@ -27,7 +27,7 @@ public static class LicensingErrors
     /// <summary>A container has no mounted host-id file; only online-validated licences work there.</summary>
     public const string ContainerWithoutHostId = "licensing.footprint.container_without_hostid";
 
-    /// <summary>A later version of the same licence is already current (args: <c>version</c>).</summary>
+    /// <summary>A later version of the same licence was accepted before (args: <c>version</c>).</summary>
     public const string Superseded = "licensing.licence.superseded";
 
     /// <summary>Another licence was imported at the same moment.</summary>
