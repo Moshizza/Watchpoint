@@ -42,3 +42,8 @@ export function inReadingOrder<T extends Pick<DrawItem, 'placement'>>(items: rea
     (a, b) => row(a) - row(b) || (rtl ? b.placement.x - a.placement.x : a.placement.x - b.placement.x),
   );
 }
+
+/** Where a box of this size goes so that it stays within the frame: from `at`, moved back where it would stick out. */
+export function within(at: number, size: number, frame: number): number {
+  return Math.max(0, Math.min(at, frame - size));
+}

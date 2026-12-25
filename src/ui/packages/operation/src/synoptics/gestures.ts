@@ -22,6 +22,7 @@ const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 export function createGestures(to: Gestures) {
   let spread: number | undefined;
   let held: { readonly at: Point; readonly timer: ReturnType<typeof setTimeout> } | undefined;
+  let pressed = false;
 
   const release = () => {
     clearTimeout(held?.timer);
@@ -29,8 +30,11 @@ export function createGestures(to: Gestures) {
   };
 
   return {
+    /** The finger of a long press is lifted like any other: the tap it makes is not one. */
+    longPressed: () => pressed,
     start(touches: readonly Point[]) {
       release();
+      pressed = false;
       const [first, second] = touches;
       if (first !== undefined && second !== undefined) {
         spread = apart(first, second);
@@ -40,6 +44,7 @@ export function createGestures(to: Gestures) {
           at: first,
           timer: setTimeout(() => {
             held = undefined;
+            pressed = true;
             to.hold(first);
           }, longPressMs),
         };

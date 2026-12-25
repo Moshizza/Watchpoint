@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createGestures, longPressMs } from './gestures.ts';
-import { inReadingOrder, moveByKey } from './keyboard.ts';
+import { inReadingOrder, moveByKey, within } from './keyboard.ts';
 
 const to = () => ({ zoomBy: vi.fn(), drag: vi.fn(), hold: vi.fn() });
 
@@ -26,6 +26,18 @@ describe('touch', () => {
     expect(calls.drag.mock.calls).toEqual([[false], [true]]);
   });
 
+  it('SYN-U-182 does not take the lifting of a long press as a tap', () => {
+    vi.useFakeTimers();
+    const gestures = createGestures(to());
+    gestures.start([{ x: 5, y: 5 }]);
+    vi.advanceTimersByTime(longPressMs);
+    gestures.end([]);
+    expect(gestures.longPressed()).toBe(true);
+    gestures.start([{ x: 5, y: 5 }]);
+    gestures.end([]);
+    expect(gestures.longPressed()).toBe(false);
+  });
+
   it('SYN-U-052 takes a finger held still as a long press, a moved or lifted one not', () => {
     vi.useFakeTimers();
     const calls = to();
@@ -40,6 +52,14 @@ describe('touch', () => {
     gestures.start([{ x: 5, y: 5 }]);
     vi.advanceTimersByTime(longPressMs);
     expect(calls.hold).toHaveBeenCalledWith({ x: 5, y: 5 });
+  });
+});
+
+describe('the menu', () => {
+  it('SYN-U-183 stays inside the drawing near its right or lower edge', () => {
+    expect(within(100, 50, 400)).toBe(100);
+    expect(within(390, 50, 400)).toBe(350);
+    expect(within(-5, 50, 400)).toBe(0);
   });
 });
 

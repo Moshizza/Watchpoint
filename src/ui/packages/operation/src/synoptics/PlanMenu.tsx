@@ -1,10 +1,12 @@
 import { useT } from '@watchpoint/i18n';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { useAcknowledge } from '../alarms/actions.ts';
 import { useAlarms } from '../alarms/AlarmsContext.tsx';
 import { isUnacknowledged } from '../alarms/model.ts';
+import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
+import { within } from './keyboard.ts';
 
 export interface MenuAt {
   readonly device: string;
@@ -18,6 +20,15 @@ export function PlanMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
   const t = useT('app');
   const { platform, extensions } = useOperation();
   const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Its size is known only once it is there; near an edge it is moved back into the drawing.
+    const element = menu.current;
+    const frame = element?.offsetParent;
+    if (element !== null && frame instanceof HTMLElement) {
+      element.style.left = `${String(within(at.x, element.offsetWidth, frame.clientWidth))}px`;
+      element.style.top = `${String(within(at.y, element.offsetHeight, frame.clientHeight))}px`;
+    }
+  });
   useEffect(() => {
     menu.current?.querySelector('button')?.focus();
   }, [at]);
@@ -67,23 +78,27 @@ export function PlanMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
 
 function Acknowledge(props: { device: string; className: string; onClose: () => void }) {
   const t = useT('app');
+  const { t: tAlarm } = useAlarmText();
   const { live } = useAlarms();
   const { acknowledgeMany } = useAcknowledge();
-  const waiting = [...live.items.values()]
-    .filter((a) => a.device === props.device && isUnacknowledged(a))
-    .map((a) => a.id);
+  const open = [...live.items.values()].filter((a) => a.device === props.device && isUnacknowledged(a));
+  // Each alarm says whether this person may acknowledge it (ALM): only those are counted and sent.
+  const waiting = open.filter((a) => a.mayAcknowledge).map((a) => a.id);
+  const refused = open.length > 0 && waiting.length === 0;
   return (
     <button
       type="button"
       role="menuitem"
       className={props.className}
       disabled={waiting.length === 0}
+      title={refused ? tAlarm('alarms.refused.acknowledge') : undefined}
       onClick={() => {
         void acknowledgeMany(waiting);
         props.onClose();
       }}
     >
       {t('synoptics.acknowledge', { count: waiting.length })}
+      {refused ? <span className="block text-wp-text-muted">{tAlarm('alarms.refused.acknowledge')}</span> : null}
     </button>
   );
 }

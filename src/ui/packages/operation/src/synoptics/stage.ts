@@ -99,7 +99,18 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   /** Whether the plan has its place on the screen: not while its place has no size (a hidden tab). */
   let placed = false;
   const pictures = createPictureNodes(options.pictures);
-  const itemNode = createItemNodes(options, pictures);
+  const itemNode = createItemNodes(
+    {
+      ...options,
+      // Made below; only called once somebody touches or clicks.
+      onActivate: (item, double) => {
+        if (!gestures.longPressed()) {
+          options.onActivate?.(item, double);
+        }
+      },
+    },
+    pictures,
+  );
   const tiles = createTileLayer(background, pictures);
 
   /** The part of the plan on the screen, in plan units. */
