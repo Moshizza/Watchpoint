@@ -114,9 +114,13 @@ internal sealed class ConnectionNode : IAsyncDisposable
     }
 
     /// <summary>Stops the node (shutdown tasks, then the host) and starts it again on the same database, NATS server and folder.</summary>
-    public async Task RestartAsync(CancellationToken ct)
+    public Task RestartAsync(CancellationToken ct) => RestartAsync(() => Task.CompletedTask, ct);
+
+    /// <summary>As <see cref="RestartAsync(CancellationToken)"/>, with something that happens while the node is down.</summary>
+    public async Task RestartAsync(Func<Task> whileDown, CancellationToken ct)
     {
         await StopAsync(ct);
+        await whileDown();
         await StartAsync(ct);
     }
 

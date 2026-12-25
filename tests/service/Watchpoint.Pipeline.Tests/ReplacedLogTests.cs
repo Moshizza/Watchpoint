@@ -209,7 +209,7 @@ public sealed class ReplacedLogTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_115_A_consumer_says_which_generation_a_record_is_of_and_copies_count_as_the_one_before()
+    public async Task PIP_U_117_A_consumer_says_which_generation_a_record_is_of_and_copies_count_as_the_one_before()
     {
         var watcher = Watcher();
         await using var consumer = Consumers(watcher).CreateDurable("history", LogStream.Log, [], _options);

@@ -135,20 +135,33 @@ Every command is authorised again when it is sent (CMD §5). Publishing checks w
 | The identity has the right for each command on every device the target selects now, and may see the devices a selector finds (CMD leaves out the others) | `aut.identity.missing_rights`, with how many and which. A warning when a placeholder decides which device it will be and the right is there for some |
 | A right with a calendar holds only at certain times | `aut.identity.rights_by_calendar` (warning) |
 | A command that needs a second person (`RequireFourEyes` on a device the target can reach, also through a placeholder) cannot be published: there is no approval step yet, and no way around it | `aut.command.approval_required` |
-| `safety` needs `commands.priority.critical` of whoever publishes, and is checked again when a step runs | `aut.safety.not_allowed` |
+| **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm. Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
+| `safety` needs `commands.priority.critical` of the **identity**, at the publish and in every run. The publisher has it too, because they hold every right of the identity; the automation goes on when that person leaves | `aut.safety.not_allowed` |
 | **Step-up** (CFG §7.1): publishing needs a fresh proof when a step can send a command of critical risk, when the right of the identity asks for it, or with `safety`. A placeholder in an argument counts as its most dangerous value | `identity.stepup.required` |
 
 An automation that is **not enabled** gets these as warnings and needs no proof: switching one off must never fail for want of a right.
 
 ## 6. Triggers (T8.01)
 
-- `AutomationSubscriber` (PIP partition subscriber, Order 400 — after ALM 300): `TriggerIndex`
-  maps record kinds (event paths, properties, alarm transitions, command results) to automations;
-  evaluation of trigger filters on the record; matching → **start request**.
-- Start requests are posted to the **automation's partition** (`Partitioning.Of(automationId)`)
-  via `IPartitionDispatcher` as record `automation.startRequested { automationId, version,
-  trigger payload, correlation }` so that runs of one automation are serialised in one partition
-  (concurrency policies are deterministic).
+- `AutomationSubscriber` (PIP partition subscriber, Order 400, after STA, CMD and ALM) looks each record up in the `TriggerIndex` (event path,
+  property, alarm change, outcome of a command) and evaluates scope and condition **with the time of the record**.
+- A match writes **`automation.startRequested`** as a follow-up in the partition of the device: `{ automation, version, at, trigger, cause? }`.
+  Its id is made from the automation and the trigger record, and is the id of the run. So a record that is looked at twice (a replay after a
+  stop, another node) asks for the same run, and the log keeps it once (PIP §7.4). `cause` is the run whose command led to the record.
+- **Nothing is remembered between records.** How far a partition was looked at is stored with the snapshots (consumer `automations`); after a
+  stop the records behind it are looked at again, and a match whose request was not written is found then. The age of the start decides
+  whether it still runs (§4, `maxStartAge`).
+- **A record from before the publish of a version does not start it** (`published_at`): after a stop, records are looked at again with the
+  automations of now.
+- **`property` starts when its condition becomes true**: it holds with the new value of the record and did not hold with the value before
+  (`prev`). A first value is no change, nor is one that only changes its quality. The condition must name a property
+  (`aut.trigger.no_property`); a lost connection starts through an alarm.
+- **The states are those after a whole batch** (PIP §7.3). For each record the subscriber puts back what the device's properties were at its
+  moment, from `prev` of the later records of the batch; otherwise a condition on two properties would start twice, or not at all, depending
+  on how records are batched. Health and place are not put back. If the snapshot of this consumer is older than that of the state, the
+  records between the two are looked at with later states; that needs a failed snapshot write before the stop.
+- An event a remote host sent long after it happened (`replayed`) starts nothing, as for alarms.
+- Which run follows from a request, and the engine: §7.
 - Schedule triggers through SCH (`TriggerSpec` cron / calendar edge / `Sun(location, event,
   offset)` — SCH gains sun times computation with NodaTime + a NOAA algorithm implementation,
   added by T8.01); fired once per occurrence (leader-only in M9).
@@ -157,8 +170,6 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
 - **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
   (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
   against the hook's parameter schema; rate-limited 60/min per hook.
-- Recovery: triggers are evaluated on live records only — on replay the subscriber does not
-  start runs (PIP recovery flag), avoiding duplicate runs.
 
 ## 7. Engine (T8.01)
 
@@ -186,6 +197,20 @@ Records in the automation partition (all JSON payloads, small):
   steps (conditions, variables) re-executed.
 - Timers (`wait`, `waitUntil` timeout, task timeout, maxDuration) in `OnTick`; `waitUntil`
   conditions re-evaluated on relevant records (index by referenced devices) and on tick.
+
+### 7.1a The rules of a run
+
+`RunLogic` has no clock, log or device: from the state of a run follows one move, and the same state gives the same move. `RunState.After`
+applies what happened, the same live, after a restart and on another node.
+
+- `if` and `switch`: an unknown value is not true; an expression that fails (such as a division by zero) ends the run as failed, whatever the
+  failure policy says, because there is no branch to take.
+- `setVariable`: a variable keeps its type and never becomes unknown (`aut.step.value_unknown`); then the failure policy decides.
+- `command`: the step fails when one device did not do it. `onFailure` decides, else the failure policy. Its counts go on either way. A
+  placeholder in the target that gives no id fails the step (`aut.step.target_invalid`); leaving that filter out would reach more devices.
+- The **command key** is `aut:<run>:<number of the step in the run>`: the same however often the run is taken up, another one for every step.
+- The reason of a command is that of the step, else the name of the automation (critical commands need one, CMD §5).
+- `maxSteps` ends the run as failed, `maxDuration` as timed out, both with `aut.limits.exceeded`.
 
 ### 7.2 Concurrency policies
 
@@ -255,7 +280,7 @@ Permissions added to RGT: `automations.view` (Locations), `automations.run` (Loc
 
 ## 11. Data, API, errors, observability
 
-The published automations are in `wp_automations.definitions` (id, key, document jsonb, version), written in the publish transaction
+The published automations are in `wp_automations.definitions` (id, key, document jsonb, version, published_at), written in the publish transaction
 (CFG §7.1).
 
 Run summaries are projected to `wp_automations.runs` (id, automation_id, version, status,
@@ -277,7 +302,7 @@ retention 90 days (HIS-like job).
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.engine.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.flow.empty`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.flow.empty`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.not_delegable`,
@@ -285,7 +310,7 @@ Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `a
 
 Errors: `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.limits.exceeded`, `aut.hook.invalid_signature`,
+`aut.step.outcome_unknown`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`,
 `aut.concurrency.queue_full`.
 
 | EventId | Level | Message |
@@ -294,6 +319,8 @@ Errors: `aut.run.not_found`, `aut.run.not_running`,
 | 2901 | Information | Automation {Key} run {RunId} finished {Status} in {ElapsedMs} ms |
 | 2910 | Warning | Automation {Key} step {StepId} failed: {Error} |
 | 2911 | Warning | Automation {Key} run {RunId} step {StepId} outcome unknown after recovery |
+| 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
+| 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
 
 Metrics: `watchpoint.automations.runs` (counter: automation, status),
