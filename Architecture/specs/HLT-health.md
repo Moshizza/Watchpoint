@@ -68,7 +68,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
 | PDF | Per node with the browser of PDF reports (RPT §6.3): whether it starts | does not start, or not in its sandbox → Warning |
 | Files | Disk usage per category, quota usage, integrity issues, replication backlog | quota 80/95 %; integrity → Error |
-| Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, failed sign-ins rate | cert 30/7 days; chain failure → Error |
+| Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, audit records not written yet, failed sign-ins rate | cert 30/7 days; chain failure → Error; audit records waiting for 1 min or in a fallback file → Warning, lost → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 | Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
@@ -105,7 +105,8 @@ server metadata or a cached value, never a table or a stream (T9.05c):
 - **Security**: the node's server certificate (node item), the site CA and, for enabled directories with their own CA,
   the one that expires first (read every 5 min). A pinned key has no expiry. The audit chain is Unknown before the first
   verification and when the last good one is older than three intervals. Refused password sign-ins are counted by each
-  node over the last hour (node item `security.signIns.<node>`, a number only, no threshold).
+  node over the last hour (node item `security.signIns.<node>`, a number only, no threshold). `security.auditBacklog.<node>`: the queues of
+  AUD §5 and CMD §6.1 together, the older of the two.
 - **Scripts**: no source while the script module is not part of the product.
 
 Thresholds editable per site: the `system.healthThresholds` document (overrides of the defaults

@@ -1,4 +1,5 @@
 using Watchpoint.Health.Contracts;
+using Watchpoint.Kernel.Text;
 using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
 
 namespace Watchpoint.Health.Internal.Collectors;
@@ -158,6 +159,8 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
 /// <summary>Security (HLT §5): certificate expiry, audit chain status (a failure is an error), failed sign-ins.</summary>
 internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? source) : IHealthCollector
 {
+    private static readonly TimeSpan _auditLate = TimeSpan.FromMinutes(1);
+
     public string Name => "Security";
 
     public string Category => HealthCategories.Security;
@@ -180,6 +183,13 @@ internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? 
         readings.Add(new("security.audit", Category, Texts.Item("auditChain"), [],
             s.AuditChainValid switch { false => HealthStatus.Error, true => HealthStatus.Ok, null => HealthStatus.Unknown },
             s.AuditChainValid == false ? Texts.Says("auditChainBroken") : null, "health.security.audit"));
+        if (s.AuditBacklog is { } backlog)
+        {
+            var (status, message) = Judge(backlog, at);
+            readings.Add(new($"security.auditBacklog.{node.Id:N}", Category, Texts.Item("auditBacklog", ("node", node.Name)), [], status, message, "health.security.audit",
+                Scope: HealthScope.Node));
+        }
+
         // Each node counts what it refused itself: its own item.
         if (s.FailedSignInsPerHour is { } failed)
         {
@@ -189,6 +199,13 @@ internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? 
 
         return readings;
     }
+
+    /// <summary>Lost records are gone; records that wait for a minute, or in a file, are late.</summary>
+    private static (HealthStatus Status, Message? Message) Judge(AuditBacklogSample backlog, DateTimeOffset at) =>
+        backlog.Lost > 0 ? (HealthStatus.Error, Texts.Says("auditLost", ("count", backlog.Lost)))
+            : backlog.Since is { } since && at - since >= _auditLate ? (HealthStatus.Warning, Texts.Says("auditWaiting", ("count", backlog.Waiting), ("since", since)))
+            : backlog.InFiles > 0 ? (HealthStatus.Warning, Texts.Says("auditInFiles", ("count", backlog.InFiles)))
+            : (HealthStatus.Ok, null);
 }
 
 /// <summary>Licence (HLT §5): grace is a warning, restricted an error; usage per quota.</summary>

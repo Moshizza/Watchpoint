@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Nats;
@@ -47,7 +48,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<ISecurityHealthSource>(sp => new SecuritySource(
             () => Program.ServerCertificate(node, sp), () => sp.GetRequiredService<ISiteCertificateService>().GetCaCertificate(),
             sp.GetRequiredService<IIdentityProviderStore>().ListAsync, sp.GetRequiredService<IAuditStatistics>(),
-            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ICommandAuditStatistics>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
         services.AddStartupTask<HealthStartupTask>();
@@ -219,7 +220,8 @@ public sealed class HealthModule : IWatchpointModule
         Func<CancellationToken, Task<IReadOnlyList<IdentityProvider>>> providers,
         IAuditStatistics audit,
         IIdentityStatistics identity,
-        TimeProvider time) : ISecurityHealthSource
+        TimeProvider time,
+        ICommandAuditStatistics? commands = null) : ISecurityHealthSource
     {
         private static readonly TimeSpan _refresh = TimeSpan.FromMinutes(5);
         private IReadOnlyList<CertificateSample>? _directories;
@@ -242,7 +244,15 @@ public sealed class HealthModule : IWatchpointModule
 
             return new SecuritySample(
                 [Read("node", server, ofNode: true), Read("ca", ca, ofNode: false), .. _directories ?? [new CertificateSample("ldap", "?", null)]],
-                audit.ChainValid, identity.FailedSignInsLastHour());
+                audit.ChainValid, identity.FailedSignInsLastHour(), Backlog());
+        }
+
+        private AuditBacklogSample Backlog()
+        {
+            // The commands have a queue of their own before the one of the audit: together they are what is not in the trail yet.
+            var taken = audit.Backlog;
+            var queued = commands?.Read() ?? new CommandAuditBacklog(0, null, 0);
+            return new AuditBacklogSample(taken.Waiting + queued.Waiting, new[] { taken.Since, queued.Since }.Min(), taken.InFiles, queued.Lost);
         }
 
         private static CertificateSample Read(string name, Func<X509Certificate2> certificate, bool ofNode)

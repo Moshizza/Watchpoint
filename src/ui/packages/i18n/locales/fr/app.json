@@ -2877,6 +2877,7 @@
       "configuration": "Configuration"
     },
     "items": {
+      "auditBacklog": "Enregistrements d’audit de {node}",
       "auditChain": "Chaîne d’audit",
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
@@ -2922,6 +2923,9 @@
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
+      "auditInFiles": "{count, plural, one {# enregistrement d’audit est} other {# enregistrements d’audit sont}} dans un fichier du nœud ; lecture au prochain démarrage du service.",
+      "auditLost": "{count, plural, one {# commande manque} other {# commandes manquent}} dans l’audit, qui n’a rien accepté pendant trop longtemps. L’historique des commandes les contient.",
+      "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "connectionFlooding": "La connexion submerge le pipeline.",

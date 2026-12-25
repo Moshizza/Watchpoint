@@ -12,6 +12,7 @@ namespace Watchpoint.Audit.Contracts;
 /// <param name="Severity">The severity.</param>
 /// <param name="CorrelationId">Command id, config version, copy operation id or request id.</param>
 /// <param name="OccurredAt">When it happened; the writer's clock when <see langword="null"/>.</param>
+/// <param name="RecordId">For a caller that may write the same record again, also on another node: a record with an id is stored once.</param>
 public sealed record AuditRecord(
     AuditAction Action,
     AuditOutcome Outcome,
@@ -21,4 +22,5 @@ public sealed record AuditRecord(
     JsonElement? Details,
     AuditSeverity Severity = AuditSeverity.Normal,
     Guid? CorrelationId = null,
-    DateTimeOffset? OccurredAt = null);
+    DateTimeOffset? OccurredAt = null,
+    Guid? RecordId = null);
