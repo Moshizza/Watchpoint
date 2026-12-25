@@ -131,7 +131,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             transaction = await _store.BeginAsync(ct).ConfigureAwait(false);
 
             // Step 2: validate again against the live configuration as it is now.
-            var problems = await _draftService.ValidateAllAsync(changeSet.Entries, actor, null, ct, draft.Rollback is not null).ConfigureAwait(false);
+            var problems = await _draftService.ValidateAllAsync(changeSet.Entries, actor, null, ct, draft).ConfigureAwait(false);
             var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
             if (errors > 0)
             {
@@ -165,7 +165,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
                         // Something changed since the validation: the draft is not wrong for good, it is open again with what stands in its way now.
                         await transaction.DisposeAsync().ConfigureAwait(false);
                         transaction = null;
-                        await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, actor, refused, draft.Rollback is not null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                        await ReopenAsync(publishing, await ProblemsNowAsync(changeSet.Entries, actor, refused, draft, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
                         return refused;
                     }
 
@@ -327,9 +327,9 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
     }
 
     /// <summary>The problems of the draft against the configuration as it is now, with at least the one the publish met.</summary>
-    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Error refused, bool rollback, CancellationToken ct)
+    private async Task<IReadOnlyList<Problem>> ProblemsNowAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Error refused, Draft of, CancellationToken ct)
     {
-        var problems = await _draftService.ValidateAllAsync(entries, actor, null, ct, rollback).ConfigureAwait(false);
+        var problems = await _draftService.ValidateAllAsync(entries, actor, null, ct, of).ConfigureAwait(false);
         return problems.Any(p => p.Code == refused.Code.Value)
             ? problems
             : [.. problems, new Problem(ProblemSeverity.Error, refused.Code.Value, refused.Args, null, null, [])];

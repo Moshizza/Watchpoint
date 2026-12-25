@@ -1,0 +1,147 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Shouldly;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.Synoptics.Contracts;
+using Watchpoint.Synoptics.Internal.Reading;
+using Watchpoint.Testing.Async;
+using Xunit;
+using static Watchpoint.Synoptics.Tests.Harness;
+using TestIds = Watchpoint.Testing.Ids.TestIds;
+
+namespace Watchpoint.Synoptics.Tests;
+
+public sealed class AccessTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void SYN_U_022_The_endpoints_only_read_and_need_the_right_to_view_devices()
+    {
+        var app = WebApplication.CreateSlimBuilder().Build();
+        app.MapSynopticsEndpoints();
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).Cast<RouteEndpoint>().ToList();
+
+        endpoints.Count.ShouldBe(4);
+        foreach (var endpoint in endpoints)
+        {
+            endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ShouldBe(["GET"]);
+            endpoint.Metadata.GetOrderedMetadata<PermissionRequirement>().Select(p => p.Permission.Value).ShouldBe(["operate.devices.view"], endpoint.DisplayName);
+        }
+    }
+
+    [Fact]
+    public void SYN_U_118_Sight_is_what_rights_answer_and_an_administrator_sees_all()
+    {
+        var evaluator = new FakeEvaluator { Devices = [TestIds.Device(1)] };
+        var sights = new RightsSights(evaluator, TimeProvider.System);
+        var sight = sights.Of(Alice);
+
+        sight.Sees(TestIds.Device(1)).ShouldBeTrue();
+        sight.Sees(TestIds.Device(2)).ShouldBeFalse();
+        sight.SeesLocation(TestIds.Location(1));
+        sight.Covers(TestIds.Location(1));
+        sight.Covers(null);
+        sight.MayCommand(TestIds.Device(1), "lock.unlock");
+        sight.Configures(TestIds.Location(1), change: true);
+        sight.KnowsAsEditor(TestIds.Device(2));
+
+        evaluator.Asked.ShouldBe(
+        [
+            ("operate.devices.view", new AuthorizationTarget.Location(TestIds.Location(1))),
+            ("operate.devices.view", new AuthorizationTarget.WholeLocation(TestIds.Location(1))),
+            ("operate.devices.view", new AuthorizationTarget.System()),
+            ("commands.lock.unlock", new AuthorizationTarget.Device(TestIds.Device(1))),
+            ("config.synoptics.edit", new AuthorizationTarget.WholeLocation(TestIds.Location(1))),
+            ("config.synoptics.edit", new AuthorizationTarget.Device(TestIds.Device(2))),
+        ]);
+        var admin = sights.Of(Bob, administrator: true);
+        admin.Sees(TestIds.Device(2)).ShouldBeTrue();
+        admin.Configures(null, change: true).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SYN_U_119_A_plan_file_is_read_by_its_sender_the_sites_configurators_and_who_may_open_a_plan_that_shows_it()
+    {
+        using var h = new Harness();
+        var file = h.Files.Add(by: Bob);
+        var plan = Plan(h.DoorElement(1));
+        plan["canvas"]!["background"] = new System.Text.Json.Nodes.JsonObject { ["file"] = file.ToString(), ["kind"] = "image" };
+        await h.ApplyAsync(1, Entry(plan));
+        var info = (await h.Files.GetInfoAsync(FileId.From(file), Ct)).ShouldBeSuccess();
+        var used = await h.Files.GetAsync(info.Id, Ct);
+        var access = h.Get<PlanFileAccess>();
+        ValueTask<bool> Reads(FakeSight sight) => access.MayReadAsync(info, used, Alice, sight, Ct);
+
+        (await access.MayReadAsync(info, used, Bob, new FakeSight { Devices = [], Covered = [], Configured = [] }, Ct)).ShouldBeTrue("their own upload");
+        (await Reads(new FakeSight { Devices = [], Covered = [], Configured = [] })).ShouldBeFalse();
+        (await Reads(new FakeSight { Devices = [h.Door], Covered = [], Configured = [] })).ShouldBeTrue("they open the plan");
+        (await Reads(new FakeSight { Devices = [], Covered = [], Configured = [null] })).ShouldBeTrue("they see the site's plan configuration");
+        (await access.MayReadAsync(info, [], Alice, new FakeSight { Configured = [] }, Ct)).ShouldBeFalse("no published plan shows it");
+    }
+
+    private sealed class FakeEvaluator : IRightsEvaluator
+    {
+        public HashSet<DeviceId> Devices { get; init; } = [];
+
+        public List<(string Permission, AuthorizationTarget Target)> Asked { get; } = [];
+
+        public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now,
+            Watchpoint.Identity.Contracts.ClientKind? client = null)
+        {
+            Asked.Add((permission.Value, target));
+            return new AuthorizationDecision(false, GrantConstraints.None, "common.forbidden");
+        }
+
+        public Watchpoint.Rights.Contracts.IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) => new Scope(Devices);
+
+        public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => false;
+
+        public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) =>
+            throw new NotSupportedException();
+
+        private sealed class Scope(HashSet<DeviceId> devices) : Watchpoint.Rights.Contracts.IVisibleScope
+        {
+            public bool Everything => false;
+
+            public bool ContainsDevice(DeviceId id) => devices.Contains(id);
+
+            public IReadOnlySet<DeviceId> Devices => devices;
+
+            public IReadOnlySet<LocationId> Locations => new HashSet<LocationId>();
+
+            public DateTimeOffset ValidUntil => DateTimeOffset.MaxValue;
+
+            public bool ContainsLocation(LocationId id) => false;
+        }
+    }
+}
+
+[Collection(Timed.Name)]
+public sealed class OpeningTimingTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task SYN_U_120_A_limited_user_opens_a_plan_of_20000_elements_quickly()
+    {
+        using var h = new Harness();
+        var devices = Enumerable.Range(0, 20_000).Select(i => h.Registry.AddDevice(1000 + i, FakeTypes.Door, h.Floor)).ToList();
+        h.Publish(Plan(), 1);
+        await h.ApplyAsync(2, Entry(Plan([.. devices.Select((d, i) => h.DoorElement(i, d, x: i % 200 * 40))]), Watchpoint.Configuration.Contracts.EntryOperation.Update));
+        var sight = new FakeSight { Devices = [.. devices.Where((_, i) => i % 2 == 0)], Covered = [] };
+        var reader = h.Get<SynopticReader>();
+        await reader.ListAsync(sight, null, null, null, Ct);
+
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var (plan, _) = (await reader.GetAsync(PlanId, sight, Ct)).ShouldBeSuccess();
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+
+        plan["elements"]!.AsArray().Count.ShouldBe(10_000);
+        TestContext.Current.TestOutputHelper!.WriteLine($"{elapsed.TotalMilliseconds:F0} ms");
+        elapsed.ShouldBeLessThan(TimingLimits.For(TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(3)));
+    }
+}

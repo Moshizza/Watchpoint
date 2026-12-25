@@ -88,7 +88,8 @@ public interface IConfigurableObjectType
     string? LocationProperty => null;
 }
 // IDraftView also says whether the draft undoes or restores a version (IsRollback: what it brings back may name things that
-// are gone, a warning for the module) and gives the live document of an object (GetLiveAsync).
+// are gone, a warning for the module), gives the live document of an object (GetLiveAsync) and names who makes the draft
+// (Editors: owner and collaborators).
 
 // T3.02: applying is per module, not per type (one optional applier per module; a type whose module has none is not
 // publishable: config.publish.not_supported, args type, module).

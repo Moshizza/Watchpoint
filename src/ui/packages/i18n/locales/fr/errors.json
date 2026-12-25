@@ -993,7 +993,8 @@
     "document": {
       "invalid": "Le plan n'est pas valide ({reason}).",
       "too_large": "Le plan est trop volumineux ({limit} : {actual}, au plus {max}).",
-      "version_unsupported": "Le plan a été enregistré par une version plus récente (version {version}, au plus {max})."
+      "version_unsupported": "Le plan a été enregistré par une version plus récente (version {version}, au plus {max}).",
+      "not_found": "Le plan est introuvable."
     },
     "binding": {
       "device_missing": "Un équipement utilisé par le plan n'existe pas.",

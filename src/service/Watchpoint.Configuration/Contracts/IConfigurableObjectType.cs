@@ -33,6 +33,12 @@ public interface IDraftView
     /// </summary>
     bool IsRollback => false;
 
+    /// <summary>
+    /// Gets those who make the draft: its owner and collaborators; empty when nobody is known. A rule that depends on what an
+    /// editor may see holds when one of them may, so that the publisher of a draft is not refused what its editor put there.
+    /// </summary>
+    IReadOnlyCollection<UserId> Editors => [];
+
     /// <summary>Gets the live document of an object, whatever the draft does to it.</summary>
     /// <param name="reference">The object.</param>
     /// <param name="ct">The cancellation token.</param>
