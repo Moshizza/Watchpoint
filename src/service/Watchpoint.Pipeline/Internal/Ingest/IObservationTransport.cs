@@ -1,7 +1,13 @@
 namespace Watchpoint.Pipeline.Internal.Ingest;
 
-/// <summary>Carries observations between the nodes of a cluster (spec PIP §8.1): requests to the owner of a partition.</summary>
-internal interface IObservationTransport
+/// <summary>Carries the observations between the nodes of a cluster (spec PIP §8.1).</summary>
+internal interface IObservationTransport : IPartitionRequests;
+
+/// <summary>Carries the operations between the nodes of a cluster (spec PIP §8.3).</summary>
+internal interface IOperationTransport : IPartitionRequests;
+
+/// <summary>Requests to the node that owns a partition, and its answers.</summary>
+internal interface IPartitionRequests
 {
     /// <summary>Sends a request to the node that listens for a partition.</summary>
     /// <exception cref="NoOwnerException">No node listens: the request reached nobody.</exception>

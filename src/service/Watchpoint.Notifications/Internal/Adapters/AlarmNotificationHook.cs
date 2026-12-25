@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -38,8 +39,13 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
         ArgumentNullException.ThrowIfNull(notification);
         var alarm = notification.Alarm;
         var data = model.Build(alarm);
-        var escalated = notification.Reason == "escalated";
-        var kind = escalated ? NotificationKind.AlarmEscalated : NotificationKind.AlarmRaised;
+        var kind = notification.Reason == "escalated" ? NotificationKind.AlarmEscalated : KindOf(notification.On);
+        var escalated = kind == NotificationKind.AlarmEscalated;
+        if (notification.At is { } changed)
+        {
+            data["alarm"]!["changedAt"] = changed.ToString("O", CultureInfo.InvariantCulture);
+        }
+
         if (escalated)
         {
             data["escalation"] = new System.Text.Json.Nodes.JsonObject { ["level"] = notification.EscalationLevel ?? alarm.EscalationLevel };
@@ -65,11 +71,21 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
         }
 
         var parametersText = notification.Parameters?.GetRawText() ?? string.Empty;
-        var key = $"alarm:{alarm.Id.Value}:{notification.Reason}:{notification.EscalationLevel ?? alarm.EscalationLevel}:"
+        // One key per transition: the same action on "raised" and on "resolved" are two messages.
+        var key = $"alarm:{alarm.Id.Value}:{notification.Reason}:{notification.On}:{notification.At?.UtcTicks}:{notification.EscalationLevel ?? alarm.EscalationLevel}:"
             + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parametersText + string.Join(',', notification.UserGroups.Select(g => g.Value)))))[..16];
         return new NotificationRequest(kind, recipients, channels, template, NotificationsJson.Element(data), PriorityMap.FromAlarm(alarm.Priority),
             model.Context(alarm, new NotificationIssuer("Alarms")), DeduplicationKey: key);
     }
+
+    private static NotificationKind KindOf(AlarmActionOn? on) => on switch
+    {
+        AlarmActionOn.Acknowledged => NotificationKind.AlarmAcknowledged,
+        AlarmActionOn.Resolved => NotificationKind.AlarmResolved,
+        AlarmActionOn.Closed => NotificationKind.AlarmClosed,
+        AlarmActionOn.Escalated => NotificationKind.AlarmEscalated,
+        _ => NotificationKind.AlarmRaised,
+    };
 
     /// <summary>Routes one notification (the background loop's step).</summary>
     public async Task ProcessAsync(AlarmNotification notification, CancellationToken ct)

@@ -589,7 +589,7 @@ public sealed class ExportTests
         text.ShouldContain("•••");
         text.ShouldNotContain("Ana");
         text.ShouldContain("reason==1+1");
-        EventExporter.Csv("=1+1").ShouldBe("'=1+1");
+        Watchpoint.Kernel.Text.CsvText.Field("=1+1").ShouldBe("'=1+1");
         text.ShouldStartWith("﻿Time (UTC)");
     }
 

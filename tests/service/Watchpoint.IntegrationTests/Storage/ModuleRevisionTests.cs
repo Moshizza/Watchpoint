@@ -17,8 +17,8 @@ public sealed class ModuleRevisionTests(PostgresContainerFixture postgres)
     /// <summary>The tables of the configuration database that no node keeps in memory, or that have a way of their own (the reasons: spec STO §7.4).</summary>
     private static readonly string[] _notIn =
     [
-        "wp_api.*", "wp_audit.*", "wp_automations.*", "wp_commands.*", "wp_config.*", "wp_files.*", "wp_history.*", "wp_licensing.*", "wp_maintenance.*", "wp_model.*",
-        "wp_registry.*", "wp_rights.*", "wp_secrets.*", "wp_synoptics.*", "wp_integrations.*", "wp_state.*", "wp_health.metrics_5m",
+        "wp_api.*", "wp_audit.*", "wp_commands.*", "wp_config.*", "wp_files.*", "wp_history.*", "wp_licensing.*", "wp_maintenance.*", "wp_model.*",
+        "wp_registry.*", "wp_reports.runs", "wp_rights.*", "wp_secrets.*", "wp_synoptics.*", "wp_integrations.*", "wp_state.*", "wp_health.metrics_5m",
         "wp_notifications.requests", "wp_notifications.messages", "wp_notifications.verifications",
         "wp_scheduling.trigger_state",
         "wp_identity.sessions", "wp_identity.refresh_tokens", "wp_identity.identity_providers", "wp_identity.lockouts", "wp_identity.password_history", "wp_identity.mfa_totp", "wp_identity.mfa_recovery_codes",

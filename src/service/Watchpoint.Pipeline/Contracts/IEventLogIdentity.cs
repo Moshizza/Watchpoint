@@ -29,6 +29,14 @@ public interface IEventLogIdentity
     DateTimeOffset? ReplacedAt(LogStream stream);
 
     /// <summary>
+    /// Returns where a follower of the stream goes on after the last replacement: the first record that is newer, by the time the log
+    /// server gave it, than what was known before (less a margin). What is older was shown already, or is gone.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <returns>The sequence; 1 when the stream never was replaced.</returns>
+    long ResumeFrom(LogStream stream);
+
+    /// <summary>
     /// Looks at the stream now, for a caller that has a reason to doubt it: <paramref name="seen"/> is a record it has read, which the
     /// stream must still have at that sequence unless retention removed it.
     /// </summary>

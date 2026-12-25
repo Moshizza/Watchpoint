@@ -302,6 +302,38 @@ public sealed partial class ConnectionApiTests
         h.Manager.Get(id).Value.PackageVersion.ShouldBe(ConnectionHarness.Version);
     }
 
+    [Fact]
+    public async Task IRT_U_120_Bulk_upgrades_and_requests_over_REST()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        var id = await h.StartedAsync();
+        h.Packages.Others[new SemVersion(1, 5, 0)] = new OtherVersion();
+        const string Path = "/api/v1/connections/upgrades";
+        var body = new { toVersion = "1.5.0", connectionIds = new[] { id.Value.ToString("D") } };
+
+        (await CodeAsync(await user.PostAsJsonAsync(Path, body, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await admin.PostAsJsonAsync(Path, new { toVersion = "1.5.0", connectionIds = "x" }, Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var created = await admin.PostAsJsonAsync(Path, body, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var batch = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
+        await h.AdvanceUntilAsync(() => h.Repository.Batch(Guid.Parse(batch!))!.FinishedAt is not null, TimeSpan.FromMilliseconds(500), "the batch ends");
+
+        var read = await admin.GetFromJsonAsync<JsonElement>($"{Path}/{batch}", Ct);
+        read.GetProperty("status").GetString().ShouldBe("completed");
+        read.GetProperty("items").EnumerateArray().Single().GetProperty("status").GetString().ShouldBe("upgraded");
+        (await admin.GetFromJsonAsync<JsonElement>(Path + "?status=completed", Ct)).GetProperty("items").GetArrayLength().ShouldBe(1);
+        (await admin.GetFromJsonAsync<JsonElement>(Path + "?status=running", Ct)).GetProperty("items").GetArrayLength().ShouldBe(0);
+        (await CodeAsync(await admin.GetAsync(Path + "?status=nope", Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await CodeAsync(await admin.GetAsync($"{Path}/{Guid.CreateVersion7():D}", Ct))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.UpgradeBatchNotFound));
+        (await CodeAsync(await admin.PostAsJsonAsync($"{Path}/{batch}/approve", new { }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeBatchNotOpen));
+        (await CodeAsync(await user.PostAsJsonAsync($"{Path}/{batch}/approve", new { }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await admin.PostAsJsonAsync($"{Path}/{batch}/cancel", new { }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeBatchNotOpen));
+    }
+
     private static SemVersionRange Range(string text) => SemVersionRange.Parse(text).Value;
 
     private static async Task<Api> ApiAsync(ConnectionHarness h)
@@ -315,6 +347,7 @@ public sealed partial class ConnectionApiTests
         builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
         builder.Services.AddSingleton<IConnectionManager>(h.Manager);
         builder.Services.AddSingleton<IConnectionUpgrades>(h.Manager);
+        builder.Services.AddSingleton<IUpgradeBatches>(h.Manager);
         builder.Services.AddSingleton(h.Router);
         builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
         var app = builder.Build();

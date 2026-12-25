@@ -6,6 +6,7 @@ using Watchpoint.Events.Contracts;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Events.Internal.Export;
 
@@ -92,26 +93,13 @@ internal sealed class EventExporter(IEventJournal journal, ITypeResources? types
         var writer = new StreamWriter(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), leaveOpen: true) { NewLine = "\r\n" };
         await using (writer.ConfigureAwait(false))
         {
-            await writer.WriteLineAsync(string.Join(',', _headers.Select(Csv))).ConfigureAwait(false);
+            await writer.WriteLineAsync(string.Join(',', _headers.Select(CsvText.Field))).ConfigureAwait(false);
             foreach (var row in rows)
             {
                 ct.ThrowIfCancellationRequested();
-                await writer.WriteLineAsync(string.Join(',', row.Select(Csv))).ConfigureAwait(false);
+                await writer.WriteLineAsync(string.Join(',', row.Select(CsvText.Field))).ConfigureAwait(false);
             }
         }
-    }
-
-    /// <summary>Quotes a CSV field and neutralises spreadsheet formulas.</summary>
-    /// <param name="value">The value.</param>
-    /// <returns>The field.</returns>
-    internal static string Csv(string value)
-    {
-        if (value.Length > 0 && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
-        {
-            value = "'" + value;
-        }
-
-        return value.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : value;
     }
 
     private static void WriteXlsx(List<string[]> rows, Stream output)

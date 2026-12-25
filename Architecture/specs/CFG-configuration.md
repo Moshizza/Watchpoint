@@ -64,7 +64,8 @@ public interface IConfigurableObjectType
     string Module { get; }
     PermissionCode PermissionFor(ConfigAccess access);     // View | Edit | Publish
     JsonElement? Schema { get; }                           // document schema (DocumentSchema subset, §5): replaces DocumentTypeInfo
-    bool SupportsSoftLock { get; }                         // large documents: synoptics, scripts, procedures
+    bool SupportsSoftLock { get; }                         // synoptics, scripts, procedures, automations, connections, devices, locations
+    IReadOnlyList<string> LockFreeMembers => [];           // what a quick edit may change under somebody else's lock (§9)
     bool Tabular { get; }                                  // CSV/XLSX import/export supported (TabularMapping: T3.03)
 
     Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct);
@@ -88,7 +89,8 @@ public interface IConfigurableObjectType
     string? LocationProperty => null;
 }
 // IDraftView also says whether the draft undoes or restores a version (IsRollback: what it brings back may name things that
-// are gone, a warning for the module) and gives the live document of an object (GetLiveAsync).
+// are gone, a warning for the module), gives the live document of an object (GetLiveAsync) and names who makes the draft
+// (Editors: the owner and whoever saved an entry, `DraftEntry.UpdatedBy`; null for entries of older drafts, the owner's).
 
 // T3.02: applying is per module, not per type (one optional applier per module; a type whose module has none is not
 // publishable: config.publish.not_supported, args type, module).
@@ -211,7 +213,7 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 
 | Module | Types |
 |---|---|
-| REG | `registry.site`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.device`, `registry.link`, `registry.customField` |
+| REG | `registry.site`, `registry.customField`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.device`, `registry.link` (custom fields before what carries them: one publish can define a field and give it values) |
 | IRT | `integrations.connection` (secrets handled as write-only fields, §6.3) |
 | ALM | `alarms.rule`, `alarms.override`, `alarms.procedure`, `alarms.settings` |
 | SCH | `scheduling.calendar`, `scheduling.holidaySet` |
@@ -223,8 +225,21 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
 device, a live attribute the document no longer has is removed, and a document without `attributes` leaves them as they are; T3.12);
-a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12). Custom field values and geometry are not
-in the device document yet (read-only in the UI, UIF §8).
+`customFields` (values by the key of their definition) and `geometry` (`latitude`, `longitude`, `azimuth`, `fieldOfView`, `range`) are each the
+whole of it: a value or member left out is removed, `{}` clears, a document without the member leaves the device's as they are (T3.12c);
+a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `address` (T3.12)
+and `customFields`, like the device's (T3.12e).
+
+A `registry.customField` document has `key`, `name`, `target`, `valueType` (`string`, `integer`, `decimal`, `boolean`, `date`, `enum`), `options` (`enum`
+only) and `required`. The draft checks what REG §4 and §6 step 9 demand, against the definitions as the draft leaves them (T3.12c):
+
+- a value that changes against its definition, at `/customFields/<key>`; the geometry when it changes, at `/geometry/<member>`;
+- a required field without a value: an error (`common.value.required`) when the entry changes the custom fields of the device or location, a warning otherwise, so
+  that nobody has to know the value to move a device or put it in maintenance;
+- a changed definition: `registry.custom_field.in_use` (`key`, `target`, `count`), devices and locations the draft itself changes not counted; a key another definition of the
+  target has, also one this draft deletes, is `common.value.duplicate`;
+- a deleted definition: the warning `registry.custom_field.values_deleted` (`key`, `target`, `count`). The values go with the publish and a rollback does not bring
+  them back; the audit record of the publish has the number per definition (`customFieldValuesDeleted`).
 
 Modules that previously applied changes directly (REG `ApplyAsync`, IRT `CreateAsync`, ALM rule
 CRUD) refactor their write path into `PrepareApply` + `CompleteApply`; their direct REST endpoints
@@ -531,7 +546,8 @@ public interface ILockService
 Only for types with `SupportsSoftLock` (else `config.lock.not_supported`); acquiring needs the type's edit permission. A lock
 does not prevent others from viewing or from adding the object to their drafts in read-only mode; draft edits of the object
 (`SetEntry`, rebase, imports) by anyone but the holder are refused while the lock lasts (`config.lock.held_by`, 409, args
-`user`, `since`). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
+`user`, `since`), and quick edits too, but for the `LockFreeMembers` of the type: a quick edit that changes only `maintenance` or
+`enabled` of a device passes, because that must be possible at any time; the open editor finds the newer version when it saves (T3.12e). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
 change is a compare and swap on the lock the caller saw; in memory without the configuration database). Expiry has no timer:
 an expired lock is removed when it is next read. Every change (`Acquired`, `Renewed`, `Released`, `Broken` with admin and
 reason, `Expired`) goes to `ISoftLockNotifier`, which the live topic `config` implements (API, T1.20/UIF; not broadcast
