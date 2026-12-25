@@ -33,6 +33,9 @@ public interface IDraftView
     /// </summary>
     bool IsRollback => false;
 
+    /// <summary>Gets the version the draft undoes (CFG §7.3), or <see langword="null"/> when it does not undo one.</summary>
+    long? UndoesVersion => null;
+
     /// <summary>
     /// Gets those who make the draft: its owner and whoever saved one of its entries, not those only invited; empty when nobody is known. A rule that depends on what an
     /// editor may see holds when one of them may, so that the publisher of a draft is not refused what its editor put there.
