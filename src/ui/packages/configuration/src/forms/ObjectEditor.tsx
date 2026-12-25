@@ -1,7 +1,7 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { stepUpRequired, type Problem } from '../shared/configApi.ts';
@@ -102,7 +102,11 @@ export function ObjectEditor(props: {
   const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
   const save = useObjectSave(objectType.type, id);
   const saveInNewDraft = useSaveInNewDraft(objectType.type, id);
-  const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true);
+  const { refetch } = loaded;
+  const readAgain = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+  const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true, readAgain);
   const breakLocks = usePermission('config.locks.break');
   const [baseline, setBaseline] = useState<Doc>({});
   const [value, setValue] = useState<Doc>({});
@@ -340,7 +344,7 @@ export function ObjectEditor(props: {
         <div role="status" data-testid="lock-banner" className="flex items-center gap-2 text-sm">
           <span>
             {t('config.locks.heldBy', {
-              user: lock.state.lock.user,
+              user: lock.state.lock.userName ?? lock.state.lock.user,
               since: formatDateTime(lock.state.lock.acquiredAt, { culture, timeZone, style: 'short' }),
             })}
           </span>

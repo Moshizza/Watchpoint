@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Configuration.Internal.Api;
@@ -100,10 +101,11 @@ internal sealed record DiffEntryDto(RefDto Ref, EntryOperation Operation, IReadO
 }
 
 /// <summary>A configuration version (spec CFG §7.3).</summary>
-internal sealed record VersionDto(long Version, DateTimeOffset PublishedAt, Guid Author, string? Comment, Guid Draft, IReadOnlyDictionary<string, int> Summary)
+internal sealed record VersionDto(
+    long Version, DateTimeOffset PublishedAt, Guid Author, string? AuthorName, string? Comment, Guid Draft, IReadOnlyDictionary<string, int> Summary)
 {
-    public static VersionDto Of(ConfigVersion version) =>
-        new(version.Version, version.PublishedAt, version.Author.Value, version.Comment, version.Draft.Value, version.Summary);
+    public static VersionDto Of(ConfigVersion version, IUserNames names) =>
+        new(version.Version, version.PublishedAt, version.Author.Value, names.NameOf(version.Author), version.Comment, version.Draft.Value, version.Summary);
 }
 
 /// <summary>What a version changed.</summary>
@@ -125,9 +127,10 @@ internal sealed record ConfigSettingsDto(bool PublishCommentRequired, IReadOnlyL
 internal sealed record RebaseDto(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, DraftDto Draft, JsonElement? Base, JsonElement? Live, JsonElement? Mine);
 
 /// <summary>A soft lock (spec CFG §9).</summary>
-internal sealed record LockDto(Guid Id, RefDto Ref, Guid User, DateTimeOffset AcquiredAt, DateTimeOffset ExpiresAt)
+internal sealed record LockDto(Guid Id, RefDto Ref, Guid User, string? UserName, DateTimeOffset AcquiredAt, DateTimeOffset ExpiresAt)
 {
-    public static LockDto Of(SoftLock softLock) => new(softLock.Id, RefDto.Of(softLock.Ref), softLock.User.Value, softLock.AcquiredAt, softLock.ExpiresAt);
+    public static LockDto Of(SoftLock softLock, IUserNames names) =>
+        new(softLock.Id, RefDto.Of(softLock.Ref), softLock.User.Value, names.NameOf(softLock.User), softLock.AcquiredAt, softLock.ExpiresAt);
 }
 
 /// <summary>An import item.</summary>

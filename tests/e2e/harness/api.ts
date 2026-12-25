@@ -82,6 +82,13 @@ export interface UserSummary {
   administrator: boolean;
 }
 
+/** A grant as `PUT /users/{id}/grants` takes it (RGT §5). */
+export interface Grant {
+  permission: string;
+  scope: { everything: boolean; locations?: string[] };
+  constraints?: { requireReason?: boolean; requireStepUp?: boolean };
+}
+
 export interface LocationSummary {
   id: string;
   parentId: string | null;
@@ -279,6 +286,14 @@ export class ApiDriver {
     return found;
   }
 
+  async locationNamed(name: string): Promise<LocationSummary> {
+    const found = (await this.locations()).find((l) => l.name.default === name);
+    if (!found) {
+      throw new Error(`location ${name} not found`);
+    }
+    return found;
+  }
+
   async connections(): Promise<ConnectionSummary[]> {
     return (await this.get<{ items: ConnectionSummary[] }>('/api/v1/connections')).items;
   }
@@ -384,11 +399,19 @@ export class ApiDriver {
 
   /** Replaces a user's grants (RGT §5) with the given permissions on the whole site. */
   async grant(login: string, permissions: readonly string[]): Promise<void> {
+    await this.setGrants(
+      login,
+      permissions.map((permission) => ({ permission, scope: { everything: true } })),
+    );
+  }
+
+  /** Replaces a user's grants (RGT §5). */
+  async setGrants(login: string, grants: readonly Grant[]): Promise<void> {
     const user = await this.user(login);
     const path = `/api/v1/users/${user.id}/grants`;
     const { version } = await this.get<{ version: number }>(path);
     await this.raw('PUT', path, {
-      body: { grants: permissions.map((permission) => ({ permission, scope: { everything: true } })) },
+      body: { grants },
       headers: { 'if-match': `"${version}"` },
     });
   }

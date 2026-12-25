@@ -4,7 +4,7 @@ import { problem } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lockRenewMs } from './forms/useSoftLock.ts';
+import { lockRenewMs, lockWaitMs } from './forms/useSoftLock.ts';
 import { draftOf, editPermissions, entry, locationType, problemOf, renderConfig } from './test-support/fixtures.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderConfig>>;
@@ -281,6 +281,57 @@ describe('object editor', () => {
     await waitFor(() => expect(screen.queryByTestId('lock-banner')).toBeNull());
     expect(breaks).toEqual([{ reason: 'Night shift' }]);
     expect((await nameInput()).closest('fieldset')?.disabled).toBe(false);
+  });
+
+  it('UIF-U-149 the editor of an object somebody else held becomes editable, with their changes, when they let go', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let holder: string | undefined = 'user-2';
+    let name = 'Lobby';
+    const lock = (user: string) => ({
+      id: `lock-of-${user}`,
+      ref: { type: locationType, id: 'l1' },
+      user,
+      userName: user === 'user-2' ? 'Robin' : null,
+      acquiredAt: '2026-12-17T09:00:00Z',
+      expiresAt: '2026-12-17T09:30:00Z',
+    });
+    const h = await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: {
+        'GET /api/v1/locations/{id}': () => ({ content: { name }, version: 2 }),
+        'GET /api/v1/config/locks/{type}/{objectId}': () =>
+          holder === undefined ? new Response(null, { status: 204 }) : lock(holder),
+        'POST /api/v1/config/locks/{type}/{objectId}': () =>
+          holder === undefined || holder === 'user-1'
+            ? lock((holder = 'user-1'))
+            : problem(409, 'config.lock.held_by', { args: { user: holder, since: '2026-12-17T09:00:00Z' } }),
+        'POST /api/v1/config/locks/{lockId}/renew': () => problem(404, 'config.lock.not_found'),
+      },
+    });
+    const locked = async () => (await editor()).querySelector('fieldset')?.disabled;
+    expect(plain((await screen.findByTestId('lock-banner')).textContent)).toContain('Being edited by Robin since');
+    act(() => {
+      vi.advanceTimersByTime(lockWaitMs);
+    });
+    await waitFor(() => expect(paths(h, 'GET').filter((path) => path.includes('/config/locks/'))).toHaveLength(2));
+    expect(await locked()).toBe(true);
+
+    name = 'Entrance';
+    holder = undefined;
+    act(() => {
+      vi.advanceTimersByTime(lockWaitMs);
+    });
+    await screen.findByDisplayValue('Entrance');
+    await waitFor(() => expect(screen.queryByTestId('lock-banner')).toBeNull());
+    expect(await locked()).toBe(false);
+
+    // Taken over by somebody else: the next renewal finds out.
+    holder = 'user-2';
+    act(() => {
+      vi.advanceTimersByTime(lockRenewMs);
+    });
+    await screen.findByTestId('lock-banner');
+    expect(await locked()).toBe(true);
   });
 
   it('UIF-U-021 leaving with unsaved changes asks first', async () => {
