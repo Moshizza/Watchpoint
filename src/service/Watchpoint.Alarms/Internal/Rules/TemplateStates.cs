@@ -73,6 +73,16 @@ internal sealed class TemplateStates(IAlarmRuleStore store) : IDisposable
     /// <returns>A task.</returns>
     public Task DismissAsync(string templateKey, CancellationToken ct) => UpdateAsync(templateKey, s => s with { Dismissed = true }, ct);
 
+    /// <summary>Another node changed the alarm settings: the states are read again when they are needed next.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public async Task ForgetAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        _states = null;
+        _gate.Release();
+    }
+
     private async Task UpdateAsync(string key, Func<TemplateState, TemplateState> change, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);

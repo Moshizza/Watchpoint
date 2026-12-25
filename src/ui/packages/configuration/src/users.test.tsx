@@ -186,6 +186,25 @@ describe('rights editor', () => {
     });
   });
 
+  it('UIF-U-137 rights changed by someone else meanwhile are not overwritten', async () => {
+    const h = await renderUsers({
+      initialEntries: ['/config/users/u2?tab=rights'],
+      grants: { u2: [grant('b', 'operate.devices.view')] },
+    });
+    const user = userEvent.setup();
+    await screen.findByTestId('grant-operate.devices.view');
+    h.grants['u2'] = [grant('c', 'alarms.acknowledge')];
+    h.versions['u2'] = 7;
+    await user.click(screen.getByRole('button', { name: 'Add a permission' }));
+    const dialog = await screen.findByTestId('grant-dialog');
+    await user.click(within(within(dialog).getByRole('tree')).getByRole('radio', { name: /Edit rights/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByTestId('rights-conflict')).toBeTruthy();
+    expect(await screen.findByTestId('grant-alarms.acknowledge')).toBeTruthy();
+    expect(screen.queryByTestId('grant-config.rights.edit')).toBeNull();
+    expect(h.grants['u2'].map((g) => g.permission)).toEqual(['alarms.acknowledge']);
+  });
+
   it('UIF-U-101 own rights read-only', async () => {
     await renderUsers({
       initialEntries: ['/config/users/user-1?tab=rights'],

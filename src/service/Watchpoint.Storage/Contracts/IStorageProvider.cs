@@ -79,6 +79,11 @@ public interface IStorageProvider
     /// <param name="db">The database of the audit store.</param>
     /// <returns>The store.</returns>
     IAuditStore CreateAuditStore(DatabaseDefinition db);
+
+    /// <summary>Creates the revisions of the configuration on <paramref name="db"/> (spec STO §7.4).</summary>
+    /// <param name="db">The database of the configuration store.</param>
+    /// <returns>The revisions.</returns>
+    IRevisionStore CreateRevisionStore(DatabaseDefinition db);
 }
 
 /// <summary>Connection pool statistics.</summary>

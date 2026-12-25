@@ -22,7 +22,7 @@ public sealed class MigrationRunnerTests
 
         await runner.RunAsync(Ct);
 
-        provider.Events.ShouldBe(["lock default", "bootstrap default [wp_alpha,wp_beta,wp_gamma]", "migrate Alpha", "migrate Beta", "migrate Gamma", "unlock default"]);
+        provider.Events.ShouldBe(["lock default", "bootstrap default [wp_alpha,wp_beta,wp_gamma]", "migrate Alpha", "migrate Beta", "migrate Gamma", "install revisions", "unlock default"]);
     }
 
     [Fact]

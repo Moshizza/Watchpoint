@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -38,7 +39,7 @@ public static class RightsEndpoints
 
         api.MapGet("/users/{id:guid}/grants", async (Guid id, HttpContext http, [FromServices] IGrantStore store, [FromServices] IPermissionEvaluator p) =>
             await AllowedAsync(http, id, p).ConfigureAwait(false)
-                ? ApiResults.Ok(new GrantsDocument([.. store.GetGrants(UserId.From(id)).Select(GrantDto.Of)]))
+                ? Versioned(store.GetGrants(UserId.From(id)))
                 : HttpResults.Problem(CommonErrors.Forbidden(View)))
             .RequireAuthentication().WithName("Rights_GetGrants").WithSummary("Grants of a user (config.rights.view or self)");
 
@@ -53,6 +54,12 @@ public static class RightsEndpoints
             var user = UserId.From(id);
             var actor = http.CurrentUser().UserId;
             var before = store.GetGrants(user);
+            var expected = http.ExpectedVersion() ?? -1;
+            if (GrantsObjectType.VersionOf(before) is var version && version != expected)
+            {
+                return HttpResults.Problem(Conflict(expected, version));
+            }
+
             var grants = RightsConfigApplier.Stamp(before, [.. body.Grants.Select(g => g.ToGrant(user))], actor, time.GetUtcNow());
             var errors = new GrantValidator(new Internal.Catalogue.PermissionCatalogueAccess(c)).Validate(grants);
             if (errors.Count > 0)
@@ -73,11 +80,15 @@ public static class RightsEndpoints
 
             using (use)
             {
-                await store.ReplaceAsync(user, grants, http.RequestAborted).ConfigureAwait(false);
+                // Another node may have written since this one read (§11.1): then this one has read again, and the caller decides.
+                if (!await store.TryReplaceAsync(user, grants, new Dictionary<UserId, IReadOnlyList<RightGrant>> { [user] = before }, http.RequestAborted).ConfigureAwait(false))
+                {
+                    return HttpResults.Problem(Conflict(expected, GrantsObjectType.VersionOf(store.GetGrants(user))));
+                }
             }
 
-            return ApiResults.Ok(new GrantsDocument([.. grants.Select(GrantDto.Of)]));
-        }).RequirePermission("config.rights.edit").ConfigurationEndpoint().WithName("Rights_PutGrants").WithSummary("Full replacement of a user's grants");
+            return Versioned(grants);
+        }).RequirePermission("config.rights.edit").ConfigurationEndpoint().Versioned().WithName("Rights_PutGrants").WithSummary("Full replacement of a user's grants");
 
         api.MapGet("/users/{id:guid}/effective", async (Guid id, string permission, Guid? device, HttpContext http, [FromServices] IRightsEvaluator e,
             [FromServices] IPermissionEvaluator p, [FromServices] TimeProvider time) =>
@@ -131,6 +142,15 @@ public static class RightsEndpoints
         var user = http.CurrentUser();
         return user.UserId.Value == id || await evaluator.HasPermissionAsync(user, View, http.RequestAborted).ConfigureAwait(false);
     }
+
+    private static IResult Versioned(IReadOnlyList<RightGrant> grants)
+    {
+        var version = GrantsObjectType.VersionOf(grants);
+        return HttpResults.Versioned(new { grants = grants.Select(GrantDto.Of).ToList(), version }, version);
+    }
+
+    private static Error Conflict(long expected, long actual) =>
+        CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), actual.ToString(CultureInfo.InvariantCulture));
 
     private sealed record PermissionDto(string Code, string Family, string Module, string LabelKey, string DescriptionKey, string ScopeKind, IReadOnlyList<string> Constraints, bool Sensitive)
     {

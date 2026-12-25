@@ -1736,6 +1736,7 @@
       "rights": {
         "title": "Rights",
         "add": "Add a permission",
+        "conflict": "Someone changed the rights of this user meanwhile. Your change was not saved: check the rights shown now and make it again.",
         "discard": "Discard changes",
         "none": "No permission is granted.",
         "otherFamily": "Other",
@@ -2942,6 +2943,7 @@
       "databaseLatency": "Database latency",
       "databaseReplication": "Database replication",
       "disk": "Disk {volume} of {node}",
+      "configurationNode": "Configuration of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
@@ -2982,6 +2984,7 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
       "connectionSilent": "The connection has sent nothing for a long time.",
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",

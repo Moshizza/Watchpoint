@@ -5,6 +5,7 @@ using Npgsql;
 using Shouldly;
 using Watchpoint.IntegrationTests.Api;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Http;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Reports;
@@ -74,7 +75,7 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
         using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password }, ct);
         var body = await created.Content.ReadAsStringAsync(ct);
         var id = JsonNode.Parse(body)!["id"]?.GetValue<Guid>() ?? throw new InvalidOperationException(body);
-        using var put = await admin.PutAsJsonAsync($"api/v1/users/{id}/grants", new { grants }, ct);
+        using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants }, ct);
         put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(ct));
         using var anonymous = Client();
         using var signed = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",

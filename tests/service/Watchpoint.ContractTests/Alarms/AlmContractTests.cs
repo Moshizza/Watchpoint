@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using NodaTime;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
@@ -15,6 +14,7 @@ using Watchpoint.Scheduling;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Http;
 using Xunit;
 using static Watchpoint.ContractTests.Ingest;
 
@@ -187,7 +187,7 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
         var identity = await node.Get<IAlarmActionIdentity>().GetAsync(Ct);
         using (var admin = await node.AdminAsync(Ct))
         {
-            using var granted = await admin.PutAsJsonAsync($"api/v1/users/{identity.Value}/grants",
+            using var granted = await admin.PutVersionedAsync($"api/v1/users/{identity.Value}/grants", 0,
                 new { grants = new[] { new { permission = "commands.openable.open", scope = new { everything = true } } } }, Ct);
             granted.IsSuccessStatusCode.ShouldBeTrue(await granted.Content.ReadAsStringAsync(Ct));
         }
