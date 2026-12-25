@@ -378,7 +378,7 @@ export function ObjectEditor(props: {
           <button type="button" className={buttonClass} onClick={() => void reload(false)}>
             {t('config.editor.reload')}
           </button>
-          {theirs.length === 0 ? null : <FieldDiff changes={theirs} />}
+          {theirs.length === 0 ? null : <FieldDiff changes={theirs} type={objectType.type} />}
         </div>
       ) : null}
       {status === 'confirm' && draft === undefined && dirty ? (

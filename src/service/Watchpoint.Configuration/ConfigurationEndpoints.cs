@@ -119,7 +119,8 @@ public static class ConfigurationEndpoints
                 .ConfigureAwait(false)).ConfigureAwait(false))
             .Config("Drafts_RemoveEntry", "Revert one object (If-Match: draft version)").Versioned();
 
-        drafts.MapPost("/{id:guid}/entries/{entryId:guid}/rebase", async (Guid id, Guid entryId, RebaseBody? body, HttpContext http, [FromServices] IDraftPublisher p) =>
+        drafts.MapPost("/{id:guid}/entries/{entryId:guid}/rebase", async (Guid id, Guid entryId, RebaseBody? body, HttpContext http, [FromServices] IDraftPublisher p,
+            [FromServices] IConfigObjectTypeRegistry types, [FromServices] IConfigObjectNames names) =>
         {
             if (http.ExpectedVersion() is not { } expected)
             {
@@ -127,9 +128,17 @@ public static class ConfigurationEndpoints
             }
 
             var result = await p.RebaseEntryAsync(DraftId.From(id), http.CurrentUser().UserId, expected, entryId, body?.Resolved, http.RequestAborted).ConfigureAwait(false);
-            return result.TryGetValue(out var r, out var refused)
-                ? HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(await VisibleAsync(http, r.Draft).ConfigureAwait(false)), r.Base, r.Live, r.Mine), r.Draft.Version)
-                : HttpResults.Problem(refused);
+            if (!result.TryGetValue(out var r, out var refused))
+            {
+                return HttpResults.Problem(refused);
+            }
+
+            var states = r.Draft.Entries.FirstOrDefault(e => e.EntryId == entryId) is { } entry
+                ? new[] { r.Mine, r.Live, r.Base }.Select(content => (entry.Ref, content)) : [];
+            return HttpResults.Versioned(
+                new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(await VisibleAsync(http, r.Draft).ConfigureAwait(false)), r.Base, r.Live, r.Mine,
+                    await ShownNames.OfAsync(http, types, names, states).ConfigureAwait(false)),
+                r.Draft.Version);
         }).Config("Drafts_Rebase", "Three-way merge an entry with live; with resolved, take the resolution (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/objects/{type}/{objectId:guid}", async (Guid id, string type, Guid objectId, HttpContext http, [FromServices] IDraftService s) =>
@@ -137,7 +146,8 @@ public static class ConfigurationEndpoints
                 o => ApiResults.Ok(new DraftObjectDto(o.Source, o.Document is { } d ? new DocumentDto(RefDto.Of(d.Ref), d.Version, d.Content) : null, o.LiveVersion))))
             .Config("Drafts_GetObject", "An object as the draft would leave it (draft content or live)");
 
-        drafts.MapGet("/{id:guid}/diff", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] IConfigObjectTypeRegistry types) =>
+        drafts.MapGet("/{id:guid}/diff", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] IConfigObjectTypeRegistry types,
+            [FromServices] IConfigObjectNames objectNames) =>
         {
             var result = await s.ReadAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
             if (!result.TryGetValue(out var reading, out var error))
@@ -148,16 +158,20 @@ public static class ConfigurationEndpoints
             var draft = reading.Draft;
 
             var items = new List<DraftDiffEntryDto>(draft.Entries.Count);
+            var documents = new List<(ConfigObjectRef Ref, JsonElement? Content)>(draft.Entries.Count * 2);
             foreach (var entry in draft.Entries.OrderBy(e => e.Ref.Type, StringComparer.Ordinal).ThenBy(e => e.Ref.Id))
             {
                 var live = types.Find(entry.Ref.Type) is { } t ? await t.LoadAsync(entry.Ref.Id, http.RequestAborted).ConfigureAwait(false) : null;
+                documents.Add((entry.Ref, entry.Content));
+                documents.Add((entry.Ref, live?.Content));
                 var changes = JsonDiff.Diff(live?.Content, entry.Operation == EntryOperation.Delete ? null : entry.Content);
                 items.Add(new DraftDiffEntryDto(entry.EntryId, RefDto.Of(entry.Ref), entry.Operation, entry.BaseVersion, live?.Version,
                     entry.BaseVersion is { } b && live is { } l && l.Version != b, [.. changes.Select(DiffChangeDto.Of)]));
             }
 
-            return HttpResults.Versioned(new { items, hiddenEntries = reading.HiddenEntries }, draft.Version);
-        }).Config("Drafts_Diff", "Per-entry diff against live (CFG §7.4)");
+            var names = await ShownNames.OfAsync(http, types, objectNames, documents).ConfigureAwait(false);
+            return HttpResults.Versioned(new { items, hiddenEntries = reading.HiddenEntries, names }, draft.Version);
+        }).Config("Drafts_Diff", "Per-entry diff against live (CFG §7.4), with the names of the objects by id (CFG §7.5)");
 
         drafts.MapPost("/{id:guid}/validate", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] ConfigurationSettings settings,
             [FromServices] IJobRegistry jobs) =>
@@ -256,7 +270,7 @@ public static class ConfigurationEndpoints
         }).Config("Versions_List", "Configuration versions, newest first").WithPaging();
 
         versions.MapGet("/{version:long}", async (long version, HttpContext http, [FromServices] IVersionService s, [FromServices] IConfigObjectTypeRegistry types,
-            [FromServices] IConfigurationAuthorizer authorizer) =>
+            [FromServices] IConfigurationAuthorizer authorizer, [FromServices] IConfigObjectNames objectNames) =>
         {
             var actor = http.CurrentUser().UserId;
             var result = await s.GetAsync(version, http.RequestAborted).ConfigureAwait(false);
@@ -281,8 +295,10 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(NoViewPermission);
             }
 
+            var documents = detail.Entries.Where(e => visible.Contains(e.Ref)).SelectMany(e => new[] { (e.Ref, e.After), (e.Ref, e.Before) });
             return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version), [.. detail.Entries.Where(e => visible.Contains(e.Ref)).Select(AppliedEntryDto.Of)],
-                [.. detail.Diff.Where(e => visible.Contains(e.Ref)).Select(DiffEntryDto.Of)]));
+                [.. detail.Diff.Where(e => visible.Contains(e.Ref)).Select(DiffEntryDto.Of)],
+                await ShownNames.OfAsync(http, types, objectNames, documents).ConfigureAwait(false)));
         }).Config("Versions_Get", "A version with its entries and diff (entries of the objects the caller may view)");
 
         versions.MapPost("/{version:long}/rollback", async (long version, RollbackBody? body, HttpContext http, [FromServices] IVersionService s, [FromServices] IDraftService drafts) =>

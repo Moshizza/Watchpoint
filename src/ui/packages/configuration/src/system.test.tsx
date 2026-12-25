@@ -457,7 +457,7 @@ describe('audit', () => {
     expect(within(detail).getByRole('link', { name: 'Alice Martin' }).getAttribute('href')).toBe('/config/users/u2');
     expect(within(detail).getByTestId('audit-reason').textContent).toBe('New role');
     const diff = await within(detail).findByTestId('field-diff');
-    expect(within(diff).getByText('/scope/locations')).toBeTruthy();
+    expect(within(diff).getByText('Scope › locations')).toBeTruthy();
     expect(within(diff).getByText('["l1","l2"]')).toBeTruthy();
     expect(within(detail).getByTestId('json-tree').textContent).toContain('"alarms.acknowledge"');
     expectNoUntranslatedText(detail);
