@@ -79,9 +79,16 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
 
         var run = new RunRecord
         {
-            Id = Guid.CreateVersion7(time.GetUtcNow()), Template = request.Template, TemplateVersion = template.Version, Reader = user.UserId.Value, Node = node.Id,
-            Parameters = JsonSerializer.Serialize(parameters.ToDictionary(), ReportJson.Default.DictionaryStringJsonElement), Culture = ReportTexts.LanguageOf(request.Culture), TimeZone = request.TimeZone,
-            Status = (short)ReportRunStatus.Queued, QueuedAt = time.GetUtcNow(),
+            Id = Guid.CreateVersion7(time.GetUtcNow()),
+            Template = request.Template,
+            TemplateVersion = template.Version,
+            Reader = user.UserId.Value,
+            Node = node.Id,
+            Parameters = JsonSerializer.Serialize(parameters.ToDictionary(), ReportJson.Default.DictionaryStringJsonElement),
+            Culture = ReportTexts.LanguageOf(request.Culture),
+            TimeZone = request.TimeZone,
+            Status = (short)ReportRunStatus.Queued,
+            QueuedAt = time.GetUtcNow(),
         };
         try
         {
