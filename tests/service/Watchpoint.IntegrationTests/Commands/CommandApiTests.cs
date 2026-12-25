@@ -473,6 +473,33 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         });
     }
 
+    [Fact]
+    public async Task CMD_I_019_A_command_that_waited_is_not_sent_when_its_requester_lost_the_right()
+    {
+        var rights = new FourEyes(_users.Bob) { ApprovalRequired = false };
+        await using var node = await StartAsync("i019", rights);
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+            using var alice = Http(node, _users.Alice);
+            using var bob = Http(node, _users.Bob);
+            async Task<Guid> OpenAsync(DeviceId door, DateTimeOffset? notBefore) => Guid.Parse((await PostAsync(alice, "api/v1/commands",
+                new { target = new { deviceId = door.Value }, command = "openable.open", notBefore }, HttpStatusCode.Accepted))["id"]!.GetValue<string>());
+
+            var queued = await OpenAsync(doors[0], DateTimeOffset.UtcNow.AddSeconds(4));
+            rights.ApprovalRequired = true;
+            var unapproved = await OpenAsync(doors[1], null);
+            rights.Lost = _users.Alice;
+
+            (await PostAsync(bob, $"api/v1/commands/{unapproved}/approve", new { }, HttpStatusCode.Conflict))["code"]!.GetValue<string>()
+                .ShouldBe("commands.requester_right_lost");
+            await UntilStateAsync(alice, unapproved, "rejected");
+            var ended = await UntilStateAsync(alice, queued, "rejected", "succeeded", "verified");
+            ended["state"]!.GetValue<string>().ShouldBe("rejected");
+            ended["dispatchedAt"].ShouldBeNull();
+        });
+    }
+
     /// <summary>Everything needs only a signed-in user, but <c>commands.viewAll</c> is <paramref name="holder"/>'s, on <see cref="Devices"/>.</summary>
     private sealed class ViewAllOn(UserId holder) : IPermissionEvaluator, IVisibleScope
     {
@@ -559,11 +586,21 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         }
     }
 
-    /// <summary>Every command needs a second person; only <paramref name="approver"/> may approve.</summary>
+    /// <summary>Every command needs a second person, unless told otherwise; only <paramref name="approver"/> may approve.</summary>
     private sealed class FourEyes(UserId approver) : ICommandAuthorizer
     {
+        private volatile object? _lost;
+        private volatile bool _approvalRequired = true;
+
+        /// <summary>Who has no right to any command any more.</summary>
+        public UserId? Lost { get => (UserId?)_lost; set => _lost = value; }
+
+        public bool ApprovalRequired { get => _approvalRequired; set => _approvalRequired = value; }
+
         public CommandAuthorization Authorize(CommandIssuer issuer, Device device, CommandDefinition command, Risk effectiveRisk,
-            IReadOnlyDictionary<string, WpValue> arguments, DateTimeOffset now) => CommandAuthorization.Allow(new CommandConstraints(ApprovalRequired: true));
+            IReadOnlyDictionary<string, WpValue> arguments, DateTimeOffset now) => issuer.Identity.Value == Lost?.Value
+                ? CommandAuthorization.Deny(CommonErrors.Forbidden(PermissionCode.FromTrusted("commands.openable.open")))
+                : CommandAuthorization.Allow(new CommandConstraints(ApprovalRequired: ApprovalRequired));
 
         public bool CanApprove(UserId user, Command command, DateTimeOffset now) => user == approver;
     }
@@ -574,7 +611,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Alice and Carol (operators), Bob (administrator); any other user is unknown.</summary>
-    private sealed class TestUsers : IUserDirectory, IUserNames
+    internal sealed class TestUsers : IUserDirectory, IUserNames
     {
         private readonly Dictionary<UserId, User> _users = [];
 

@@ -29,4 +29,21 @@ public interface IRegistryQuickEditRouter
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>The outcome.</returns>
     Task<RegistryQuickEditResult> PatchDeviceAsync(DeviceId id, DevicePatch patch, long? expectedVersion, UserId actor, CancellationToken ct);
+
+    /// <summary>
+    /// Whether a person may write a batch (<c>POST /registry/batch</c>), which makes no version: it takes the permission to publish, and nothing in it may
+    /// need a second person.
+    /// </summary>
+    /// <param name="batch">The batch.</param>
+    /// <param name="actor">The user.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The refusal (<c>common.forbidden</c>; <c>config.approval.required</c>: use a draft), or <see langword="null"/>.</returns>
+    Task<Error?> RefuseBatchAsync(RegistryChangeBatch batch, UserId actor, CancellationToken ct);
+
+    /// <summary>Records a batch that was written, as a publish is recorded.</summary>
+    /// <param name="batch">The batch.</param>
+    /// <param name="actor">The user.</param>
+    /// <param name="comment">The comment.</param>
+    /// <returns>A task.</returns>
+    Task BatchAppliedAsync(RegistryChangeBatch batch, UserId actor, string? comment);
 }

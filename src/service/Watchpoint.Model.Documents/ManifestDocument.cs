@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Model.Documents;
@@ -26,6 +27,19 @@ public sealed record ConnectorLimitsDoc(
 /// <param name="WritesToDevice">Whether running it changes a device (the UI asks for a confirmation).</param>
 public sealed record DiagnosticActionDoc(string Id, ParameterSchema? Parameters = null, bool WritesToDevice = false);
 
+/// <summary>One JSON Patch operation (RFC 6902) of a settings migration (SCM §5.3).</summary>
+/// <param name="Op"><c>add</c>, <c>remove</c>, <c>replace</c>, <c>move</c>, <c>copy</c> or <c>test</c>.</param>
+/// <param name="Path">The target, a JSON pointer into the settings.</param>
+/// <param name="From">The source of <c>move</c> and <c>copy</c>.</param>
+/// <param name="Value">The value of <c>add</c>, <c>replace</c> and <c>test</c>.</param>
+public sealed record SettingsPatchDoc(string Op, string Path, string? From = null, JsonElement? Value = null);
+
+/// <summary>How the settings of a connection on an older version become those of a newer one (SCM §5.3, IRT §11).</summary>
+/// <param name="From">The versions it applies to.</param>
+/// <param name="To">The version whose settings the operations produce.</param>
+/// <param name="Patch">The operations, applied in order.</param>
+public sealed record SettingsMigrationDoc(SemVersionRange From, SemVersion To, IReadOnlyList<SettingsPatchDoc> Patch);
+
 public sealed record ConnectorDefinitionDoc(
     string Class,
     string ServerType,
@@ -38,6 +52,9 @@ public sealed record ConnectorDefinitionDoc(
 {
     /// <summary>Gets the diagnostic actions the connector declares; empty when the manifest has none.</summary>
     public IReadOnlyList<DiagnosticActionDoc> DiagnosticActions { get; init; } = [];
+
+    /// <summary>Gets the settings migrations, ordered by their target version; empty when the manifest has none.</summary>
+    public IReadOnlyList<SettingsMigrationDoc> SettingsMigrations { get; init; } = [];
 }
 
 public sealed record PackagePrivacyDoc(IReadOnlyList<string>? PersonalData = null);

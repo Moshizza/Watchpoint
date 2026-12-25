@@ -1,26 +1,58 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal.Storage;
 
 /// <summary>EF Core persistence of grants and groups (<c>wp_rights</c>, spec RGT §11).</summary>
 internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> factory) : IRightsPersistence
 {
+    public async Task<long> RevisionAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Revisions.Select(r => r.Value).SingleAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<long> RaiseAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+        await RaiseAsync(db, ct).ConfigureAwait(false);
+        return await db.Revisions.Select(r => r.Value).SingleAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<RightGrant>> LoadGrantsAsync(CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var rows = await db.Grants.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
-        return [.. rows.Select(r => new RightGrant(RightGrantId.From(r.Id), UserId.From(r.UserId), PermissionCode.FromTrusted(r.Permission),
-            RightsJson.Scope(r.Scope), r.ScheduleCalendar, RightsJson.Constraints(r.Constraints), RightsJson.Source(r.Source), r.CreatedAt, UserId.From(r.CreatedBy)))];
+        return [.. (await db.Grants.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).Select(Grant)];
     }
 
     public async Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var tx = await BeginAsync(db, ct).ConfigureAwait(false);
+        await WriteGrantsAsync(db, user, grants, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, IReadOnlyDictionary<UserId, IReadOnlyList<RightGrant>> basedOn, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(basedOn);
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var tx = await BeginAsync(db, ct).ConfigureAwait(false);
+        var users = basedOn.Keys.Select(u => u.Value).ToArray();
+        var stored = (await db.Grants.AsNoTracking().Where(g => users.Contains(g.UserId)).ToListAsync(ct).ConfigureAwait(false)).Select(Grant).ToLookup(g => g.User);
+        if (basedOn.Any(b => GrantsObjectType.VersionOf([.. stored[b.Key]]) != GrantsObjectType.VersionOf(b.Value)))
+        {
+            throw new StorageException(StorageErrors.ConcurrencyConflict("grants"));
+        }
+
         await WriteGrantsAsync(db, user, grants, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
@@ -46,7 +78,7 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
     public async Task SaveGroupAsync(UserGroup group, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await using var tx = await BeginAsync(db, ct).ConfigureAwait(false);
         await WriteGroupAsync(db, group, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
@@ -68,9 +100,36 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         }
     }
 
+    private static RightGrant Grant(GrantRecord r) => new(RightGrantId.From(r.Id), UserId.From(r.UserId), PermissionCode.FromTrusted(r.Permission),
+        RightsJson.Scope(r.Scope), r.ScheduleCalendar, RightsJson.Constraints(r.Constraints), RightsJson.Source(r.Source), r.CreatedAt, UserId.From(r.CreatedBy));
+
+    /// <summary>Begins a write: raising the revision first keeps the writes of all nodes one after the other.</summary>
+    private static async Task<IDbContextTransaction> BeginAsync(RightsDbContext db, CancellationToken ct)
+    {
+        var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await RaiseAsync(db, ct).ConfigureAwait(false);
+            return tx;
+        }
+        catch
+        {
+            await tx.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static Task<int> RaiseAsync(RightsDbContext db, CancellationToken ct) =>
+        db.Revisions.ExecuteUpdateAsync(s => s.SetProperty(r => r.Value, r => r.Value + 1), ct);
+
     private static async Task WriteGroupAsync(RightsDbContext db, UserGroup group, CancellationToken ct)
     {
         var row = await db.UserGroups.AsTracking().FirstOrDefaultAsync(g => g.Id == group.Id.Value, ct).ConfigureAwait(false); // the contexts default to no tracking
+        if (group.Version != (row?.Version ?? 0) + 1)
+        {
+            throw new StorageException(StorageErrors.ConcurrencyConflict("userGroup"));
+        }
+
         if (row is null)
         {
             row = new UserGroupRecord { Id = group.Id.Value };
@@ -90,7 +149,9 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
     public async Task DeleteGroupAsync(UserGroupId id, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var tx = await BeginAsync(db, ct).ConfigureAwait(false);
         await DeleteGroupAsync(db, id, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task DeleteGroupAsync(RightsDbContext db, UserGroupId id, CancellationToken ct)
@@ -116,6 +177,7 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         ArgumentNullException.ThrowIfNull(operation);
         var op = operation.Operation;
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var tx = await BeginAsync(db, ct).ConfigureAwait(false);
         var row = await db.CopyOperations.AsTracking().FirstOrDefaultAsync(o => o.Id == op.Id, ct).ConfigureAwait(false); // the contexts default to no tracking
         if (row is null)
         {
@@ -132,6 +194,7 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         row.UndoOf = op.UndoOf;
         row.AwaitingDraft = op.AwaitingDraft?.Value;
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task WriteGrantsAsync(RightsDbContext db, UserId user, IReadOnlyList<RightGrant> grants, CancellationToken ct)

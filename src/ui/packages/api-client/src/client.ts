@@ -79,8 +79,17 @@ async function isTokenExpired(response: Response): Promise<boolean> {
   return (await apiErrorFromResponse(response.clone())).code === tokenExpired;
 }
 
+/** `url` without the slashes at its end. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (url[end - 1] === '/') {
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
+
 export function createApiClient(options: ApiClientOptions): ApiClient {
-  const baseUrl = options.baseUrl.replace(/\/+$/, '');
+  const baseUrl = withoutTrailingSlashes(options.baseUrl);
   const transport = options.fetch ?? ((request: Request) => fetch(request));
   const idempotent = options.idempotent ?? idempotentOperations;
   const newKey = options.newIdempotencyKey ?? (() => crypto.randomUUID());

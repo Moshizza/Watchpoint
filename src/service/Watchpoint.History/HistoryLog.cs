@@ -43,4 +43,7 @@ internal static partial class HistoryLog
 
     [LoggerMessage(EventId = 3231, Level = LogLevel.Warning, Message = "Privacy purge failed ({Error}); retrying")]
     public static partial void PrivacyFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 3232, Level = LogLevel.Warning, Message = "Erasing a person from the history failed ({Error}), attempt {Attempt}; going on with what is left")]
+    public static partial void PrivacyEraseRetried(ILogger logger, string error, int attempt);
 }

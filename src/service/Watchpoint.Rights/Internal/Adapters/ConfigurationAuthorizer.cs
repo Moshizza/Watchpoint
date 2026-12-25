@@ -1,7 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Paging;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 
@@ -20,30 +20,23 @@ internal sealed class ConfigurationAuthorizer(IRightsEvaluator evaluator, IPermi
     private const string DeviceType = "registry.device";
     private const string LinkType = "registry.link";
 
-    /// <summary>Locations nest far less deep; a draft with a cycle ends here (and is refused by the registry's own rules).</summary>
-    private const int MaxDepth = 64;
-
-    /// <summary>No place on the site: only a site-wide grant covers it.</summary>
-    private static readonly AuthorizationTarget _site = new AuthorizationTarget.System();
+    /// <summary>The parents of the locations a draft creates or changes, read once per view: a large draft asks for each of its entries.</summary>
+    private static readonly ConditionalWeakTable<IDraftView, Dictionary<LocationId, LocationId?>> _parents = [];
+    private readonly RegistryPlaces _places = new(registry);
 
     public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) =>
         ValueTask.FromResult(evaluator.HasPermission(user, permission, time.GetUtcNow())
-            && (scope is not { } reference || !HasPlaces(permission) || Covers(user, permission, Now(reference) ?? [_site])));
+            && (scope is not { } reference || !HasPlaces(permission) || Covers(user, permission, Now(reference) ?? [RegistryPlaces.Site])));
 
-    public async ValueTask<bool> MayChangeAsync(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft, CancellationToken ct)
+    public ValueTask<bool> MayChangeAsync(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(draft);
-        if (!evaluator.HasPermission(user, permission, time.GetUtcNow()))
-        {
-            return false;
-        }
+        return ValueTask.FromResult(evaluator.HasPermission(user, permission, time.GetUtcNow()) && (!HasPlaces(permission) || CoversChange(user, permission, entry, draft)));
+    }
 
-        if (!HasPlaces(permission))
-        {
-            return true;
-        }
-
+    private bool CoversChange(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft)
+    {
         var before = Now(entry.Ref);
         if (before is not null && !Covers(user, permission, before))
         {
@@ -51,8 +44,8 @@ internal sealed class ConfigurationAuthorizer(IRightsEvaluator evaluator, IPermi
         }
 
         // Deleting something needs the place it has; something that is not there has none.
-        return entry.Operation == EntryOperation.Delete ? before is not null || Covers(user, permission, [_site])
-            : Covers(user, permission, await AfterAsync(entry, draft, ct).ConfigureAwait(false));
+        return entry.Operation == EntryOperation.Delete ? before is not null || Covers(user, permission, [RegistryPlaces.Site])
+            : Covers(user, permission, After(entry, draft));
     }
 
     private static string? Text(JsonElement? content, string field) =>
@@ -77,77 +70,43 @@ internal sealed class ConfigurationAuthorizer(IRightsEvaluator evaluator, IPermi
     /// <summary>Where the live object is, or <see langword="null"/> when there is none.</summary>
     private AuthorizationTarget[]? Now(ConfigObjectRef reference) => reference.Type switch
     {
-        LocationType => registry.GetLocation(LocationId.From(reference.Id)).IsSuccess ? [new AuthorizationTarget.WholeLocation(LocationId.From(reference.Id))] : null,
-        ServerType => registry.GetServer(ServerId.From(reference.Id)).TryGetValue(out var server, out _) ? [new AuthorizationTarget.WholeLocation(server.LocationId)] : null,
-        DeviceType => registry.GetDevice(DeviceId.From(reference.Id)).IsSuccess ? [new AuthorizationTarget.Device(DeviceId.From(reference.Id))] : null,
-        LinkType => FindLink(reference.Id) is { } link ? [new AuthorizationTarget.Device(link.From), new AuthorizationTarget.Device(link.To)] : null,
-        _ => [_site],
+        LocationType => registry.GetLocation(LocationId.From(reference.Id)).IsSuccess ? [RegistryPlaces.Whole(LocationId.From(reference.Id))] : null,
+        ServerType => registry.GetServer(ServerId.From(reference.Id)).TryGetValue(out var server, out _) ? [RegistryPlaces.Whole(server.LocationId)] : null,
+        DeviceType => registry.GetDevice(DeviceId.From(reference.Id)).IsSuccess ? [RegistryPlaces.On(DeviceId.From(reference.Id))] : null,
+        LinkType => _places.Links().FirstOrDefault(l => l.Id.Value == reference.Id) is { } link ? [RegistryPlaces.On(link.From), RegistryPlaces.On(link.To)] : null,
+        _ => [RegistryPlaces.Site],
     };
 
     /// <summary>Where the entry puts the object.</summary>
-    private async ValueTask<IEnumerable<AuthorizationTarget>> AfterAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    private AuthorizationTarget[] After(DraftEntry entry, IDraftView draft)
     {
         switch (entry.Ref.Type)
         {
             case LocationType:
-                var parent = Id(entry.Content, "parentId");
-                return registry.GetLocation(LocationId.From(entry.Ref.Id)).TryGetValue(out var location, out _) && location.ParentId?.Value == parent
-                    ? []
-                    : [await PlaceAsync(parent, draft, ct).ConfigureAwait(false)];
+                var parent = Location(entry.Content, "parentId");
+                return registry.GetLocation(LocationId.From(entry.Ref.Id)).TryGetValue(out var location, out _) && location.ParentId == parent ? [] : [Place(parent)];
             case ServerType:
-                return [await PlaceAsync(Id(entry.Content, "locationId"), draft, ct).ConfigureAwait(false)];
+                return [Place(Location(entry.Content, "locationId"))];
             case DeviceType:
                 // A device that keeps its place and its tags stays covered as it was: a grant may name the device or its category, not its location.
                 // With other tags it could leave (or enter) the part of a grant limited by tags, so that needs the whole location.
-                var target = Id(entry.Content, "locationId");
-                return registry.GetDevice(DeviceId.From(entry.Ref.Id)).TryGetValue(out var device, out _) && device.LocationId.Value == target
-                    && SameTags(device.Tags, entry.Content)
+                var target = Location(entry.Content, "locationId");
+                return registry.GetDevice(DeviceId.From(entry.Ref.Id)).TryGetValue(out var device, out _) && device.LocationId == target && SameTags(device.Tags, entry.Content)
                     ? []
-                    : [await PlaceAsync(target, draft, ct).ConfigureAwait(false)];
+                    : [Place(target)];
             case LinkType:
-                return [Of(Id(entry.Content, "from")), Of(Id(entry.Content, "to"))];
+                return [End("from"), End("to")];
             default:
-                return [_site];
+                return [RegistryPlaces.Site];
         }
 
-        AuthorizationTarget Of(Guid? device) => device is { } id && registry.GetDevice(DeviceId.From(id)).IsSuccess ? new AuthorizationTarget.Device(DeviceId.From(id)) : _site;
+        AuthorizationTarget Place(LocationId? at) => _places.At(at, id => _parents.GetValue(draft, Parents).GetValueOrDefault(id));
+
+        AuthorizationTarget End(string field) => _places.At(Id(entry.Content, field) is { } id ? DeviceId.From(id) : (DeviceId?)null);
     }
 
-    /// <summary>The first live location at or above one: a location the draft creates is where its parent is.</summary>
-    private async ValueTask<AuthorizationTarget> PlaceAsync(Guid? location, IDraftView draft, CancellationToken ct)
-    {
-        for (var depth = 0; location is { } id && depth < MaxDepth; depth++)
-        {
-            if (registry.GetLocation(LocationId.From(id)).IsSuccess)
-            {
-                return new AuthorizationTarget.WholeLocation(LocationId.From(id));
-            }
+    private static Dictionary<LocationId, LocationId?> Parents(IDraftView draft) =>
+        draft.Entries.Where(e => e.Ref.Type == LocationType).ToDictionary(e => LocationId.From(e.Ref.Id), e => Location(e.Content, "parentId"));
 
-            location = Id((await draft.GetAsync(new ConfigObjectRef(LocationType, id), ct).ConfigureAwait(false)).Document?.Content, "parentId");
-        }
-
-        return _site;
-    }
-
-    private DeviceLink? FindLink(Guid id) => Devices().SelectMany(d => registry.GetLinks(d.Id, null, LinkDirection.Outgoing)).FirstOrDefault(l => l.Id.Value == id);
-
-    private IEnumerable<Device> Devices()
-    {
-        var page = new PageRequest(1000);
-        while (true)
-        {
-            var devices = registry.QueryDevices(new DeviceQuery(), page);
-            foreach (var device in devices.Items)
-            {
-                yield return device;
-            }
-
-            if (devices.NextCursor is not { } next)
-            {
-                yield break;
-            }
-
-            page = new PageRequest(1000, next);
-        }
-    }
+    private static LocationId? Location(JsonElement? content, string field) => Id(content, field) is { } id ? LocationId.From(id) : null;
 }

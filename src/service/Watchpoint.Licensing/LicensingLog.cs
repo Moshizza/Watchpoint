@@ -20,4 +20,7 @@ internal static partial class LicensingLog
 
     [LoggerMessage(EventId = 3422, Level = LogLevel.Error, Message = "Licence usage recompute failed")]
     public static partial void UsageRecomputeFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3423, Level = LogLevel.Warning, Message = "The licence state could not be stored")]
+    public static partial void StateNotStored(ILogger logger, Exception exception);
 }

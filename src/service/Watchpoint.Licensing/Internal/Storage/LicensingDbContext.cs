@@ -32,6 +32,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.ImportedAt).HasColumnName("imported_at");
             b.Property(e => e.ImportedBy).HasColumnName("imported_by");
             b.Property(e => e.Current).HasColumnName("current");
+            b.Property(e => e.AcceptedInstallationId).HasColumnName("accepted_installation_id");
             if (postgres)
             {
                 b.Property(e => e.Document).HasColumnType("jsonb");
@@ -94,6 +95,9 @@ internal sealed class LicenceRecord
     public Guid? ImportedBy { get; set; }
 
     public bool Current { get; set; }
+
+    /// <summary>The per-node installation id of an older version this licence was accepted with (spec LIC §9).</summary>
+    public string? AcceptedInstallationId { get; set; }
 }
 
 /// <summary>

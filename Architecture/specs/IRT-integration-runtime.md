@@ -114,6 +114,7 @@ public interface IPackageCatalog
     Task<Result<PackageInfo>> InstallAsync(Stream wpkg, string fileName, UserId actor, CancellationToken ct);
     Task<Result> SetEnabledAsync(PackageId id, SemVersion version, bool enabled, UserId actor, CancellationToken ct);
     Result<ConnectionSettingsSchema> GetSettingsSchema(PackageId id, SemVersion version, string serverType);
+    Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType);   // §11
     event EventHandler<PackageChangedEventArgs>? Changed;
 }
 ```
@@ -233,7 +234,8 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 // the runtime's own reasons are "irt.connection.<reason>" (faulted, initializeRefused, reconnectTimeout, flooding, restart,
 // settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown).
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
-    DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters);
+    DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
+{ public SemVersion? UpdateAvailable { get; init; } }   // §11
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
     long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack);
 
@@ -257,6 +259,11 @@ public interface IConnectionManager
     Task<IReadOnlyList<ConnectionEvent>> GetEventsAsync(ConnectionId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
     Task<Result<IReadOnlyList<DiagnosticItem>>> GetDiagnosticsAsync(ConnectionId id, CancellationToken ct);
     event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;   // in order per connection
+}
+public sealed record UpgradePreview(SemVersion FromVersion, SemVersion ToVersion, JsonElement Settings);
+public interface IConnectionUpgrades     // §11
+{
+    Result<UpgradePreview> Check(ConnectionId id, SemVersion toVersion, IReadOnlyDictionary<string, string> secretValues);
 }
 public sealed record ConnectionUpdate(LocalizedName? Name = null, JsonElement? Settings = null,
     IReadOnlyDictionary<string, string>? SecretValues = null /* "" clears an optional field */, LocationId? LocationId = null,
@@ -545,6 +552,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
 | `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
 | `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
+| `POST /api/v1/connections/{id}/upgrade/check` | `config.integrations.edit` | What an upgrade would do, without changing anything (§11) |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
 | `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
@@ -566,14 +574,23 @@ Live stream topic `connections` (API §8): status changes.
 
 ## 11. Package upgrades (T4.09)
 
-- When a newer version of a package becomes `Active`, connections pinned to older versions
-  show "update available".
-- `POST /api/v1/connections/{id}/upgrade { "toVersion": "1.5.0" }`: stop → migrate settings
-  (manifest `settingsMigrations`: list of JSON Patch operations per from-version range,
-  applied in order) → start on the new version → health check: must reach `Connected` within
-  `Upgrade:HealthWindow` (default 2 min) → otherwise **automatic rollback** (stop, restore
-  previous settings and version, start) and log 1880.
-- Bulk upgrade: same per connection, sequentially, stopping on the first failure.
+- **Update available**: the connection status carries the highest `Active` version above the connection's that serves its
+  server type (`updateAvailable` in the API, else null).
+- **Settings migrations** (manifest `settingsMigrations`, SCM §5.3) of the *target* version turn the stored settings into
+  its own. In list order, a migration applies when its `from` range holds the version the settings are at and that version
+  is below its `to`, which must not be above the requested version; the settings are then at `to`. So one step is never
+  applied twice, and `^1.0 → 2.0.0` can follow `^1.0 → 1.2.0`. Going back to an older version runs none: it must accept
+  the settings as they are. Secrets are not in the settings, so no migration reaches them. An operation that does not apply
+  (`test` included), or a result above 256 KiB, is `irt.upgrade.migration_failed` (args `to`, `operation`, `op`; never a
+  value).
+- **Check** `POST /api/v1/connections/{id}/upgrade/check { "toVersion": "1.5.0", "secrets": {…} }` →
+  `{ fromVersion, toVersion, settings }`, nothing changed or stored: the version is `Active` and serves the server type and
+  host mode, the licence admits it, the settings migrate and are valid for it, and every secret it requires is stored or
+  given. A stored secret field the version no longer declares stays stored.
+- `POST /api/v1/connections/{id}/upgrade` (part 2 of T4.09): stop → migrate → start on the new version → must reach
+  `Connected` within `Upgrade:HealthWindow` (default 2 min) → otherwise **automatic rollback** (stop, restore previous
+  settings and version, start) and log 1880.
+- Bulk upgrade (part 3): same per connection, sequentially, stopping on the first failure.
 - Old package versions become `Removed` when no connection references them and the file is
   gone; their types stay resolvable (MOD §5.2).
 
@@ -603,6 +620,8 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.store.limit` | Validation | (T1.16) Store size limits |
 | `irt.inventory.type_unknown` | (warning) | (T1.16) §7.4 |
 | `irt.inventory.invalid` | Validation | (T1.16) §7.4: the snapshot fails `InventorySnapshot.Validate` |
+| `irt.upgrade.same_version` | Unprocessable | (T4.09) §11: the connection already runs the version (arg `version`) |
+| `irt.upgrade.migration_failed` | Unprocessable | (T4.09) §11: a settings migration does not apply (args `to`, `operation`, `op`) |
 | `irt.connection.server_type_unknown` | Validation (field `/serverType`) | (T1.16) §7.1 |
 | `irt.connection.secret_required` / `secret_unknown` | Validation (field `/secrets/<id>`) | (T1.16) §7.1 |
 | `irt.connection.location_unknown` | Validation (field `/locationId`) | (T1.16) §7.1 |

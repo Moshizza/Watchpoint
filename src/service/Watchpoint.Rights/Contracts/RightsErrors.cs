@@ -96,6 +96,13 @@ public static class RightsErrors
     /// <summary>The maximum number of targets of one copy (spec RGT §8.1).</summary>
     public const int MaxCopyTargets = 2000;
 
+    /// <summary>This node has not been able to read the rights for a minute; only reading goes on (spec RGT §11.1).</summary>
+    public const string UnconfirmedCode = "rights.unconfirmed";
+
+    /// <summary><c>rights.unconfirmed</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error Unconfirmed() => Error.Create(ErrorKind.Unavailable, UnconfirmedCode);
+
     /// <summary>Unknown permission.</summary>
     /// <param name="code">The code.</param>
     /// <returns>The error.</returns>

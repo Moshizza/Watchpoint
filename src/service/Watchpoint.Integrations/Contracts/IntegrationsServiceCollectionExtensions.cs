@@ -95,6 +95,7 @@ public static class IntegrationsServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ConnectionStateRecorder>>(), sp.GetService<IEventLogWriter>(), sp.GetService<ILogRecordTypeRegistry>()));
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<ConnectionManager>(sp));
         services.AddSingleton<IConnectionManager>(sp => sp.GetRequiredService<ConnectionManager>());
+        services.AddSingleton<IConnectionUpgrades>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionTransactionalWriter>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<Live.IConnectionStatusFeed, Live.ConnectionManagerStatusFeed>();
         services.AddLiveTopic<Live.ConnectionsTopic>();
