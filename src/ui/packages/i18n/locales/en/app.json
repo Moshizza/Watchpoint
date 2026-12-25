@@ -2471,6 +2471,21 @@
           "function": "Function",
           "targetSource": "The alarm's device",
           "targetDevice": "Another device"
+        },
+        "channelNames": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "None chosen: each recipient gets it by the channels they prefer.",
+        "noRecipients": "Nobody chosen: only who subscribed to such alarms gets it.",
+        "recipientKinds": {
+          "user": "User",
+          "group": "User group",
+          "contact": "External contact",
+          "roster": "On-call roster",
+          "address": "E-mail address",
+          "invalid": "Cannot be read: choose again"
         }
       },
       "audience": {
