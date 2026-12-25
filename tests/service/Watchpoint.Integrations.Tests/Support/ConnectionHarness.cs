@@ -83,6 +83,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     /// <summary>Gets what the manager reads and writes the connections with (default: <see cref="Repository"/>).</summary>
     public IConnectionRepository? Database { get; init; }
 
+    public IConnectionAdmission? Admission { get; init; }
+
     public RecordingAuditSink Audit { get; } = new();
 
     public IUpgradePolicy? Policy { get; init; }
@@ -203,7 +205,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     private ConnectionManager Build()
     {
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
-        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
+        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
             _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit, Policy, Repository, Repository);
         manager.StatusChanged += (_, e) =>

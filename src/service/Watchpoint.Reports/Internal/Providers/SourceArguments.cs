@@ -24,7 +24,7 @@ internal static class SourceArguments
     public static DataArgument Period { get; } = new(PeriodName, ParameterKind.Enum, Options: Periods);
 
     public static (DateTimeOffset From, DateTimeOffset To) TimesOf(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context) =>
-        ReportRange.Parse(arguments[RangeName])!.Resolve(context.Now, DateTimeZoneProviders.Tzdb[context.TimeZone]);
+        ReportRange.Parse(arguments[RangeName])!.Resolve(context.Now, DateTimeZoneProviders.Tzdb[context.TimeZone], null)!.Value;
 
     public static IReadOnlyList<LocationId>? LocationsOf(IReadOnlyDictionary<string, JsonElement> arguments) =>
         arguments.TryGetValue(LocationsName, out var value) && ParameterValues.Ids(value) is { Count: > 0 } ids ? [.. ids.Select(LocationId.From)] : null;

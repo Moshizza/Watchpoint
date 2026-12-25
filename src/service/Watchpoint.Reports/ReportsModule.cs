@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
@@ -14,7 +15,9 @@ using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Providers;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
+using Watchpoint.Reports.Internal.Schedules;
 using Watchpoint.Reports.Internal.Storage;
+using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Reports;
@@ -67,6 +70,14 @@ public static class ReportsModule
         services.TryAddSingleton(new ReportsNode(node.Value));
         services.TryAddSingleton<RunService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileAccessPolicy, OutputPolicy>());
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.TryAddSingleton<ScheduleStore>();
+        services.TryAddSingleton<ScheduleTimes>();
+        services.TryAddSingleton<ScheduleSignal>();
+        services.TryAddSingleton<ScheduleService>();
+        services.TryAddSingleton<ScheduleTriggers>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, ScheduleCalendars>());
+        services.TryAddSingleton<ScheduleWorker>();
         services.TryAddSingleton<ReportTemplateObjectType>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, ReportConfigApplier>());
         return services;
@@ -88,6 +99,24 @@ public static class ReportsModule
     {
         ArgumentNullException.ThrowIfNull(services);
         return services.GetRequiredService<PdfBrowser>().Unavailable != PdfBrowser.NotInstalled;
+    }
+
+    /// <summary>Starts to make the reports of the schedules; the host calls it when the node is ready.</summary>
+    /// <param name="services">The node service provider.</param>
+    public static void StartSchedules(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<ScheduleWorker>().Start();
+    }
+
+    /// <summary>Registers the schedules with <see cref="IScheduleTriggers"/>; the host calls it whenever SCH asks for the triggers.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public static Task RegisterSchedulesAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<ScheduleTriggers>().RegisterAsync(cancellationToken);
     }
 
     /// <summary>Registers the object type and loads the templates; the host calls it after the schema migrations.</summary>

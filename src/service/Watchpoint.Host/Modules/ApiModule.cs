@@ -1,6 +1,6 @@
 using System.Reflection;
-using Watchpoint.Api.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Hosting;
 using Watchpoint.Identity.Contracts;
