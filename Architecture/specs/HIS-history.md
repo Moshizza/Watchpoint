@@ -98,7 +98,7 @@ CREATE INDEX ON wp_history.events USING gin (person_refs);
 -- alarms [7 days]  one row per alarm, updated through its life
 CREATE TABLE wp_history.alarms (
   time timestamptz NOT NULL,   -- raised_at
-  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0 /* newest record merged: state and priority follow it */, rule_id uuid NOT NULL, rule_key text NOT NULL, rule_version bigint NOT NULL,
+  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0 /* newest record merged: state and priority follow it */, generation int NOT NULL DEFAULT 0, rule_id uuid NOT NULL, rule_key text NOT NULL, rule_version bigint NOT NULL,
   source_id uuid NULL, source_kind smallint NULL, source_name text NULL, location_id uuid NULL, location_ids uuid[] NULL,
   type_id text NULL, tag_keys text[] NULL,
   state smallint NOT NULL, priority_initial int NOT NULL, priority_final int NOT NULL, count int NOT NULL,
@@ -124,7 +124,7 @@ CREATE INDEX ON wp_history.alarm_timeline (alarm_id, time);
 -- commands [7 days]  one row per command, updated through its life
 CREATE TABLE wp_history.commands (
   time timestamptz NOT NULL,   -- requested_at
-  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0, group_id uuid NULL, device_id uuid NOT NULL, device_name text NULL, location_ids uuid[] NULL,
+  id uuid NOT NULL, seq bigint NOT NULL DEFAULT 0, generation int NOT NULL DEFAULT 0, group_id uuid NULL, device_id uuid NOT NULL, device_name text NULL, location_ids uuid[] NULL,
   path text NOT NULL, arguments jsonb NOT NULL, issuer jsonb NOT NULL, issuer_user uuid NULL, reason text NULL,
   risk smallint NOT NULL, priority smallint NOT NULL, state smallint NOT NULL, failure jsonb NULL,
   queued_at timestamptz NULL, dispatched_at timestamptz NULL, completed_at timestamptz NULL, verified_at timestamptz NULL,
@@ -212,11 +212,19 @@ from the retry loop too, so a database outage is reported while it lasts.
 timeline and property rows are unique by `(id, time)`, `(record_id, time)`; alarm and command rows merge with the rule below,
 which is the same in the C# fold (a batch) and the SQL upsert (against the stored row):
 
+The sequences of a lost or restored event log start again (PIP §5.6), so a sequence is compared within one **generation** of its stream
+only: alarm and command rows keep the generation of their newest record, and "newer" means a greater `(generation, sequence)`. The durable
+consumer says the generation of each record it delivers (the generation of the batch, not one asked for later); what a replaced stream
+holds from before its resume point is a copy and counts as of the generation before, so reading it again takes nothing back. A late writer
+of the old stream never wins over a newer generation. Existing rows are generation 0. Both columns of `generation` are added with a
+constant default, which rewrites no row or compressed chunk.
+
 | Field | Merge of record with sequence `s` into a row with newest sequence `r` |
 |---|---|
-| `state`, `priority_final`, `report`, `owner`, `procedure_*`, `false_alarm`, `failure`, `approval` | follow the newer sequence (`s > r`); an absent value never erases a stored one |
+| `state`, `priority_final`, `report`, `owner`, `procedure_*`, `false_alarm`, `failure`, `approval` | follow the newer record (greater `(generation, s)` than `(generation, r)`); an absent value never erases a stored one |
 | `acknowledged_at/by`, `resolved_at`, `closed_at/by`, `queued_at`, `dispatched_at`, `completed_at`, `verified_at` | set once (the first value that arrives stays) |
-| `count`, `escalation_level`, `attempt`, `last_occurrence_at`, `seq` | the greater |
+| `count`, `escalation_level`, `attempt`, `last_occurrence_at` | the greater |
+| `generation`, `seq` | those of the newer record |
 | request fields of a command (`path`, `arguments`, `issuer`, `issuer_user`, `reason`, `risk`) | the request record's value, whenever it arrives (a row made from another record has `path = ''`, `risk = -1`, `priority = -1` until then) |
 
 **Record bodies.** `command.*` are written and registered by CMD (T2.01): history does **not** register them and does not reference
