@@ -300,4 +300,39 @@ describe('alarm console', () => {
     expect(screen.queryByTestId('alarm-site-header')).toBeNull();
     expect(screen.queryByTestId('alarm-site')).toBeNull();
   });
+
+  it('UIO-U-131 an alarm the person may not acknowledge says so, and the next most urgent is one they may', async () => {
+    const h = await openConsole();
+    const urgent = alarm({ id: 'urgent', priority: 10, band: 'critical', mayAcknowledge: false });
+    const mine = alarm({ id: 'mine', priority: 300, band: 'medium' });
+    snapshot(h, [urgent, mine]);
+    await waitFor(() => expect(rows()).toEqual(['urgent', 'mine']));
+    const ack = screen.getAllByTestId<HTMLButtonElement>('alarm-ack');
+    expect(ack.map((b) => b.disabled)).toEqual([true, false]);
+    expect(ack[0]?.title).toBe('You do not have the right to acknowledge this alarm.');
+
+    fireEvent.click(screen.getByTestId('alarm-ack-next'));
+    await waitFor(() =>
+      expect(h.server.requests.filter((r) => r.method === 'POST').map((r) => r.url.pathname)).toContain(
+        '/api/v1/alarms/mine/acknowledge',
+      ),
+    );
+
+    // Only the refused one is left: neither button does anything, and both say why.
+    act(() => h.live.emitDelta('alarms', { ...mine, state: 'acknowledged' }, 2));
+    fireEvent.click(within(screen.getAllByTestId('alarm-row')[0] as HTMLElement).getByRole('checkbox'));
+    for (const id of ['alarm-ack-next', 'alarm-ack-selected']) {
+      const button = screen.getByTestId<HTMLButtonElement>(id);
+      await waitFor(() => expect(button.disabled).toBe(true));
+      expect(button.title).toBe('You do not have the right to acknowledge any of these alarms.');
+    }
+  });
+
+  it('UIO-U-132 what is not current says so directly above the list, not in the part that scrolls away', async () => {
+    const h = await openConsole();
+    act(() => h.liveStatus.set('reconnecting'));
+    const note = within(screen.getByTestId('alarm-console')).getByTestId('stale-note');
+    expect(note.nextElementSibling).toBe(screen.getByTestId('alarm-list'));
+    expect(note.parentElement).toBe(screen.getByTestId('alarm-console'));
+  });
 });
