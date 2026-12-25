@@ -31,6 +31,7 @@ export { untranslatedKeys } from './i18n.ts';
 export { lastPropertyValues, readEventLog, type LogRecord } from './log.ts';
 export { clearMail, mailServer, mailTo, testMailChannel, type Mail } from './mail.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
+export { SmsProvider, type Sms } from './sms.ts';
 export { Wpsim, wpsimUrl } from './wpsim.ts';
 
 /** Password of the seed administrator (fixtures/seeds/*.json). Development seed value, not a secret. */
