@@ -22,4 +22,9 @@
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />
   </ItemGroup>
 
+  <!-- The development key is for a developer's build only (spec LIC §4). -->
+  <Target Name="RefuseDevelopmentKeys" BeforeTargets="CoreCompile" Condition="'$(Configuration)' != 'Debug' And $(DefineConstants.Contains('WATCHPOINT_DEV_KEYS'))">
+    <Error Text="WATCHPOINT_DEV_KEYS is allowed in a Debug build only." />
+  </Target>
+
 </Project>

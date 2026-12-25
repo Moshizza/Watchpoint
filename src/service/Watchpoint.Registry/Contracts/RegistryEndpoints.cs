@@ -426,7 +426,8 @@ public static class RegistryEndpoints
 
     internal sealed record IgnoreBody(IReadOnlyList<string>? NativeIds, bool? Ignored);
 
-    private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler)
+    private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler,
+        [FromServices] IRegistryQuickEditRouter? router = null)
     {
         if (body.NativeIds is not { Count: > 0 } ids)
         {
@@ -436,7 +437,7 @@ public static class RegistryEndpoints
         var overrides = body.Overrides?.ToDictionary(o => o.Key, o => new ImportOverrides(o.Value.Name,
             o.Value.LocationId is { } l ? LocationId.From(l) : null, o.Value.Tags?.Select(TagId.From).ToList()));
         var request = new ImportRequest(ids, overrides, body.DefaultLocation is { } d ? LocationId.From(d) : null);
-        var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), http.RequestAborted)
+        var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), router, http.RequestAborted)
             .ConfigureAwait(false);
         return HttpResults.From(imported);
     }
