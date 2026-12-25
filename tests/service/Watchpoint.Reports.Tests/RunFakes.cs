@@ -144,7 +144,11 @@ internal sealed class Contacts : IExternalContacts
 
     public HashSet<Guid> Known { get; } = [Insurer, Landlord, NoEmail];
 
-    public Task<Result<ExternalContact>> GetAsync(ContactId id, CancellationToken ct) => Task.FromResult<Result<ExternalContact>>(Known.Contains(id.Value)
-        ? new ExternalContact(id, "Contact", id.Value == NoEmail ? null : "office@site.test", null, "fr", null, [ChannelKind.Sms], null, 1)
-        : Error.NotFound("notifications.contact.not_found"));
+    public Task<Result<ExternalContact>> GetAsync(ContactId id, CancellationToken ct) =>
+        Task.FromResult<Result<ExternalContact>>(Known.Contains(id.Value) ? Contact(id.Value) : Error.NotFound("notifications.contact.not_found"));
+
+    public Task<IReadOnlyList<ExternalContact>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<ExternalContact>>([.. Known.Select(Contact)]);
+
+    private static ExternalContact Contact(Guid id) =>
+        new(new ContactId(id), id == Insurer ? "Émile, insurer" : id == Landlord ? "Landlord" : "Nobody", id == NoEmail ? null : "office@site.test", null, "fr", null, [ChannelKind.Sms], null, 1);
 }

@@ -182,7 +182,7 @@ clients" on the server, independent of UI bundles.
 - Same key, same body hash → stored response replayed with header `Idempotent-Replayed: true`.
   Same key, different body → 422 `api.idempotency.mismatch`. Concurrent duplicate while the first
   is running → 409 `api.idempotency.in_progress`.
-- Endpoints marked `.Repeatable()` (actions on alarms) store nothing and work without the database: `HttpContext.OperationId()` makes one id of user, method,
+- Endpoints marked `.Repeatable()` (actions on alarms; cancel, approve and reject of commands) store nothing and work without the database: `HttpContext.OperationId()` makes one id of user, method,
   path and key, and what runs the request does nothing twice for it (PIP §8.3). A repeat is recognised for 10 min; another body is another action.
 - Both are marked `x-wp-idempotent` in the OpenAPI document.
 

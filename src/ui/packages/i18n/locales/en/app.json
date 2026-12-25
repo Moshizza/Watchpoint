@@ -1064,7 +1064,8 @@
       "title": "History (last 30 days)",
       "empty": "No alarm closed in the last 30 days",
       "closed": "Closed",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
     "console": "Alarm console",
     "tab": "Alarms",
@@ -3064,6 +3065,7 @@
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
       "pipelineSideEffects": "Side-effect queues on {node}",
+      "recordsAside": "Records of unknown devices on {node}",
       "runtime": "Runtime of {node}",
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
@@ -3100,6 +3102,8 @@
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
       "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
+      "recordsAsideLost": "{count, plural, one {# record waits} other {# records wait}} for devices this node does not know yet, and older values were given up. Check the database.",
+      "recordsAsideWaiting": "{count, plural, one {# record waits} other {# records wait}} since {since}: this node cannot compare its devices with the other nodes. Check the database.",
       "scriptHostDown": "The script host is down.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
       "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
@@ -3171,6 +3175,7 @@
       "pipeline": {
         "ingestRate": "Ingest rate",
         "latencyP95": "Pipeline latency (p95)",
+        "aside": "Records of unknown devices",
         "backlog": "Backlog",
         "coalesced": "Coalesced",
         "quotaDropped": "Dropped (quota)",
@@ -3457,6 +3462,136 @@
     "valueBefore": "Period before",
     "notes": {
       "deletedRules": "Alarms of deleted rules are not included."
+    }
+  },
+  "reportPages": {
+    "title": "Reports",
+    "loading": "Loading…",
+    "choose": "Choose…",
+    "search": "Search by name",
+    "nothingFound": "Nothing found.",
+    "remove": "Remove {name}",
+    "unknown": "Unknown or removed",
+    "more": "Show more",
+    "save": "Save",
+    "saved": "Saved.",
+    "calendar": "Calendar",
+    "allLocations": "All locations you may see",
+    "missing": "Still needed: {names}.",
+    "notChoosable": "{name} cannot be chosen here yet; the report uses its default.",
+    "formats": "Formats",
+    "format": {
+      "html": "HTML",
+      "xlsx": "Excel (XLSX)",
+      "csv": "CSV",
+      "pdf": "PDF"
+    },
+    "download": "Download {name}",
+    "make": "Make the report",
+    "making": "The report is being made ({progress}%).",
+    "made": "The report is ready:",
+    "preview": {
+      "show": "Preview",
+      "title": "Preview of the report",
+      "note": "The preview shows at most 200 rows of each table."
+    },
+    "status": {
+      "queued": "Waiting",
+      "running": "Being made",
+      "succeeded": "Made; its files are only for its reader"
+    },
+    "range": {
+      "none": "Not set",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "previousWeek": "Last week",
+      "previousMonth": "Last month",
+      "previousQuarter": "Last quarter",
+      "previousYear": "Last year",
+      "monthToDate": "This month until now",
+      "previousDays": "The last days",
+      "previousHours": "The last hours",
+      "calendar": "The last period of a calendar, such as a shift",
+      "dates": "From … to …",
+      "previousDaysCount": "Number of days",
+      "previousHoursCount": "Number of hours",
+      "from": "From",
+      "to": "To"
+    },
+    "templates": {
+      "title": "Make a report",
+      "none": "There is no report for the data you may see."
+    },
+    "runs": {
+      "title": "My reports",
+      "none": "No reports yet.",
+      "kept": "Reports are kept for 90 days.",
+      "time": "Time",
+      "report": "Report",
+      "reader": "For",
+      "result": "Result"
+    },
+    "schedules": {
+      "title": "Schedules",
+      "add": "Make it on a schedule",
+      "none": "No schedules yet.",
+      "hint": "A schedule makes a report at set times. Open a report to make a schedule for it.",
+      "all": "Schedules of everybody",
+      "name": "Name",
+      "when": "When",
+      "next": "Next",
+      "owner": "Owner",
+      "off": "Switched off",
+      "me": "You",
+      "nextAt": "Next report: {time}.",
+      "ownedBy": "Owner: {name}.",
+      "enabled": "Switched on",
+      "runNow": "Make it now",
+      "delete": "Delete",
+      "deleteTitle": "Delete {name}?",
+      "deleteText": "The reports that were made stay with their readers.",
+      "made": "Reports it made",
+      "timeZone": "Time zone",
+      "myTimeZone": "My time zone",
+      "recipients": "For whom (at most 20)",
+      "nobody": "Nobody chosen yet.",
+      "contact": "External contact",
+      "noEmail": "No e-mail address",
+      "contactNote": "External contacts get the files of your report by e-mail, made with your rights. Each one is written to the audit trail.",
+      "attach": "Send the files by e-mail as well",
+      "attachNote": "Everybody gets a message with a link. Files in an e-mail stay in the mailbox, also when somebody loses the right to see them.",
+      "takeOver": "If you change it, you become its owner and answer for its reports. Switching it on or off leaves the owner.",
+      "readAgain": "Show the saved version"
+    },
+    "when": {
+      "kindLabel": "How often",
+      "daysLabel": "On",
+      "dayLabel": "Day of the month",
+      "timeLabel": "At",
+      "calendarLabel": "Calendar",
+      "edgeLabel": "When",
+      "cronLabel": "Expression (minute, hour, day, month, day of the week)",
+      "edgeEnd": "A period ends",
+      "edgeStart": "A period starts",
+      "kind": {
+        "daily": "Every day",
+        "weekly": "On days of the week",
+        "monthly": "Every month",
+        "calendar": "By a calendar",
+        "cron": "By an expression"
+      },
+      "daily": "Every day at {time}",
+      "weekly": "{days} at {time}",
+      "monthly": "Every month on day {day} at {time}",
+      "end": "At the end of a period of {calendar}",
+      "start": "At the start of a period of {calendar}"
+    },
+    "problem": {
+      "forbidden": "No report: the reader may not see all of its data.",
+      "parameter": "No report: a setting does not fit any more, or no period of the calendar has ended yet.",
+      "template": "No report: its template does not exist any more.",
+      "timeout": "No report: it took too long. Choose a shorter period or fewer locations.",
+      "busy": "Left out: the reports of the time before were not all made yet."
     }
   }
 }

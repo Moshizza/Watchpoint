@@ -20,6 +20,7 @@ public sealed class ConfigurationRevisionsTests : IDisposable
     private readonly LogCollector _logs = new();
     private readonly Part _alarms = new(ConfigurationParts.Alarms);
     private readonly Part _calendars = new(ConfigurationParts.Scheduling);
+    private readonly SelfRevisioned _registry = new();
     private readonly List<ConfigurationRevisions> _created = [];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -182,6 +183,67 @@ public sealed class ConfigurationRevisionsTests : IDisposable
         (await revisions.CatchUpAsync([ConfigurationParts.Alarms], Ct)).Dispose();
     }
 
+    [Fact]
+    public async Task STO_U_039_A_part_with_a_revision_of_its_own_is_asked_the_same()
+    {
+        var revisions = Node();
+        await ReadAsync(revisions);
+        _registry.Behind = true;
+        revisions.Behind.ShouldBe(["Registry"]);
+        _registry.Behind = false;
+
+        // Touched: brought up to date first; what others wrote before the publish got hold of it counts.
+        _registry.Stored = 5;
+        using (var publish = await revisions.CatchUpAsync(["Registry"], Ct))
+        {
+            _registry.Revision.ShouldBe(5);
+            (await publish.AreCurrentAsync(null!, null!, Ct)).ShouldBeTrue();
+            (await publish.HaveMovedAsync(Ct)).ShouldBeFalse();
+            _registry.Revision = 6;
+            (await publish.AreCurrentAsync(null!, null!, Ct)).ShouldBeFalse();
+        }
+
+        // Not touched: a device added meanwhile changes nothing, but it may be why a module refused.
+        _registry.Stored = 6;
+        using (var publish = await revisions.CatchUpAsync([ConfigurationParts.Alarms], Ct))
+        {
+            _registry.Stored = 7;
+            (await publish.HaveMovedAsync(Ct)).ShouldBeTrue();
+            (await publish.AreCurrentAsync(null!, null!, Ct)).ShouldBeTrue();
+        }
+
+        // Unreadable: only a publish that touches it needs it.
+        _registry.Fails = true;
+        (await revisions.CatchUpAsync([ConfigurationParts.Alarms], Ct)).Dispose();
+        (await Should.ThrowAsync<ConfigurationNotCurrentException>(() => revisions.CatchUpAsync(["Registry"], Ct))).Part.ShouldBe("Registry");
+    }
+
+    private sealed class SelfRevisioned : ISelfRevisionedPart
+    {
+        public string Part => "Registry";
+
+        public long Revision { get; set; }
+
+        public long Stored { get; set; }
+
+        public bool Behind { get; set; }
+
+        public bool Fails { get; set; }
+
+        bool ISelfRevisionedPart.IsBehind => Behind;
+
+        public Task CatchUpAsync(CancellationToken ct)
+        {
+            if (Fails)
+            {
+                return Task.FromException(new InvalidOperationException("not readable"));
+            }
+
+            Revision = Stored;
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>Compares once. The parts of these tests are read at once, except the one that hangs: nobody waits for that one.</summary>
     private static async Task ReadAsync(ConfigurationRevisions revisions) => _ = await revisions.ReadOnceAsync(Ct);
 
@@ -191,6 +253,7 @@ public sealed class ConfigurationRevisionsTests : IDisposable
         services.AddSingleton<IStoreConnectionFactory>(new StoreConnectionFactory(Holder(Settings(), true, _provider)));
         services.AddSingleton<IConfigurationPart>(_calendars);
         services.AddSingleton<IConfigurationPart>(_alarms);
+        services.AddSingleton<ISelfRevisionedPart>(_registry);
         if (clustered)
         {
             services.AddSingleton<IWorkOwnership>(new Clustered());

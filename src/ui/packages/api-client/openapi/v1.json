@@ -7736,7 +7736,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/commands/{id}/approve": {
@@ -7785,7 +7786,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/commands/{id}/reject": {
@@ -7850,7 +7852,8 @@
               "application/problem+json": { }
             }
           }
-        }
+        },
+        "x-wp-idempotent": true
       }
     },
     "/api/v1/command-groups/{id}": {
@@ -13614,6 +13617,58 @@
         "x-wp-permission": "reports.run"
       }
     },
+    "/api/v1/report-calendars": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The calendars that ranges and schedules can name",
+        "operationId": "ReportCalendars_List",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.run"
+      }
+    },
     "/api/v1/reports/preview": {
       "post": {
         "tags": [
@@ -13983,6 +14038,71 @@
           }
         },
         "x-wp-permission": "reports.schedule"
+      }
+    },
+    "/api/v1/report-schedules/recipients": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The users and external contacts a schedule can be for: names only; with id only these",
+        "operationId": "ReportSchedules_ListRecipients",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.schedule.manage"
       }
     },
     "/api/v1/report-schedules/{id}": {
@@ -17199,6 +17319,20 @@
           }
         }
       },
+      "CalendarListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportCalendar"
+            }
+          }
+        }
+      },
       "CalendarPriority": {
         "required": [
           "calendar",
@@ -19856,6 +19990,21 @@
           "newAlarm"
         ],
         "default": "counter"
+      },
+      "ReportCalendar": {
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          }
+        }
       },
       "ReportFormat": {
         "enum": [

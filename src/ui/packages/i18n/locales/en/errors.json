@@ -903,7 +903,8 @@
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
     },
     "restricted": {
-      "connection": "The site is restricted: import a valid licence before adding anything new."
+      "connection": "The site is restricted: import a valid licence before adding anything new.",
+      "history": "History older than {from} is not shown while the site is restricted. Nothing has been deleted; import a valid licence to see it."
     },
     "feature": {
       "missing": "The licence does not include {feature}."
