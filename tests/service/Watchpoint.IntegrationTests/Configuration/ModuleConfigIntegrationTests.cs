@@ -697,7 +697,7 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     public async Task CFG_I_025_Two_nodes_that_write_the_same_thing_at_once_without_a_publish_lose_nothing()
     {
         await using var a = await StartAsync("i025", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),
-            new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule(),
+            new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(),
             new CommandsModule(), new AuditModule());
         await using var b = await a.StartAnotherAsync(Ct);
         T On<T>(ConnectionNode node)
