@@ -114,6 +114,32 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         await _sys.AppendAsync(Envelope(CommandGroupRecordKinds.Requested, group.Request, group.Id, body, group.RequestedAt), ct).ConfigureAwait(false);
     }
 
+    /// <summary>Does something for a group while the caller goes on; a stop of the node ends it.</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="work">The work.</param>
+    public void InBackground(CommandId group, Func<CancellationToken, Task> work)
+    {
+        var running = Task.Run(async () =>
+        {
+            try
+            {
+                await work(_stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+            {
+                // Node stopping.
+            }
+#pragma warning disable CA1031 // Nobody waits for it.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                CommandsLog.GroupRecordFailed(_logger, ex, group.Value);
+            }
+        });
+        _appends.TryAdd(running, 0);
+        _ = running.ContinueWith(t => _appends.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
     /// <summary>Forgets a group that got no children: the same request was recorded first by another node.</summary>
     public void Withdraw(CommandId id) => _groups.TryRemove(id, out _);
 

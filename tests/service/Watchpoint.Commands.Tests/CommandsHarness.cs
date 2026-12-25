@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Shouldly;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
@@ -67,14 +68,16 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         Metrics = new CommandMetrics(Meters);
         Codec = new CommandRecordCodec(_shared.Value.Records);
         Directory = new CommandDirectory(Options);
-        Processor = new CommandProcessor(Directory, Codec, new CommandWaiters(), Metrics, _loggerFactory.CreateLogger<CommandProcessor>(), State);
+        var waiters = new CommandWaiters();
+        Processor = new CommandProcessor(Directory, Codec, waiters, Metrics, _loggerFactory.CreateLogger<CommandProcessor>(), State);
         Partitions = new FakePartitions(Processor, Time);
+        Operations = new FakeOperations(new CommandOperationHandler(Processor, Directory, Codec), Partitions);
         StepUpGuard = new StepUpGuard(StepUp);
         var rights = authorizer ?? Authorizer;
         Validator = new CommandValidator(Registry, Types, _shared.Value.Values, rights, StepUpGuard, Connections, Options);
         Groups = new GroupCommandCoordinator(Sys, _shared.Value.Records, Time, _loggerFactory.CreateLogger<GroupCommandCoordinator>());
         var waiting = new CommandRights(rights, Registry, Types, Audit);
-        Service = new CommandService(Validator, Processor, Directory, Partitions, Codec, Registry, Types, _shared.Value.Values, rights, StepUpGuard, Time, Metrics,
+        Service = new CommandService(Validator, Processor, Directory, Operations, waiters, Registry, Types, _shared.Value.Values, rights, StepUpGuard, Time, Metrics,
             Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time), waiting);
         if (dispatch)
         {
@@ -83,6 +86,9 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
             Dispatch = new CommandDispatch(services, Types, Metrics);
         }
     }
+
+    /// <summary>What the service asks of the partitions.</summary>
+    public FakeOperations Operations { get; }
 
     /// <summary>What was written to the audit.</summary>
     public RecordingAudit Audit { get; } = new();
@@ -569,6 +575,9 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
         }
     }
 
+    /// <summary>What was appended, for the other nodes.</summary>
+    public event Action<IReadOnlyList<LogRecord>>? Appended;
+
     /// <summary>The most works that ever ran at the same time in one partition (must stay 1).</summary>
     public int MaxConcurrent { get; private set; }
 
@@ -662,6 +671,7 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
         // Follow-up records (verification, CMD §9) are appended after the batch, as PIP §7.3 does.
         var followUps = new Emitter(partition, time.GetUtcNow());
         processor.OnRecords(partition, records, recovering: false, followUps);
+        Appended?.Invoke(records);
         Append(partition, followUps.Records);
     }
 
@@ -760,5 +770,46 @@ internal sealed class TestMeterFactory : IMeterFactory
         {
             _measurements.Add((instrument.Name, tags.ToArray(), value));
         }
+    }
+}
+
+/// <summary>The operations on partitions (PIP §8.3): run on this harness, or on the one that runs the partition.</summary>
+internal sealed class FakeOperations(CommandOperationHandler handler, FakePartitions partitions) : IPartitionOperations
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> _asked = new();
+
+    /// <summary>The harness that runs a partition; <see langword="null"/>: this one.</summary>
+    public Func<int, CommandsHarness?>? Owner { get; set; }
+
+    /// <summary>The partitions nobody runs.</summary>
+    public Func<int, bool> Unowned { get; set; } = _ => false;
+
+    /// <summary>The partitions whose owner does it and is gone before it answers.</summary>
+    public Func<int, bool> LosesAnswer { get; set; } = _ => false;
+
+    /// <summary>The operations asked for, with the size of the request.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<(int Partition, Guid Id, int Bytes)> Asked { get; } = [];
+
+    public async Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
+    {
+        name.ShouldBe(handler.Name);
+        Asked.Enqueue((partition, id, request.Length));
+        if (Unowned(partition))
+        {
+            throw new PipelineException(PipelineErrors.OperationNotTaken());
+        }
+
+        var other = Owner?.Invoke(partition);
+        var body = await (other?.Operations ?? this).RunAsync(partition, id, request, ct);
+        return LosesAnswer(partition)
+            ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
+            : new PartitionOperationResult(body, other is null);
+    }
+
+    private async Task<ReadOnlyMemory<byte>> RunAsync(int partition, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
+    {
+        // An operation that comes a second time finds in the log what the first one did.
+        var recorded = _asked.TryAdd(id, 0) ? null : partitions.Log.Select(r => r.Envelope.Id).ToHashSet();
+        return (await partitions.RunAsync(partition, emitter => handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct)).Body;
     }
 }

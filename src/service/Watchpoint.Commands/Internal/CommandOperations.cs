@@ -1,0 +1,214 @@
+using System.Text.Json;
+using Watchpoint.Commands.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Pipeline.Contracts;
+
+namespace Watchpoint.Commands.Internal;
+
+/// <summary>What is asked of the partition of a command.</summary>
+internal enum CommandOperationVerb
+{
+    /// <summary>Record a command that passed the checks.</summary>
+    Request,
+
+    /// <summary>Record a request that a check refused.</summary>
+    Refuse,
+
+    /// <summary>Cancel.</summary>
+    Cancel,
+
+    /// <summary>Approve.</summary>
+    Approve,
+
+    /// <summary>Refuse the approval.</summary>
+    Reject,
+}
+
+/// <summary>
+/// An operation on commands of one partition, on its way to the node that runs the partition (spec CMD §6.1). Everything that depends on
+/// rights was decided on the node of the person and is in here.
+/// </summary>
+/// <param name="Verb">What to do.</param>
+/// <param name="Items">The commands: several only for the children of a group.</param>
+internal sealed record CommandOperation(CommandOperationVerb Verb, IReadOnlyList<CommandOperationItem> Items);
+
+/// <summary>One command of an operation.</summary>
+/// <param name="Id">The command.</param>
+internal sealed record CommandOperationItem(CommandId Id)
+{
+    /// <summary>Gets the command to record.</summary>
+    public Command? Command { get; init; }
+
+    /// <summary>Gets the refused request to record.</summary>
+    public CommandRejectedBody? Refusal { get; init; }
+
+    /// <summary>Gets the target of a refused request.</summary>
+    public DeviceId? Target { get; init; }
+
+    /// <summary>Gets the correlation of a refused request.</summary>
+    public RecordCorrelation? Correlation { get; init; }
+
+    /// <summary>Gets when a refused request was made.</summary>
+    public DateTimeOffset At { get; init; }
+
+    /// <summary>Gets who cancels, approves or rejects.</summary>
+    public UserId? By { get; init; }
+
+    /// <summary>Gets why an approval is refused.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>Gets the state the person's node knows, for a command the partition has forgotten.</summary>
+    public CommandState Known { get; init; }
+
+    /// <summary>Gets why the approver may not decide.</summary>
+    public OperationError? Denied { get; init; }
+
+    /// <summary>Gets why nobody can approve the command any more (spec CMD §7.1).</summary>
+    public OperationError? Lost { get; init; }
+}
+
+/// <summary>The outcome of an operation.</summary>
+/// <param name="Items">One entry per command, in the order of the request.</param>
+internal sealed record CommandOperationOutcome(IReadOnlyList<CommandOperationResult> Items);
+
+/// <summary>The outcome for one command.</summary>
+/// <param name="Error">Why not, or <see langword="null"/>.</param>
+/// <param name="State">The state of the command.</param>
+/// <param name="Recorded">Whether records were written now.</param>
+/// <param name="Lost">The command ended because nobody can approve it any more.</param>
+/// <param name="Holder">The command that has the client key already.</param>
+/// <param name="HolderContent">The hash of what that one asked for.</param>
+internal sealed record CommandOperationResult(
+    OperationError? Error = null, CommandState State = CommandState.Requested, bool Recorded = false, bool Lost = false, CommandId? Holder = null, string? HolderContent = null);
+
+/// <summary>Runs the operations on commands on the worker of their partition (spec CMD §6.1, PIP §8.3): it checks the state, not the rights.</summary>
+internal sealed class CommandOperationHandler(CommandProcessor processor, CommandDirectory directory, CommandRecordCodec codec) : IPartitionOperationHandler
+{
+    /// <summary>The name of the operation.</summary>
+    public const string OperationName = "commands.operation";
+
+    public string Name => OperationName;
+
+    public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
+
+    /// <summary>The last record an operation writes for a command when it is done.</summary>
+    internal static Guid LastRecord(Guid operation, CommandOperationVerb verb, CommandId id) => PartitionOperation.RecordId(operation, id.Value, verb == CommandOperationVerb.Request ? 1 : 0);
+
+    internal PartitionOperationAnswer Run(ICommandEmitter emitter, PartitionOperation operation)
+    {
+        var asked = JsonSerializer.Deserialize(operation.Request.Span, CommandRecordCodec.Info<CommandOperation>())!;
+        var results = asked.Items.Select(item => asked.Verb switch
+        {
+            CommandOperationVerb.Request => Request(emitter, operation, item.Command!),
+            CommandOperationVerb.Refuse => Refuse(emitter, operation, item),
+            CommandOperationVerb.Cancel => Cancel(emitter, operation, item),
+            _ => Decide(emitter, operation, item, asked.Verb == CommandOperationVerb.Approve),
+        }).ToList();
+        return new PartitionOperationAnswer(JsonSerializer.SerializeToUtf8Bytes(new CommandOperationOutcome(results), CommandRecordCodec.Info<CommandOperationOutcome>()));
+    }
+
+    private CommandOperationResult Request(ICommandEmitter emitter, PartitionOperation operation, Command command)
+    {
+        if (Recorded(operation, command.Id) || processor.Find(emitter.Partition, command.Id) is not null)
+        {
+            return new CommandOperationResult(State: StateOf(emitter, command.Id));
+        }
+
+        // Only an accepted command holds its client key, and only one does: the requests of the same content all come here.
+        if (command.ClientCommandId is { } key
+            && directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent) is { } holder)
+        {
+            return new CommandOperationResult(State: StateOf(emitter, holder.Id), Holder: holder.Id, HolderContent: holder.Content);
+        }
+
+        // command.requested and the first state record in one batch (CMD §6).
+        Emit(emitter, operation, CommandRecordKinds.Requested, command, command, command.RequestedAt, 0);
+        if (command.Approval is { } approval)
+        {
+            Emit(emitter, operation, CommandRecordKinds.AwaitingApproval, command, new CommandAwaitingApprovalBody(command.Id, approval.RequestExpiresAt), command.RequestedAt, 1);
+            return new CommandOperationResult(State: CommandState.AwaitingApproval, Recorded: true);
+        }
+
+        Emit(emitter, operation, CommandRecordKinds.Queued, command, new CommandQueuedBody(command.Id, command.Priority), command.RequestedAt, 1);
+        return new CommandOperationResult(State: CommandState.Queued, Recorded: true);
+    }
+
+    private CommandOperationResult Refuse(ICommandEmitter emitter, PartitionOperation operation, CommandOperationItem item)
+    {
+        var recorded = Recorded(operation, item.Id);
+        if (!recorded)
+        {
+            emitter.Emit(codec.Rejection(item.Refusal!, item.Target!.Value, item.Correlation, item.At) with { Id = PartitionOperation.RecordId(operation.Id, item.Id.Value, 0) });
+        }
+
+        return new CommandOperationResult(State: CommandState.Rejected, Recorded: !recorded);
+    }
+
+    private CommandOperationResult Cancel(ICommandEmitter emitter, PartitionOperation operation, CommandOperationItem item)
+    {
+        if (Recorded(operation, item.Id))
+        {
+            return new CommandOperationResult(State: CommandState.Cancelled);
+        }
+
+        var command = processor.Find(emitter.Partition, item.Id);
+        if (command is not { State: CommandState.Queued or CommandState.AwaitingApproval })
+        {
+            return Refused(CommandErrors.CancelTooLate(command?.State ?? item.Known));
+        }
+
+        Emit(emitter, operation, CommandRecordKinds.Cancelled, command, new CommandByBody(item.Id, item.By), emitter.Now, 0);
+        return new CommandOperationResult(State: CommandState.Cancelled, Recorded: true);
+    }
+
+    private CommandOperationResult Decide(ICommandEmitter emitter, PartitionOperation operation, CommandOperationItem item, bool approve)
+    {
+        var decided = approve ? CommandState.Queued : CommandState.Rejected;
+        if (Recorded(operation, item.Id))
+        {
+            return item.Lost is null ? new CommandOperationResult(State: decided) : new CommandOperationResult(item.Lost, CommandState.Rejected);
+        }
+
+        var command = processor.Find(emitter.Partition, item.Id);
+        if (command is not { State: CommandState.AwaitingApproval, Approval: { } approval })
+        {
+            return Refused(CommandErrors.ApprovalNotPending(command?.State ?? item.Known));
+        }
+
+        if (command.Issuer.Identity == item.By)
+        {
+            return Refused(CommandErrors.ApprovalSelfForbidden());
+        }
+
+        if (emitter.Now >= approval.RequestExpiresAt)
+        {
+            return Refused(CommandErrors.ApprovalExpired());
+        }
+
+        if (item.Denied is { } denied)
+        {
+            return new CommandOperationResult(denied, command.State);
+        }
+
+        if (approve && item.Lost is { } lost)
+        {
+            // Nobody can approve it any more: it ends here, and the approver is told why.
+            Emit(emitter, operation, CommandRecordKinds.Rejected, command, new CommandRejectedBody(item.Id, CommandRecordCodec.ToRecord(lost.ToError())), emitter.Now, 0);
+            return new CommandOperationResult(lost, CommandState.Rejected, Recorded: true, Lost: true);
+        }
+
+        Emit(emitter, operation, approve ? CommandRecordKinds.Approved : CommandRecordKinds.ApprovalRejected, command,
+            new CommandApprovalBody(item.Id, item.By!.Value, item.Reason), emitter.Now, 0);
+        return new CommandOperationResult(State: decided, Recorded: true);
+    }
+
+    private static bool Recorded(PartitionOperation operation, CommandId id) => operation.IsRecorded(PartitionOperation.RecordId(operation.Id, id.Value, 0));
+
+    private static CommandOperationResult Refused(Error error) => new(OperationError.From(error));
+
+    private void Emit<TBody>(ICommandEmitter emitter, PartitionOperation operation, string kind, Command command, TBody body, DateTimeOffset at, int index) =>
+        emitter.Emit(codec.Envelope(kind, command, body, at) with { Id = PartitionOperation.RecordId(operation.Id, command.Id.Value, index) });
+
+    private CommandState StateOf(ICommandEmitter emitter, CommandId id) => directory.Find(id, emitter.Now)?.State ?? CommandState.Requested;
+}

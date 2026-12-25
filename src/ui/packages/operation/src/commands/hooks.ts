@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { NetworkError, type ApiError } from '@watchpoint/api-client';
 import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useLiveCollection } from '@watchpoint/live';
 import { useMemo } from 'react';
@@ -55,8 +56,44 @@ export interface CommandRequest {
   clientCommandId: string;
 }
 
+/** The client ids of requests without a sure outcome, by what they ask for (spec UIO §10.1). */
+const unsure = new Map<string, { id: string; until: number }>();
+/** How long the same request again counts as a repeat. */
+const repeatable = 10 * 60 * 1000;
+
+/** What a request asks for; the proof of who asks is new in every attempt. */
+function askedFor(request: Omit<CommandRequest, 'clientCommandId'>): string {
+  const { target, command, arguments: args, reason } = request;
+  return JSON.stringify([target, command, args ?? {}, reason ?? null]);
+}
+
+/** Whether the service may have carried out a request that failed with `error`. */
+function isUnsure(error: ApiError): boolean {
+  return error instanceof NetworkError || error.code === 'pipeline.operation.not_confirmed';
+}
+
+/** A request of a command with its client id: the one of the attempt before when nobody knows what became of that. */
+export function commandRequest(request: Omit<CommandRequest, 'clientCommandId'>): CommandRequest {
+  const known = unsure.get(askedFor(request));
+  return {
+    ...request,
+    clientCommandId: known !== undefined && known.until > Date.now() ? known.id : crypto.randomUUID(),
+  };
+}
+
 export function useSendCommand() {
-  return useApiMutation<AcceptedCommand>('POST', '/api/v1/commands');
+  return useApiMutation<AcceptedCommand>('POST', '/api/v1/commands', {
+    onSuccess: (_accepted, variables) => {
+      unsure.delete(askedFor(variables.body as CommandRequest));
+    },
+    onError: (error, variables) => {
+      const request = variables.body as CommandRequest;
+      const key = askedFor(request);
+      if (isUnsure(error) && unsure.get(key)?.id !== request.clientCommandId) {
+        unsure.set(key, { id: request.clientCommandId, until: Date.now() + repeatable });
+      }
+    },
+  });
 }
 
 export function useCancelCommand() {

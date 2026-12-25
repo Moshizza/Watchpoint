@@ -309,6 +309,8 @@ A value that raises the risk (`riskByArgument`) counts as that risk: `commands/a
   then collapses into the command journal.
 - Bulk commands: from a multi-selection in the device list, only commands common to all selected
   devices and batchable; progress panel with per-device results and "retry failed".
+- **Unsure outcome** (T9.02b): after a network failure or `pipeline.operation.not_confirmed` the same command (target, command, arguments, reason) within 10 min has the
+  same `clientCommandId`, so a second click does not do it twice. The step-up proof is not part of the comparison. Once accepted, the next click is a new command.
 
 ### 10.2 Command journal
 
