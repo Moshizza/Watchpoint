@@ -1,0 +1,136 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { readPlan } from './document.ts';
+import { drawList, type DrawOptions } from './drawList.ts';
+import { migrate } from './migrations.ts';
+
+const vectors = join(import.meta.dirname, '../../../../../../tests/vectors/synoptics');
+const options: DrawOptions = { culture: 'fr-FR', words: { deleted: 'gone', unavailable: 'later', broken: 'broken' } };
+
+const plan = (elements: object[], more: object = {}) => {
+  const read = readPlan({
+    schemaVersion: 1,
+    id: 'p',
+    kind: 'plan',
+    name: { en: 'Plan' },
+    canvas: { width: 100, height: 100 },
+    layers: [
+      { id: 'back', name: { en: 'Back' } },
+      { id: 'front', name: { en: 'Front' }, minZoom: 0.5 },
+    ],
+    elements,
+    ...more,
+  });
+  if (read === undefined) {
+    throw new Error('not a plan');
+  }
+  return read;
+};
+const element = (id: string, type: string, fields: object = {}, layer = 'back') => ({ id, type, layer, ...fields });
+
+describe('synoptic documents', () => {
+  it.each(readdirSync(vectors))('SYN-U-026 migrates the shared fixtures of %s as the server does', (version) => {
+    for (const file of readdirSync(join(vectors, version))) {
+      const { input, expected } = JSON.parse(readFileSync(join(vectors, version, file), 'utf8')) as {
+        input: Record<string, unknown>;
+        expected: unknown;
+      };
+      expect(migrate(input)).toEqual(expected);
+    }
+  });
+
+  it('SYN-U-026 runs the steps in order on a copy and refuses a newer version', () => {
+    const original = { schemaVersion: 1, names: [] as string[] };
+    const step = (name: string) => (d: Record<string, unknown>) => {
+      (d['names'] as string[]).push(name);
+    };
+    expect(migrate(original, [step('a'), step('b')])).toEqual({ schemaVersion: 3, names: ['a', 'b'] });
+    expect(original.names).toEqual([]);
+    expect(migrate({ schemaVersion: 2 }, [])).toBeUndefined();
+    expect(readPlan({ schemaVersion: 2, canvas: {} })).toBeUndefined();
+  });
+
+  it('SYN-U-027 draws every element type of the schema', () => {
+    const schema = JSON.parse(readFileSync(join(vectors, '../../../schemas/synoptic.schema.json'), 'utf8')) as {
+      $defs: Record<string, unknown>;
+    };
+    const types = Object.keys(schema.$defs)
+      .filter((k) => k.startsWith('element-'))
+      .map((k) => k.slice('element-'.length));
+    const fields: Record<string, object> = {
+      device: { device: 'd' },
+      zone: {
+        points: [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+        ],
+      },
+      image: { file: 'f' },
+      group: { children: ['shape'] },
+      smartSymbolInstance: { definition: 's', parameters: { door: 'd2' } },
+    };
+    const broken = vi.fn();
+    const items = drawList(
+      plan(
+        types.map((t) => element(t, t, fields[t])),
+        { smartSymbols: [{ id: 's', elements: [{ type: 'device', device: '$door', x: 1, y: 2 }] }] },
+      ),
+      options,
+      broken,
+    );
+
+    expect(broken).not.toHaveBeenCalled();
+    // The group draws its child in its place.
+    expect(items.map((i) => i.type).sort()).toEqual(
+      types
+        .filter((t) => t !== 'group')
+        .map((t) => (t === 'smartSymbolInstance' ? 'device' : t))
+        .sort(),
+    );
+    expect(items.every((i) => i.shapes.length > 0)).toBe(true);
+    expect(items.find((i) => i.id === 'smartSymbolInstance/0')?.device).toBe('d2');
+  });
+
+  it('SYN-U-028 draws a placeholder for a broken element, reports it and draws the rest', () => {
+    const broken = vi.fn();
+    const items = drawList(
+      plan([element('a', 'device'), element('b', 'nonsense'), element('c', 'device', { device: 'd' })]),
+      options,
+      broken,
+    );
+    expect(broken.mock.calls.map((c) => c[0] as string)).toEqual(['a', 'b']);
+    expect(items.map((i) => i.shapes[0]?.draw)).toEqual(['rect', 'rect', 'symbol']);
+  });
+
+  it('SYN-U-034 draws a deleted target grey and dashed with its reason; what the server removed is simply not there', () => {
+    const [item] = drawList(plan([element('gone', 'missing', { x: 5, y: 6 })]), options);
+    expect(item?.shapes[0]).toMatchObject({ draw: 'rect', dashed: true });
+    expect(item?.label).toBe('gone');
+  });
+
+  it('SYN-U-147 orders by layer, hides hidden layers and narrows the zoom range', () => {
+    const items = drawList(plan([element('f', 'text', { maxZoom: 2 }, 'front'), element('b', 'text')], {}), options);
+    expect(items.map((i) => [i.id, i.minZoom, i.maxZoom])).toEqual([
+      ['b', 0, Infinity],
+      ['f', 0.5, 2],
+    ]);
+    const hidden = plan([element('h', 'text', {}, 'x')], { layers: [{ id: 'x', name: {}, visible: false }] });
+    expect(drawList(hidden, options)).toEqual([]);
+  });
+
+  it('SYN-U-148 places the children of a group inside it, and ends at a cycle', () => {
+    const items = drawList(
+      plan([
+        element('g', 'group', { x: 10, y: 10, rotation: 90, scale: 2, children: ['t', 'g'] }),
+        element('t', 'text', { x: 5, y: 0, text: { fr: 'Bonjour', en: 'Hello' } }),
+      ]),
+      options,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]?.placement.x).toBeCloseTo(10);
+    expect(items[0]?.placement.y).toBeCloseTo(20);
+    expect(items[0]?.label).toBe('Bonjour');
+  });
+});
