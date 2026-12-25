@@ -189,6 +189,20 @@ public sealed class RegistryTwoNodesTests(PostgresContainerFixture postgres) : I
     }
 
     [Fact]
+    public async Task REG_I_028_Whoever_meets_an_unknown_device_gets_it_without_waiting_for_the_next_comparison()
+    {
+        var (first, second) = await TwoNodesAsync(nameof(REG_I_028_Whoever_meets_an_unknown_device_gets_it_without_waiting_for_the_next_comparison));
+        var window = DeviceId.New();
+        await first.WriteAsync(new RegistryChange.UpsertDevice(Device(window, "window")));
+        second.Reader.GetDevice(window).IsSuccess.ShouldBeFalse();
+
+        var catchUp = second.Services.GetRequiredService<IRegistryCatchUp>();
+        catchUp.HasOtherNodes.ShouldBeTrue();
+        await catchUp.CatchUpAsync(Ct);
+        second.Reader.GetDevice(window).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task REG_I_026_A_write_waits_for_the_write_of_another_node_and_is_a_conflict_when_that_takes_too_long()
     {
         var (first, second) = await TwoNodesAsync(nameof(REG_I_026_A_write_waits_for_the_write_of_another_node_and_is_a_conflict_when_that_takes_too_long));
