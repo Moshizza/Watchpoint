@@ -162,7 +162,7 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
             sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
-            sp.GetRequiredService<IUserNames>()));
+            sp.GetRequiredService<IUserNames>(), sp.GetRequiredService<AlarmActionRights>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
         // Built with the runtime, i.e. by the pipeline (the runtime is its subscriber): the handlers (CMD) and the partitions (the

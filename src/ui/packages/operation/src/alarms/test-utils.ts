@@ -30,6 +30,7 @@ export function alarm(overrides: Partial<AlarmItem> = {}): AlarmItem {
     acknowledgedByName: null,
     ownerUserName: null,
     ownerGroupName: null,
+    mayAcknowledge: true,
     removed: false,
     ...overrides,
   };

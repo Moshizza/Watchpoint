@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
+import { shelveChoices } from './dialogs.tsx';
 import { alarmsExtension } from './extension.tsx';
 import { messagesInterval } from './history.ts';
 import type { TimelineEntry } from './hooks.ts';
@@ -713,5 +714,85 @@ describe('alarm details', () => {
     await waitFor(() => expect(history.reads).toBeGreaterThan(before));
     history.entries.push(entry(1, 'alarm.commented', 'active', { text: 'Guard sent' }));
     await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2), { timeout: 3000 });
+  });
+
+  const rights = {
+    acknowledge: true,
+    comment: true,
+    transfer: true,
+    shelve: true,
+    maxShelveSeconds: 86_400,
+    close: true,
+    closeWithoutReport: true,
+  };
+  const withRights = (given: Partial<typeof rights>, item = alarm({ id: 'al-1' }), more: object = {}) => ({
+    item,
+    routes: {
+      'GET /api/v1/alarms/{id}': () => ({ alarm: item, rights: { ...rights, ...given }, timeline: [], ...more }),
+    } satisfies Record<string, Handler>,
+  });
+
+  it('UIO-U-129 what the person may not do to the alarm is disabled and says why', async () => {
+    const procedure: Procedure = {
+      id: 'p-1',
+      name: { default: 'Forced door', translations: {} },
+      version: 1,
+      steps: [
+        {
+          id: 'look',
+          kind: 'instruction',
+          label: { default: 'Look', translations: {} },
+          mandatory: true,
+          parameters: null,
+          branches: null,
+        },
+      ],
+    };
+    const { h, details } = await openDetails(
+      withRights({ acknowledge: false, comment: false, transfer: false, close: false }, undefined, {
+        procedure,
+        procedureAnswers: {},
+      }),
+    );
+    const disabled = (id: string) => within(details).getByTestId(id).matches(':disabled');
+
+    const refused = await within(details).findByTestId('details-refused');
+    expect(plain(refused.textContent)).toBe(
+      'You do not have the right to do this on this alarm: Acknowledge, Take ownership, Transfer, Close.',
+    );
+    expect(['acknowledge', 'take', 'transfer', 'shelve', 'close'].map((key) => disabled(`details-${key}`))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(within(details).getByTestId('details-close').getAttribute('aria-describedby')).toBe(refused.id);
+    expect(disabled('comment-text')).toBe(true);
+    expect(within(details).getByTestId('comment-refused').textContent).toContain('comment on this alarm');
+    expect(within(details).getByTestId('steps-refused')).toBeTruthy();
+    const steps = within(details).getByTestId('steps-refused').parentElement?.querySelectorAll('fieldset button');
+    expect(steps?.length).toBeGreaterThan(0);
+    expect([...(steps ?? [])].every((b) => b.closest('fieldset')?.disabled)).toBe(true);
+    expect(h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname.includes('/alarms/'))).toEqual([]);
+    expect((await axe.run(details)).violations).toEqual([]);
+  });
+
+  it('UIO-U-130 with every right nothing is disabled, and the shelving is offered as long as it is allowed', async () => {
+    const { details } = await openDetails(withRights({ maxShelveSeconds: 5_400 }));
+    await waitFor(() => expect(within(details).queryByTestId('details-refused')).toBeNull());
+    expect(within(details).queryByTestId('comment-refused')).toBeNull();
+
+    fireEvent.click(within(details).getByTestId('details-shelve'));
+    const durations = async () =>
+      within(await screen.findByTestId('shelve-duration'))
+        .getAllByRole('option')
+        .map((o) => Number((o as HTMLOptionElement).value));
+    await waitFor(async () => expect(await durations()).toEqual([15, 60, 90]));
+    expect(shelveChoices(undefined)).toEqual([15, 60, 240, 480, 1440]);
+    expect(shelveChoices(86_400)).toEqual([15, 60, 240, 480, 1440]);
+    expect(shelveChoices(604_800)).toEqual([15, 60, 240, 480, 1440]);
+    expect(shelveChoices(600)).toEqual([10]);
+    expect(shelveChoices(0)).toEqual([]);
   });
 });

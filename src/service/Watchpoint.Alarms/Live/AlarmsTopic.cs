@@ -36,10 +36,11 @@ public sealed class AlarmsTopic : ILiveTopic
 
     private readonly IAlarmViewerDirectory? _viewers;
     private readonly IUserNames? _names;
+    private readonly AlarmActionRights? _rights;
 
     internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices,
         Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null,
-        IUserNames? names = null)
+        IUserNames? names = null, AlarmActionRights? rights = null)
     {
         _runtime = runtime;
         _query = query;
@@ -47,6 +48,7 @@ public sealed class AlarmsTopic : ILiveTopic
         _notices = notices;
         _viewers = viewers;
         _names = names;
+        _rights = rights;
         _logger = logger;
         _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += t => _changes.Publish(new Change(t.Alarm, null)); // On the partition worker: matching and sending happen elsewhere.
@@ -189,6 +191,10 @@ public sealed class AlarmsTopic : ILiveTopic
 
     private ValueTask<IVisibleScope> ScopeAsync(ICurrentUser user, CancellationToken ct) => user.GetVisibleScopeAsync(Permission!.Value, ct);
 
+    /// <summary>The alarm as a reader sees it, with what they may do.</summary>
+    internal AlarmDto Dto(Alarm a, ICurrentUser reader, bool removed = false) =>
+        Dto(a, reader.Language, removed) with { MayAcknowledge = !removed && _rights?.Holds(AlarmEndpoints.Actor(reader), AlarmPermissions.Acknowledge, a).Allowed == true };
+
     internal AlarmDto Dto(Alarm a, string language, bool removed = false) => new(
         a.Id.Value, a.RuleId.Value, a.RuleKey, a.Source.Device?.Value, Camel(a.State), a.Priority, _bands.BandOf(a.Priority), a.Title.Key,
         a.Title.Args.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? string.Empty), a.RaisedAt, a.LastOccurrenceAt, a.Count, a.ConditionActive,
@@ -291,7 +297,7 @@ public sealed class AlarmsTopic : ILiveTopic
             var alarms = topic._query.GetActive(_filter, _scope);
             _sent.Clear();
             _sent.UnionWith(alarms.Select(a => a.Id));
-            return [.. alarms.Select(a => (object)topic.Dto(a, user.Language))];
+            return [.. alarms.Select(a => (object)topic.Dto(a, user))];
         }
 
         protected override async ValueTask DeliverAsync(long sequence, Change change, CancellationToken ct)
@@ -316,11 +322,11 @@ public sealed class AlarmsTopic : ILiveTopic
             if (alarm.IsOpen && Matches(alarm))
             {
                 _sent.Add(alarm.Id);
-                Sink.Delta(sequence, topic.Dto(alarm, user.Language), null);
+                Sink.Delta(sequence, topic.Dto(alarm, user), null);
             }
             else if (_sent.Remove(alarm.Id))
             {
-                Sink.Delta(sequence, topic.Dto(alarm, user.Language, removed: true), null);
+                Sink.Delta(sequence, topic.Dto(alarm, user, removed: true), null);
             }
         }
 
@@ -332,14 +338,14 @@ public sealed class AlarmsTopic : ILiveTopic
             if (removed.Count > 0)
             {
                 _sent.ExceptWith(removed.Select(a => a.Id));
-                Sink.Delta(sequence, new LiveDeltaBatch([.. removed.Select(a => (object)topic.Dto(a, user.Language, removed: true))]), null);
+                Sink.Delta(sequence, new LiveDeltaBatch([.. removed.Select(a => (object)topic.Dto(a, user, removed: true))]), null);
             }
 
             var selected = topic._query.GetActive(_filter, _scope);
             if (selected.Any(a => !_sent.Contains(a.Id)))
             {
                 _sent.UnionWith(selected.Select(a => a.Id));
-                Sink.SendSnapshot(sequence, [.. selected.Select(a => (object)topic.Dto(a, user.Language))]);
+                Sink.SendSnapshot(sequence, [.. selected.Select(a => (object)topic.Dto(a, user))]);
             }
         }
     }

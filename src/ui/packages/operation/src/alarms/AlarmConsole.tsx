@@ -314,12 +314,15 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
     [visible.length, virtualizer],
   );
 
+  const next = useMemo(() => nextMostUrgent(visible.filter((alarm) => alarm.mayAcknowledge)), [visible]);
+  // One is enough: the answer to a batch says which alarms were refused.
+  const selectedAllowed = [...selected].some((id) => all.items.get(id)?.mayAcknowledge);
+  const nextId = next?.id;
   const ackNext = useCallback(() => {
-    const next = nextMostUrgent(visible);
-    if (next !== undefined) {
-      void acknowledge(next.id);
+    if (nextId !== undefined) {
+      void acknowledge(nextId);
     }
-  }, [visible, acknowledge]);
+  }, [nextId, acknowledge]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox') {
@@ -384,7 +387,12 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
             data-testid="alarm-ack-next"
             className="rounded border border-wp-border px-2 py-0.5"
             onClick={ackNext}
-            disabled={nextMostUrgent(visible) === undefined}
+            disabled={next === undefined}
+            title={
+              next === undefined && nextMostUrgent(visible) !== undefined
+                ? t('alarms.refused.acknowledgeAny')
+                : undefined
+            }
           >
             {t('alarms.actions.acknowledgeNext')}
           </button>
@@ -392,7 +400,8 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
             type="button"
             data-testid="alarm-ack-selected"
             className="rounded border border-wp-border px-2 py-0.5"
-            disabled={selected.size === 0}
+            disabled={!selectedAllowed}
+            title={selected.size > 0 && !selectedAllowed ? t('alarms.refused.acknowledgeAny') : undefined}
             onClick={() => {
               void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
             }}

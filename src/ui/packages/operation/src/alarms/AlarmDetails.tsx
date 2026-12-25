@@ -222,6 +222,9 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
     return step === undefined ? stepId : text(step.label);
   };
   const open = alarm.state !== 'closed';
+  // Until the rights are read nothing is disabled: the server decides in any case.
+  const may = detail.data?.rights;
+  const refused: string[] = [];
 
   const onAnswer = (stepId: string, value: string) => {
     setGiven((previous) => ({ ...previous, [stepId]: { value } }));
@@ -237,18 +240,24 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
     );
   };
 
-  const button = (key: string, label: string, onClick: () => void, disabled = false) => (
-    <button
-      key={key}
-      type="button"
-      data-testid={`details-${key}`}
-      disabled={disabled}
-      className="rounded border border-wp-border px-2 py-0.5 text-sm"
-      onClick={onClick}
-    >
-      {label}
-    </button>
-  );
+  const button = (key: string, label: string, onClick: () => void, allowed = true) => {
+    if (!allowed) {
+      refused.push(label);
+    }
+    return (
+      <button
+        key={key}
+        type="button"
+        data-testid={`details-${key}`}
+        disabled={!allowed}
+        aria-describedby={allowed ? undefined : 'alarm-actions-refused'}
+        className="rounded border border-wp-border px-2 py-0.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        onClick={onClick}
+      >
+        {label}
+      </button>
+    );
+  };
 
   return (
     <article
@@ -273,18 +282,43 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       {open ? (
         <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-1">
           {isUnacknowledged(alarm)
-            ? button('acknowledge', t('alarms.actions.acknowledge'), () => void acknowledge(id))
+            ? button(
+                'acknowledge',
+                t('alarms.actions.acknowledge'),
+                () => void acknowledge(id),
+                may?.acknowledge ?? alarm.mayAcknowledge,
+              )
             : null}
-          {alarm.ownerUser === me ? null : button('take', t('alarms.actions.take'), () => void run(take))}
-          {button('transfer', t('alarms.actions.transfer'), () => setDialog('transfer'))}
+          {alarm.ownerUser === me
+            ? null
+            : button('take', t('alarms.actions.take'), () => void run(take), may?.transfer)}
+          {button('transfer', t('alarms.actions.transfer'), () => setDialog('transfer'), may?.transfer)}
           {alarm.state === 'shelved'
-            ? button('unshelve', t('alarms.actions.unshelve'), () => void run(unshelve))
-            : button('shelve', t('alarms.actions.shelve'), () => setDialog('shelve'))}
-          {button('close', t('alarms.actions.close'), () => setDialog('close'))}
+            ? button('unshelve', t('alarms.actions.unshelve'), () => void run(unshelve), may?.shelve)
+            : button('shelve', t('alarms.actions.shelve'), () => setDialog('shelve'), may?.shelve)}
+          {button('close', t('alarms.actions.close'), () => setDialog('close'), may?.close)}
         </div>
       ) : null}
+      {refused.length > 0 ? (
+        <p id="alarm-actions-refused" data-testid="details-refused" className="text-sm text-wp-text-muted">
+          {t('alarms.refused.actions', { actions: refused.join(', ') })}
+        </p>
+      ) : null}
       {procedure === null ? null : (
-        <ProcedureRunner procedure={procedure} answers={answers} alarmDevice={alarm.device} onAnswer={onAnswer} />
+        <>
+          {open && may?.acknowledge === false ? (
+            <p id="alarm-steps-refused" data-testid="steps-refused" className="text-sm text-wp-text-muted">
+              {t('alarms.refused.steps')}
+            </p>
+          ) : null}
+          <fieldset
+            className="contents"
+            disabled={may?.acknowledge === false}
+            aria-describedby={may?.acknowledge === false ? 'alarm-steps-refused' : undefined}
+          >
+            <ProcedureRunner procedure={procedure} answers={answers} alarmDevice={alarm.device} onAnswer={onAnswer} />
+          </fieldset>
+        </>
       )}
       <Timeline entries={timeline} stepLabel={stepLabel} />
       {history.gaveUp ? (
@@ -297,6 +331,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       ) : null}
       {open ? (
         <CommentBox
+          allowed={may?.comment !== false}
           pending={comment.isPending}
           onSend={async (value) => {
             const sent = await run(comment, { text: value });
@@ -315,6 +350,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       <ShelveDialog
         open={dialog === 'shelve'}
         onOpenChange={(o) => setDialog(o ? 'shelve' : undefined)}
+        maxSeconds={may?.maxShelveSeconds}
         onShelve={(durationSeconds, reason) => void run(shelve, { durationSeconds, reason })}
       />
       <CloseDialog
