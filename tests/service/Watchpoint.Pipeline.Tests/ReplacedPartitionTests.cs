@@ -116,7 +116,7 @@ public sealed class ReplacedPartitionTests
     }
 
     [Fact]
-    public async Task PIP_U_121_What_the_log_stores_now_is_applied_whatever_its_number_and_what_it_already_held_is_not()
+    public async Task PIP_U_126_What_the_log_stores_now_is_applied_whatever_its_number_and_what_it_already_held_is_not()
     {
         var subscriber = new Watching();
         await using var node = new IngestHarness(null, subscriber);
