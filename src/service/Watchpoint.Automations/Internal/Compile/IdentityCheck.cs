@@ -95,13 +95,14 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     /// <summary>Why a start does not run for its identity (spec AUT §5.1): it is no longer usable, or may no longer see what starts the automation.</summary>
     /// <param name="automation">The automation.</param>
     /// <param name="device">The device of the trigger, if it has one.</param>
+    /// <param name="priority">The priority of the alarm that starts it.</param>
     /// <returns>The code, or <see langword="null"/>.</returns>
-    public string? RefusalToStart(Automation automation, DeviceId? device)
+    public string? RefusalToStart(Automation automation, DeviceId? device, int? priority = null)
     {
         ArgumentNullException.ThrowIfNull(automation);
         var now = time.GetUtcNow();
         return Unusable(automation.Identity, now) is not null ? AutomationErrors.IdentityUnusable
-            : device is { } id && ViewPermissions(automation.Trigger).Any(p => !rights.Authorize(automation.Identity, p, new AuthorizationTarget.Device(id), now).Allowed)
+            : device is { } id && ViewPermissions(automation.Trigger).Any(p => !Allows(rights.Authorize(automation.Identity, p, new AuthorizationTarget.Device(id), now), p, priority))
                 ? AutomationErrors.IdentityMissingRights
                 : null;
     }
@@ -156,12 +157,19 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         _ => [_view],
     };
 
+    /// <summary>A right on alarms counts for their priority too (ALM §13).</summary>
+    private static bool Allows(AuthorizationDecision decision, PermissionCode permission, int? priority) =>
+        priority is { } known && permission == _viewAlarms ? decision.Allows(known) : decision.Allowed;
+
     private void CheckTrigger(Automation automation, string identity, DateTimeOffset now, List<Problem> problems)
     {
+        // Every alarm that can start it must be one the identity sees: from the most urgent to the least urgent priority of the trigger.
+        var (first, last) = automation.Trigger is Trigger.Alarm alarm ? (alarm.MinPriority, alarm.MaxPriority) : ((int?)null, (int?)null);
         foreach (var permission in ViewPermissions(automation.Trigger))
         {
             var hidden = FlowCompiler.ScopeOf(automation.Trigger) is not { } scope ? []
-                : site.Devices(scope.Widest()).Where(d => !rights.Authorize(automation.Identity, permission, new AuthorizationTarget.Device(d.Id), now).Allowed).ToList();
+                : site.Devices(scope.Widest()).Where(d => rights.Authorize(automation.Identity, permission, new AuthorizationTarget.Device(d.Id), now) is var decision
+                    && !(Allows(decision, permission, first) && Allows(decision, permission, last))).ToList();
             if (hidden.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
             {
                 problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, "/trigger", ("identity", identity), ("permission", permission.Value), ("count", hidden.Count),
@@ -294,8 +302,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         bool Holds(PermissionCode permission, AuthorizationTarget target)
         {
             var decision = rights.Authorize(automation.Identity, permission, target, now);
-            return decision.Allowed && (step is not Step.RaiseAlarm raised || decision.EffectiveConstraints.Priorities is not { } range
-                || (raised.Priority >= range.Min && raised.Priority <= range.Max));
+            return step is Step.RaiseAlarm raised ? decision.Allows(raised.Priority) : decision.Allowed;
         }
     }
 

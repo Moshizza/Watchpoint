@@ -93,6 +93,27 @@ public sealed class PublishRuleTests : IDisposable
     }
 
     [Fact]
+    public async Task AUT_U_151_The_identity_sees_every_priority_an_alarm_can_start_it_with_when_it_is_published_and_when_it_starts()
+    {
+        System.Text.Json.Nodes.JsonObject ByAlarm(string priorities) => _h.Document(d => d["trigger"] =
+            Json($$$"""{"kind":"alarm","transitions":["raised"],"scope":{"locationsSubtree":["{{{_h.BuildingA.Value}}}"]}{{{priorities}}}}"""));
+
+        _h.Rights.Constraints[_h.DoorA1] = new GrantConstraints(Priorities: new PriorityRange(300, 700));
+        (await _h.ValidateAsync(ByAlarm(""","minPriority":300,"maxPriority":700"""))).ShouldNotContain(p => p.Path == "/trigger");
+        foreach (var beyond in new[] { string.Empty, ""","minPriority":299,"maxPriority":700""", ""","minPriority":300,"maxPriority":701""" })
+        {
+            var hidden = (await _h.ValidateAsync(ByAlarm(beyond))).Single(p => p.Path == "/trigger");
+            (hidden.Severity, hidden.Args["permission"], hidden.Args["count"]).ShouldBe((ProblemSeverity.Error, "alarms.view", 1));
+        }
+
+        // The grant can change after the publish.
+        var automation = _h.Compile(ByAlarm(string.Empty)).Compiled!.Automation;
+        _h.Identities.RefusalToStart(automation, _h.DoorA1, 299).ShouldBe(AutomationErrors.IdentityMissingRights);
+        _h.Identities.RefusalToStart(automation, _h.DoorA1, 300).ShouldBeNull();
+        _h.Identities.RefusalToStart(automation, _h.DoorA2, 1).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AUT_U_021_A_target_without_devices_or_with_some_that_lack_the_command_is_a_warning()
     {
         JsonObject Doors(string selector) => _h.Document(d => Node(d, 0)["target"] = Json($$"""{"selector":{{selector}}}"""));

@@ -392,7 +392,8 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
 
             return compiled is null ? AutomationErrors.RunVersionGone
-                : engine._identities.RefusalToStart(compiled.Automation, Guid.TryParse(Text(start.Trigger, "device"), out var device) ? DeviceId.From(device) : null);
+                : engine._identities.RefusalToStart(compiled.Automation, Guid.TryParse(Text(start.Trigger, "device"), out var device) ? DeviceId.From(device) : null,
+                    start.Trigger.TryGetValue("priority", out var priority) && priority.Kind == WpValueKind.Int ? (int)priority.AsInt() : null);
         }
 
         private async Task StartAsync(CompiledAutomation compiled, RunStart start, long request)
