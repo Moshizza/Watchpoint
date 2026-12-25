@@ -42,8 +42,11 @@ internal sealed class ReportQueue : IDisposable
         }
     }
 
+    /// <summary>A place for a report of a schedule. These wait one at a time, so they take no place from the people.</summary>
+    public Place EnterScheduled() => new(this, null);
+
     /// <summary>A place in the queue.</summary>
-    internal sealed class Place(ReportQueue queue, UserId person) : IDisposable
+    internal sealed class Place(ReportQueue queue, UserId? person) : IDisposable
     {
         private bool _running;
         private bool _left;
@@ -65,9 +68,9 @@ internal sealed class ReportQueue : IDisposable
                 }
 
                 _left = true;
-                if (--queue._people[person] == 0)
+                if (person is { } who && --queue._people[who] == 0)
                 {
-                    queue._people.Remove(person);
+                    queue._people.Remove(who);
                 }
             }
 

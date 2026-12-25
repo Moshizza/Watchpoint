@@ -30,8 +30,23 @@ internal sealed class HistoryWriters(
     IHistoryStore store,
     Policies.PolicyResolver policies,
     Policies.LastStoredCache cache,
-    ILoggerFactory loggers)
+    ILoggerFactory loggers,
+    Watchpoint.Registry.Contracts.IRegistryCatchUp? registryCatchUp = null)
 {
+    /// <summary>
+    /// A record may be of a device another node created a moment ago (spec PIP §7.6): the registry is compared first, or the row would be written
+    /// without its source or not at all. When it cannot be, the consumer tries the records again.
+    /// </summary>
+    private async Task<int> WriteKnownAsync(HistoryConsumerDefinition definition, IReadOnlyList<LogRecord> records, CancellationToken ct)
+    {
+        if (records.Any(r => !enrichment.Knows(r.Envelope)))
+        {
+            await registryCatchUp!.CatchUpAsync(ct).ConfigureAwait(false);
+        }
+
+        return await definition.Write(records, ct).ConfigureAwait(false);
+    }
+
     public IReadOnlyList<HistoryConsumerDefinition> Create()
     {
         var personal = new Privacy.PersonalFields(catalog);
@@ -65,7 +80,7 @@ internal sealed class HistoryWriters(
             HistoryLog.RecordSkipped(logger, consumer, record.Envelope.Id, record.Envelope.Kind, reason);
 
         var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, logger, "his-properties");
-        return
+        IReadOnlyList<HistoryConsumerDefinition> definitions =
         [
             new("his-events", LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
                 (records, ct) => WriteEvents("his-events", LogStream.Log, records, ct)),
@@ -91,5 +106,6 @@ internal sealed class HistoryWriters(
             },
             new("his-properties", LogStream.Log, [RecordKinds.Property], "property_changes", properties.WriteAsync),
         ];
+        return registryCatchUp is { HasOtherNodes: true } ? [.. definitions.Select(d => d with { Write = (records, ct) => WriteKnownAsync(d, records, ct) })] : definitions;
     }
 }

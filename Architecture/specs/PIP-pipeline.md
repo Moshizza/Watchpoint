@@ -462,7 +462,7 @@ earlier generation is deleted and reads the stream from its start. History write
 | Consumer | Reading a record a second time |
 |---|---|
 | `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
-| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer sequence (part 3 of T9.02o: the sequences of a replaced stream) |
+| `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer `(generation, sequence)` (HIS §5) |
 | `his-commands` | As the alarms |
 | `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
 
@@ -492,8 +492,9 @@ ends by its time limit as always. A worker takes the generation before the posit
 from is not told again. At the start of a node the state restores its snapshots before the pipeline does this: a replacement seen in that
 moment is found by the next recovery only. A worker does not wait for the tick: before it applies records appended just now it takes the
 generation, and when one of them has a number the partition is already past, it looks at the log itself, with the last record it applied.
-Such a record is either one sent again (skipped, IHO §10) or the first of a log nobody has looked at since it was replaced; without the
-look the owner's subscribers would never get it.
+Such a record is skipped only when the log also answers that it already held it (a resend, IHO §10): a record stored now is applied
+whatever its number, so none is lost while the look cannot be made (the database does not answer). The positions then move at the tick
+that sees the generation.
 
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.
@@ -821,6 +822,34 @@ public interface IPartitionFollower : IPartitionSubscriber
 Followed today: the state of the devices (STA §8.5), the live events (EVT §8), the alarms (ALM §9.1) and the commands (CMD §8.1). Measured with 10,000 devices, three NATS servers and up to
 2,000 records/s: 1 to 5 % of one core and 2 MB more per node; from the owner's time stamp to the state on the other node p50 55 ms, p95 84 ms.
 
+### 7.6 Records of a device this node does not know yet (T9.02n)
+
+A device is created on one node, and the partition of its records may run on another, which learns of it up to 2 s later (REG §7.1). Its subscribers
+would drop the first values, and since the last value cache has them, their repetitions would change nothing: they would never come.
+
+- **The partition does not wait.** The observation is written and answered as always. Before the subscribers get it, `RecordsAside` puts a record
+  whose device or server is unknown beside the partition, with every later record of the same target; all others go on. The same on a node that
+  only shows the partition (§7.5). Records that subscribers emit themselves are not looked at. A node on its own puts nothing aside: what it does
+  not know does not exist.
+- **One comparison** of the registry (`IRegistryCatchUp`, REG §7.1) then serves all that waits at that moment. After it the records go on, in their
+  order: of a device that is known now, and of one that does not exist, which the subscribers leave out as always. A flood of a deleted device
+  therefore costs one small query after the other, not one per record.
+- **Without the database** they wait and the comparison is tried every 2 s. At most 10,000 records wait per node, each in its order. Beyond that
+  the value gives way that a newer one of the same property replaces, else the oldest value, and an event only when no value is left (log 1683
+  once, 1684 when nothing waits any more).
+- **Nothing is lost by a stop.** While records of a partition wait, no position and no snapshot of it is stored (`IRecordsAside.Any`, STA §8.1): the
+  next recovery reads them from the log again.
+- **Before a partition is recovered**, at the start or gained, and before a followed one is read again, the registry is compared first, for at most
+  5 s: what the log holds is of devices that existed then. When that fails the partition runs all the same (log 1685); a record of a device created in
+  the last seconds may then be missed.
+- **A partition that is recovered or read again while records of it wait** gives each of them once. When the stored snapshots replaced the memory
+  (`IRecordsAside.Loaded`, STA §8.3), the replay gives them from the log, and only a subscriber without a recovery position still gets the one that
+  waited. When the memory was kept (the database does not answer), its position went past them and the log does not give them again: they stay
+  aside, the replay leaves them out, and what follows of the same target goes behind them. The same for a followed partition that is read again.
+  Not covered: when only some consumers of a partition were loaded, it counts as kept; a loaded one whose snapshot has the record already can get it
+  a second time.
+- **The log is replaced while records wait** (§5.6): they are handed out with a number before what is new in the new log, so no position goes past it.
+
 ## 8. Back-pressure, quotas, coalescing
 
 | Mechanism | Rule | Default |
@@ -1037,6 +1066,9 @@ contracts return values, not `Result`.
 | 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again |
 | 1680 | Warning | Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before |
 | 1681 | Warning | A message of another node on {Subject} could not be handled |
+| 1683 | Warning | {Capacity} records of devices this node does not know wait for the registry; older values give way from now on |
+| 1684 | Information | No record waits for the registry any more; {Dropped} older values were given up since the node started |
+| 1685 | Warning | The registry could not be compared with the database before partitions were read again: records of a device created meanwhile may be missed |
 | 1682 | Error | Operation {Name} ({OperationId}) failed on partition {Partition} (§8.3) |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,

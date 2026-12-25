@@ -208,6 +208,37 @@ public sealed class ReplacedLogTests : IAsyncDisposable
         watcher.ResumeFrom(LogStream.Log).ShouldBe(4);
     }
 
+    [Fact]
+    public async Task PIP_U_117_A_consumer_says_which_generation_a_record_is_of_and_copies_count_as_the_one_before()
+    {
+        var watcher = Watcher();
+        await using var consumer = Consumers(watcher).CreateDurable("history", LogStream.Log, [], _options);
+        await using var batches = consumer.ReadBatchesAsync(Ct).GetAsyncEnumerator(Ct);
+        await AppendAsync(3);
+        var backup = _harness.Broker.Take(Stream);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(1);
+        await watcher.CheckAllAsync(Ct);
+        (await batches.MoveNextAsync()).ShouldBeTrue();
+        batches.Current.Records.Select(r => r.Generation).ShouldAllBe(g => g == 0);
+        await batches.Current.AckAsync(Ct);
+        _harness.Broker.Restore(backup);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await AppendAsync(2);
+        await watcher.CheckAllAsync(Ct);
+
+        var read = new List<LogRecord>();
+        while (read.Count < 5)
+        {
+            (await batches.MoveNextAsync()).ShouldBeTrue();
+            read.AddRange(batches.Current.Records);
+            await batches.Current.AckAsync(Ct);
+        }
+
+        watcher.Generation(LogStream.Log).ShouldBe(1);
+        read.Select(r => (r.Sequence, r.Generation)).ShouldBe([(1L, 0), (2L, 0), (3L, 0), (4L, 1), (5L, 1)]);
+    }
+
     /// <summary>Reads until <paramref name="count"/> records came.</summary>
     private async Task<List<LogRecord>> ReadAsync(IAsyncEnumerator<LogFollowerBatch> batches, int count)
     {

@@ -70,6 +70,99 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PIP_U_124_A_node_that_shows_a_partition_waits_for_an_unknown_device_too_and_compares_before_it_takes_the_partition_over()
+    {
+        await StartAsync();
+        await WriteAsync(_a, _a.Door, 0);
+        await SeenAsync(2);
+        var compared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _b.CatchUp.Compare = () => compared.Task;
+        _b.CatchUp.HasOtherNodes = true;
+        lock (_b.Unknown)
+        {
+            _b.Unknown.Add(_a.Door.Value);
+        }
+
+        // The device is not known on B: its record waits, the one of the other partition is shown.
+        await WriteAsync(_a, _a.Door, 1);
+        await WriteAsync(_a, _doorQ, 1);
+        await PumpUntilAsync(() => _b.Aside.Any(_p) && _view.Sequences(_q).Count == InTheLog(_q).Count);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p)[..^2]);
+        lock (_b.Unknown)
+        {
+            _b.Unknown.Clear();
+        }
+
+        compared.SetResult();
+        await PumpUntilAsync(() => _view.Sequences(_p).Count == InTheLog(_p).Count);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p));
+        _b.Aside.Count.ShouldBe(0);
+
+        // Before B reads the partition again to run it, its registry is compared.
+        var calls = _b.CatchUp.Calls;
+        _ownsB.Gain(_p, 9);
+        _ownsA.Lose(_p);
+        await _b.Router.OwnershipChangesApplied();
+        _b.CatchUp.Calls.ShouldBeGreaterThan(calls);
+        await WriteAsync(_b, _a.Door, 2);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p));
+    }
+
+    [Theory]
+    [InlineData("memory kept")]
+    [InlineData("older snapshot loaded")]
+    [InlineData("snapshot of a node that knew the device loaded")]
+    public async Task PIP_U_125_What_waits_when_its_partition_is_lost_and_gained_again_reaches_every_subscriber_once(string gain)
+    {
+        var fresh = _b.AddDoor(77, _p);
+        _b.Unknown.Add(fresh.Value);
+        _ownsB.Gain(_p, 1);
+        await _a.StartAsync();
+        await _b.StartAsync();
+        await PumpUntilAsync(() => _view.Following.Count > 0);
+        _b.CatchUp.HasOtherNodes = true;
+        _b.CatchUp.Compare = () => Task.FromException(new InvalidOperationException("no database"));
+        await WriteAsync(_b, _a.Door, 0);
+        var before = _state.Positions[_p];
+
+        // One waits in the middle, which the position of the state goes past, and one at the end, which it does not.
+        await WriteAsync(_b, fresh, 0);
+        await WriteAsync(_b, _a.Door, 1);
+        await WriteAsync(_b, fresh, 1);
+        _b.Aside.Count.ShouldBe(4);
+
+        _ownsB.Lose(_p);
+        await _b.Router.OwnershipChangesApplied();
+        await RunAsync(_ => { });
+        _view.Sequences(_p).Count.ShouldBe(4);
+        _state.Sequences(_p).Count.ShouldBe(4, "read again from the log, and still waiting here");
+
+        // The database does not answer and the memory stays; or a stored snapshot replaces it: it ends before what waits, or has it already.
+        var stored = gain.StartsWith("older", StringComparison.Ordinal) ? before : InTheLog(_p)[^1];
+        var has = InTheLog(_p).Except(_state.Sequences(_p)).ToList();
+        _state.Gained = gain == "memory kept"
+            ? null
+            : () =>
+            {
+                _state.Forget(_p, stored);
+                _b.Aside.Loaded(_p);
+            };
+        _ownsB.Gain(_p, 9);
+        await _b.Router.OwnershipChangesApplied();
+        lock (_b.Unknown)
+        {
+            _b.Unknown.Clear();
+        }
+
+        _b.CatchUp.Compare = () => Task.CompletedTask;
+        await PumpUntilAsync(() => _b.Aside.Count == 0);
+        await WriteAsync(_b, fresh, 2);
+        await PumpUntilAsync(() => _view.Last == InTheLog(_p)[^1] && _state.Last == InTheLog(_p)[^1]);
+        _view.Sequences(_p).Order().ShouldBe(InTheLog(_p));
+        _state.Sequences(_p).Order().ShouldBe(gain.StartsWith("snapshot", StringComparison.Ordinal) ? InTheLog(_p).Except(has) : InTheLog(_p));
+    }
+
+    [Fact]
     public async Task PIP_U_088_A_partition_that_comes_and_goes_loses_nothing_and_doubles_nothing()
     {
         await StartAsync();
@@ -304,6 +397,19 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
 
         public Task? Loading { get; set; }
 
+        /// <summary>What the load of a gained partition does.</summary>
+        public Action? Gained { get; set; }
+
+        /// <summary>An older snapshot replaces what it has after a position.</summary>
+        public void Forget(int partition, long position)
+        {
+            lock (_gate)
+            {
+                _records.RemoveAll(r => r.Partition == partition && r.Sequence > position);
+                Positions[partition] = position;
+            }
+        }
+
         public bool LoadingStarted { get; private set; }
 
         public int Order => KeepsPosition ? 100 : 400;
@@ -358,6 +464,7 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
         public async ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
         {
             LoadingStarted = true;
+            Gained?.Invoke();
             if (Loading is { } loading)
             {
                 await loading;
@@ -369,7 +476,7 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
             lock (_gate)
             {
                 _records.AddRange(records.Select(r => (context.Partition, r.Sequence, context.IsRecovering, worker)));
-                Positions[context.Partition] = records[^1].Sequence;
+                Positions[context.Partition] = Math.Max(Positions.GetValueOrDefault(context.Partition), records[^1].Sequence);
             }
         }
 

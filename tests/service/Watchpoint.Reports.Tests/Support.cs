@@ -299,10 +299,10 @@ internal static class R
             new("note", ParameterKind.Text, Text("Note")),
         ], blocks, new PageSetup());
 
-    public static ReportExecutor Executor(IReadOnlyList<IReportDataSource> sources, TestClock? clock = null)
+    public static ReportExecutor Executor(IReadOnlyList<IReportDataSource> sources, TestClock? clock = null, IOpeningHours? hours = null)
     {
         var catalogue = new DataSourceCatalogue(sources);
-        return new ReportExecutor(catalogue, new TemplateValidator(catalogue), new Names(), new ReportTexts(), clock ?? new TestClock(Now));
+        return new ReportExecutor(catalogue, new TemplateValidator(catalogue), new Names(), new ReportTexts(), clock ?? new TestClock(Now), hours);
     }
 
     public static async Task<string> HtmlAsync(ReportTemplate template, FakeSource source, string culture = "en", string timeZone = "Europe/Paris", string parameters = "{}", int rows = 200)

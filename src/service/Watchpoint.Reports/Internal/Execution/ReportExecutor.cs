@@ -12,7 +12,7 @@ using Watchpoint.Reports.Internal.Rendering;
 namespace Watchpoint.Reports.Internal.Execution;
 
 /// <summary>Reads the data of a report as its reader may see it at this moment (spec RPT §6.1).</summary>
-internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateValidator validator, IReportNames names, ReportTexts texts, TimeProvider time)
+internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateValidator validator, IReportNames names, ReportTexts texts, TimeProvider time, IOpeningHours? hours = null)
 {
     /// <summary>How many sources are asked at the same time.</summary>
     public const int MaxParallel = 4;
@@ -45,6 +45,10 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         return [.. SourcesOf(template).Where(s => catalogue.Find(s)?.Descriptor is { } d && (d.Sensitive || (byPerson && d.Columns.Any(c => c.Person))))];
     }
 
+    /// <summary>The values of the parameters at a time (spec RPT §6.1).</summary>
+    public Result<IReadOnlyDictionary<string, JsonElement>> Resolve(ReportTemplate template, IReadOnlyDictionary<string, JsonElement> given, DateTimeOffset now, DateTimeZone zone) =>
+        ParameterResolver.Resolve(template, given, now, zone, hours);
+
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {
         var template = request.Template;
@@ -64,7 +68,7 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         }
 
         var now = time.GetUtcNow();
-        if (!ParameterResolver.Resolve(template, request.Parameters, now, zone).TryGetValue(out var parameters, out var parameterError))
+        if (!Resolve(template, request.Parameters, now, zone).TryGetValue(out var parameters, out var parameterError))
         {
             return parameterError;
         }

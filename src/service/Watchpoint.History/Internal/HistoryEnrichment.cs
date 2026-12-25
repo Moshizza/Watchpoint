@@ -32,6 +32,10 @@ internal interface IHistoryEnrichment
     HistorySource? ForDevice(DeviceId device);
 
     HistorySource? ForServer(ServerId server);
+
+    /// <summary>Whether the device or server of a record is known.</summary>
+    bool Knows(Watchpoint.Pipeline.Contracts.LogEnvelope envelope) =>
+        (envelope.Dev is not { } device || ForDevice(device) is not null) && (envelope.Srv is not { } server || ForServer(server) is not null);
 }
 
 /// <summary>Enrichment from the in-memory registry.</summary>
@@ -50,6 +54,9 @@ internal sealed class RegistryHistoryEnrichment(IRegistryReader registry) : IHis
         return new HistorySource(
             device.Value, false, e.DisplayNameDefault, e.ServerId.Value, e.LocationId.Value, ids, e.LocationNames, e.TagKeys, found.Type, found.Type.Id.Value);
     }
+
+    public bool Knows(Watchpoint.Pipeline.Contracts.LogEnvelope envelope) =>
+        (envelope.Dev is not { } device || registry.GetDevice(device).IsSuccess) && (envelope.Srv is not { } server || registry.GetServer(server).IsSuccess);
 
     public HistorySource? ForServer(ServerId server)
     {
