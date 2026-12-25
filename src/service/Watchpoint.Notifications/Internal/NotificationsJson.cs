@@ -19,6 +19,7 @@ namespace Watchpoint.Notifications.Internal;
 [JsonSerializable(typeof(NotificationContext))]
 [JsonSerializable(typeof(List<ChannelKind>))]
 [JsonSerializable(typeof(List<Guid>))]
+[JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(Watchpoint.History.Contracts.AlarmNotificationStatusBody))]

@@ -143,7 +143,7 @@ internal sealed class FloodSummaries(
         var model = NotificationsJson.Element(Model(last, models, held[0].CreatedAt, held[^1].CreatedAt));
         var newest = held[^1];
         var priority = (NotificationPriority)held.Max(m => m.Priority);
-        var context = new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Notifications"));
+        var context = new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Notifications"), Page: "/alarms");
         var kind = (ChannelKind)newest.Channel;
         var recipient = new ResolvedRecipient(string.Empty, newest.RecipientKind, newest.RecipientId, newest.RecipientLabel, null, false, null, false, null, newest.Culture, newest.TimeZone,
             [kind], null, null);

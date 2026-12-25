@@ -160,9 +160,11 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 Trigger.CommandResult t => t.Condition,
                 _ => null,
             };
-            if (condition is not null)
+            if (condition is not null && Expression(condition, "/trigger/condition", names, ExpectedType.Bool) is not null
+                && _automation.Trigger is Trigger.Property && Expressions["/trigger/condition"].ReferencedProperties.Count == 0)
             {
-                Expression(condition, "/trigger/condition", names, ExpectedType.Bool);
+                // Only a property record says what was before, so only that shows that the condition became true.
+                Problem(AutomationErrors.TriggerNoProperty, "/trigger/condition");
             }
         }
 

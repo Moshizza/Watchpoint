@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Another node is writing a large change to the registry. Nothing was saved: please try again in a moment."
+    },
     "device": {
       "not_found": "Device {id} was not found.",
       "duplicate_native_id": "Another device already uses the identifier {nativeId}.",
@@ -16,9 +19,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "in_use": "{target, select, location {{count, plural, one {# location has} other {# locations have}}} other {{count, plural, one {# device has} other {# devices have}}}} a value of the custom field {key} that the change would not allow. Clear or change those values first.",
       "not_found": "Custom field {id} was not found.",
-      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
+      "values_deleted": "After the publish, {target, select, location {{count, plural, one {# location loses its value} other {# locations lose their value}}} other {{count, plural, one {# device loses its value} other {# devices lose their value}}}} of the custom field {key}. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -136,7 +139,11 @@
       "same_version": "The connection already runs version {version}.",
       "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
       "not_in_progress": "No upgrade of this connection is under way.",
-      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed.",
+      "batch_not_found": "This bulk upgrade was not found.",
+      "batch_not_open": "This bulk upgrade can no longer be changed ({status}).",
+      "mixed_packages": "The selected connections must use the same package.",
+      "canary_not_connected": "The connection to try first must be connected."
     }
   },
   "commands": {
@@ -225,7 +232,8 @@
       "not_found": "Configuration version {version} was not found."
     },
     "licence": {
-      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}."
+      "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}.",
+      "restricted": "The licence does not allow this change. Until a valid licence is imported, only removing, switching off and security settings can be published."
     },
     "secret": {
       "invalid": "A secret value must be text.",
@@ -854,7 +862,8 @@
     },
     "roster": {
       "not_found": "On-call roster {id} was not found.",
-      "invalid": "The on-call roster is invalid ({reason})."
+      "invalid": "The on-call roster is invalid ({reason}).",
+      "in_use": "Alarm rules send to this on-call roster: {reason}. Change them first."
     },
     "subscription": {
       "not_found": "Subscription {id} was not found.",
@@ -890,6 +899,22 @@
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
+    },
+    "request": {
+      "node_unknown": "The hardware of these cluster members is not known yet: {nodes}. Start them, then prepare the request again.",
+      "key_unavailable": "The secrets vault does not give the installation key. Check the vault, then try again.",
+      "invalid": "A field of the request is too long or not in the expected form.",
+      "not_found": "This request is no longer there. Prepare it again."
+    },
+    "restricted": {
+      "connection": "The site is restricted: import a valid licence before adding anything new.",
+      "history": "History older than {from} is not shown while the site is restricted. Nothing has been deleted; import a valid licence to see it."
+    },
+    "feature": {
+      "missing": "The licence does not include {feature}."
+    },
+    "seats": {
+      "exhausted": "All {kind} seats of the licence are taken. Sign out of one of them first."
     }
   },
   "health": {
@@ -961,7 +986,7 @@
   },
   "reports": {
     "template": {
-      "invalid": "The report template is not valid ({path}: {reason}).",
+      "invalid": "{reason, select, missing {A value is missing here.} format {This is not a valid name: it starts with a small letter and has only letters and digits (a key also points).} too_long {This text is too long.} too_many {There are too many of these.} too_deep {Groups are nested too deeply.} duplicate {This name is used twice.} range {This number is outside what is allowed.} parameter_unknown {There is no question with the name {name}.} placeholder_unknown {The word {name} in double braces is not known.} parameter_kind {The question is of another kind.} option_unknown {This value is not one of the choices.} column_unknown {The data does not have this column.} column_not_numeric {This column has no numbers.} no_time_range {This data has no period to compare.} one_only {Choose one column of values only.} source_unknown {This data does not exist.} argument_unknown {The data does not have this setting.} standard {Keys that begin with std. are for the standard reports.} needs_operators {A report about the work of persons needs the right for it.} calendar {A template does not name a calendar: it is chosen when the report is made.} content_invalid {The template cannot be read.} other {This value is not valid ({reason}).}}",
       "not_found": "There is no report {template}."
     },
     "datasource": {
@@ -971,7 +996,31 @@
       "invalid": "The value of {parameter} is not valid ({reason})."
     },
     "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
-    "busy": "You already have a report in progress."
+    "busy": "You already have reports in progress. Wait until one is done.",
+    "queue_full": "{waiting} reports are already waiting. Try again later.",
+    "interrupted": "The service stopped while the report was being made. Start it again.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {PDF is not installed on this server. Choose HTML, XLSX or CSV.} sandbox {PDF is not available: this server does not allow the protection its browser needs. Your administrator finds more in the system health.} other {PDF is not available: its browser does not start on this server. Your administrator finds more in the system health.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {Making the PDF took too long. Choose a shorter period or fewer locations.} memory {The report is too large for a PDF. Choose a shorter period or fewer locations.} other {The PDF could not be made. Try again.}}"
+    },
+    "run": {
+      "not_found": "There is no such report run."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {A schedule makes at most one report per hour.} never {This time never comes.} other {This is not a valid time expression.}}",
+      "not_found": "There is no such schedule.",
+      "too_many": "You already have {max} schedules. Delete one first.",
+      "calendar_unknown": "There is no calendar {calendar}.",
+      "owner_rights": "The owner of this schedule does not have the rights for it any more. It is switched off; who saves it with a change becomes its owner.",
+      "paused": "The licence pauses the schedules. A report made by hand still works."
+    },
+    "delivery": {
+      "personal_data_external": "A report with sensitive data or about persons is not sent to external contacts.",
+      "too_large": "The files are too large for an e-mail to external contacts. Choose a shorter period or fewer formats.",
+      "not_sent": "The report could not be sent to every external contact. Check that each has an e-mail address and that e-mail is set up."
+    }
   },
   "aut": {
     "key": {
@@ -985,7 +1034,8 @@
     },
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
-      "scope_empty": "Choose which devices can start the automation."
+      "scope_empty": "Choose which devices can start the automation.",
+      "no_property": "Name at least one property of the device: only a change of a property can start the automation."
     },
     "flow": {
       "empty": "The automation has no step.",
@@ -993,7 +1043,8 @@
       "cycle": "These steps lead back to themselves: {steps}.",
       "step_unknown": "The step {step} does not exist.",
       "branch_twice": "The step {step} has two next steps for the same outcome.",
-      "branch_unknown": "The step {step} does not have this outcome."
+      "branch_unknown": "The step {step} does not have this outcome.",
+      "failed": "The automation ended as failed, as its flow says."
     },
     "expression": {
       "invalid": "The expression is not valid at position {start}.",
@@ -1018,19 +1069,27 @@
     },
     "identity": {
       "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
-      "missing_rights": "{identity} is not allowed to do this on {count, plural, one {# device} other {# devices}}: the right {permission} is missing.",
+      "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
       "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
       "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
     },
     "safety": {
-      "not_allowed": "You need the right {permission} to mark an automation as safety."
+      "not_allowed": "{identity} needs the right {permission} so that an automation can be marked as safety."
+    },
+    "limits": {
+      "exceeded": "The automation reached its limit for steps or time."
+    },
+    "step": {
+      "target_invalid": "The value for the target names no device, place, server or tag.",
+      "value_unknown": "The value for the variable is unknown or of another type."
     }
   },
   "synoptics": {
     "document": {
       "invalid": "The plan is not valid ({reason}).",
       "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
-      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max})."
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max}).",
+      "not_found": "The plan was not found."
     },
     "binding": {
       "device_missing": "A device used by the plan does not exist.",
@@ -1053,6 +1112,10 @@
       "symbols_overlap": "Two device symbols cover each other.",
       "translation_missing": "A text has no translation ({language}).",
       "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+    },
+    "background": {
+      "unsupported": "This file cannot be used as a background ({reason}, {type}).",
+      "too_large": "{limit, select, side {The picture is too long: {width} × {height} pixels, at most {maxSide, number} pixels a side.} pixels {The picture is too large: {width} × {height} pixels, at most {maxPixels, number} pixels in all.} other {The SVG drawing is too large: at most {maxBytes, number} bytes and {maxNodes, number} elements.}}"
     }
   }
 }

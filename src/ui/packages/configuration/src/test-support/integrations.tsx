@@ -249,6 +249,7 @@ export async function renderIntegrations(options: IntegrationOptions = {}) {
     }),
     'GET /api/v1/packages/{id}/versions/{version}/connectors/{type}/settings-schema': () => settingsData,
     'GET /api/v1/connections': () => page(connections),
+    'GET /api/v1/connections/upgrades': () => page([]),
     'GET /api/v1/connections/{id}': ({ params }) => at(params['id']),
     'GET /api/v1/connections/{id}/events': () => ({ items: [] }),
     'GET /api/v1/connections/{id}/diagnostics': () => ({ items: [], actions: [] }),

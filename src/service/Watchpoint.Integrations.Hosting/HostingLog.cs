@@ -67,4 +67,7 @@ internal static partial class HostingLog
 
     [LoggerMessage(1974, LogLevel.Warning, "Connection {ConnectionId}: the old instance on host {HostId} may still run")]
     public static partial void OldInstanceMayRun(ILogger logger, Guid connectionId, string hostId);
+
+    [LoggerMessage(1975, LogLevel.Warning, "Host {HostId} restarts to end an instance of connection {ConnectionId}; restarted with it: {Others}")]
+    public static partial void RestartingForInstance(ILogger logger, string hostId, Guid connectionId, string others);
 }

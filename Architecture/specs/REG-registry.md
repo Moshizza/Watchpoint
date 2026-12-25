@@ -58,7 +58,8 @@ public enum LocationKind { Organisation, Site, Building, Floor, Room, Zone, Outd
 
 public sealed record Location(LocationId Id, LocationId? ParentId, LocalizedName Name, LocationKind Kind,
     string Path /* "/<id>/<id>/" from root, ids lowercase */, int Depth, string? TimeZone /* override */,
-    GeoPoint? Geo, string? Notes, int SortOrder, long Version);
+    GeoPoint? Geo, string? Notes, int SortOrder, long Version)
+{ public IReadOnlyDictionary<CustomFieldId, WpValue>? CustomFields { get; init; } }   // T3.12e; null in UpsertLocation leaves them as they are
 
 public sealed record TagFamily(TagFamilyId Id, LocalizedName Name, bool Exclusive /* one tag per object */, long Version);
 public sealed record Tag(TagId Id, string Key /* ^[a-z0-9][a-z0-9-]{0,63}$, unique */, LocalizedName Name,
@@ -90,7 +91,8 @@ public sealed record CustomFieldDefinition(CustomFieldId Id, CustomFieldTarget T
 public enum CustomFieldKind { String, Int, Decimal, Bool, Date, Enum }
 ```
 
-**Custom fields** (T3.12b). Definitions are for the whole site, not per device type. Values are kept by definition id, so a key can be
+**Custom fields** (T3.12b; locations T3.12e). Definitions are for the whole site, not per device type; devices and locations carry values, nothing
+carries those of the target `Server` yet. Values are kept by definition id, so a key can be
 renamed; documents and the API name a field by its key. The registry checks what a change writes:
 
 | Kind | Value | Rule |
@@ -102,7 +104,8 @@ renamed; documents and the API name a field by its key. The registry checks what
 
 A value stored before and not written by the change is not checked, so nothing old blocks a reconcile. `Required` is a rule for people: the
 publish of a device document asks for the value (CFG §4), the registry never does, because an integration that discovers a device cannot know it.
-There are no default values. The values count as configuration; without configuration rights they are seen only where the device itself is shown.
+There are no default values. The values count as configuration; without configuration rights those of a device are seen where the
+device itself is shown, those of a location not at all.
 Custom fields are no place for personal data. `Server.CustomFields` holds what an integration reports about a server, by its own keys: another thing.
 
 Invariants (validated by the writer, each with an error code in §9):
@@ -232,6 +235,11 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 
 `ApplyAsync` semantics:
 
+0. **Take the revision** (T9.02n): the row of table `revision` is locked first, until the transaction ends, so the writes of all nodes come
+   one after the other. When it is not the revision of this node's snapshot, another node wrote: its changes are read in the same
+   transaction and put in force (§7.1) before anything is checked, so nothing is decided or written on top of old data. A node that
+   waits longer than 10 s for the row gets `registry.write.busy`; nothing is written and the same request can be sent again
+   (measured: a batch of 5,000 new devices holds it for 4.4 s, 10,000 for 5.4 s).
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
    (Validation error with field errors whose paths are `/changes/<index>/…`).
@@ -243,8 +251,8 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
    commit time, `ChangeContext` and the `EntityChange` list — is written to the **outbox** table
    (§10). `EntityChange` lists the entities named by the batch (for a link: its source device).
    A rejected batch takes no revision and writes no record. The revision therefore increases by
-   one per committed batch, survives restarts and is never reused; a concurrent writer on
-   another node fails on the revision's concurrency token instead of reusing a value.
+   one per committed batch, survives restarts and is never reused. The outbox row also says **everything the batch wrote** (`touched`,
+   ids by kind), what it named and what followed from it: that is what the other nodes read again. It is `null` above 2,000 ids.
 4. Build a new snapshot (incremental: copy-on-write of changed indexes), swap atomically.
 5. Signal the outbox (`IRegistryOutbox.WaitForRecordsAsync` completes) and raise `Changed`
    in-process. The record reaches the event log (stream `WP_CFG`, PIP §5.3) through the pipeline
@@ -257,8 +265,8 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 8. Deleting a device with children: `DeleteChildren=false` → `registry.device.has_children`.
    Links of deleted devices are deleted.
 9. A custom field definition: key, name, `Required`, the order of the options and new options are free. Another kind or target while
-   devices keep a value, or without an option that devices still have → `registry.custom_field.in_use` with their number; the batch may
-   change those values itself. Deleting a definition deletes its values on all devices in the same transaction (their versions go up).
+   devices or locations keep a value, or without an option that they still have → `registry.custom_field.in_use` with their number; the batch may
+   change those values itself. Deleting a definition deletes its values on all devices and locations in the same transaction (their versions go up).
 
 **A draft document and a direct patch differ:** in a `registry.device` document the member `customFields` is the whole set (a key left out is
 removed; a document without the member changes nothing). In a direct patch only `null` removes, a key left out stays.
@@ -283,9 +291,7 @@ public interface IRegistryRecordLimit
 }
 ```
 
-Writes are serialised by a single async lock per node (writes are rare; correctness first).
-In a cluster (M9) the configuration publish path (CFG) is the only writer; REG relies on the
-database transaction + version checks.
+Writes are serialised by a single async lock per node (writes are rare; correctness first), and between nodes by the revision row (step 0).
 
 **Publish transaction (CFG §7.1, T3.02).** The writer also implements `IRegistryTransactionalWriter.PrepareAsync(batch,
 context, connection, transaction)`: the same staging, invariants, revision, record-size check and outbox record as
@@ -311,6 +317,22 @@ migrations, before the history start and every other reader), or by a write that
 `IRegistryReader` are synchronous and never open a connection (STO §5: connections open asynchronously only, #369);
 all its queries run in one repeatable-read transaction, so a commit of another node meanwhile is read whole or not at
 all, and the writes of this node wait for the load. A read before the load throws `InvalidOperationException`, and the health check reports the node not ready (§12).
+
+**The other nodes (T9.02n).** Every 2 s a node of a cluster compares the revision row with its snapshot (`RegistryFollower`); a node on its
+own compares nothing. When another node wrote, it takes the outbox rows after its own revision, reads the rows they name in `touched` by id,
+all missed batches together, swaps the snapshot once and raises `Changed` once, with a batch that names every entity that is different
+(origin `node`). It reads everything again when a revision is missing (sent rows go after 24 h), when `touched` is `null` (more than
+2,000 ids, or written by an older version) or when the revision went back (a restored database); an entity that kept its version is then not
+told again, except after a restore. Measured with 50,000 devices: 33 to 42 ms for up to 100 changed devices, 64 ms for 1,900, 196 ms for everything;
+the reads go on meanwhile (longest 1.2 ms). When the revision cannot be read, the last state stays in force (logs 1507, 1508); after 60 s health
+says so (`configuration.current.<node>`, HLT §5).
+
+A publish asks the registry the same questions as the other parts of the configuration (`ISelfRevisionedPart`, STO §7.4, CFG §7.1): it begins on a
+node that has compared, and starts again when another node wrote before its own write got hold of the revision row (§6 step 0). From then on nobody
+else can write until it ends.
+
+Whoever meets something this node does not know and cannot wait for the next comparison asks `IRegistryCatchUp` (PIP §7.6, HIS §5): the
+comparison begins after the call, and callers at the same time share one.
 
 Expected size: 50,000 devices ≈ 60 MB; start-up load ≤ 3 s for 50,000 devices (REG-I-009).
 
@@ -390,6 +412,7 @@ unless excluded).
 
 | Code | Kind | Args | Invariant |
 |---|---|---|---|
+| `registry.write.busy` | Conflict | — | §6 step 0: another node writes a large change; the same request can be sent again |
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
 | `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
 | `registry.location.cycle` | Validation | | R2 |
@@ -407,15 +430,15 @@ unless excluded).
 | `registry.device.has_children` | Conflict | `count` | §6 |
 | `registry.server.not_empty` | Conflict | `devices` | §6 |
 | `registry.link.invalid` | Validation | `reason` (`sourceNotFound`, `targetNotFound`, `duplicate`, `selfLink`) | R9 |
-| `registry.custom_field.in_use` | Conflict | `key`, `devices` | §6 step 9 |
-| `registry.custom_field.values_deleted` | (warning) | `key`, `devices` | §6 step 9, in drafts (CFG §4) |
+| `registry.custom_field.in_use` | Conflict | `key`, `target` (`device`, `location`), `count` | §6 step 9 |
+| `registry.custom_field.values_deleted` | (warning) | `key`, `target`, `count` | §6 step 9, in drafts (CFG §4) |
 | `registry.batch.too_large` | Validation | `max` (change count, T1.07c) and `bytes` (record size, T1.09c) | §6 |
 | `registry.reconcile.type_major_change` | (warning) | `nativeId`, `from`, `to` | §8 |
 | `registry.reconcile.link_unresolved` | (warning) | `nativeId`, `toNativeId` | §8 |
 
 R1's valid-timezone check and R8's duplicate-key check have no dedicated code in this
 catalogue; they return the generic Kernel codes `common.value.invalid_format` and
-`common.value.duplicate`. Custom fields and geometry are reported like attributes (below), at `/changes/<i>/device/customFields/<key>`
+`common.value.duplicate`. Custom fields and geometry are reported like attributes (below), at `/changes/<i>/device/customFields/<key>` or `/changes/<i>/location/customFields/<key>`
 (an unknown key: `registry.custom_field.not_found`), `/changes/<i>/device/geometry/<member>` and `/changes/<i>/definition/options`. Attribute validation errors come from MOD
 (`IValueValidator.ValidateAttributes`, codes `model.value.*`): the writer validates the attributes of every
 device a change creates, replaces or merges (`UpsertDevice`, `PatchDevice` with `AttributesMerge`, including
@@ -431,7 +454,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | Table | Columns (type) | Keys and indexes |
 |---|---|---|
 | `sites` | id uuid, name jsonb, time_zone text, row_version bigint, created_at, updated_at | PK id |
-| `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, geo_lat double null, geo_lon double null, notes text null, sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
+| `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
 | `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, orphaned bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
@@ -441,7 +464,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `custom_fields` | id, target text, key text, label jsonb, kind text, required bool, options jsonb null, default_value jsonb null (unused since T3.12b, dropped one release later), row_version, … | PK id; unique (target, key) |
 | `discovered_items` | connection_id uuid, native_id text, kind text (`device`), server_native_id text, parent_native_id text null, type_id, type_version, vendor_name, vendor_attributes jsonb, status text, first_seen, last_seen | PK (connection_id, native_id) |
 | `revision` | id int (always 1), value bigint | PK id; `value` is a concurrency token; one row inserted by the migration (value 0; created on first use where the migration did not run) |
-| `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
+| `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), touched jsonb null (everything the batch wrote, for the other nodes, §7.1; T9.02n), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
 
 `connection_id` is a plain uuid (owned by IRT, no cross-schema FK).
 
@@ -460,7 +483,7 @@ does. A user with only configuration permissions gets empty default lists, not 4
 | Read | Default view |
 |---|---|
 | `site` | the same for everyone with `operate.devices.view` |
-| `locations`, `locations/{id}` | covered by a grant or holding a visible device, and the way there |
+| `locations`, `locations/{id}` | covered by a grant or holding a visible device, and the way there; `customFields` (by key) only with `view=configuration` |
 | `servers`, `servers/{id}` | servers of visible devices and their parent servers |
 | `tags`, `tag-families` | tags of visible devices; families of those tags |
 | `devices`, `devices/{id}` | visible devices |
@@ -523,6 +546,9 @@ JSON shape of a device (API):
 | 1503 | Warning | Registry optimistic concurrency conflict: {ErrorMessage} |
 | 1504 | Warning | Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site |
 | 1505 | Warning | Registry invariant violation: {Rule} - {ErrorMessage} |
+| 1506 | Information | Registry changed by another node: revision {From} to {To}, {ChangeCount} changes, everything read: {Everything}, in {DurationMs} ms |
+| 1507 | Warning | The registry changes of the other nodes cannot be read: this node goes on with what it has and tries again every 2 s |
+| 1508 | Information | The registry changes of the other nodes are read again |
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
 

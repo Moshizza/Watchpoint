@@ -37,6 +37,12 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>A scheduled report is ready.</summary>
     public static NotificationKind ReportReady { get; } = new("report.ready");
 
+    /// <summary>A schedule did not make its report, or not for everybody: for its owner.</summary>
+    public static NotificationKind ReportFailed { get; } = new("report.failed");
+
+    /// <summary>A schedule of reports stopped.</summary>
+    public static NotificationKind ReportStopped { get; } = new("report.stopped");
+
     /// <summary>A system event (health, quota, modem…).</summary>
     public static NotificationKind SystemEvent { get; } = new("system.event");
 
@@ -49,7 +55,7 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>Gets every built-in kind (default templates exist for each).</summary>
     public static IReadOnlyList<NotificationKind> All { get; } =
     [
-        AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, AlarmSummary, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady,
+        AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, AlarmSummary, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
         SystemEvent, Custom, ContactVerification,
     ];
 
@@ -59,6 +65,9 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>Gets a value indicating whether maintenance suppression lets the kind through (<c>maintenance.*</c>, <c>system.*</c>, verification codes).</summary>
     public bool PassesMaintenance => Value is not null && (Value.StartsWith("maintenance.", StringComparison.Ordinal) || Value.StartsWith("system.", StringComparison.Ordinal)
         || Value == "contact.verification");
+
+    /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, verification codes).</summary>
+    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value == "contact.verification");
 
     /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (report kinds).</summary>
     public bool DelayedByDefault => Value?.StartsWith("report.", StringComparison.Ordinal) == true;

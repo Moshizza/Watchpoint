@@ -40,6 +40,7 @@ internal class RegistryDbContext(DbContextOptions options, StorageContextInfo in
             if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
             {
                 b.Property(e => e.NameTranslations).HasColumnType("jsonb");
+                b.Property(e => e.CustomFields).HasColumnType("jsonb");
             }
             b.HasIndex(e => e.ParentId);
             b.HasIndex(e => e.Path);
@@ -154,6 +155,7 @@ internal class RegistryDbContext(DbContextOptions options, StorageContextInfo in
             if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
             {
                 b.Property(e => e.Changes).HasColumnType("jsonb");
+                b.Property(e => e.Touched).HasColumnType("jsonb");
             }
             b.HasIndex(e => e.SentAt);
         });

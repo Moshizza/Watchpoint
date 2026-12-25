@@ -14,6 +14,7 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Secrets.Contracts;
 
@@ -37,16 +38,18 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
-        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>()));
+        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
+        services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
         services.AddSingleton<IEventLogHealthSource>(sp => new EventLogSource(sp.GetRequiredService<IEventLogStatistics>(), snapshotInterval,
             () => bundled ? sp.GetService<NatsProcessSpecFactory>()?.MaxFileStoreBytes : null,
             sp.GetService<Watchpoint.State.Contracts.ILostRecordsStatus>(), sp.GetService<IEventLogIdentity>()));
-        services.AddSingleton<IPipelineHealthSource>(sp => new PipelineSource(sp.GetRequiredService<IPipelineStatistics>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IPipelineHealthSource>(sp => new PipelineSource(sp.GetRequiredService<IPipelineStatistics>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<IRegistryCatchUp>() is { HasOtherNodes: true } ? sp.GetService<IRecordsAside>() : null));
         services.AddSingleton<ISecurityHealthSource>(sp => new SecuritySource(
             () => Program.ServerCertificate(node, sp), () => sp.GetRequiredService<ISiteCertificateService>().GetCaCertificate(),
             sp.GetRequiredService<IIdentityProviderStore>().ListAsync, sp.GetRequiredService<IAuditStatistics>(),
@@ -113,6 +116,12 @@ public sealed class HealthModule : IWatchpointModule
         }
     }
 
+    /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>
+    private sealed class PdfSource(IServiceProvider services) : IPdfHealthSource
+    {
+        public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));
+    }
+
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
     internal sealed class FilesSource(IFileStatistics files) : IFilesHealthSource
     {
@@ -151,12 +160,14 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The notifications (spec NOT §7) as their collector reads them.</summary>
-    internal sealed class NotificationSource(INotificationStatistics? statistics, Watchpoint.Notifications.Contracts.Rosters.IRosterStatus? rosters) : INotificationHealthSource
+    internal sealed class NotificationSource(INotificationStatistics? statistics, Watchpoint.Notifications.Contracts.Rosters.IRosterStatus? rosters, INotificationQuotaStatus? quotas) : INotificationHealthSource
     {
         public async ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct)
         {
             var found = statistics is null ? new UnreachedNotifications(0, null) : await statistics.UnreachedAsync(since, ct).ConfigureAwait(false);
-            return new NotificationSample(found.Count, found.Latest, rosters is null ? [] : await rosters.WithoutFallbackAsync(ct).ConfigureAwait(false));
+            var use = quotas is null ? null : await quotas.QuotaUseAsync(since, ct).ConfigureAwait(false);
+            return new NotificationSample(found.Count, found.Latest, rosters is null ? [] : await rosters.WithoutFallbackAsync(ct).ConfigureAwait(false),
+                use is null ? null : new NotificationQuotaSample(use.Waiting, use.Refused, use.Exceeded));
         }
     }
 
@@ -205,7 +216,7 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The pipeline counters of this node as rates since the last snapshot.</summary>
-    internal sealed class PipelineSource(IPipelineStatistics statistics, TimeProvider time) : IPipelineHealthSource
+    internal sealed class PipelineSource(IPipelineStatistics statistics, TimeProvider time, IRecordsAside? aside = null) : IPipelineHealthSource
     {
         private (long At, long Observations, long Coalesced)? _last;
 
@@ -218,7 +229,8 @@ public sealed class HealthModule : IWatchpointModule
                 : (0, 0);
             _last = (now, s.Observations, s.Coalesced);
             // The quota of a connection coalesces and holds back; it drops nothing.
-            return new PipelineSample(rate, s.LatencyP95Ms, s.Backlog, coalesced, null, s.SideEffectQueues);
+            return new PipelineSample(rate, s.LatencyP95Ms, s.Backlog, coalesced, null, s.SideEffectQueues,
+                aside is null ? null : new AsideSample(aside.Count, aside.WaitingSince, aside.IsFull));
         }
     }
 

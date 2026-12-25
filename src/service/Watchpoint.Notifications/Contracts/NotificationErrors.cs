@@ -63,6 +63,9 @@ public static class NotificationErrors
     /// <summary>The roster is invalid (args <c>reason</c>).</summary>
     public const string RosterInvalid = "notifications.roster.invalid";
 
+    /// <summary>An alarm rule sends to the roster, which cannot be deleted (args <c>reason</c>, the names of the rules).</summary>
+    public const string RosterInUse = "notifications.roster.in_use";
+
     /// <summary>The subscription does not exist.</summary>
     public const string SubscriptionNotFound = "notifications.subscription.not_found";
 

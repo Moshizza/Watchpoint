@@ -131,7 +131,8 @@ internal sealed class DeliveryWorker(
         {
             foreach (var one in about)
             {
-                if (one.AlarmId is { } alarm && await outbox.MarkUnreachedAsync(one.RequestId, UnreachedReport.NotDelivered, ct).ConfigureAwait(false))
+                if (one.AlarmId is { } alarm && !await outbox.CallNextAsync(one.RequestId, now, ct).ConfigureAwait(false)
+                    && await outbox.MarkUnreachedAsync(one.RequestId, UnreachedReport.NotDelivered, ct).ConfigureAwait(false))
                 {
                     await unreached.PostAsync(AlarmId.From(alarm), one.DeviceId is { } d ? DeviceId.From(d) : null, UnreachedReport.NotDelivered, ct).ConfigureAwait(false);
                 }

@@ -75,7 +75,7 @@ public static class NotificationsModule
         services.TryAddSingleton<IOnCallResolver>(sp => sp.GetRequiredService<RosterDuty>());
         services.TryAddSingleton(sp => new RosterService(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<RosterDuty>(), sp.GetRequiredService<RecipientResolver>(),
             sp.GetRequiredService<VerifiedAddresses>(), sp.GetRequiredService<IUserDirectory>(), sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetService<ICalendarUsage>()));
+            sp.GetService<ICalendarUsage>(), sp.GetService<IAlarmNotifyActions>()));
         services.TryAddSingleton<IRosterStatus>(sp => sp.GetRequiredService<RosterService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, RosterService>(sp => sp.GetRequiredService<RosterService>()));
         services.TryAddSingleton(sp => new RosterCalls(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationRouter>(), sp.GetRequiredService<UnreachedReport>(), sp.GetRequiredService<TimeProvider>(),
@@ -128,6 +128,7 @@ public static class NotificationsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
         services.TryAddSingleton<NotificationAdmin>();
         services.TryAddSingleton<ContactService>();
+        services.TryAddSingleton<Contracts.Contacts.IExternalContacts>(sp => sp.GetRequiredService<ContactService>());
         services.TryAddSingleton<SubscriptionService>();
         services.TryAddSingleton(sp => new QuietCalendars(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<IUserDirectory>(), sp.GetService<ICalendarUsage>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, QuietCalendars>(sp => sp.GetRequiredService<QuietCalendars>()));
@@ -167,6 +168,10 @@ public static class NotificationsModule
                 sp.GetRequiredService<RosterObjectType>()],
             sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<RosterService>(),
             sp.GetService<ICalendarUsage>())));
+
+        // One cache for both parts: the settings of the users are apart so that a publish does not make a user wait.
+        services.AddConfigurationPart(ConfigurationParts.Notifications, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
+        services.AddConfigurationPart(ConfigurationParts.NotificationSettings, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
         return services;
     }
 

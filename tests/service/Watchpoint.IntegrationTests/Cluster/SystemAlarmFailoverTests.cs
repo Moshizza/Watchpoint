@@ -295,7 +295,7 @@ public sealed class SystemAlarmFailoverTests
 
         public IEnumerable<DeviceFacts> All() => [];
 
-        IExprObject? IAlarmDeviceSource.Find(DeviceId id) => null;
+        IExprObject? IAlarmDeviceSource.Find(DeviceId id, DateTimeOffset at) => null;
 
         public IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath) => [];
 

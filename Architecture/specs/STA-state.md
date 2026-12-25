@@ -287,6 +287,7 @@ Live stream topics `devices` and `aggregates` are served by API using `IStateCha
   batches of ≤ 5,000, checkpoint in the last batch: the earlier batches carry the checkpoint
   already persisted, so a crash between batches only leaves newer items, which the replay
   overwrites).
+- A partition with records that wait for the registry (`IRecordsAside.Any`, PIP §7.6) is left out until nothing waits, also in the final snapshot (T9.02n).
 - If writing fails (log 1720) or is cancelled at shutdown, the next collection, the final one included, takes the dirty set again.
 - **In a cluster** (#447) a node writes the partitions it holds, also in the final snapshot, and goes past the others. What it collected is
   written only under the lease it was collected under. When the partition is lost meanwhile, the changes are kept and written if it comes back
@@ -369,21 +370,26 @@ changes afterwards; this matters only if the database itself lost data.
 If the database does not answer within 10 s, or fails, the partitions go on from the state in memory (log 1723): it is older, so the replay is
 longer, but a failover does not need PostgreSQL. Only the registry is followed then.
 
+For a partition of which every consumer was loaded, `IRecordsAside.Loaded` is called: what waits for the registry comes from the replay (PIP §7.6).
+
 ### 8.4 The event log was lost or restored (T9.02k, #469)
 
 The stream can be emptied, lost or put back from an older backup while the database is not. A stored position is then not in it, and the node
 would skip every record up to the old number. Every snapshot therefore stores which stream it belongs to (its creation time; `NULL` in a
-database of an older version), and at every recovery, the start and a gained partition, each stored position is compared with the end of its
+database of an older version) plus its generation (PIP §5.6), and at every recovery, the start and a gained partition, each stored position is compared with the end of its
 stream as the leader gives it, `WP_LOG` and, for system alarms, `WP_SYS`:
 
 | Found | Goes on from |
 |---|---|
-| Another stream than the stored one | Its beginning |
+| Another stream than the stored one | The record before its resume point (PIP §5.6), or the stored position if that is lower: what is older the state has |
 | The same stream (or an unknown one), position past its end | Its present end |
 | The end cannot be read | The stored position: nothing is decided on doubt |
 
 A memory past the end of its stream is not kept for a gained partition (§8.3). Keeping the state raises nothing twice: a new stream holds nothing the snapshot already has, and a rolled-back one is gone on from its end. The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
 checkpoint is written only from the one that was read (STO §7.3), so a former owner of the partition cannot do it.
+
+A running node does the same without a restart, as soon as it sees the new generation (PIP §5.6): its positions go back to the resume
+point, the state stays, and the next snapshot replaces the stored positions.
 
 The operator gets one system event per recovery and stream (`eventLog.recordsLost`: stream, old and new position; log 1727 when it cannot
 be written), and the health item `log.positions` is Warning until every affected partition of the node has written a snapshot against the

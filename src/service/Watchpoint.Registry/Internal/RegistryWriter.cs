@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,12 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     /// <summary>Maximum number of changes per batch (REG §6); the record byte size is checked against <see cref="IRegistryRecordLimit"/>.</summary>
     internal const int MaxBatchChanges = 10_000;
 
+    /// <summary>How long a write waits for the write of another node.</summary>
+    internal static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);
+
+    private static readonly string _lockWaitSetting = $"{(int)LockWait.TotalMilliseconds}ms";
+    private const string LockNotAvailable = "55P03";
+    private static readonly ChangeContext _otherNode = new(null, "node");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IDbContextFactory<RegistryDbContext> _dbFactory;
     private readonly ITypeCatalog _typeCatalog;
@@ -58,6 +65,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         _recordLimit = recordLimit;
         _store = store;
     }
+
+    /// <summary>The revision in force on this node.</summary>
+    public long Revision => _snapshotProvider().Revision;
 
     public void Dispose()
     {
@@ -178,13 +188,102 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
     }
 
+    /// <summary>
+    /// Brings this node to the revision of the database (REG §7.1): what other nodes wrote is read, put in force and told to the listeners. Costs one
+    /// small query when nothing changed. Does nothing before the start-up load.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task CatchUpAsync(CancellationToken ct)
+    {
+        if (_store is { IsLoaded: false })
+        {
+            return;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (await db.Revision.AsNoTracking().Select(r => r.Value).FirstOrDefaultAsync(ct) == _snapshotProvider().Revision)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            // One database snapshot for all the queries: a commit meanwhile is read next time.
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var revision = await db.Revision.AsNoTracking().Select(r => r.Value).FirstOrDefaultAsync(ct);
+            var current = _snapshotProvider();
+            if (revision != current.Revision)
+            {
+                await ReadOthersAsync(db, current, revision, ct);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Under the gate: reads what the other nodes wrote, puts it in force and tells the listeners.</summary>
+    private async Task<RegistrySnapshot> ReadOthersAsync(RegistryDbContext db, RegistrySnapshot before, long revision, CancellationToken ct)
+    {
+        var started = _clock.GetTimestamp();
+        var (after, everything) = await RegistrySnapshotLoader.CatchUpAsync(db, before, revision, _logger, ct);
+        var changes = RegistryDifference.Changes(before, after);
+        _snapshotUpdater(after);
+        InvalidateEnrichment(changes);
+        var duration = _clock.GetElapsedTime(started);
+        RegistryLog.CaughtUp(_logger, before.Revision, revision, changes.Count, everything, duration.TotalMilliseconds);
+        if (changes.Count > 0)
+        {
+            _feed?.Raise(this, new RegistryChangedEventArgs(new RegistryChangeBatch(changes), _otherNode));
+        }
+
+        return after;
+    }
+
+    private void InvalidateEnrichment(IReadOnlyList<RegistryChange> changes)
+    {
+        if (changes.Any(c => c is not (RegistryChange.UpsertDevice or RegistryChange.DeleteDevice or RegistryChange.UpsertLink or RegistryChange.DeleteLink)))
+        {
+            _enrichmentCache?.Clear();
+            return;
+        }
+
+        foreach (var change in changes)
+        {
+            if (change is RegistryChange.UpsertDevice upsert)
+            {
+                _enrichmentCache?.Remove(upsert.Device.Id);
+            }
+            else if (change is RegistryChange.DeleteDevice delete)
+            {
+                _enrichmentCache?.Remove(delete.Id);
+            }
+        }
+    }
+
     private Task EnsureLoadedAsync(CancellationToken ct) => _store?.LoadAsync(ct) ?? Task.CompletedTask;
 
     /// <summary>Steps 1–4 without the commit: stage, check the invariants, persist with the revision and the outbox record.</summary>
     private async Task<Result<Staged>> StageAndPersistAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, CancellationToken ct)
     {
         var startTimestamp = _clock.GetTimestamp();
+
+        // Before anything is checked: nobody else writes until this transaction ends, and this node knows what they wrote before (REG §6 step 0).
+        var locked = await LockRevisionAsync(db, ct);
+        if (!locked.TryGetValue(out var revisionRow, out var busy))
+        {
+            return busy;
+        }
+
         var currentSnapshot = _snapshotProvider();
+        if (revisionRow.Value != currentSnapshot.Revision)
+        {
+            // Committed by others: in force whatever becomes of this batch.
+            currentSnapshot = await ReadOthersAsync(db, currentSnapshot, revisionRow.Value, ct);
+        }
 
         // 1. Stage in-memory copy of current snapshot to apply mutations
         var site = currentSnapshot.Site;
@@ -199,6 +298,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var touchedLocationPaths = new Dictionary<LocationId, (string OldPath, string NewPath)>();
         var touchedServers = new Dictionary<ServerId, Server>();
         var touchedDevices = new Dictionary<DeviceId, Device>();
+        var touchedLocations = new HashSet<LocationId>();
 
         // 2. Validate optimistic concurrency and apply to staged dictionaries
         var fieldErrors = new List<FieldError>();
@@ -218,6 +318,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 touchedLocationPaths,
                 touchedServers,
                 touchedDevices,
+                touchedLocations,
                 fieldErrors,
                 index);
 
@@ -233,7 +334,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         // R8: attributes valid for the device type (MOD), custom fields for their definitions, the geometry in its bounds:
         // every faulty change of the batch reported at its own path.
-        DeviceFieldRules.Check(batch, currentSnapshot, devices, customFields, fieldErrors);
+        DeviceFieldRules.Check(batch, currentSnapshot, devices, locations, customFields, fieldErrors);
         if (fieldErrors.Count > 0)
         {
             var invalid = CommonErrors.ValidationFailed(fieldErrors);
@@ -241,7 +342,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             return invalid;
         }
 
-        if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, customFields) is { } inUse)
+        if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, locations, customFields) is { } inUse)
         {
             RegistryLog.InvariantViolation(_logger, inUse.Code.Value, "custom field definition in use");
             return inUse;
@@ -266,7 +367,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         // The revision and the registry.changed record are committed with the batch (transactional outbox, REG §6 step 3):
         // a node stop or a log outage after this point loses nothing, and the revision never restarts or repeats.
-        var revision = await NextRevisionAsync(db, ct);
+        var revision = ++revisionRow.Value;
         var changes = DescribeChanges(batch, currentSnapshot);
         var record = new RegistryOutboxRecord(revision, _clock.UtcNowMs(), context, changes);
 
@@ -283,10 +384,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, ct);
-        RegistryOutbox.Add(db, record.Revision, record.CreatedAt, record.Context, record.Changes);
-
-        await db.SaveChangesAsync(ct);
+        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, touchedLocations, ct);
         var newSnapshot = new RegistrySnapshot(
             revision,
             site,
@@ -297,6 +395,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             devices,
             links,
             customFields);
+        RegistryOutbox.Add(db, record.Revision, record.CreatedAt, record.Context, record.Changes, RegistryDifference.Touched(currentSnapshot, newSnapshot));
+
+        await db.SaveChangesAsync(ct);
         return new Staged(newSnapshot, changes, [.. touchedLocationPaths.Keys], revision, startTimestamp);
     }
 
@@ -412,6 +513,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
+        HashSet<LocationId> touchedLocations,
         List<FieldError> fieldErrors,
         int index)
     {
@@ -424,8 +526,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 break;
 
             case RegistryChange.UpsertLocation ul:
-                var loc = ul.Location;
-                var currentLoc = locations.GetValueOrDefault(loc.Id);
+                var currentLoc = locations.GetValueOrDefault(ul.Location.Id);
+                var loc = ul.Location with { CustomFields = ul.Location.CustomFields ?? currentLoc?.CustomFields ?? new Dictionary<CustomFieldId, Kernel.Values.WpValue>() };
                 var placement = ComputePlacement(loc.ParentId, loc.Name.Default, locations);
                 if (!placement.IsSuccess)
                     return placement.Error;
@@ -721,6 +823,16 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     };
                     devices[holder.Id] = without;
                     touchedDevices[holder.Id] = without;
+                }
+
+                foreach (var holder in locations.Values.Where(l => l.CustomFields?.ContainsKey(dcf.Id) == true).ToList())
+                {
+                    locations[holder.Id] = holder with
+                    {
+                        CustomFields = holder.CustomFields!.Where(f => f.Key != dcf.Id).ToDictionary(),
+                        Version = holder.Version + 1
+                    };
+                    touchedLocations.Add(holder.Id);
                 }
 
                 break;
@@ -1030,21 +1142,37 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     }
 
     /// <summary>
-    /// Increments the persisted revision inside the current transaction and returns the new value. The row is created on
-    /// first use (databases created without the migration, e.g. the unit tests' SQLite). A concurrent writer on another
-    /// node fails on the concurrency token instead of reusing a revision.
+    /// Takes the revision row until the transaction ends: the writes of all nodes come one after the other (REG §6 step 0). A node that holds it for
+    /// longer than <see cref="LockWait"/> (a large import) makes this write a conflict instead of a page that hangs.
     /// </summary>
-    private static async Task<long> NextRevisionAsync(RegistryDbContext db, CancellationToken ct)
+    private static async Task<Result<RevisionRecord>> LockRevisionAsync(RegistryDbContext db, CancellationToken ct)
     {
-        var row = await db.Revision.AsTracking().FirstOrDefaultAsync(r => r.Id == RevisionRecord.SingletonId, ct);
+        RevisionRecord? row;
+        if (db.Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
+        {
+            try
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT set_config('lock_timeout', {_lockWaitSetting}, true)", ct);
+                row = await db.Revision.FromSqlRaw("SELECT id, value FROM wp_registry.revision WHERE id = 1 FOR UPDATE").AsTracking().SingleOrDefaultAsync(ct);
+                await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout TO DEFAULT", ct);
+            }
+            catch (Exception ex) when ((ex as DbException ?? ex.InnerException as DbException)?.SqlState == LockNotAvailable)
+            {
+                return RegistryErrors.WriteBusy();
+            }
+        }
+        else
+        {
+            row = await db.Revision.AsTracking().FirstOrDefaultAsync(r => r.Id == RevisionRecord.SingletonId, ct);
+        }
+
         if (row == null)
         {
             row = new RevisionRecord { Id = RevisionRecord.SingletonId, Value = 0 };
             db.Revision.Add(row);
         }
 
-        row.Value++;
-        return row.Value;
+        return row;
     }
 
     private async Task PersistChangesAsync(
@@ -1062,6 +1190,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
+        HashSet<LocationId> touchedLocations,
         CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
@@ -1095,9 +1224,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades)
+        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades) or whose value went with its definition
         var upsertedLocationIds = batch.Changes.OfType<RegistryChange.UpsertLocation>().Select(c => c.Location.Id);
-        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Distinct().OrderBy(id => locations[id].Depth);
+        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).OrderBy(id => locations[id].Depth);
         foreach (var locId in locationIdsToSave)
         {
             var loc = locations[locId];
@@ -1116,6 +1245,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     Tz = loc.Tz,
                     Address = loc.Address,
                     Notes = loc.Notes,
+                    CustomFields = JsonSerializer.Serialize(loc.CustomFields),
                     SortOrder = loc.SortOrder,
                     RowVersion = loc.Version,
                     CreatedAt = now,
@@ -1133,6 +1263,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 el.Tz = loc.Tz;
                 el.Address = loc.Address;
                 el.Notes = loc.Notes;
+                el.CustomFields = JsonSerializer.Serialize(loc.CustomFields);
                 el.SortOrder = loc.SortOrder;
                 el.RowVersion = loc.Version;
                 el.UpdatedAt = now;

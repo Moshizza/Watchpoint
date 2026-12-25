@@ -52,7 +52,7 @@ internal sealed class HistoryHarness : IDisposable
         Metrics = new HistoryMetrics();
         Lag = new LagMonitor(Settings, Time, Metrics, _loggers.CreateLogger<LagMonitor>(), EventLog, Registry);
         Runner = new ConsumerRunner(Consumers, Registry, Settings, Time, Metrics, Lag, _loggers.CreateLogger<ConsumerRunner>());
-        Writers = new HistoryWriters(Registry, Enrichment, Catalog, Store, Policies, Cache, _loggers);
+        Writers = new HistoryWriters(Registry, Enrichment, Catalog, Store, Policies, Cache, _loggers, RegistryCatchUp);
     }
 
     public ILogRecordTypeRegistry Registry { get; }
@@ -64,6 +64,8 @@ internal sealed class HistoryHarness : IDisposable
     public LogCollector Logs { get; } = new();
 
     public FakeEnrichment Enrichment { get; } = new();
+
+    public FakeRegistryCatchUp RegistryCatchUp { get; } = new();
 
     public FakeTypeCatalog Catalog { get; } = new();
 

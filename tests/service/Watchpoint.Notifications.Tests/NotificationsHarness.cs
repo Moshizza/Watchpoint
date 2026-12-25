@@ -70,7 +70,7 @@ internal sealed class NotificationsHarness : IDisposable
         Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
             Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance, Duty);
         Calls = new RosterCalls(Outbox, Router, Unreached, Clock, NullLogger<RosterCalls>.Instance, Alarms);
-        Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars);
+        Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars, NotifyActions);
         Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
         Gate = new QuotaGate(Factory, Config, Options, Clock, NullLogger<QuotaGate>.Instance, Events);
@@ -98,6 +98,8 @@ internal sealed class NotificationsHarness : IDisposable
     public Dictionary<LocationId, IReadOnlyList<(LocationId Id, LocalizedName Name)>> Locations { get; } = [];
 
     public FakeGroups Groups { get; } = new();
+
+    public FakeNotifyActions NotifyActions { get; } = new();
 
     public RosterDuty Duty { get; }
 
@@ -577,4 +579,14 @@ internal sealed class RecordingPublisher : ISystemEventPublisher
         Payloads.Add(payload);
         return ValueTask.CompletedTask;
     }
+}
+
+internal sealed class FakeNotifyActions : IAlarmNotifyActions
+{
+    public IReadOnlyList<AlarmNotifyAction> Live { get; set; } = [];
+
+    /// <summary>What a draft leaves of them; <see langword="null"/>: the same.</summary>
+    public IReadOnlyList<AlarmNotifyAction>? WithDraft { get; set; }
+
+    public IReadOnlyList<AlarmNotifyAction> List(IReadOnlyCollection<Watchpoint.Configuration.Contracts.DraftEntry> draft) => draft.Count == 0 ? Live : WithDraft ?? Live;
 }

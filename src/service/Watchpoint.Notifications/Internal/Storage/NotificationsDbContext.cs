@@ -156,11 +156,15 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Id).HasColumnName("id");
             b.Property(e => e.RequestId).HasColumnName("request_id");
             b.Property(e => e.AlarmId).HasColumnName("alarm_id");
+            b.Property(e => e.AfterId).HasColumnName("after_id");
             b.Property(e => e.DueAt).HasColumnName("due_at");
+            b.Property(e => e.Settled).HasColumnName("settled");
             b.Property(e => e.StepSeconds).HasColumnName("step_seconds");
             b.Property(e => e.Channels).HasColumnName("channels").HasColumnType(json);
+            b.Property(e => e.People).HasColumnName("people").HasColumnType(json).IsRequired();
             b.Property(e => e.Turns).HasColumnName("turns").HasColumnType(json).IsRequired();
             b.HasIndex(e => e.DueAt);
+            b.HasIndex(e => e.AfterId);
         });
 
         modelBuilder.Entity<QuotaCounterRecord>(b =>
@@ -370,13 +374,23 @@ internal sealed class RosterCallRecord
     /// <summary>Gets or sets the first request, which has the content.</summary>
     public Guid RequestId { get; set; }
 
+    /// <summary>Gets or sets the request of the call before this one: when its messages to <see cref="People"/> all fail, this call is made at once.</summary>
+    public Guid AfterId { get; set; }
+
     public Guid AlarmId { get; set; }
 
-    public DateTimeOffset DueAt { get; set; }
+    /// <summary>Gets or sets when the call is made; <see langword="null"/>: only when nobody of the call before is reached.</summary>
+    public DateTimeOffset? DueAt { get; set; }
+
+    /// <summary>Gets or sets whether somebody of the call before was reached: then only the time counts.</summary>
+    public bool Settled { get; set; }
 
     public int StepSeconds { get; set; }
 
     public string? Channels { get; set; }
+
+    /// <summary>Gets or sets who was called before (<see cref="Routing.NotificationRouter.RecipientKey(string, Guid?, short, string)"/>).</summary>
+    public string People { get; set; } = "[]";
 
     /// <summary>Gets or sets who is called, turn by turn; the last one is the fallback.</summary>
     public string Turns { get; set; } = "[]";

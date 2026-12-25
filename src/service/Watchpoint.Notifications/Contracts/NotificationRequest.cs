@@ -36,6 +36,7 @@ public sealed record NotificationIssuer(string Module, UserId? User = null, bool
 /// <param name="AlarmPriority">The alarm priority (1–1000), for the visibility check.</param>
 /// <param name="Category">A category for subscription filters (e.g. a device type category or a system event family).</param>
 /// <param name="DeviceType">The device type for subscription filters.</param>
+/// <param name="Page">The page of the web client that its link opens, e.g. <c>/reports/runs/…</c>; the start page, or that of the alarm, when not given.</param>
 public sealed record NotificationContext(
     Guid CorrelationId,
     NotificationIssuer Issuer,
@@ -45,7 +46,8 @@ public sealed record NotificationContext(
     int? AlarmPartition = null,
     int? AlarmPriority = null,
     string? Category = null,
-    string? DeviceType = null);
+    string? DeviceType = null,
+    string? Page = null);
 
 /// <summary>The maintenance mode that covered the subject when the cause of a notification happened.</summary>
 /// <param name="Mode">The mode; <see langword="null"/> when no maintenance covered it.</param>

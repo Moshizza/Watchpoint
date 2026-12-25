@@ -222,7 +222,7 @@ public sealed class RemoteHostProgramTests : IDisposable
     {
         string[] command = ["/opt/watchpoint host/Watchpoint.IntegrationHost"];
         var unit = ServiceInstaller.SystemdUnit(command, "/var/lib/watchpoint-integration-host", "watchpoint-host");
-        unit.ShouldContain("ExecStart=\"/opt/watchpoint host/Watchpoint.IntegrationHost\" \"run\" \"--data\" \"/var/lib/watchpoint-integration-host\"\n");
+        unit.ShouldContain("ExecStart=\"/opt/watchpoint host/Watchpoint.IntegrationHost\" \"run\" \"--restarted-by-service\" \"--data\" \"/var/lib/watchpoint-integration-host\"\n");
         unit.ShouldContain("User=watchpoint-host\n");
         unit.ShouldContain("Restart=always\n");
         unit.ShouldContain("ProtectSystem=strict\n");
@@ -261,7 +261,7 @@ public sealed class RemoteHostProgramTests : IDisposable
         runs[0].ShouldStartWith("sc.exe create WatchpointIntegrationHost binPath= ");
         runs[0].ShouldContain(@"obj= NT SERVICE\WatchpointIntegrationHost");
         ServiceInstaller.WindowsCommandLine([@"C:\Program Files\Watchpoint\Watchpoint.IntegrationHost.exe"], @"C:\ProgramData\Watchpoint\IntegrationHost")
-            .ShouldBe(@"""C:\Program Files\Watchpoint\Watchpoint.IntegrationHost.exe"" run --data C:\ProgramData\Watchpoint\IntegrationHost");
+            .ShouldBe(@"""C:\Program Files\Watchpoint\Watchpoint.IntegrationHost.exe"" run --restarted-by-service --data C:\ProgramData\Watchpoint\IntegrationHost");
         runs.ShouldContain(r => r.StartsWith("sc.exe failure WatchpointIntegrationHost reset= 86400 actions= restart/", StringComparison.Ordinal));
         runs.ShouldContain("sc.exe failureflag WatchpointIntegrationHost 1");
         runs.ShouldContain(r => r.StartsWith($"icacls {_data} /inheritance:r ", StringComparison.Ordinal) && r.Contains(@"NT SERVICE\WatchpointIntegrationHost:(OI)(CI)M", StringComparison.Ordinal));

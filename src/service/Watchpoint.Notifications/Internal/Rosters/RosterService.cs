@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -6,6 +7,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Rosters;
+using Watchpoint.Notifications.Internal.Adapters;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Routing;
@@ -26,8 +28,9 @@ namespace Watchpoint.Notifications.Internal.Rosters;
 /// <param name="audit">The audit.</param>
 /// <param name="time">The clock.</param>
 /// <param name="calendars">Keeps a calendar from going while a roster starts to use it; <see langword="null"/> without scheduling.</param>
+/// <param name="alarms">What the alarm rules send; <see langword="null"/> without alarms.</param>
 internal sealed class RosterService(NotificationConfigStore store, RosterDuty duty, RecipientResolver recipients, VerifiedAddresses verified, IUserDirectory users, IAuditSink audit,
-    TimeProvider time, ICalendarUsage? calendars = null) : ICalendarReferenceProvider, IRosterStatus
+    TimeProvider time, ICalendarUsage? calendars = null, IAlarmNotifyActions? alarms = null) : ICalendarReferenceProvider, IRosterStatus
 {
     private const int MaxEntries = 500;
     private const int MaxRecipients = 50;
@@ -68,8 +71,14 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
         return await GetAsync(id, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Deletes a roster that no alarm rule names: its alarms would reach nobody.</summary>
     public async Task<Result> DeleteAsync(RosterId id, UserId actor, CancellationToken ct)
     {
+        if (RulesNaming(id, []) is { Count: > 0 } rules)
+        {
+            return Error.Conflict(NotificationErrors.RosterInUse, ("id", id.Value), ("reason", string.Join(", ", rules)));
+        }
+
         var existing = (await store.GetAsync(ct).ConfigureAwait(false)).Rosters.GetValueOrDefault(id);
         if (!await store.DeleteRosterAsync(id, ct).ConfigureAwait(false))
         {
@@ -112,6 +121,14 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
 
         return [.. found.Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>The names of the alarm rules that send to a roster.</summary>
+    /// <param name="roster">The roster.</param>
+    /// <param name="draft">The entries published with the change, which may delete or change the rules.</param>
+    /// <returns>The names.</returns>
+    public IReadOnlyList<string> RulesNaming(RosterId roster, IReadOnlyCollection<DraftEntry> draft) =>
+        [.. (alarms?.List(draft) ?? []).Where(a => AlarmNotificationHook.ParseRecipients(a.Parameters).Any(r => r is RecipientRef.Roster named && named.Id == roster))
+            .Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     /// <summary>Whether a roster names a contact.</summary>
     /// <param name="contact">The contact.</param>

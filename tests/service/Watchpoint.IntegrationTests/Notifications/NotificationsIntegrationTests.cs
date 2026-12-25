@@ -300,19 +300,80 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task NOT_I_012_A_flood_and_a_quota_hold_for_two_nodes_together()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var receiver = await Own(await WebhookReceiver.StartAsync(Secret, clock, Ct));
+        var db = await DatabaseAsync(nameof(NOT_I_012_A_flood_and_a_quota_hold_for_two_nodes_together));
+        var counting = new CountingChannelFactory(ChannelKind.Email);
+        var vault = new MemoryVault();
+        void Count(IServiceCollection s)
+        {
+            s.Remove(s.First(d => d.ServiceType == typeof(IChannelFactory))); // E-mail; the webhooks stay.
+            s.AddSingleton<IChannelFactory>(counting);
+        }
+
+        var settings = new Dictionary<string, string?> { ["Notifications:BatchSize"] = "4" };
+        var one = await Own(await NotificationsNode.StartAsync(db, clock, Ct, settings, Count, vault));
+        await one.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("email-default", ChannelKind.Email, Email: new EmailSettings("unused.test", "wp@watchpoint.test")), Ct);
+        await one.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("ops-hook", ChannelKind.Webhook,
+            Webhook: new WebhookSettings(receiver.Url.ToString(), AllowHttp: true, SigningSecret: vault.Add(Encoding.UTF8.GetString(Secret))), Quota: new QuotaSettings(PerHour: 10)), Ct);
+        var guard = new RecipientRef.Contact(await one.AddContactAsync("Guard", "guard@site.test", "en", Ct));
+        var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct, settings, Count, vault));
+        for (var i = 0; i < 40; i++)
+        {
+            await one.Notifications.SendAsync(Alarm([guard], AlarmId.New(), priority: NotificationPriority.Normal), Ct);
+            await one.Notifications.SendAsync(Hook("ops-hook"), Ct);
+        }
+
+        async Task Drain(NotificationsNode node, string instance)
+        {
+            while (await node.Worker.RunOnceAsync(instance, Ct) > 0)
+            {
+            }
+        }
+
+        Task DrainAll() => Task.WhenAll(new[] { one, two, one, two }.SelectMany(n => (Task[])[Task.Run(() => Drain(n, "email-default"), Ct), Task.Run(() => Drain(n, "ops-hook"), Ct)]));
+
+        // Five mails and ten calls, whichever node sends them.
+        await DrainAll();
+        counting.Delivered.Count.ShouldBe(5);
+        receiver.Calls.ShouldBe(10);
+
+        // The other 35 alarms are one mail, made by one of the nodes.
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await DrainAll();
+        counting.Delivered.Count.ShouldBe(6);
+        counting.Delivered.Values.ShouldAllBe(n => n == 1);
+        var mails = (await RowsAsync(two)).Where(m => m.ChannelInstance == "email-default").ToList();
+        mails.Count.ShouldBe(41);
+        mails.ShouldAllBe(m => m.Status == (short)MessageStatus.Sent);
+        mails.Single(m => m.Kind == NotificationKind.AlarmSummary.Value).Subject.ShouldNotBeNull().ShouldContain("35");
+
+        for (var hour = 1; hour <= 3; hour++)
+        {
+            clock.Advance(TimeSpan.FromHours(1));
+            await DrainAll();
+            receiver.Calls.ShouldBe(10 * (hour + 1));
+        }
+
+        receiver.Accepted.Count.ShouldBe(40);
+    }
+
+    [Fact]
     public async Task NOT_I_006_Load_1000_alarms_to_20_recipients_no_crash_each_message_once()
     {
-        // Flood summaries and quotas (spec NOT §11) arrive with T5.05, which extends this test with their assertions.
+        // Every message on its own: without summaries and with room in the quota (those are in NOT-I-012).
         var counting = new CountingChannelFactory(ChannelKind.Email);
         var node = await Own(await NotificationsNode.StartAsync(await DatabaseAsync(nameof(NOT_I_006_Load_1000_alarms_to_20_recipients_no_crash_each_message_once)),
-            TimeProvider.System, Ct, new Dictionary<string, string?> { ["Notifications:BatchSize"] = "200", ["Notifications:PollInterval"] = "00:00:00.200" },
+            TimeProvider.System, Ct, new Dictionary<string, string?> { ["Notifications:BatchSize"] = "200", ["Notifications:PollInterval"] = "00:00:00.200", ["Notifications:Flood:Threshold"] = "0" },
             configure: s =>
             {
                 s.RemoveAll<IChannelFactory>();
                 s.AddSingleton<IChannelFactory>(counting);
             }));
         await node.Config.SaveChannelAsync(Guid.CreateVersion7(), new Watchpoint.Notifications.Internal.ChannelDocument("email-default", ChannelKind.Email,
-            Email: new Watchpoint.Notifications.Internal.EmailSettings("unused.test", "wp@watchpoint.test")), Ct);
+            Email: new Watchpoint.Notifications.Internal.EmailSettings("unused.test", "wp@watchpoint.test"), Quota: new QuotaSettings(PerHour: 100_000)), Ct);
         var recipients = new List<RecipientRef>();
         for (var i = 0; i < 20; i++)
         {

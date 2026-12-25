@@ -95,10 +95,15 @@ internal sealed class StalledNatsServer : IAsyncDisposable
                     {
                         received = "";
                     }
-                    else if (received.Contains("PING\r\n", StringComparison.Ordinal))
+                    else
                     {
-                        await stream.WriteAsync("PONG\r\n"u8.ToArray(), _stopping.Token);
-                        received = "";
+                        // One PONG for every PING: the client waits for each, and two can arrive in one read.
+                        int ping;
+                        while ((ping = received.IndexOf("PING\r\n", StringComparison.Ordinal)) >= 0)
+                        {
+                            await stream.WriteAsync("PONG\r\n"u8.ToArray(), _stopping.Token);
+                            received = received[(ping + "PING\r\n".Length)..];
+                        }
                     }
                 }
             }

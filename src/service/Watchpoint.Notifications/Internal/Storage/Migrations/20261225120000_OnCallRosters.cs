@@ -31,15 +31,19 @@ internal sealed partial class OnCallRosters : Migration
             {
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 request_id = table.Column<Guid>(type: "uuid", nullable: false),
+                after_id = table.Column<Guid>(type: "uuid", nullable: false),
                 alarm_id = table.Column<Guid>(type: "uuid", nullable: false),
-                due_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                due_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                settled = table.Column<bool>(type: "boolean", nullable: false),
                 step_seconds = table.Column<int>(type: "integer", nullable: false),
                 channels = table.Column<string>(type: "jsonb", nullable: true),
+                people = table.Column<string>(type: "jsonb", nullable: false),
                 turns = table.Column<string>(type: "jsonb", nullable: false),
             },
             constraints: table => table.PrimaryKey("pk_roster_calls", x => x.id));
 
         migrationBuilder.CreateIndex(name: "ix_roster_calls_due_at", schema: "wp_notifications", table: "roster_calls", column: "due_at");
+        migrationBuilder.CreateIndex(name: "ix_roster_calls_after_id", schema: "wp_notifications", table: "roster_calls", column: "after_id");
     }
 
     /// <inheritdoc />

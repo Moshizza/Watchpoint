@@ -15,6 +15,7 @@ namespace Watchpoint.Notifications.Internal.Contacts;
 /// personal fields (name, e-mail, phone, notes); privacy erasure deletes the contact and blanks its addresses and bodies in the history.
 /// </summary>
 internal sealed class ContactService(NotificationConfigStore store, OutboxStore outbox, IAuditSink audit, TimeProvider time, RosterService? rosters = null)
+    : IExternalContacts
 {
     public async Task<IReadOnlyList<ExternalContact>> ListAsync(CancellationToken ct) =>
         [.. (await store.GetAsync(ct).ConfigureAwait(false)).Contacts.Values.OrderBy(c => c.Name, StringComparer.CurrentCulture)];

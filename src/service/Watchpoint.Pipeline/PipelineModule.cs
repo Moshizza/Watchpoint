@@ -10,9 +10,9 @@ using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Ingest;
-using Watchpoint.Pipeline.Internal.Operations;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
+using Watchpoint.Pipeline.Internal.Operations;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Pipeline.Internal.SideEffects;
@@ -83,6 +83,11 @@ public static class PipelineModule
         services.AddSingleton<ObservationValidator>();
         services.AddSingleton<SideEffectQueue>();
         services.AddSingleton<ISideEffectQueue>(sp => sp.GetRequiredService<SideEffectQueue>());
+        services.AddSingleton(sp => new RecordsAside(
+            // Without the registry there is nothing to compare, and no directory.
+            sp.GetService<IRegistryCatchUp>() is null ? null : sp.GetRequiredService<IIngestDirectory>(), sp.GetService<IRegistryCatchUp>(), sp.GetRequiredService<ILogRecordTypeRegistry>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RecordsAside>>()));
+        services.AddSingleton<IRecordsAside>(sp => sp.GetRequiredService<RecordsAside>());
         services.AddSingleton<PartitionRouter>();
         services.AddSingleton<IPartitionDispatcher>(sp => sp.GetRequiredService<PartitionRouter>());
         services.AddSingleton<IPipelineLifecycle>(sp =>

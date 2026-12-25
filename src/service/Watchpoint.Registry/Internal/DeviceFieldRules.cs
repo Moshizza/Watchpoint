@@ -46,7 +46,7 @@ internal static class DeviceFieldRules
         if (patch.CustomFieldsMerge.IsSpecified)
         {
             var after = device with { CustomFields = Merge(device.CustomFields, patch.CustomFieldsMerge.Value!, definitions, string.Empty, errors) };
-            CheckValues(after, device, after.CustomFields, definitions, string.Empty, errors);
+            CheckValues(CustomFieldTarget.Device, after.CustomFields, device.CustomFields, after.CustomFields, definitions, string.Empty, errors);
         }
 
         if (patch.GeometryMerge.IsSpecified)
@@ -62,6 +62,7 @@ internal static class DeviceFieldRules
         RegistryChangeBatch batch,
         RegistrySnapshot before,
         IReadOnlyDictionary<DeviceId, Device> devices,
+        IReadOnlyDictionary<LocationId, Location> locations,
         IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> definitions,
         List<FieldError> errors)
     {
@@ -76,9 +77,13 @@ internal static class DeviceFieldRules
                     }
 
                     break;
+                case RegistryChange.UpsertLocation { Location: { CustomFields: { } values } given } when locations.TryGetValue(given.Id, out var location):
+                    CheckValues(CustomFieldTarget.Location, location.CustomFields!, before.Locations.GetValueOrDefault(given.Id)?.CustomFields, values, definitions,
+                        $"/changes/{index}/location", errors);
+                    break;
                 case RegistryChange.UpsertDevice { Device: { Id: var id } given } when devices.TryGetValue(id, out var device):
                     var was = before.Devices.GetValueOrDefault(id);
-                    CheckValues(device, was, given.CustomFields, definitions, $"/changes/{index}/device", errors);
+                    CheckValues(CustomFieldTarget.Device, device.CustomFields, was?.CustomFields, given.CustomFields, definitions, $"/changes/{index}/device", errors);
                     CheckGeometry(device, was, $"/changes/{index}/device", errors);
                     break;
                 case RegistryChange.PatchDevice patch when devices.TryGetValue(patch.Id, out var device):
@@ -87,7 +92,7 @@ internal static class DeviceFieldRules
                     {
                         var written = patch.Patch.CustomFieldsMerge.Value!.Select(v => (Field: ByKey(definitions, v.Key), v.Value))
                             .Where(v => v.Field is not null).Select(v => KeyValuePair.Create(v.Field!.Id, v.Value));
-                        CheckValues(device, old, written, definitions, $"/changes/{index}/device", errors);
+                        CheckValues(CustomFieldTarget.Device, device.CustomFields, old?.CustomFields, written, definitions, $"/changes/{index}/device", errors);
                     }
 
                     if (patch.Patch.GeometryMerge.IsSpecified)
@@ -101,10 +106,10 @@ internal static class DeviceFieldRules
     }
 
     /// <summary>
-    /// A changed definition that leaves values behind it would not allow: another kind or target while a device keeps a
-    /// value, or a removed option a device still has. The key, the name and <c>required</c> are free.
+    /// A changed definition that leaves values behind it would not allow: another kind or target while an object keeps a
+    /// value, or a removed option an object still has. The key, the name and <c>required</c> are free.
     /// </summary>
-    public static Error? FirstInUse(RegistrySnapshot before, IReadOnlyDictionary<DeviceId, Device> devices,
+    public static Error? FirstInUse(RegistrySnapshot before, IReadOnlyDictionary<DeviceId, Device> devices, IReadOnlyDictionary<LocationId, Location> locations,
         IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> definitions)
     {
         foreach (var (id, now) in definitions)
@@ -119,11 +124,14 @@ internal static class DeviceFieldRules
                 continue;
             }
 
-            var count = devices.Values.Count(d => d.CustomFields.TryGetValue(id, out var value)
-                && before.Devices.TryGetValue(d.Id, out var old) && old.CustomFields.TryGetValue(id, out var stored) && stored == value && lost(value));
+            bool Kept(IReadOnlyDictionary<CustomFieldId, WpValue>? values, IReadOnlyDictionary<CustomFieldId, WpValue>? old) =>
+                values?.TryGetValue(id, out var value) == true && old?.TryGetValue(id, out var stored) == true && stored == value && lost(value);
+            var count = was.Target == CustomFieldTarget.Location
+                ? locations.Values.Count(l => Kept(l.CustomFields, before.Locations.GetValueOrDefault(l.Id)?.CustomFields))
+                : devices.Values.Count(d => Kept(d.CustomFields, before.Devices.GetValueOrDefault(d.Id)?.CustomFields));
             if (count > 0)
             {
-                return RegistryErrors.CustomFieldInUse(now.Key, count);
+                return RegistryErrors.CustomFieldInUse(now.Key, was.Target, count);
             }
         }
 
@@ -135,18 +143,18 @@ internal static class DeviceFieldRules
 
     private static string Path(string prefix, string key) => prefix + "/customFields/" + key;
 
-    private static void CheckValues(Device device, Device? was, IEnumerable<KeyValuePair<CustomFieldId, WpValue>> written,
+    private static void CheckValues(CustomFieldTarget target, IReadOnlyDictionary<CustomFieldId, WpValue> after, IReadOnlyDictionary<CustomFieldId, WpValue>? was, IEnumerable<KeyValuePair<CustomFieldId, WpValue>> written,
         IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> definitions, string prefix, List<FieldError> errors)
     {
         foreach (var (id, value) in written)
         {
-            // Not what a later change of the batch wrote instead, nor what the device had before.
-            if (!device.CustomFields.TryGetValue(id, out var final) || final != value || (was?.CustomFields.TryGetValue(id, out var stored) == true && stored == value))
+            // Not what a later change of the batch wrote instead, nor what the object had before.
+            if (!after.TryGetValue(id, out var final) || final != value || (was?.TryGetValue(id, out var stored) == true && stored == value))
             {
                 continue;
             }
 
-            if (!definitions.TryGetValue(id, out var definition) || definition.Target != CustomFieldTarget.Device)
+            if (!definitions.TryGetValue(id, out var definition) || definition.Target != target)
             {
                 var name = id.Value.ToString("D");
                 errors.Add(CustomFieldRules.Unknown(Path(prefix, name), name));

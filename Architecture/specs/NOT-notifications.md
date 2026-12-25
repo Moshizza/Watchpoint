@@ -61,16 +61,16 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready, system.event, custom, contact.verification
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, system.event, custom, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
     JsonElement Model,                             // placeholder data (§6.2)
     NotificationPriority Priority,                 // Low | Normal | High | Critical (alarm priority bands map here)
-    NotificationContext Context,                   // AlarmId?, DeviceId?, LocationId?, CorrelationId, Issuer (module/user/automation)
+    NotificationContext Context,                   // AlarmId?, DeviceId?, LocationId?, CorrelationId, Issuer (module/user/automation), Page? (what the link opens in the web client)
     IReadOnlyList<FileId>? Attachments = null,     // e-mail only
     string? DeduplicationKey = null,               // same key within 10 min → ignored
-    Guid? Id = null,                               // given by the cause (ALM §14.1): a second request with it is ignored, however late
+    Guid? Id = null,                               // from the cause (ALM §14.1): a second request with it is ignored, however late
     MaintenanceAtCause? Maintenance = null);       // the mode when the cause happened; null = the one of now
 
 public abstract record RecipientRef
@@ -97,7 +97,8 @@ Router algorithm:
    `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
 3. Expand recipients: groups → members; rosters → who is on duty now, or the fallback (§10); users →
-   only enabled, non-template users; add **subscriptions** matching the request (§4.1).
+   only enabled, non-template users; add **subscriptions** matching the request (§4.1), except for
+   `report.*` and `contact.verification`, which are for their recipients alone.
 4. **Visibility check** for alarm kinds: a user receives an alarm notification only if RGT
    `alarms.view` allows the alarm source and priority (same rule as the console — notifications
    never leak alarms a user could not see). External contacts and rosters' contacts have no
@@ -275,7 +276,8 @@ Settings: host, port, security (`startTls` default, `sslOnConnect`, `none` only 
 explicit flag), authentication (`none`, `password`, `oauth2` with provider `microsoft365` |
 `google` | `generic` — client credentials or refresh token stored in SEC), from address and
 display name, reply-to, max message size, TLS validation (system/custom CA/pin).
-MIME: multipart/alternative (text + HTML) with inline logo; attachments from FIL (≤ 20 MB total);
+MIME: multipart/alternative (text + HTML) with inline logo; attachments from FIL (≤ 20 MB total; who asks for the message checks that
+its recipient may have them);
 `Message-ID` with site domain; headers `Auto-Submitted: auto-generated`, `X-Watchpoint-Alarm`.
 Connection pooling: one SMTP session reused for up to 50 messages or 60 s.
 
@@ -325,42 +327,70 @@ A roster says who is told of an alarm at a given time, and who when nobody of th
   it **begins**: a night from Friday to Saturday is one of Friday, for `days` and for `from`/`to`. Times are local, also when the clock changes.
 - **Swap**: an entry with a date in force replaces the entries of a higher `order`. An entry without dates only adds people.
 - **Told**: everybody on duty at once. When none of them can be reached (nobody on duty, no usable address, no channel, no right to see the alarm, disabled), the
-  fallback, at once. When that reaches nobody either, it is said (§7, nobody reached). Quiet hours do not hold for somebody who is told through a roster.
+  fallback, at once. When that reaches nobody either, it is said (§7, nobody reached). For `alarm.raised` and
+  `alarm.escalated` the fallback is told as well when every message to the people on duty **fails for good**, whoever else got one: within 10 s, or about a
+  minute when the node that saw the failure died. Quiet hours do not hold for somebody who is told through a roster.
 - **One after the other**: with `"step": "00:05:00"` at the roster in the action (`true` = 5 min; 1 min to 4 h), for `alarm.raised` and `alarm.escalated`: the first
-  person now, the next one after each step as long as nobody acknowledged the alarm, the fallback last. Who cannot be reached costs no step. An alarm
+  person now, the next one after each step as long as nobody acknowledged the alarm, the fallback last. Who cannot be reached costs no step, and when every
+  message of a call fails for good, the next call does not wait for its time. An alarm
   that is acknowledged, shelved or closed when the next call is due ends the calls.
-- **The next call is a row** (`roster_calls`), stored in the transaction of the messages of the call before. Every node looks for calls that are due (every 10 s) and
+- **The next call is a row** (`roster_calls`), stored in the transaction of the messages of the call before; without a step it has no time and goes when somebody was reached. Every node looks for calls that are due (every 10 s) and
   asks ALM for the alarm; the id of the row is the id of the request, so a call is made once, also when a node dies between two steps. A node that does not know
   the alarm waits 5 min, then the call is made: once too often rather than never. A call that fails is tried for an hour, then it counts as nobody reached.
 - The people of the later calls are those on duty when the alarm was raised. Subscribers (§4.1) are told with the first call only. What maintenance does was decided
   then as well.
 - **A contact of a roster cannot be deleted** (`notifications.contact.in_use`, 409), but erased for privacy (§5). Health names the rosters whose fallback reaches nobody
   any more (HLT §5 `notifications.rosters`): a user disabled, an address changed, a contact erased.
+- **A roster that an alarm rule names cannot be deleted** (`notifications.roster.in_use`, 409, or a problem of the draft; `reason` has the names of the rules, also of
+  those switched off). NOT asks ALM for the `Notify` actions, in force or as the draft leaves them (`IAlarmNotifyActions`).
 - The calendars of a roster are reported to SCH (§7.1): a calendar in use is not deleted.
 - `GET /api/v1/rosters/{id}/on-duty?at=`: `onDuty` and `fallback` with `kind`, `id`, `name`, `reachable`, and `usesFallback`.
 - The audit has the ids of users, groups and contacts, never an ad-hoc address.
 
-## 11. Flood summariser and quotas (T5.05)
+## 11. Flood summaries and quotas (T5.05)
 
-- **Flood**: per (recipient, channel), if more than `Notifications:Flood:Threshold` (default 5)
-  alarm notifications within `Window` (2 min), subsequent ones are buffered for the rest of the
-  window and sent as one **summary** message ("12 new alarms in Building A: 3 High, 9 Medium …"
-  with up to 5 titles) using template kind `alarm.summary`. Critical alarms are always sent
-  individually (but count toward the threshold).
-- **Quotas** per channel instance: per hour and per day (default SMS 100/h, 500/day; e-mail
-  2,000/h); per recipient per hour (default SMS 20). Over quota → message `suppressed` with
-  reason, system event `notifications.quotaReached` (once per hour), Critical messages may exceed
-  per-recipient quota but not the channel daily quota.
+Both are decided right before a message is sent, with counters in the database (`quota_counters`), in one transaction with the message: they hold for all nodes
+together, and a message is counted once, also when it is tried again or its node dies. The counters are named by a hash of the address, never the address.
+
+**Flood.** The first `Notifications:Flood:Threshold` (5) alarm messages to one address over one channel instance in a window of `Notifications:Flood:Window`
+(2 min) go as they are; the others wait (`held`) until the window ends and become **one summary** (kind `alarm.summary`).
+
+- Windows begin at fixed times, the same for every node. A threshold or a window of 0 switches summaries off.
+- Critical messages never wait, but count.
+- A summary says how many alarms, how many of each priority, the place they have in common, how many of them are over, and names the five most urgent. An alarm that
+  sent several messages counts once, with the last. Its link opens `/alarms`. One message that waited alone goes as it is.
+- The summary, its place in the quota and the messages it stands for are stored in one transaction. These are `summarised`, then share its fate: the timeline
+  of each alarm says that it was sent or that it failed, and what follows a failure follows (nobody reached §7, the next call of a roster §10).
+- Not for a generic webhook or one with a body of its own: a program reads it. Teams and Slack get summaries.
+
+**Quotas** of a channel instance (`quota` in its document; what is not set has the default):
+
+| Field | SMS | E-mail | Others |
+|---|---|---|---|
+| `perHour` | 100 | 2,000 | none |
+| `perDay` (UTC) | 500 | none | none |
+| `perRecipientPerHour` | 20 | none | none |
+| `criticalBeyondQuota` | `false` | `false` | `false` |
+
+- **20 % of the day, at least 20 messages, are kept for Critical**; a quota of 20 a day or less is for Critical alone. The limits by the hour do not hold for Critical,
+  but Critical messages count there.
+- **No room:** the message waits for the next full hour (`error` = `quota`). Alarm messages then go as a summary, so a full quota does not grow a queue. Other
+  kinds go one by one and fail after 24 h (`notifications.quota.exceeded`). A verification code is refused at once: it would be outdated.
+- **A Critical message without room** (the day is used up, the reserve too) fails at once: the recipient's other channels are tried (§7), then it stops. With
+  `criticalBeyondQuota` ("send and warn") it is sent, and health warns.
+- **It is said:** the system event `notifications.quotaReached { channel, limit: day | hour | recipient, critical }`, once an hour for a channel in the whole site and
+  once more when it stops Critical; the timeline (`held` with `quota`, or `failed`); health (`notifications.quotas`, HLT §5). Nothing of this sends by itself, so
+  it cannot start a flood.
 
 ## 12. Data, API
 
 Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `time_zone`,
-`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`),
+`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`, `admitted_at`, `summary_id`),
 `requests` (id, kind, template_key, model, priority, context, dedup_key, created_at, unreached), `channels`,
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
-`roster_calls` (id, request_id, alarm_id, due_at, step_seconds, channels, turns), `flood_windows` (transient),
-`quota_counters` (channel, window start, count), `inbound_sms` (T5.05).
+`roster_calls` (id, request_id, after_id, alarm_id, due_at, settled, step_seconds, channels, people, turns),
+`quota_counters` (scope, window_start, count; kept for two days), `inbound_sms` (T5.05).
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -385,7 +415,7 @@ transaction). T5.05 adds `/rosters` (`GET/POST/PUT/DELETE`, `If-Match`), `notifi
 
 | Key | Default |
 |---|---|
-| `Notifications:Flood:Threshold` / `Window` | 5 / 2 min |
+| `Notifications:Flood:Threshold` / `Window` | 5 / 2 min (0 = no summaries, §11) |
 | `Notifications:Retry:Delays` | 10 s, 30 s, 2 min, 10 min, 30 min |
 | `Notifications:Retention` | 90 days (messages), then purged. The rows of requests stay at least 31 days, longer than the log keeps the records they came from, but without what the message said |
 | `Notifications:Dedup:Window` | 10 min |
@@ -403,7 +433,7 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.channel.invalid` (args reason), `notifications.template.not_found`,
 `notifications.message.not_found`, `notifications.message.not_dead_letter`,
 `notifications.contact.not_found`, `notifications.contact.invalid`, `notifications.contact.in_use`,
-`notifications.roster.not_found`, `notifications.roster.invalid` (args reason),
+`notifications.roster.not_found`, `notifications.roster.invalid`, `notifications.roster.in_use` (args reason),
 `notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
 `notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
@@ -430,8 +460,8 @@ inbound SMS ack off by default and limited to verified phones.
 | 3117 | Warning | Delivery callback of {Provider} refused: invalid signature |
 | 3118 | Warning | Notification hook of {Source} failed |
 | 3119 | Warning | A message about alarm {AlarmId} reached nobody ({Reason}) |
-| 3120 | Warning | Quota reached for {Channel}: {Quota} |
-| 3121 | Information | Flood summary sent to {Recipient}: {Count} alarms |
+| 3120 | Warning | Quota of {Channel} reached ({Limit}; critical: {Critical}) |
+| 3121 | Error | A summary of {Channel} could not be made; it is tried again |
 | 3122 | Warning | On-call roster {RosterId} of a message does not exist |
 | 3123 | Warning | The next call of a roster for alarm {AlarmId} failed; it is tried again |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |

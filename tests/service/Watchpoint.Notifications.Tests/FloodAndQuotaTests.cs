@@ -7,6 +7,7 @@ using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Xunit;
 using static Watchpoint.Notifications.Tests.NotificationsHarness;
 
@@ -276,7 +277,7 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_096_A_summary_that_fails_is_said_for_every_alarm_and_tried_again_as_one()
+    public async Task NOT_U_102_A_summary_that_fails_is_said_for_every_alarm_and_tried_again_as_one()
     {
         await ChannelAsync();
         await AlarmsAsync(5);
@@ -307,7 +308,42 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_097_Other_messages_wait_a_day_at_most_and_a_code_does_not_wait()
+    public async Task NOT_U_102_A_summary_that_never_reaches_who_is_on_duty_calls_the_fallback()
+    {
+        await ChannelAsync();
+        async Task<RecipientDocument> ContactAsync(string name)
+        {
+            var id = ContactId.New();
+            await _h.Config.SaveContactAsync(id, new ContactDocument(name, name + "@example.com", null, "en", null, [ChannelKind.Email], null), null, Ct);
+            return new(Contact: id.Value);
+        }
+
+        var roster = RosterId.New();
+        await _h.Config.SaveRosterAsync(roster, new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, null, null, null, [await ContactAsync("ada")])], [await ContactAsync("eve")]), 0, Ct);
+        for (var i = 0; i < 8; i++)
+        {
+            await AlarmAsync("Alarm " + i, recipient: new RecipientRef.Roster(roster));
+        }
+
+        await WorkAsync();
+        await _h.Calls.RunOnceAsync(Ct);
+        _h.Outcome = (_, m) => m.Address == "ada@example.com" ? DeliveryResult.Permanent("no such mailbox") : DeliveryResult.Sent("p");
+        _h.Clock.Advance(Window);
+        await _h.Calls.RunOnceAsync(Ct);
+        (await _h.CallsAsync()).Count.ShouldBe(3, "the three that wait for the summary");
+        await WorkAsync();
+
+        // Nobody knows these alarms here, so the calls wait five minutes.
+        _h.Clock.Advance(TimeSpan.FromMinutes(6));
+        await _h.Calls.RunOnceAsync(Ct);
+        await WorkAsync();
+        _h.Delivered.Where(d => d.Message.Address == "eve@example.com").Select(d => d.Message.Subject!).Order(StringComparer.Ordinal).Select(x => x[^7..]).ShouldBe(["Alarm 5", "Alarm 6", "Alarm 7"]);
+        (await _h.CallsAsync()).ShouldBeEmpty();
+        _h.Events.Kinds.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task NOT_U_103_Other_messages_wait_a_day_at_most_and_a_code_does_not_wait()
     {
         await ChannelAsync(new QuotaSettings(PerDay: 20));
         await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.Address(ChannelKind.Email, "a@example.com")], model: """{"message":{"subject":"S","text":"T"}}"""), Ct);
@@ -329,7 +365,7 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_097_A_program_gets_every_alarm_a_chat_gets_a_summary()
+    public async Task NOT_U_103_A_program_gets_every_alarm_a_chat_gets_a_summary()
     {
         await ChannelAsync(kind: ChannelKind.Webhook, instance: "program", webhook: new WebhookSettings("https://hooks.example.com/a"));
         await ChannelAsync(kind: ChannelKind.Webhook, instance: "own", webhook: new WebhookSettings("https://hooks.example.com/b", BodyTemplate: "{}", Preset: "teams"));
@@ -353,7 +389,7 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_098_A_message_is_counted_once_however_often_it_is_tried()
+    public async Task NOT_U_104_A_message_is_counted_once_however_often_it_is_tried()
     {
         await ChannelAsync(new QuotaSettings(PerHour: 2));
         await AlarmAsync("First");
@@ -372,7 +408,7 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_098_One_address_whose_summary_cannot_be_made_does_not_stop_the_others()
+    public async Task NOT_U_104_One_address_whose_summary_cannot_be_made_does_not_stop_the_others()
     {
         await ChannelAsync();
         await AlarmsAsync(7, to: "a@example.com");
@@ -389,7 +425,7 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_098_What_waits_is_not_purged_and_old_counters_are()
+    public async Task NOT_U_104_What_waits_is_not_purged_and_old_counters_are()
     {
         await ChannelAsync(new QuotaSettings(PerDay: 20));
         await AlarmsAsync(2);
@@ -402,7 +438,7 @@ public sealed class FloodAndQuotaTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_099_Limits_have_defaults_by_kind_and_are_validated()
+    public async Task NOT_U_105_Limits_have_defaults_by_kind_and_are_validated()
     {
         static QuotaLimits Of(ChannelKind kind, QuotaSettings? quota = null) => QuotaLimits.Of(new ChannelDocument("x", kind, Quota: quota));
         Of(ChannelKind.Sms).ShouldBe(new QuotaLimits(100, 500, 20, false));

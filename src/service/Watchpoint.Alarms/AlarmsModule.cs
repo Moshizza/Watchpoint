@@ -88,6 +88,11 @@ public static class AlarmsModule
         services.AddSingleton<IProcedureStore, EfProcedureStore>();
         services.RemoveAll<IAlarmConfigWriter>();
         services.AddSingleton<IAlarmConfigWriter, EfAlarmConfigWriter>();
+        services.AddConfigurationPart(ConfigurationParts.Alarms, async (sp, ct) =>
+        {
+            await sp.GetRequiredService<TemplateStates>().ForgetAsync(ct).ConfigureAwait(false);
+            await sp.GetRequiredService<AlarmRuleLoader>().ReadAsync(ct).ConfigureAwait(false);
+        });
         return services;
     }
 
@@ -121,6 +126,7 @@ public static class AlarmsModule
         services.TryAddSingleton<TemplateInstaller>();
         services.AddSingleton<IHostedService, TemplateInstallTrigger>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider, Internal.Rules.RuleCalendars>());
+        services.TryAddSingleton<IAlarmNotifyActions, Internal.Rules.RuleNotifyActions>();
         services.AddSingleton<IHostedService, RuleCalendarTrigger>();
         services.AddSingleton<IHostedService, RulePlacesTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();

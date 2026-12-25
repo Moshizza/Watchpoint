@@ -16,18 +16,31 @@ internal sealed class HtmlRenderer(ReportTexts texts)
     /// <summary>The most values of all tables together; later tables are cut and say so.</summary>
     public const int MaxCells = 200_000;
 
+    /// <summary>The same for paper: the browser needs about 45 MB for 1,000 values.</summary>
+    public const int MaxPaperCells = 12_000;
+
     /// <summary>The most repetitions of a group.</summary>
     public const int MaxGroups = 100;
 
-    private const string Policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+    private const string Policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
-    private static readonly string _css = Css();
+    private static readonly string _css = Resource("report.css");
 
-    public string Render(ReportData report, CancellationToken ct = default) => new Document(report, new ValueFormatter(report.Culture, report.TimeZone, texts.For(report.Culture)), ct).Render();
+    /// <summary>The document for the screen.</summary>
+    public string Render(ReportData report, CancellationToken ct = default) => Render(report, print: false, ct);
 
-    private static string Css()
+    /// <summary>The document for paper: with its page, its fonts, the head and foot of each page.</summary>
+    public string RenderForPaper(ReportData report, CancellationToken ct = default) => Render(report, print: true, ct);
+
+    private string Render(ReportData report, bool print, CancellationToken ct)
     {
-        using var reader = new StreamReader(typeof(HtmlRenderer).Assembly.GetManifestResourceStream("Watchpoint.Reports.report.css")!);
+        var format = new ValueFormatter(report.Culture, report.TimeZone, texts.For(report.Culture));
+        return new Document(report, format, ct) { Print = print }.Render();
+    }
+
+    internal static string Resource(string name)
+    {
+        using var reader = new StreamReader(typeof(HtmlRenderer).Assembly.GetManifestResourceStream("Watchpoint.Reports." + name)!);
         return reader.ReadToEnd().ReplaceLineEndings("\n");
     }
 
@@ -38,12 +51,16 @@ internal sealed class HtmlRenderer(ReportTexts texts)
         private int _cells;
         private int _charts;
 
+        public bool Print { get; init; }
+
+        private int Most => Print ? MaxPaperCells : MaxCells;
+
         public string Render()
         {
             var name = report.Template.Name.Resolve(format.Culture);
             _html.Append("<!DOCTYPE html>\n<html lang=\"").Append(format.Culture).Append("\" dir=\"").Append(format.RightToLeft ? "rtl" : "ltr").Append("\"><head><meta charset=\"utf-8\">")
                 .Append("<meta http-equiv=\"Content-Security-Policy\" content=\"").Append(Html.Encode(Policy)).Append("\"><title>").Append(Html.Encode(name)).Append("</title><style>")
-                .Append(_css).Append("</style></head><body>\n<header><h1>").Append(Html.Encode(name)).Append("</h1><dl>");
+                .Append(_css).Append(Print ? Paper.Css(report, Fill, format) : string.Empty).Append("</style></head><body>\n<header><h1>").Append(Html.Encode(name)).Append("</h1><dl>");
             Fact("reports.site", report.SiteName);
             foreach (var parameter in report.Template.Parameters)
             {
@@ -63,7 +80,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             }
 
             _html.Append("</main>\n");
-            if (report.Template.Page.Footer is { } footer)
+            if (!Print && report.Template.Page.Footer is { } footer)
             {
                 _html.Append("<footer>").Append(Html.Encode(Fill(footer))).Append("</footer>\n");
             }
@@ -144,7 +161,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             var data = View(table.Data);
             var columns = (table.Columns is { Count: > 0 } chosen ? chosen : [.. data.Columns.Select(c => new TableColumn(c.Name))])
                 .Select(c => (At: data.IndexOf(c.Name), Label: c.Label?.Resolve(format.Culture) ?? ColumnName(c.Name))).ToList();
-            var most = Math.Min(Math.Min(table.MaxRows ?? int.MaxValue, report.TableRows), Math.Max(0, (MaxCells - _cells) / columns.Count));
+            var most = Math.Min(Math.Min(table.MaxRows ?? int.MaxValue, report.TableRows), Math.Max(0, (Most - _cells) / columns.Count));
             var rows = Math.Min(data.Rows.Count, most);
             _cells += rows * columns.Count;
             _html.Append("<section class=\"table\"><table>");
@@ -243,7 +260,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
         private void Numbers(ChartModel model)
         {
             var cells = model.Categories.Count * (model.Series.Count + 1);
-            if (_cells + cells > MaxCells)
+            if (_cells + cells > Most)
             {
                 return;
             }

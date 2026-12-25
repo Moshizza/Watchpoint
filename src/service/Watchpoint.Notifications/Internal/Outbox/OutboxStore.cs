@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Notifications.Internal.Storage;
 
 namespace Watchpoint.Notifications.Internal.Outbox;
@@ -13,8 +14,11 @@ namespace Watchpoint.Notifications.Internal.Outbox;
 /// <param name="factory">The context factory.</param>
 internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> factory) : INotificationStatistics
 {
+    private static readonly short[] _open = [(short)MessageStatus.Held, (short)MessageStatus.Summarised, (short)MessageStatus.Queued, (short)MessageStatus.Sending];
+    private static readonly short[] _reached = [.. _open, (short)MessageStatus.Sent, (short)MessageStatus.Delivered];
+
     /// <summary>Stores a request and its messages atomically.</summary>
-    /// <returns><see langword="false"/> when a request of that id is stored already: then nothing is written.</returns>
+    /// <returns><see langword="false"/> when a request with this id is stored already.</returns>
     public async Task<bool> EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct, IReadOnlyList<RosterCallRecord>? calls = null)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -43,6 +47,57 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         return await db.RosterCalls.AsNoTracking().Where(c => c.DueAt <= now).OrderBy(c => c.DueAt).Take(limit).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Makes the calls due that follow a request whose messages to the people called all failed for good (spec NOT §10).</summary>
+    /// <returns>Whether there is such a call: then somebody else is told, and the request did not reach nobody.</returns>
+    public async Task<bool> CallNextAsync(Guid requestId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var calls = await db.RosterCalls.AsNoTracking().Where(c => c.AfterId == requestId).Select(c => new { c.Id, c.People }).ToListAsync(ct).ConfigureAwait(false);
+        if (calls.Count == 0)
+        {
+            return false;
+        }
+
+        var messages = await db.Messages.AsNoTracking().Where(m => m.RequestId == requestId && _reached.Contains(m.Status))
+            .Select(m => new { m.RecipientKind, m.RecipientId, m.Channel, m.Address }).ToListAsync(ct).ConfigureAwait(false);
+        var reached = messages.Select(m => NotificationRouter.RecipientKey(m.RecipientKind, m.RecipientId, m.Channel, m.Address)).ToHashSet(StringComparer.Ordinal);
+        var next = calls.Where(c => !NotificationsJson.Deserialize<List<string>>(c.People)!.Exists(reached.Contains)).Select(c => c.Id).ToList();
+        if (next.Count == 0)
+        {
+            return false;
+        }
+
+        await db.RosterCalls.Where(c => next.Contains(c.Id) && (c.DueAt == null || c.DueAt > now))
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.DueAt, now), ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Looks at the calls whose messages before them are all sent or failed: a call that waits for a failure goes when somebody was reached, and is
+    /// made when nobody was and the node that saw it died before it could say so.
+    /// </summary>
+    public async Task SettleCallsAsync(DateTimeOffset now, int limit, CancellationToken ct)
+    {
+        // A worker that has just noted a failure may still add the message on another channel.
+        var quiet = now.AddMinutes(-1);
+        List<Guid> settled;
+        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
+        {
+            settled = await db.RosterCalls.AsNoTracking()
+                .Where(c => !c.Settled && (c.DueAt == null || c.DueAt > now)
+                    && !db.Messages.Any(m => m.RequestId == c.AfterId && (_open.Contains(m.Status) || m.UpdatedAt > quiet)))
+                .Select(c => c.AfterId).Distinct().Take(limit).ToListAsync(ct).ConfigureAwait(false);
+        }
+
+        foreach (var request in settled)
+        {
+            await CallNextAsync(request, now, ct).ConfigureAwait(false);
+            await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            await db.RosterCalls.Where(c => c.AfterId == request && c.DueAt == null).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await db.RosterCalls.Where(c => c.AfterId == request).ExecuteUpdateAsync(s => s.SetProperty(c => c.Settled, true), ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Removes a call that was made or is not needed any more.</summary>
@@ -222,9 +277,8 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     public async Task<bool> MarkUnreachedAsync(Guid requestId, string reason, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        short[] reached = [(short)MessageStatus.Held, (short)MessageStatus.Summarised, (short)MessageStatus.Queued, (short)MessageStatus.Sending, (short)MessageStatus.Sent, (short)MessageStatus.Delivered];
         return await db.Requests
-            .Where(r => r.Id == requestId && r.Unreached == null && !db.Messages.Any(m => m.RequestId == requestId && reached.Contains(m.Status)))
+            .Where(r => r.Id == requestId && r.Unreached == null && !db.Messages.Any(m => m.RequestId == requestId && _reached.Contains(m.Status)))
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Unreached, reason), ct).ConfigureAwait(false) == 1;
     }
 

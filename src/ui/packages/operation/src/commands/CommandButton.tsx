@@ -3,7 +3,7 @@ import { cn } from '@watchpoint/ui';
 import { useEffect, useState } from 'react';
 import { useCommandPrompt } from './CommandPrompt.tsx';
 import { CommandStatus } from './CommandStatus.tsx';
-import { useCancelCommand, useSendCommand } from './hooks.ts';
+import { commandRequest, useCancelCommand, useSendCommand } from './hooks.ts';
 import { isFinal, type AvailableCommand } from './model.ts';
 import { useMyCommands } from './MyCommands.tsx';
 import { useOperationText } from './text.ts';
@@ -50,12 +50,11 @@ export function CommandButton({ deviceId, deviceName, available, className }: Co
     setError(null);
     send.mutate(
       {
-        body: {
+        body: commandRequest({
           target: { deviceId },
           command: available.command,
-          clientCommandId: crypto.randomUUID(),
           ...submission,
-        },
+        }),
       },
       { onSuccess: (accepted) => setTrackedId(accepted.id), onError: (e) => setError(e) },
     );
