@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Another node is writing a large change to the registry. Nothing was saved: please try again in a moment."
+    },
     "device": {
       "not_found": "Device {id} was not found.",
       "duplicate_native_id": "Another device already uses the identifier {nativeId}.",
