@@ -22,7 +22,7 @@ public interface IEventLogReader
     IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct);
 
     /// <summary>Replays a global stream from a sequence (inclusive) until the current end.</summary>
-    /// <param name="stream"><see cref="LogStream.Cfg"/> or <see cref="LogStream.Sys"/>.</param>
+    /// <param name="stream"><see cref="LogStream.Cfg"/>, <see cref="LogStream.Sys"/> or <see cref="LogStream.Aut"/>.</param>
     /// <param name="fromSequence">The first sequence wanted (values below 1 mean the beginning).</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The records in sequence order.</returns>

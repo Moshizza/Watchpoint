@@ -336,7 +336,7 @@ EVT §7.1). History stores events, health events, system events and operator not
 | `GET /api/v1/history/alarms/{id}?raisedAt=` | ALM | same | One alarm with its timeline, for alarms `GET /alarms/{id}` no longer remembers (closed for 24 h) |
 
 - They live in CMD and ALM, which know who may read what. Events go through EVT (`/events`). `/history/series` and `/history/counts` are
-  not served yet; property series will need `operate.history.view`.
+  not served yet; property series need `operate.history.view` (the reports check it, RPT §5).
 - **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
   Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
   `raisedAt` is the range of the single read.
@@ -522,7 +522,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   AUD §13); the reason is typed by the administrator and must not name the person.
 
 - **Event log window.** The purge and an erase act on the history tables. The same payloads also stay in
-  the event log (`WP_LOG`, `WP_SYS`: delete and purge denied, PIP §5.1) until it expires, and a recovery
+  the event log (`WP_LOG`, `WP_SYS`, and `WP_AUT` for as long as `WP_LOG`, AUT §7.1: delete and purge denied, PIP §5.1) until it expires, and a recovery
   replay re-reads them. `Log:Retention` is therefore capped at 30 days (PIP §10): a purge or an erase is
   **complete only once the log window after it has passed**, and the export of a subject request says so.
   Crypto-shredding (payload fields encrypted with a per-subject key that the erase destroys, SEC) is the

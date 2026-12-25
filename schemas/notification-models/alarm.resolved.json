@@ -37,6 +37,11 @@
           "type": "string",
           "format": "date-time"
         },
+        "since": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Only in a message that is sent long after the alarm changed: when that was."
+        },
         "count": {
           "type": "integer"
         },

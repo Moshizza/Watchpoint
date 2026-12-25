@@ -139,6 +139,24 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_101_Two_servers_without_a_witness_and_removed_nodes()
+    {
+        (await RunAsync(new ClusterNodesCollector(null))).ShouldBeEmpty();
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(null)))).ShouldBeEmpty("a node on its own");
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.witness"].Status.ShouldBe(HealthStatus.Ok);
+
+        var gone = Guid.CreateVersion7();
+        var items = await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(2, [new RemovedNodeSample(gone, "node-3", At(0))]))));
+        (items["cluster.witness"].Status, items["cluster.witness"].Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterNoWitness"));
+        (items[$"cluster.removed.{gone:N}"].Status, items[$"cluster.removed.{gone:N}"].Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterRemoved"));
+    }
+
+    private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
+    {
+        public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
+    }
+
+    [Fact]
     public async Task HLT_U_006_Integrations()
     {
         Guid Id(int n) => new($"00000000-0000-0000-0000-00000000000{n}");
@@ -319,6 +337,24 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_098_The_reader_of_alarm_records_is_behind()
+    {
+        var source = new FakeNotifier();
+        (await new AlarmNotifierCollector(source).CollectAsync(At(0), Ct)).ShouldBeEmpty("another node reads");
+        source.Behind = TimeSpan.FromSeconds(60);
+        (await RunAsync(new AlarmNotifierCollector(source)))["notifications.alarms"].Status.ShouldBe(HealthStatus.Ok);
+        source.Behind = TimeSpan.FromSeconds(61);
+        var item = (await RunAsync(new AlarmNotifierCollector(source)))["notifications.alarms"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldBe("health.messages.notificationsLate");
+    }
+
+    private sealed class FakeNotifier : IAlarmNotifierHealthSource
+    {
+        public TimeSpan? Behind { get; set; }
+    }
+
+    [Fact]
     public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
     {
         var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));
@@ -328,6 +364,19 @@ public sealed class CollectorTests
         item.Status.ShouldBe(HealthStatus.Error);
         item.Message!.Key.ShouldBe("health.messages.calendarMissing");
         item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["calendars"] = "night, office", ["rules"] = 2, ["grants"] = 1 }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task HLT_U_095_Automations_that_do_not_do_what_they_should()
+    {
+        var source = new FakeAutomations();
+        async Task<(HealthStatus?, string?)> ItemAsync() => (await RunAsync(new AutomationsCollector(source)))["configuration.automations"] is var i ? (i.Status, i.Message?.Key) : default;
+        (await ItemAsync()).ShouldBe((HealthStatus.Ok, null));
+        source.Now = new AutomationFaultsSample(0, 2);
+        (await ItemAsync()).ShouldBe((HealthStatus.Warning, "health.messages.automationsNotFirst"));
+        source.Now = new AutomationFaultsSample(1, 2);
+        (await ItemAsync()).ShouldBe((HealthStatus.Error, "health.messages.automationsCannotRun"));
+        (await new AutomationsCollector(null).CollectAsync(DateTimeOffset.UnixEpoch, Ct)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -441,6 +490,13 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeAutomations : IAutomationHealthSource
+    {
+        public AutomationFaultsSample Now { get; set; } = new(0, 0);
+
+        public AutomationFaultsSample Sample() => Now;
     }
 
     private static HealthNode ThisNode { get; } = new(Guid.Parse("0f000000-0000-0000-0000-000000000001"), "node-a", []);

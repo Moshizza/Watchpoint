@@ -92,6 +92,13 @@ public static class LicensingModule
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
         services.AddHostedService<PortalWorker>();
 
+        // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
+        services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),
+            PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalKeyPin)));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<OnlineRequests>(sp));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
+        services.AddHostedService<PortalWorker>();
+
         // The gates (spec LIC §10).
         services.TryAddSingleton<LicenceGuard>();
         services.AddSingleton<IHistoryWindow>(sp => new HistoryWindowGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<TimeProvider>()));

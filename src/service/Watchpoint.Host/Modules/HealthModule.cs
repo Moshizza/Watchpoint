@@ -37,8 +37,10 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(sp.GetService<IClusterNodesStatus>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>()));
+        services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
@@ -168,6 +170,12 @@ public sealed class HealthModule : IWatchpointModule
         }
     }
 
+    /// <summary>The reader of the alarm records (spec ALM §14.1) as the notifications collector reads it.</summary>
+    internal sealed class AlarmNotifierSource(Func<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus?> status) : IAlarmNotifierHealthSource
+    {
+        public TimeSpan? Behind => status()?.Behind;
+    }
+
     /// <summary>The objects whose calendar does not exist (spec SCH §8) as the configuration collector reads them.</summary>
     internal sealed class CalendarSource(ICalendarFaults? faults) : ICalendarHealthSource
     {
@@ -204,6 +212,14 @@ public sealed class HealthModule : IWatchpointModule
                 [.. s.Consumers.Select(c => new ConsumerLagSample(c.Consumer, c.Lag))],
                 s.ReservedBytes, s.IngestBytesPerSecond, s.Retention, snapshotInterval, s.AtFloor, lost?.Pending ?? false);
         }
+    }
+
+    /// <summary>The servers and the removed nodes of the cluster.</summary>
+    internal sealed class ClusterSource(IClusterNodesStatus? cluster) : IClusterHealthSource
+    {
+        public async ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => cluster is null
+            ? null
+            : new ClusterSample(await cluster.CountServersAsync(ct).ConfigureAwait(false), [.. cluster.Unacknowledged.Select(n => new RemovedNodeSample(n.Id, n.Name, n.RemovedAt))]);
     }
 
     /// <summary>The pipeline counters of this node as rates since the last snapshot.</summary>

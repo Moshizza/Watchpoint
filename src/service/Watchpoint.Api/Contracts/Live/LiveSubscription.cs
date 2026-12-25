@@ -45,6 +45,7 @@ public abstract class LiveSubscription : ILiveSubscription
 [SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "The turn has no wait handle to release, and a resync may still ask for it.")]
 public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : LiveSubscription
 {
+    private const string RightsChanged = "rightsChanged";
     private static readonly TimeSpan _firstWait = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _longestWait = TimeSpan.FromSeconds(60);
     private readonly SemaphoreSlim _turn = new(1, 1);
@@ -88,7 +89,10 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
     }
 
     /// <inheritdoc />
-    public override ValueTask ResyncAsync(string reason, CancellationToken ct) => RestartAsync(reason, null, ct);
+    public override ValueTask ResyncAsync(string reason, CancellationToken ct) =>
+        // After a change of rights the client drops what it holds before anything is read: a read that fails, or takes long,
+        // leaves nothing that may not be seen any more. Otherwise what is shown stays until the new snapshot is there.
+        reason == RightsChanged ? RestartAsync(null, () => sink.Resync(reason), ct) : RestartAsync(reason, null, ct);
 
     /// <inheritdoc />
     public override async ValueTask DisposeAsync()

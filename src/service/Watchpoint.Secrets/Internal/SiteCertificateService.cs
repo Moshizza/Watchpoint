@@ -18,6 +18,7 @@ internal sealed class SiteCertificateService(
 {
     public const string CaKeyName = "site-ca.key";
     public const string NodeKeyName = "node-tls.key";
+    public const string LinkKeyName = "node-link.key";
     public static readonly TimeSpan CaValidity = TimeSpan.FromDays(3650);
     public static readonly TimeSpan NodeValidity = TimeSpan.FromDays(730);
     public static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
@@ -33,6 +34,29 @@ internal sealed class SiteCertificateService(
     public string CaPath => Path.Join(options.CertificatesDirectory, "site-ca.crt");
 
     public string NodePath => Path.Join(options.CertificatesDirectory, "node.crt");
+
+    /// <summary>The certificate for the connections between nodes.</summary>
+    public string LinkPath => Path.Join(options.CertificatesDirectory, "node-link.crt");
+
+    public NodeLinkCertificate GetNodeLink()
+    {
+        Initialize();
+        lock (_lock)
+        {
+            // Read each time (once per start and change of the known nodes): the key is not kept in memory for it.
+            using var key = LoadKey(LinkKeyName) ?? ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var stored = File.Exists(LinkPath) && bootstrap.Exists(LinkKeyName) ? X509CertificateLoader.LoadCertificateFromFile(LinkPath) : null;
+            if (stored is not null && stored.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime >= RenewBefore && IsOf(stored, key))
+            {
+                return new NodeLinkCertificate(stored.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), _ca!.ExportCertificatePem());
+            }
+
+            var (dns, ips) = NodeNames();
+            using var certificate = Issue(new CertificateRequestSpec(options.NodeId, dns, ips, CertificateUsage.ServerAndClient, NodeValidity), key);
+            Store(certificate, key, LinkPath, LinkKeyName);
+            return new NodeLinkCertificate(certificate.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), _ca!.ExportCertificatePem());
+        }
+    }
 
     public X509Certificate2 GetServerCertificate()
     {
@@ -283,6 +307,50 @@ internal sealed class SiteCertificateService(
         }
 
         return X509CertificateLoader.LoadPkcs12FromFile(path, password);
+    }
+
+    /// <summary>
+    /// Whether a stored certificate is for this key and of the present CA: a node that joins gets the CA of the cluster, and a certificate made before that
+    /// opens nothing there.
+    /// </summary>
+    private bool IsOf(X509Certificate2 certificate, ECDsa key)
+    {
+        using var stored = certificate.GetECDsaPublicKey();
+        if (stored is null || !stored.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()))
+        {
+            return false;
+        }
+
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(_ca!);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationTime = clock.GetUtcNow().LocalDateTime;
+        return chain.Build(certificate);
+    }
+
+    private ECDsa? LoadKey(string keyName)
+    {
+        if (!bootstrap.Exists(keyName))
+        {
+            return null;
+        }
+
+        if (!bootstrap.Read(keyName).TryGetValue(out var value, out var error))
+        {
+            throw new SecretsException(error);
+        }
+
+        using (value)
+        {
+            var key = ECDsa.Create();
+            value.Use(bytes =>
+            {
+                key.ImportPkcs8PrivateKey(bytes, out _);
+                return true;
+            });
+            return key;
+        }
     }
 
     private X509Certificate2 WithStoredKey(X509Certificate2 certificate, string keyName)

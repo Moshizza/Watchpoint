@@ -151,6 +151,26 @@ public interface IPipelineHealthSource
     PipelineSample Sample();
 }
 
+/// <summary>The nodes of the cluster (spec CLU §4.2).</summary>
+/// <param name="Servers">The servers that form the majority of the event log, or null when that is not known.</param>
+/// <param name="Removed">The removed nodes nobody has acknowledged: they still know the secrets of the site.</param>
+public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed);
+
+/// <summary>A node that was removed.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="At">When.</param>
+public sealed record RemovedNodeSample(Guid Id, string Name, DateTimeOffset At);
+
+/// <summary>Looks at the cluster.</summary>
+public interface IClusterHealthSource
+{
+    /// <summary>Looks now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample, or null on a node on its own.</returns>
+    ValueTask<ClusterSample?> SampleAsync(CancellationToken ct);
+}
+
 /// <summary>The state of a connection or an integration host, as the health dashboard groups them.</summary>
 public enum IntegrationState
 {
@@ -371,6 +391,13 @@ public interface INotificationHealthSource
     ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct);
 }
 
+/// <summary>How far the reader that turns alarm records into messages is behind (ALM §14.1).</summary>
+public interface IAlarmNotifierHealthSource
+{
+    /// <summary>Gets the age of the oldest alarm record whose messages are not stored yet, or null on a node that does not read.</summary>
+    TimeSpan? Behind { get; }
+}
+
 /// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>
 /// <param name="Calendars">The missing calendar keys, sorted.</param>
 /// <param name="AlarmRules">Alarm rules that name one.</param>
@@ -384,6 +411,19 @@ public interface ICalendarHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample.</returns>
     ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The published automations that do not do what they should (AUT §11).</summary>
+/// <param name="CannotRun">Those that are on and cannot run.</param>
+/// <param name="NotFirst">Those for safety whose commands no longer go before all others.</param>
+public sealed record AutomationFaultsSample(int CannotRun, int NotFirst);
+
+/// <summary>Finds automations that do not do what they should.</summary>
+public interface IAutomationHealthSource
+{
+    /// <summary>Checks now.</summary>
+    /// <returns>The sample.</returns>
+    AutomationFaultsSample Sample();
 }
 
 /// <summary>This node, as the health snapshots name it.</summary>

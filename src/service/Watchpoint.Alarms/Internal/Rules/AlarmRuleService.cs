@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -30,9 +31,11 @@ internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRulePr
 /// <param name="overrideResolver">The override resolver of the engine.</param>
 /// <param name="templates">The template states: deleting the rule of a template dismisses the template (ALM §4.4); <see langword="null"/> keeps none.</param>
 /// <param name="calendarUsage">The guard against a calendar that is deleted while a rule starts to use it; <see langword="null"/> without scheduling.</param>
+/// <param name="writes">The direct writes; <see langword="null"/> writes to <paramref name="store"/> alone.</param>
 internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver, TemplateStates? templates = null,
-    ICalendarUsage? calendarUsage = null) : IDisposable
+    ICalendarUsage? calendarUsage = null, AlarmWrites? writes = null) : IDisposable
 {
+    private readonly AlarmWrites _writes = writes ?? AlarmWrites.Over(store, null);
     private Dictionary<AlarmRuleId, string> _placeTypes = [];
     private volatile IReadOnlyList<AlarmRuleFault> _faults = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -176,48 +179,69 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <param name="create">Create instead of replace.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The stored rule, or the reason it is refused.</returns>
-    public async Task<Result<AlarmRule>> SaveAsync(AlarmRule rule, bool create, CancellationToken ct)
+    public Task<Result<AlarmRule>> SaveAsync(AlarmRule rule, bool create, CancellationToken ct) => SaveAsync(rule, create, null, ct);
+
+    /// <summary>Creates a rule or replaces one, if it still has the version the change was made on.</summary>
+    /// <param name="rule">The rule; its id is ignored when <paramref name="create"/>.</param>
+    /// <param name="create">Create instead of replace.</param>
+    /// <param name="expected">The version it must have (<c>If-Match</c>), or <see langword="null"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The stored rule, or the reason it is refused.</returns>
+    public Task<Result<AlarmRule>> SaveAsync(AlarmRule rule, bool create, long? expected, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var id = create ? AlarmRuleId.New() : rule.Id;
+        return _writes.RunAsync<AlarmRule>(async (commit, token) =>
         {
-            AlarmRule stored;
-            if (create)
+            using var lease = await LockAsync(token).ConfigureAwait(false);
+            var existing = create ? null : _all.GetValueOrDefault(id);
+            if (!create && existing is null)
             {
-                stored = rule with { Id = AlarmRuleId.New(), Version = 1 };
-            }
-            else if (_all.TryGetValue(rule.Id, out var existing))
-            {
-                stored = rule with { Version = existing.Version + 1 };
-            }
-            else
-            {
-                return Error.NotFound(AlarmErrors.RuleNotFound, ("id", rule.Id.ToString()));
+                return Error.NotFound(AlarmErrors.RuleNotFound, ("id", id.ToString()));
             }
 
-            var compiled = compiler.Compile(stored, OtherKeys(stored));
-            if (compiled.Problems.Count > 0)
-            {
-                return Invalid(compiled.Problems);
-            }
+            return AlarmWrites.Stale(expected, existing?.Version) is { } stale
+                ? stale
+                : await StoreAsync(rule with { Id = id, Version = (existing?.Version ?? 0) + 1 }, null, commit, token).ConfigureAwait(false);
+        }, ct);
+    }
 
-            // Until the rule is in force, and so found by whoever deletes the calendar.
-            if (!Use(compiled.Calendars, []).TryGetValue(out var calendars, out var gone))
-            {
-                return gone;
-            }
-
-            using var use = calendars;
-            await store.SaveRuleAsync(stored, ct).ConfigureAwait(false);
-            _all = _all.SetItem(stored.Id, stored);
-            Rebuild();
-            return stored;
-        }
-        finally
+    /// <summary>
+    /// Creates the site rule of a template, unless there is one, another rule has its key or a user deleted it (ALM §4.4): asked in the write itself, because
+    /// every node installs. A rule from before the states were kept is noted as installed, so that changes of the template are flagged from now on.
+    /// </summary>
+    /// <param name="template">The template.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Whether a rule was created, or the reason it is refused.</returns>
+    public Task<Result<bool>> InstallAsync(AlarmRule template, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var id = AlarmRuleId.New();
+        return _writes.RunAsync<bool>(async (commit, token) =>
         {
-            _gate.Release();
-        }
+            using var lease = await LockAsync(token).ConfigureAwait(false);
+            var state = templates is null ? null : (await templates.GetAsync(token).ConfigureAwait(false)).GetValueOrDefault(template.Key);
+            var installed = new Dictionary<string, TemplateState> { [template.Key] = new(TemplateStates.Hash(template), false) };
+            if (_all.Values.Any(r => r.TemplateKey == template.Key))
+            {
+                if (templates is not null && state?.Hash is null)
+                {
+                    await commit(AlarmConfigWrite.Nothing with { Templates = installed }, token).ConfigureAwait(false);
+                    await templates.ForgetAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+
+                return false;
+            }
+
+            if (state is { Dismissed: true } || _all.Values.Any(r => r.Key == template.Key))
+            {
+                return false;
+            }
+
+            var rule = template with { Id = id, Version = 1, TemplateKey = template.Key, Enabled = true };
+            var stored = await StoreAsync(rule, installed, commit, token).ConfigureAwait(false);
+            return stored.IsSuccess ? true : stored.Error;
+        }, ct);
     }
 
     /// <summary>
@@ -229,29 +253,26 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <returns>The outcome.</returns>
     public async Task<Result> DeleteAsync(AlarmRuleId id, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var done = await _writes.RunAsync<AlarmRuleId>(async (commit, token) =>
         {
+            using var lease = await LockAsync(token).ConfigureAwait(false);
             if (!_all.TryGetValue(id, out var removed))
             {
                 return Error.NotFound(AlarmErrors.RuleNotFound, ("id", id.ToString()));
             }
 
-            _all = _all.Remove(id);
-            await store.DeleteRuleAsync(id, ct).ConfigureAwait(false);
-            if (removed.TemplateKey is { } template && templates is not null)
+            var write = AlarmConfigWrite.Nothing with { DeletedRules = [id] };
+            if (removed.TemplateKey is { } template)
             {
-                await templates.DismissAsync(template, ct).ConfigureAwait(false);
+                write = write with { Templates = new Dictionary<string, TemplateState> { [template] = new(null, Dismissed: true) } };
             }
 
-            _overrides = [.. _overrides.Where(o => o.Rule != id)];
-            Rebuild();
-            return Result.Success();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await commit(write, token).ConfigureAwait(false);
+            ApplyCommitted([], [id], [], []);
+            await ForgetTemplatesAsync(write).ConfigureAwait(false);
+            return id;
+        }, ct).ConfigureAwait(false);
+        return done.IsSuccess ? Result.Success() : done.Error;
     }
 
     /// <summary>Creates (new id) or replaces an override.</summary>
@@ -259,12 +280,13 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <param name="create">Create instead of replace.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The stored override, or the reason it is refused.</returns>
-    public async Task<Result<RuleOverride>> SaveOverrideAsync(RuleOverride value, bool create, CancellationToken ct)
+    public Task<Result<RuleOverride>> SaveOverrideAsync(RuleOverride value, bool create, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(value);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var id = create ? Guid.CreateVersion7() : value.Id;
+        return _writes.RunAsync<RuleOverride>(async (commit, token) =>
         {
+            using var lease = await LockAsync(token).ConfigureAwait(false);
             if (!_all.ContainsKey(value.Rule))
             {
                 return Error.NotFound(AlarmErrors.RuleNotFound, ("id", value.Rule.ToString()));
@@ -276,22 +298,17 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
                     [.. problems.Select(p => new FieldError(p.Path, ErrorCode.FromTrusted(p.Code), p.Args))]);
             }
 
-            var existing = _overrides.FirstOrDefault(o => o.Id == value.Id);
+            var existing = _overrides.FirstOrDefault(o => o.Id == id);
             if (!create && existing is null)
             {
-                return Error.NotFound(AlarmErrors.OverrideNotFound, ("id", value.Id.ToString()));
+                return Error.NotFound(AlarmErrors.OverrideNotFound, ("id", id.ToString()));
             }
 
-            var stored = create ? value with { Id = Guid.CreateVersion7(), Version = 1 } : value with { Version = existing!.Version + 1 };
-            await store.SaveOverrideAsync(stored, ct).ConfigureAwait(false);
-            _overrides = [.. _overrides.Where(o => o.Id != stored.Id), stored];
-            Rebuild();
+            var stored = value with { Id = id, Version = (existing?.Version ?? 0) + 1 };
+            await commit(AlarmConfigWrite.Nothing with { Overrides = [stored] }, token).ConfigureAwait(false);
+            ApplyCommitted([], [], [stored], []);
             return stored;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct);
     }
 
     /// <summary>Deletes an override.</summary>
@@ -300,23 +317,19 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <returns>The outcome.</returns>
     public async Task<Result> DeleteOverrideAsync(Guid id, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var done = await _writes.RunAsync<Guid>(async (commit, token) =>
         {
+            using var lease = await LockAsync(token).ConfigureAwait(false);
             if (!_overrides.Any(o => o.Id == id))
             {
                 return Error.NotFound(AlarmErrors.OverrideNotFound, ("id", id.ToString()));
             }
 
-            _overrides = [.. _overrides.Where(o => o.Id != id)];
-            await store.DeleteOverrideAsync(id, ct).ConfigureAwait(false);
-            Rebuild();
-            return Result.Success();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+            await commit(AlarmConfigWrite.Nothing with { DeletedOverrides = [id] }, token).ConfigureAwait(false);
+            ApplyCommitted([], [], [], [id]);
+            return id;
+        }, ct).ConfigureAwait(false);
+        return done.IsSuccess ? Result.Success() : done.Error;
     }
 
     /// <summary>Takes the write gate; the configuration applier holds it from its prepare to its complete or abort (CFG §7.1).</summary>
@@ -350,6 +363,33 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         _overrides = [.. _overrides.Where(o => !deleted.Contains(o.Rule) && !deletedOverrides.Contains(o.Id) && !replaced.Contains(o.Id)), .. savedOverrides];
         Rebuild();
     }
+
+    /// <summary>Compiles a rule, stores it and puts it in force. The caller holds the gate.</summary>
+    private async Task<Result<AlarmRule>> StoreAsync(AlarmRule stored, IReadOnlyDictionary<string, TemplateState>? states, CommitAlarms commit, CancellationToken ct)
+    {
+        var compiled = compiler.Compile(stored, OtherKeys(stored));
+        if (compiled.Problems.Count > 0)
+        {
+            return Invalid(compiled.Problems);
+        }
+
+        // Until the rule is in force, and so found by whoever deletes the calendar.
+        if (!Use(compiled.Calendars, []).TryGetValue(out var calendars, out var gone))
+        {
+            return gone;
+        }
+
+        using var use = calendars;
+        var write = AlarmConfigWrite.Nothing with { Rules = [stored] };
+        write = states is null ? write : write with { Templates = states };
+        await commit(write, ct).ConfigureAwait(false);
+        ApplyCommitted([stored], [], [], []);
+        await ForgetTemplatesAsync(write).ConfigureAwait(false);
+        return stored;
+    }
+
+    private Task ForgetTemplatesAsync(AlarmConfigWrite written) =>
+        templates is null || written.Templates.Count == 0 ? Task.CompletedTask : templates.ForgetAsync(CancellationToken.None);
 
     private Result<IDisposable> Use(IReadOnlyList<string> calendars, IReadOnlyCollection<DraftEntry> draft)
     {

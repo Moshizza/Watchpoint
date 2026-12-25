@@ -341,3 +341,55 @@ internal sealed class NotificationsCollector(INotificationHealthSource? source) 
         ];
     }
 }
+
+/// <summary>Notifications (HLT §5): how far the alarm records are read for messages; a warning above one minute. The node that reads reports it.</summary>
+internal sealed class AlarmNotifierCollector(IAlarmNotifierHealthSource? source) : IHealthCollector
+{
+    public static readonly TimeSpan Late = TimeSpan.FromMinutes(1);
+
+    public string Name => "Alarm notifications";
+
+    public string Category => HealthCategories.Notifications;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source?.Behind is not { } behind)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var late = behind > Late;
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [
+            new("notifications.alarms", Category, Texts.Item("notificationsAlarms"), [], late ? HealthStatus.Warning : HealthStatus.Ok,
+                late ? Texts.Says("notificationsLate", ("since", at - behind)) : null, "health.notifications", HealthScope.Roaming),
+        ]);
+    }
+}
+
+/// <summary>
+/// Automations (HLT §5, AUT §11): those that are on and cannot run are an error, those for safety that lost their priority a warning. The item says how many; which
+/// ones is in the log (2930, 2912) and in the list of the automations, for who may see them.
+/// </summary>
+internal sealed class AutomationsCollector(IAutomationHealthSource? source) : IHealthCollector
+{
+    public string Name => "Automations";
+
+    public string Category => HealthCategories.Configuration;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source?.Sample() is not { } s)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var (status, message) = s switch
+        {
+            { CannotRun: > 0 } => (HealthStatus.Error, Texts.Says("automationsCannotRun", ("count", s.CannotRun))),
+            { NotFirst: > 0 } => (HealthStatus.Warning, Texts.Says("automationsNotFirst", ("count", s.NotFirst))),
+            _ => (HealthStatus.Ok, null),
+        };
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>([new("configuration.automations", Category, Texts.Item("automations"), [], status, message)]);
+    }
+}
