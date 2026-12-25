@@ -9,16 +9,27 @@ namespace Watchpoint.Synoptics.Internal.Live;
 /// </summary>
 internal sealed class PlanChanges : IDisposable
 {
-    /// <summary>Changes of the registry come in bursts (a discovery): they are told once.</summary>
+    /// <summary>Changes of the registry come in bursts (a discovery, an import): the first is told after this.</summary>
     public static readonly TimeSpan RegistryDelay = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>While they go on, the wait doubles up to this: every open plan is read for each time.</summary>
+    public static readonly TimeSpan LongestDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>The changes go on when the next follows the last told one within this.</summary>
+    public static readonly TimeSpan Quiet = TimeSpan.FromSeconds(2);
+
     private readonly IRegistryReader _registry;
+    private readonly TimeProvider _time;
     private readonly ITimer _later;
-    private int _waiting;
+    private readonly Lock _sync = new();
+    private TimeSpan _delay = RegistryDelay;
+    private long? _told;
+    private bool _waiting;
 
     public PlanChanges(IRegistryReader registry, TimeProvider time)
     {
         _registry = registry;
+        _time = time;
         _later = time.CreateTimer(_ => Later(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         registry.Changed += OnRegistryChanged;
     }
@@ -36,16 +47,29 @@ internal sealed class PlanChanges : IDisposable
 
     private void OnRegistryChanged(object? sender, RegistryChangedEventArgs e)
     {
-        if (Interlocked.Exchange(ref _waiting, 1) == 0)
+        lock (_sync)
         {
-            _later.Change(RegistryDelay, Timeout.InfiniteTimeSpan);
+            if (_waiting)
+            {
+                return;
+            }
+
+            _waiting = true;
+            var goingOn = _told is { } last && _time.GetElapsedTime(last) < Quiet;
+            _delay = !goingOn ? RegistryDelay : _delay * 2 < LongestDelay ? _delay * 2 : LongestDelay;
+            _later.Change(_delay, Timeout.InfiniteTimeSpan);
         }
     }
 
     private void Later()
     {
         // Before it is told: a change from here on is told again.
-        Interlocked.Exchange(ref _waiting, 0);
+        lock (_sync)
+        {
+            _waiting = false;
+            _told = _time.GetTimestamp();
+        }
+
         Changed?.Invoke();
     }
 }

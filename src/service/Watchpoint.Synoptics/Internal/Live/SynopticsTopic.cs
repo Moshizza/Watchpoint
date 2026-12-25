@@ -24,11 +24,11 @@ internal sealed class SynopticsTopic : ILiveTopic
     private readonly ISights _sights;
     private readonly LiveFeed<bool> _feed;
 
-    public SynopticsTopic(PlanChanges changes, SynopticReader reader, ISights sights, ILogger<SynopticsTopic>? logger = null)
+    public SynopticsTopic(PlanChanges changes, SynopticReader reader, ISights sights, TimeProvider time, ILogger<SynopticsTopic>? logger = null)
     {
         _reader = reader;
         _sights = sights;
-        _feed = new LiveFeed<bool>(Name, logger);
+        _feed = new LiveFeed<bool>(Name, logger, time);
 
         // For the life of the node.
         changes.Changed += () => _feed.Publish(true);
@@ -101,10 +101,16 @@ internal sealed class SynopticsTopic : ILiveTopic
         Dictionary<Guid, SynopticLiveItem> open = [];
         foreach (var id in ids)
         {
-            if ((await _reader.GetAsync(id, sight, ct).ConfigureAwait(false)).TryGetValue(out var plan, out _))
+            var read = await _reader.GetAsync(id, sight, ct).ConfigureAwait(false);
+            if (read.TryGetValue(out var plan, out var error))
             {
                 var view = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(plan.Document.ToJsonString())).AsSpan(0, 16));
                 open[id] = new SynopticLiveItem(id, plan.Version, view, false);
+            }
+            else if (error.Kind is not (ErrorKind.NotFound or ErrorKind.Forbidden))
+            {
+                // A read that failed says nothing about the plan: what was sent stays and it is read again (the base class).
+                throw new InvalidOperationException($"A plan could not be read: {error.Code.Value}.");
             }
         }
 
@@ -129,6 +135,13 @@ internal sealed class SynopticsTopic : ILiveTopic
             return Result.Success();
         }
 
+        public override async ValueTask ResyncAsync(string reason, CancellationToken ct)
+        {
+            // Before anything is read: what a right that went showed is gone, also when the read then fails.
+            Sink.Resync(reason);
+            await RestartAsync(null, null, ct).ConfigureAwait(false);
+        }
+
         protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
             _sent = await topic.OpenAsync(user, _ids, ct).ConfigureAwait(false);
@@ -137,6 +150,12 @@ internal sealed class SynopticsTopic : ILiveTopic
 
         protected override async ValueTask DeliverAsync(long sequence, bool change, CancellationToken ct)
         {
+            // Changes that wait are one change: only the last of them is read for.
+            if (sequence < topic._feed.LastSequence)
+            {
+                return;
+            }
+
             var now = await topic.OpenAsync(user, _ids, ct).ConfigureAwait(false);
             List<object> deltas =
             [

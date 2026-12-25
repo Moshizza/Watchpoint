@@ -266,8 +266,9 @@ A live topic `synoptics` (server and client, T6.02; API §8.5) carries the plans
 - `removed: true`: the plan is deleted or the caller may no longer open it.
 
 The server evaluates a subscription again after a publish on its node, after a publish on another node (part `Synoptics` of the
-revisions of the configuration, STO §7.4: within 2 s), and after a change of the registry (500 ms after the first of a burst).
-After a change of rights the hub resyncs it (API §8.6).
+revisions of the configuration, STO §7.4: within 2 s), and after a change of the registry (500 ms after the first of a burst; while changes go on the wait doubles up to 30 s).
+Changes that wait are one evaluation. A read that fails closes nothing: what was sent stays and it is read again (after 1, 2, 4 … 60 s).
+After a change of rights the hub resyncs it (API §8.6), and the client drops the plan before anything is read.
 
 The viewer reads the plan again when `version` or `view` changes and closes it on a removal. On a resync and after a reconnect
 it shows nothing of the plan until it has read it again. Device states come from the `devices` topic, which the server filters.

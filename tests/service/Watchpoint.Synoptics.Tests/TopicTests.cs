@@ -147,6 +147,95 @@ public sealed class TopicTests : IDisposable
         Topic.Permission!.Value.Value.ShouldBe("operate.devices.view");
     }
 
+    [Fact]
+    public async Task SYN_U_142_A_read_that_fails_closes_nothing_and_is_made_again()
+    {
+        await _h.ApplyAsync(1, Entry(Plan(_h.DoorElement())));
+        var client = new LiveClientModel(Key, Removed);
+        await using var subscription = await SubscribeAsync(Alice, Mine, client);
+
+        _h.Store.Down = true;
+        var loads = _h.Store.Loads;
+        _h.Get<PlanChanges>().Published();
+        await Eventually.UntilAsync(() => _h.Store.Loads >= loads + 2, ct: Ct);
+        client.View.Count.ShouldBe(1);
+        client.DeltaSizes.ShouldBeEmpty();
+
+        _h.Store.Down = false;
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _time.Advance(TimeSpan.FromSeconds(60));
+                return client.Snapshots == 2;
+            },
+            ct: Ct);
+        client.View.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task SYN_U_143_After_a_change_of_rights_nothing_stays_while_the_plan_cannot_be_read()
+    {
+        await _h.ApplyAsync(1, Entry(Plan(_h.DoorElement())));
+        var client = new LiveClientModel(Key, Removed);
+        await using var subscription = await SubscribeAsync(Alice, Mine, client);
+
+        _h.Store.Down = true;
+        await Should.ThrowAsync<TimeoutException>(async () => await subscription.ResyncAsync("rightsChanged", Ct));
+
+        client.View.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SYN_U_144_Changes_that_wait_are_read_for_once()
+    {
+        await _h.ApplyAsync(1, Entry(Plan(_h.DoorElement())));
+        var client = new LiveClientModel(Key, Removed);
+        await using var subscription = await SubscribeAsync(Alice, Mine, client);
+        var loads = _h.Store.Loads;
+        var gate = new TaskCompletionSource();
+        _h.Store.Gate = gate.Task;
+
+        var changes = _h.Get<PlanChanges>();
+        changes.Published();
+        await Eventually.UntilAsync(() => _h.Store.Loads == loads + 1, ct: Ct);
+        for (var i = 0; i < 5; i++)
+        {
+            changes.Published();
+        }
+
+        var key = ("synoptics.document", PlanId);
+        _h.Store.Documents[key] = _h.Store.Documents[key] with { Version = 9 };
+        gate.SetResult();
+
+        await Eventually.UntilAsync(() => ((LiveSubscription)subscription).IsUpToDate, ct: Ct);
+        _h.Store.Loads.ShouldBe(loads + 2);
+    }
+
+    [Fact]
+    public void SYN_U_145_While_the_registry_goes_on_changing_it_is_told_ever_more_rarely()
+    {
+        var changes = _h.Get<PlanChanges>();
+        var told = 0;
+        changes.Changed += () => told++;
+
+        // Five minutes of an import, a change every 100 ms.
+        for (var i = 0; i < 3000; i++)
+        {
+            _h.Registry.RaiseChanged();
+            _time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+
+        told.ShouldBeInRange(10, 16);
+
+        // Quiet again: the next change is told as fast as the first.
+        _time.Advance(PlanChanges.LongestDelay);
+        _time.Advance(PlanChanges.Quiet);
+        told = 0;
+        _h.Registry.RaiseChanged();
+        _time.Advance(PlanChanges.RegistryDelay);
+        told.ShouldBe(1);
+    }
+
     private ILiveTopic Topic => _h.Get<IEnumerable<ILiveTopic>>().Single(t => t.Name == "synoptics");
 
     private static string Key(object item) => ((SynopticLiveItem)item).Id.ToString();

@@ -73,6 +73,25 @@ describe('synoptics topic', () => {
     expect(view.result.current).toEqual({ status: 'closed' });
   });
 
+  it('SYN-U-146 closes on a refusal only; another failure shows nothing and is asked again', () => {
+    vi.useFakeTimers();
+    try {
+      const { view, server, filters, close } = setup();
+      act(() => server().onSnapshot([item()], 1, true));
+
+      act(() => server().onError?.({ code: 'api.live.subscribe_failed' } as never));
+      expect(view.result.current).toEqual({ status: 'loading' });
+      expect(close).toHaveBeenCalled();
+
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(filters).toEqual([{ ids: ['p1'] }, { ids: ['p1'] }]);
+      act(() => server().onSnapshot([item()], 2, true));
+      expect(view.result.current).toMatchObject({ status: 'open' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('SYN-U-141 is closed when the subscription is refused, and starts over for another plan', () => {
     const { view, server, close } = setup();
     act(() => server().onError?.({ code: 'common.forbidden' } as never));
