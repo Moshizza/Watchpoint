@@ -638,7 +638,9 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
   registering an `IAlarmActionHandler`.
 - Parameters are checked when the rule compiles (§4.2): `alarms.rule.action_invalid` at
-  `/actions/<i>/parameters/<field>`; other kinds need an object.
+  `/actions/<i>/parameters/<field>`; other kinds need an object. Each recipient of `Notify` has exactly one of `user`, `group`, `contact`, `roster`
+  (an id) or `address` (`channel`, `value`), because NOT leaves out what it cannot read. A **stored** rule with such a recipient goes on raising alarms.
+  No `channels`, or none in the list: each recipient gets the message by the channels they prefer.
 - **Never re-executed on replay**: the subscriber knows it is in recovery (PIP handshake) and skips
   action execution; actions whose `alarm.actionExecuted` record is missing after recovery are
   **not** retried (at-most-once, documented). This holds for commands, popups and the other kinds; not for notifications.
