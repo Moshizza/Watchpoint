@@ -624,6 +624,62 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_126_A_slow_reload_of_the_device_map_does_not_undo_a_newer_one()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var first = h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => ((Watchpoint.Integrations.Internal.Context.DeviceMap)devices).Ready, because: "the map is loaded after the connect", ct: Ct);
+        using var newerRead = new ManualResetEventSlim();
+        var loads = 0;
+        var overlapped = false;
+        h.Registry.OnQueried = () =>
+        {
+            if (Interlocked.Increment(ref loads) == 1)
+            {
+                // The first reload has read the registry and is slow to swap the map; it ends early only when a second one runs beside it.
+                overlapped = newerRead.Wait(TimeSpan.FromMilliseconds(500));
+            }
+            else
+            {
+                newerRead.Set();
+            }
+        };
+
+        h.Registry.RaiseDevicesChanged(first);
+        await Eventually.UntilAsync(() => Volatile.Read(ref loads) == 1, because: "the first reload runs", ct: Ct);
+        h.Registry.RaiseDevicesChanged(h.Registry.AddDevice(server, "d2"));
+
+        await Eventually.UntilAsync(() => Volatile.Read(ref loads) >= 2 && devices.All.Count == 2, because: "the new device is in the map", ct: Ct);
+        overlapped.ShouldBeFalse("a reload that read the registry earlier must not swap its map in after a newer one");
+    }
+
+    [Fact]
+    public async Task IRT_U_126_A_reload_that_fails_does_not_block_the_next_one()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var first = h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => ((Watchpoint.Integrations.Internal.Context.DeviceMap)devices).Ready, because: "the map is loaded after the connect", ct: Ct);
+        h.Registry.OnQueried = () => throw new InvalidOperationException("registry away");
+        h.Registry.RaiseDevicesChanged(first);
+        await Eventually.UntilAsync(() => h.Logs.WithEventId(1833).Any(), because: "the failed reload is logged", ct: Ct);
+
+        h.Registry.OnQueried = null;
+        h.Registry.RaiseDevicesChanged(h.Registry.AddDevice(server, "d2"));
+
+        await Eventually.UntilAsync(() => devices.All.Count == 2, because: "the next reload runs", ct: Ct);
+    }
+
+    [Fact]
     public async Task IRT_U_059_Command_channel_not_connected_returns_ConnectionDown()
     {
         await using var h = new ConnectionHarness();

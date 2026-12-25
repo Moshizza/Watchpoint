@@ -129,7 +129,7 @@ public sealed class ConnectionUpgradeTests
         await h.Repository.SetAsync(id, "cursor", [1], Ct);
         var storedBeforeCursorMoved = false;
         FakeConnector? trial = null;
-        _ = Offer(h, c =>
+        var trialStarted = Offer(h, c =>
         {
             trial = c;
             c.OnStart = async (connector, ct) =>
@@ -142,7 +142,9 @@ public sealed class ConnectionUpgradeTests
 
         await StartAsync(h, id);
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
+        await trialStarted;
         await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the connect is recorded", TimeSpan.FromMilliseconds(5), Ct);
+        await Eventually.UntilAsync(() => h.Manager.TrialSeenHealthy(id), TestTimeouts.Default, "the trial is seen connected and described", TimeSpan.FromMilliseconds(5), Ct);
         trial!.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
 
@@ -179,6 +181,42 @@ public sealed class ConnectionUpgradeTests
         Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.faulted");
         Latest(h, id)!.Connected.ShouldBeTrue();
         (await h.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 2 });
+    }
+
+    [Fact]
+    public async Task IRT_U_127_A_trial_that_faults_is_never_judged_between_its_end_and_its_fault()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        var fail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = Offer(h, c => c.OnStart = async (connector, ct) =>
+        {
+            connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+            await fail.Task;
+            throw new InvalidOperationException("boom");
+        });
+
+        await StartAsync(h, id);
+        await h.WaitForAsync(id, ConnectionState.Connected, 2);
+        await Eventually.UntilAsync(() => h.Manager.TrialSeenHealthy(id), TestTimeouts.Default, "the trial is seen connected and described", TimeSpan.FromMilliseconds(5), Ct);
+
+        // The instance is gone and the state is not Faulted yet: the runtime asks for the jitter of the restart in between, and is held there.
+        using var held = new ManualResetEventSlim();
+        using var judged = new ManualResetEventSlim();
+        h.Random = () =>
+        {
+            held.Set();
+            judged.Wait(TestTimeouts.Default);
+            return 0.5;
+        };
+        fail.SetResult();
+        await Eventually.UntilAsync(() => held.IsSet, TestTimeouts.Default, "the fault is being handled", TimeSpan.FromMilliseconds(5), Ct);
+        h.Clock.Advance(h.Options.UpgradeHealthWindow);
+        await Eventually.UntilAsync(() => Phase(h, id) == UpgradePhase.RollingBack, TestTimeouts.Default, "the trial is judged", TimeSpan.FromMilliseconds(5), Ct);
+        judged.Set();
+        await EndsAsync(h, id, UpgradePhase.RolledBack);
+
+        Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.faulted");
     }
 
     [Fact]

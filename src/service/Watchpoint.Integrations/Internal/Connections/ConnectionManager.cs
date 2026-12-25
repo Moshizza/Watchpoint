@@ -128,6 +128,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
     internal ConnectionRuntime? Runtime(ConnectionId id) => _runtimes.TryGetValue(id, out var runtime) ? runtime : null;
 
+    /// <summary>Whether the trial of a connection's upgrade was seen connected and described (its stability time runs).</summary>
+    internal bool TrialSeenHealthy(ConnectionId id) => _active.TryGetValue(id, out var active) && active.SeenHealthy;
+
     /// <summary>Loads the stored connections (start-up phase <c>Catalogue</c>, after the package scan); idempotent.</summary>
     public async Task LoadAsync(CancellationToken ct)
     {

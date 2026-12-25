@@ -59,6 +59,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public TestClock Clock { get; } = new();
 
+    /// <summary>Gets or sets the random number of the restart jitter, asked while a fault is being handled.</summary>
+    public Func<double> Random { get; set; } = () => 0.5;
+
     public LogCollector Logs { get; } = new();
 
     public ConnectionsOptions Options { get; }
@@ -205,7 +208,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit, Policy, Repository, Repository);
+            _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -547,6 +550,9 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     /// <summary>Called by the reconciler fake (e.g. to import devices).</summary>
     public Action<ConnectionId, InventoryReport>? OnReconcile { get; set; }
 
+    /// <summary>Called after a query of the devices has read them, before it returns (e.g. to hold a slow reader).</summary>
+    public Action? OnQueried { get; set; }
+
     public long Revision => 1;
 
     public Site Site => new(SiteId.New(), LocalizedName.Of("Site"), "UTC", 1);
@@ -596,10 +602,14 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
 
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
     {
+        Page<Device> found;
         lock (_lock)
         {
-            return new Page<Device>([.. _devices.Where(d => query.Servers is null || query.Servers.Contains(d.ServerId))], null);
+            found = new Page<Device>([.. _devices.Where(d => query.Servers is null || query.Servers.Contains(d.ServerId))], null);
         }
+
+        OnQueried?.Invoke();
+        return found;
     }
 
     public Task<Result> ApplyAsync(RegistryChangeBatch batch, ChangeContext context, CancellationToken ct = default)

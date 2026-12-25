@@ -766,6 +766,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private void BeginTeardown(bool stopping)
     {
         var instance = _instance!;
+        if (!stopping)
+        {
+            NoteTrialFault();
+        }
+
         _instance = null;
         Volatile.Write(ref _running, null);
         CancelFaultAfter();
@@ -776,6 +781,18 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         _teardown = Track(TeardownAsync(instance));
+    }
+
+    /// <summary>
+    /// Notes that the version on trial faulted: before its instance is let go, or whoever judges the trial could take it for a lost
+    /// connection. Kept, as the restart after a back-off may be faster than the judgement.
+    /// </summary>
+    private void NoteTrialFault()
+    {
+        if (_canary)
+        {
+            Volatile.Write(ref _trialFaulted, true);
+        }
     }
 
     private void OnTornDown(Instance instance)
@@ -885,6 +902,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
+        NoteTrialFault();
         Volatile.Write(ref _running, null);
         instance.Services?.Scheduler.SetConnected(false);
         CancelFaultAfter();
@@ -1104,10 +1122,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void Publish(ConnectionState next, KernelMessage? reason)
     {
-        if (_canary && next == ConnectionState.Faulted)
+        if (next == ConnectionState.Faulted)
         {
-            // Kept: the restart after a back-off may be faster than whoever judges the trial.
-            Volatile.Write(ref _trialFaulted, true);
+            NoteTrialFault();
         }
 
         var previous = _state;
@@ -1613,18 +1630,28 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Reloads the device map off the mailbox; concurrent requests coalesce into one more reload.</summary>
+    /// <summary>
+    /// Reloads the device map off the mailbox, one reload at a time: one that read the registry earlier must not swap its map in
+    /// after a newer one. The requests made during a reload lead to one more.
+    /// </summary>
     private void RebuildMap(Instance instance)
     {
-        if (Interlocked.Exchange(ref instance.MapPending, 1) == 1)
+        if (Interlocked.Increment(ref instance.MapRequests) > 1)
         {
             return;
         }
 
         Track(Task.Run(() =>
         {
-            while (Interlocked.Exchange(ref instance.MapPending, 0) == 1 && !instance.Stopping.IsCancellationRequested)
+            int served;
+            do
             {
+                served = Volatile.Read(ref instance.MapRequests);
+                if (instance.Stopping.IsCancellationRequested)
+                {
+                    continue;
+                }
+
                 try
                 {
                     instance.Services!.Map.Update(DeviceMapSnapshot.Load(_services.Registry, _connection.Id));
@@ -1635,6 +1662,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     IntegrationLog.DeviceMapFailed(_logger, ex, _connection.Id.Value);
                 }
             }
+            while (Interlocked.Add(ref instance.MapRequests, -served) > 0);
         }));
     }
 
@@ -1809,7 +1837,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 #pragma warning disable SA1401 // Fields used with Interlocked.
         public long LastActivity;
 
-        public int MapPending;
+        /// <summary>The requests for a reload of the device map that the running reload has not served yet; 0: none runs.</summary>
+        public int MapRequests;
 #pragma warning restore SA1401
     }
 }

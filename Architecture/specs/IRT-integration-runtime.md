@@ -431,8 +431,9 @@ connector never delays the others:
   and reconciliations of a connection run one at a time; a reconcile failure is logged (1831), not a connector fault — an
   automatic one is tried again by the watchdog 30 s later; an exception or a hang of `DescribeAsync` is a connector fault.
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
-  servers/devices and after each reconciliation, off the registry's thread (requests coalesce), and pushed to the
-  instance (event `Changed`).
+  servers/devices and after each reconciliation, off the registry's thread, and pushed to the instance
+  (event `Changed`). One rebuild at a time: requests made during one lead to one more, so an older read of the registry
+  never replaces a newer map; a rebuild that fails (log 1833) does not hold up the next.
 - **Reports before the import** (T1.16c, T1.16d): the sink holds a report whose device or server is not in the map and
   replays it, in report order, after the rebuild that contains its target; a newer report of a target never overtakes
   its held ones. It covers property, event and health reports.
@@ -633,7 +634,7 @@ Live stream topic `connections` (API §8): status changes.
 
 - **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
   reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
-  as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted),
+  as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted; it goes before `connectionLost`),
   `connectionLost`, `cancelled` or `startedTooOften`: a third start of the trial that no orderly stop accounts for (the
   version takes the node down). A restart of the node or a failover goes on from the phase, with a fresh window; a start cut
   short by an orderly stop (or an orderly loss of the lease) does not count.

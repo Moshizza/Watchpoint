@@ -124,6 +124,9 @@ public sealed class HostResolutionTests
         (await h.WaitForAsync(id, ConnectionState.Connected)).Since.ShouldBe(end);
         h.Host.Created.Count.ShouldBe(8);
 
+        // It reads its inventory now, with a time limit on the same clock: that is over before the long jump.
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the inventory is read", ct: Ct);
+
         // The retry that was scheduled is gone: one connector runs.
         h.Clock.Advance(TimeSpan.FromMinutes(10));
         await h.RecordedAsync(id);

@@ -101,6 +101,9 @@ internal sealed partial class ConnectionManager
         /// <summary>Gets or sets a value indicating whether this node counted its start of the trial.</summary>
         public bool Counted { get; set; }
 
+        /// <summary>Whether the trial was seen connected and described: losing the connection ends it from then on.</summary>
+        public volatile bool SeenHealthy;
+
         public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -561,6 +564,7 @@ internal sealed partial class ConnectionManager
             if (healthy)
             {
                 healthySince ??= now;
+                active.SeenHealthy = true;
                 if (now - healthySince >= _options.UpgradeStability)
                 {
                     break;
