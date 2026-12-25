@@ -771,7 +771,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         {
             RunEvent.Finished e => EndAsync(compiled, run, e),
             RunEvent.StepStarted e => AppendAsync(AutomationRecords.StepStarted,
-                new StepStartedBody(run.Id, e.Number, e.Step, e.Log, e.System, StrandOf(e.Strand), e.Until, e.Opens.Count == 0 ? null : e.Opens), run.Automation, run.Id),
+                new StepStartedBody(run.Id, e.Number, e.Step, e.Log, e.System, StrandOf(e.Strand), e.Until, e.Opens.Count == 0 ? null : e.Opens, e.Question), run.Automation, run.Id),
             RunEvent.RoundStarted e => AppendAsync(AutomationRecords.RoundStarted, new RoundStartedBody(run.Id, e.Strand, e.Round, e.First), run.Automation, run.Id),
             RunEvent.StepCompleted e => AppendAsync(AutomationRecords.StepCompleted,
                 new StepCompletedBody(run.Id, e.Number, e.Step, e.Next, e.Branch, e.Error, e.Vars, e.Results, StrandOf(e.Strand), e.Stopped.Count == 0 ? null : e.Stopped, e.Cause), run.Automation, run.Id),

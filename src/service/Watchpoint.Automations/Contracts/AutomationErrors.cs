@@ -96,6 +96,12 @@ public static class AutomationErrors
     /// <summary>It is not known whether a step that is no command was done: no answer came in its time.</summary>
     public const string StepEffectUnknown = "aut.step.effect_unknown";
 
+    /// <summary>Nobody answered the question of a step in time, and it has no answer for that case.</summary>
+    public const string StepNotAnswered = "aut.step.not_answered";
+
+    /// <summary>A question is not open: somebody answered it, its time is over, or it is not for whoever asks.</summary>
+    public const string TaskOver = "aut.task.over";
+
     /// <summary>The text of a step came out empty.</summary>
     public const string StepTextEmpty = "aut.step.text_empty";
 

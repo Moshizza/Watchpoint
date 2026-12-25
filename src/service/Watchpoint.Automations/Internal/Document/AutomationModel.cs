@@ -292,6 +292,24 @@ internal abstract record Step(string Id, string Path)
         public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("subject", Subject, false), ("text", Text, false)];
     }
 
+    /// <summary>Asks people something and waits for the first answer (spec AUT §7.4).</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Audience">Who may answer.</param>
+    /// <param name="Kind">What kind of answer it wants.</param>
+    /// <param name="Text">The question.</param>
+    /// <param name="Translations">The question in other languages.</param>
+    /// <param name="Options">What to choose from.</param>
+    /// <param name="Timeout">The longest wait.</param>
+    /// <param name="Default">The answer when nobody gives one; <see langword="null"/>: the step fails then.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record AskOperator(string Id, string Path, QuestionAudience Audience, QuestionKind Kind, TextTemplate Text, IReadOnlyDictionary<string, TextTemplate> Translations,
+        IReadOnlyList<QuestionOption> Options, TimeSpan Timeout, string? Default, bool? ContinueOnFailure) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override bool? GoesOn => ContinueOnFailure;
+    }
+
     /// <summary>Goes on with <c>then</c> or <c>else</c>.</summary>
     /// <param name="Id">The step.</param>
     /// <param name="Path">Its place.</param>
@@ -383,6 +401,30 @@ internal abstract record Step(string Id, string Path)
         public override bool Ends => true;
     }
 }
+
+/// <summary>What kind of answer a question wants.</summary>
+internal enum QuestionKind
+{
+    /// <summary><c>yes</c> or <c>no</c>.</summary>
+    Confirm,
+
+    /// <summary>One of its options.</summary>
+    Choose,
+
+    /// <summary>A text.</summary>
+    Text,
+}
+
+/// <summary>Who may answer a question: whoever is in one of the lists.</summary>
+/// <param name="Users">Users.</param>
+/// <param name="Groups">Members of user groups.</param>
+/// <param name="Workstations">Whoever sits at one of these workstations.</param>
+internal sealed record QuestionAudience(IReadOnlyList<Guid> Users, IReadOnlyList<Guid> Groups, IReadOnlyList<Guid> Workstations);
+
+/// <summary>An answer to choose.</summary>
+/// <param name="Key">What the flow gets.</param>
+/// <param name="Label">What people see.</param>
+internal sealed record QuestionOption(string Key, LocalizedName Label);
 
 /// <summary>A branch of a switch.</summary>
 /// <param name="Branch">Its name.</param>

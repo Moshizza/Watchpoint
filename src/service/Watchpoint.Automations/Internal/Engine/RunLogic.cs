@@ -7,6 +7,7 @@ using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Registry.Contracts;
 
@@ -75,7 +76,11 @@ internal abstract record EffectRequest
 /// <param name="Failed">The devices that did not.</param>
 /// <param name="Error">Why the step failed as a whole or in part; <see langword="null"/>: it did not.</param>
 /// <param name="Alarm">The alarm it raised.</param>
-internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null);
+internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null)
+{
+    /// <summary>Gets the answer to what it asked.</summary>
+    public IReadOnlyDictionary<string, WpValue>? Answer { get; init; }
+}
 
 /// <summary>
 /// The rules of a run (spec AUT §7), without a clock, a log or a device: from a state follows one move. The same state gives the same move, with the same
@@ -136,6 +141,10 @@ internal static class RunLogic
                 return new RunMove.Sends(key, s, Request(compiled, run, key, s, context));
             case Step.Effect s:
                 return Acts(compiled, run, key, s, context);
+            case Step.AskOperator s:
+                return current.Answer is { } given ? new RunMove.Happens(Done(compiled, run, key, s, Answered(given.Text, given.Name)))
+                    : context.Now < current.Until ? new RunMove.Waits(current.Until!.Value, false)
+                    : new RunMove.Happens(Done(compiled, run, key, s, s.Default is { } fallback ? Answered(fallback, null) : new StepResult(0, 0, AutomationErrors.StepNotAnswered)));
             case Step.Wait:
                 return context.Now >= current.Until ? Completes(compiled, run, key, step, null) : new RunMove.Waits(current.Until!.Value, false);
             case Step.WaitUntil s:
@@ -186,6 +195,14 @@ internal static class RunLogic
             case Step.Effect s:
                 var acts = Acts(compiled, run, key, s, context);
                 return acts.Error is { } impossible ? new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, impossible)), Begins: true) : acts;
+            case Step.AskOperator s:
+                return FlowContext.TextOf(context.Fill(s.Text)).Trim() is not { Length: > 0 } asks
+                    ? new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTextEmpty)), Begins: true)
+                    : new RunMove.Happens(new RunEvent.StepStarted(key, run.Steps + 1, s.Id, Until: context.Now + s.Timeout)
+                    {
+                        Question = new Question(s.Audience, s.Kind,
+                            new LocalizedName(asks, s.Translations.ToDictionary(t => t.Key, t => FlowContext.TextOf(context.Fill(t.Value)).Trim(), StringComparer.Ordinal)), s.Options),
+                    }, Begins: true);
             case Step.Wait s:
                 return Starts(run, key, s, context.Now + s.Duration);
             case Step.WaitUntil s:
@@ -209,6 +226,17 @@ internal static class RunLogic
             new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, compiled.Automation.Safety), step.Reason ?? compiled.Automation.Name.Default,
             null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id))
         : null;
+
+    /// <summary>The values of an answer; without a name nobody gave it.</summary>
+    private static StepResult Answered(string answer, string? by) => new(0, 0, null)
+    {
+        Answer = new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        {
+            ["answer"] = WpValue.String(answer),
+            ["answered"] = WpValue.Bool(by is not null),
+            ["answeredBy"] = WpValue.String(by ?? string.Empty),
+        },
+    };
 
     /// <summary>What a step does outside of the run. Its requests have ids made from the key of the step.</summary>
     private static RunMove.Acts Acts(CompiledAutomation compiled, RunState run, string key, Step.Effect step, FlowContext context)
@@ -297,12 +325,12 @@ internal static class RunLogic
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(step);
         ArgumentNullException.ThrowIfNull(result);
-        if (step is not (Step.Command or Step.Effect))
+        if (step is not (Step.Command or Step.Effect or Step.AskOperator))
         {
             throw new ArgumentException($"{step.GetType().Name} has no result.", nameof(step));
         }
 
-        var counts = step is Step.Effect ? result.Alarm is { } alarm ? new(StringComparer.Ordinal) { ["alarm"] = WpValue.String(alarm.Value.ToString("D")) } : [] : new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        var counts = step is Step.AskOperator ? result.Answer ?? new Dictionary<string, WpValue>() : step is Step.Effect ? result.Alarm is { } alarm ? new(StringComparer.Ordinal) { ["alarm"] = WpValue.String(alarm.Value.ToString("D")) } : [] : new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["succeeded"] = WpValue.Int(result.Succeeded),
             ["failed"] = WpValue.Int(result.Failed),

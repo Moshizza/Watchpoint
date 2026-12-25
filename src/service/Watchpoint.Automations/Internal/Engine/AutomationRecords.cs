@@ -3,8 +3,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Json;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 
@@ -73,8 +75,24 @@ internal sealed record StartSkippedBody(AutomationId Automation, string Reason, 
 /// <param name="Strand">The flow the step is in; <see langword="null"/>: that of the automation.</param>
 /// <param name="Until">When a step that waits stops waiting.</param>
 /// <param name="Opens">The first steps of the flows it holds, by the key of the flow.</param>
+/// <param name="Question">What it asks people, as they see it.</param>
 internal sealed record StepStartedBody(AutomationRunId Run, int Number, string Step, long Log, long System, string? Strand = null, DateTimeOffset? Until = null,
-    IReadOnlyDictionary<string, string>? Opens = null);
+    IReadOnlyDictionary<string, string>? Opens = null, Question? Question = null);
+
+/// <summary>What a step asks people: with its values, so that every node can show it.</summary>
+/// <param name="Audience">Who may answer.</param>
+/// <param name="Kind">What kind of answer it wants.</param>
+/// <param name="Text">The question.</param>
+/// <param name="Options">What to choose from.</param>
+internal sealed record Question(QuestionAudience Audience, QuestionKind Kind, LocalizedName Text, IReadOnlyList<QuestionOption> Options);
+
+/// <summary>Body of <c>automation.taskAnswered</c>: the first one counts.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Number">The number of the step that asks.</param>
+/// <param name="By">Who answers.</param>
+/// <param name="Name">Their name, for the flow.</param>
+/// <param name="Answer">The answer.</param>
+internal sealed record TaskAnsweredBody(AutomationRunId Run, int Number, UserId By, string Name, string Answer);
 
 /// <summary>Body of <c>automation.roundStarted</c>: a flow that is repeated begins once more.</summary>
 /// <param name="Run">The run.</param>
@@ -149,6 +167,9 @@ internal static class AutomationRecords
     /// <summary>A step is about to have an effect.</summary>
     public const string StepStarted = "automation.stepStarted";
 
+    /// <summary>Somebody answered the question of a step.</summary>
+    public const string TaskAnswered = "automation.taskAnswered";
+
     /// <summary>A flow that is repeated begins once more.</summary>
     public const string RoundStarted = "automation.roundStarted";
 
@@ -184,6 +205,7 @@ internal static class AutomationRecords
         registry.Register(RunQueued, 1, Info<RunQueuedBody>());
         registry.Register(StartSkipped, 1, Info<StartSkippedBody>());
         registry.Register(StepStarted, 1, Info<StepStartedBody>());
+        registry.Register(TaskAnswered, 1, Info<TaskAnsweredBody>());
         registry.Register(RoundStarted, 1, Info<RoundStartedBody>());
         registry.Register(RunHeld, 1, Info<RunHeldBody>());
         registry.Register(RunResumed, 1, Info<RunResumedBody>());
@@ -230,6 +252,7 @@ internal static class AutomationRecords
 [JsonSerializable(typeof(RunQueuedBody))]
 [JsonSerializable(typeof(StartSkippedBody))]
 [JsonSerializable(typeof(StepStartedBody))]
+[JsonSerializable(typeof(TaskAnsweredBody))]
 [JsonSerializable(typeof(RoundStartedBody))]
 [JsonSerializable(typeof(RunHeldBody))]
 [JsonSerializable(typeof(RunResumedBody))]
