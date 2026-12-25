@@ -426,11 +426,11 @@ internal sealed class MaintenanceService(
     {
         // Closing("maintenance") first, so connected clients see the right reason before the session-revoked
         // event sink (fired by RevokeWhereAsync below) would otherwise close them with "sessionRevoked".
-        // ILiveHubControl.MaintenanceStarted() currently exempts by ClientKind, not SessionSide: configuration-
-        // side desktop sessions are also closed today (spec MNT §5.1 wants operation-side only; API §8.6's own
-        // live connections don't carry SessionSide yet to filter on it, a gap outside this module to fix).
-        live.MaintenanceStarted();
+        // A session that is not known here any more was closed for the same reason on another node.
         var now = clock.GetUtcNow();
+        var keeping = sessions.ListActive(new SessionQuery())
+            .Where(s => s.Side != SessionSide.Operation || IsExemptSession(s, now)).Select(s => s.Id).ToHashSet();
+        live.MaintenanceStarted(keeping.Contains);
         var closed = await sessions.RevokeWhereAsync(s => s.Side == SessionSide.Operation && !IsExemptSession(s, now), "maintenance", ct).ConfigureAwait(false);
         MaintenanceLog.SessionsClosed(logger, closed, id);
     }

@@ -809,7 +809,8 @@
       "title": "Maintenance en cours",
       "initiator": "Démarrée par {startedBy}",
       "reason": "Motif : {reason}",
-      "expectedEnd": "Fin prévue : {expectedEnd}"
+      "expectedEnd": "Fin prévue : {expectedEnd}",
+      "otherAccount": "Se connecter avec un autre compte"
     }
   },
   "changePassword": {

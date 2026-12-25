@@ -195,7 +195,7 @@ describe('device page', () => {
     expect(within(health).getByText('unknownFault')).not.toBeNull();
   });
 
-  it('UIO-U-129 the health of a device is shown once', async () => {
+  it('UIO-U-134 the health of a device is shown once', async () => {
     const h = await openDevice();
     const state = liveState('d1', 'normal');
     await live(h, {
@@ -217,7 +217,7 @@ describe('device page', () => {
     expect(within(events).getByRole('listitem').getAttribute('data-severity')).toBe('alarm');
   });
 
-  it('UIO-U-127 the times of a device are in the time zone of the site', async () => {
+  it('UIO-U-132 the times of a device are in the time zone of the site', async () => {
     const h = await openDevice({
       'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'Asia/Dubai', version: 1 }),
     });

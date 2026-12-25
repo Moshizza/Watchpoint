@@ -414,5 +414,12 @@ internal sealed class RecordingLiveHubControl : ILiveHubControl
 
     public void SessionRevoked(SessionId session) => SessionRevokedCalls.Add(session);
 
-    public void MaintenanceStarted() => MaintenanceStartedCalls++;
+    /// <summary>What the last call said about a session.</summary>
+    public Func<SessionId, bool>? KeepsAccess { get; private set; }
+
+    public void MaintenanceStarted(Func<SessionId, bool> keepsAccess)
+    {
+        MaintenanceStartedCalls++;
+        KeepsAccess = keepsAccess;
+    }
 }

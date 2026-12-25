@@ -196,6 +196,33 @@ public sealed class MaintenanceUnitTests
     }
 
     [Fact]
+    public async Task MNT_U_024_Who_starts_a_maintenance_stays_signed_in_and_connected_and_can_come_back_to_end_it()
+    {
+        using var h = new MaintenanceHarness();
+        var starter = h.Users.Add("Starter");
+        h.Rights.Grant(starter, "config.maintenance");
+        var plain = h.Users.Add("Operator");
+        var now = h.Clock.GetUtcNow();
+        // The desktop is one session for both sides, opened as operation.
+        var starting = h.Sessions.Add(starter, SessionSide.Operation, ClientKind.Desktop, now);
+        var operating = h.Sessions.Add(plain, SessionSide.Operation, ClientKind.Desktop, now);
+        var configuring = h.Sessions.Add(plain, SessionSide.Configuration, ClientKind.Desktop, now);
+
+        var impact = (await h.Service.PreviewImpactAsync(MaintenanceScope.Site, starter, Ct)).Value;
+        impact.OperationSessionsToClose.ShouldBe(1);
+        impact.UsersKeepingAccess.ShouldHaveSingleItem().DisplayName.ShouldBe("Starter");
+        await h.StartAsync(MaintenanceScope.Site, starter);
+
+        h.Sessions.IsRevoked(starting).ShouldBeFalse();
+        h.Live.KeepsAccess.ShouldNotBeNull();
+        h.Live.KeepsAccess(starting).ShouldBeTrue();
+        h.Live.KeepsAccess(configuring).ShouldBeTrue();
+        h.Live.KeepsAccess(operating).ShouldBeFalse();
+        (await h.Admission.AdmitAsync(h.Users.Get(starter).Value, new ClientContext(ClientKind.Desktop, "inst1"), AdmissionPhase.SignIn, Ct))
+            .IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public void MNT_U_006_Exempt_administrators_and_duringMaintenance_holders()
     {
         using var h = new MaintenanceHarness();

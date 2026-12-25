@@ -88,7 +88,7 @@ export interface OperationPlatform {
 | Login, password | Required; password field with show/hide; Enter submits |
 | Errors | `translateError` (e.g. "Login or password incorrect.", "Account locked until 10:42.") |
 | Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa` (UI in M3) |
-| Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (MNT, M3) |
+| Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (time zone of the workstation); the same when a maintenance closes the session. It asks `GET /system/status` every 30 s and gives the form back, without the password, at the end; *Sign in with another account* gives it back at once, for who keeps access (MNT §5.4) |
 | After success | Navigate to the last route or `/explore` |
 
 ### 4.2 Shell
