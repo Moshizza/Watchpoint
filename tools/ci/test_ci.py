@@ -179,7 +179,7 @@ class Changes(unittest.TestCase):
     def decide(self, *files, event="pull_request"):
         decided = changes.decide(event, list(files))
         self.assertFalse(decided.pop("quick"))
-        return tuple(decided.values())
+        return tuple(decided[name] for name in ("code", "specs", "e2e"))
 
     def test_decisions(self):
         self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks/T1.07.md"), (False, False, False))
@@ -190,8 +190,21 @@ class Changes(unittest.TestCase):
         self.assertEqual(self.decide("README.md", event="push"), (True, False, True))
         self.assertEqual(self.decide(), (True, False, True))
 
+    def test_portal_and_product_need_only_their_own_jobs(self):
+        def decide(*files):
+            decided = changes.decide("pull_request", list(files))
+            return decided["code"], decided["e2e"], decided["portal"]
+
+        self.assertEqual(decide("src/portal/Watchpoint.Portal/Program.cs", "tests/portal/a.cs", "Architecture/specs/LPT-licensing-portal.md"), (False, False, True))
+        self.assertEqual(decide("src/portal/README.md"), (False, False, True))
+        self.assertEqual(decide("src/service/Watchpoint.Registry/a.cs"), (True, True, False))
+        for shared in ("src/service/Watchpoint.Licensing.Format/a.cs", "Directory.Packages.props", ".github/workflows/ci.yml"):
+            self.assertEqual(decide(shared), (True, True, True), shared)
+        self.assertEqual(decide("README.md"), (False, False, False))
+        self.assertTrue(changes.decide("push", [])["portal"])
+
     def test_draft_is_quick_and_still_says_what_it_needs(self):
-        self.assertEqual({"code": True, "specs": False, "e2e": True, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
+        self.assertEqual({"code": True, "specs": False, "e2e": True, "portal": False, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
         for event in ("push", "workflow_dispatch"):
             self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
 
@@ -211,7 +224,7 @@ class Proof(unittest.TestCase):
 
     def test_green_full_run_of_the_same_content(self):
         self.assertEqual("https://run/7", self.find())
-        self.assertEqual({"code": False, "specs": False, "e2e": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
+        self.assertEqual({"code": False, "specs": False, "e2e": False, "portal": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
 
     def test_anything_else_is_no_proof(self):
         for conclusion in ("failure", "cancelled", "timed_out", "skipped", "neutral", "action_required", None):

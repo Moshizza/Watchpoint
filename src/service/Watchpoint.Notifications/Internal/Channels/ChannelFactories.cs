@@ -1,6 +1,7 @@
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels.Email;
+using Watchpoint.Notifications.Internal.Channels.Sms;
 using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Secrets.Contracts;
@@ -31,11 +32,28 @@ internal sealed class WebhookChannelFactory(TimeProvider time, ISecretVault? vau
     public INotificationChannel Create(StoredChannel channel)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        var client = http?.Invoke(channel) ?? Client(channel.Document.Webhook?.Tls);
+        var client = http?.Invoke(channel) ?? ChannelHttp.Client(channel.Document.Webhook?.Tls);
         return new WebhookChannel(channel, client, vault, time);
     }
 
-    private static HttpClient Client(TlsSettings? tls)
+}
+
+/// <summary>Creates SMS channels, each with its own handler.</summary>
+internal sealed class SmsChannelFactory(ISecretVault? vault = null, Func<StoredChannel, HttpClient>? http = null) : IChannelFactory
+{
+    public ChannelKind Kind => ChannelKind.Sms;
+
+    public INotificationChannel Create(StoredChannel channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return new SmsChannel(channel, http?.Invoke(channel) ?? ChannelHttp.Client(channel.Document.Sms?.Tls), vault);
+    }
+}
+
+/// <summary>HTTP clients of channels: with the TLS options of the endpoint, and no redirects (they could lead anywhere, with the message and the secret).</summary>
+internal static class ChannelHttp
+{
+    public static HttpClient Client(TlsSettings? tls)
     {
         var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AllowAutoRedirect = false };
         if (TlsValidation.Callback(tls) is { } callback)
@@ -43,6 +61,6 @@ internal sealed class WebhookChannelFactory(TimeProvider time, ISecretVault? vau
             handler.SslOptions.RemoteCertificateValidationCallback = callback;
         }
 
-        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 64 * 1024 };
     }
 }

@@ -85,6 +85,17 @@
       ],
       "sms": "تذكير: {{alarm.title}} مفتوح منذ {{reminder.openFor | duration}}"
     },
+    "alarm.summary": {
+      "subject": "عدد الإنذارات {{summary.count}}{{#summary.location}} في {{summary.location}}{{/summary.location}}: {{summary.priorities}}",
+      "lines": [
+        "عدد الإنذارات {{summary.count}} بين {{summary.from | time}} و{{summary.to | time}}{{#summary.location}} في {{summary.location}}{{/summary.location}}. جُمعت في رسالة واحدة لكثرتها.",
+        "حسب الأولوية: {{summary.priorities}}",
+        "{{#summary.alarms}}[{{priorityLabel}}] {{title}} - {{source}}\n{{/summary.alarms}}",
+        "{{#summary.more}}وعدد الإنذارات الأخرى: {{summary.more}}{{/summary.more}}",
+        "{{#summary.over}}انتهى منها: {{summary.over}}{{/summary.over}}"
+      ],
+      "sms": "عدد الإنذارات {{summary.count}}{{#summary.location}} في {{summary.location | truncate:40}}{{/summary.location}}: {{summary.priorities}}{{#summary.alarms}} - {{title | truncate:30}}{{/summary.alarms}}"
+    },
     "maintenance.started": {
       "subject": "بدأت الصيانة: {{maintenance.scope}}",
       "lines": [
@@ -156,6 +167,19 @@
         "تنتهي صلاحيته خلال {{verification.expiresInMinutes}} دقيقة. إذا لم تطلبه، تجاهل هذه الرسالة."
       ],
       "sms": "رمز Watchpoint: {{verification.code}} (صالح {{verification.expiresInMinutes}} دقيقة)"
+    }
+  },
+  "short": {
+    "open": "افتح Watchpoint",
+    "other": "رسالة من Watchpoint.",
+    "kinds": {
+      "alarm.raised": "إنذار ({{alarm.priorityLabel}}).",
+      "alarm.escalated": "تصعيد إنذار ({{alarm.priorityLabel}}).",
+      "alarm.acknowledged": "تم الإقرار بإنذار ({{alarm.priorityLabel}}).",
+      "alarm.resolved": "إنذار ({{alarm.priorityLabel}}): انتهى السبب.",
+      "alarm.closed": "تم إغلاق إنذار ({{alarm.priorityLabel}}).",
+      "alarm.reminder": "إنذار ({{alarm.priorityLabel}}) ما زال مفتوحاً.",
+      "alarm.summary": "عدد الإنذارات {{summary.count}}: {{summary.priorities}}."
     }
   }
 }

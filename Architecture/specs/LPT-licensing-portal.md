@@ -34,12 +34,17 @@ infrastructure.
 
 ## 3. Layout
 
+The portal has its own solution `src/portal/Portal.slnx`, its own tests in `tests/portal/`, its own database and its own job in CI. It
+shares one project with the product, `Watchpoint.Licensing.Format`, and nothing of it is in an image or installer of the product
+(LPT-U-084, LPT-U-085).
+
 Log event ids: 6000–6099 ([README §8](../README.md#8-observability-conventions)).
 
 ```
 src/portal/
 ├── Watchpoint.Portal/
 │   ├── Accounts/ (organisations, users, roles, partner→customer relations)
+│   ├── SignIn/ (password, second factor, staff provider, sessions)
 │   ├── Orders/ (orders, items, activation codes, ERP import)
 │   ├── Sites/ (sites, installations, node public keys, licence history)
 │   ├── Requests/ (intake API, file upload, verification, anomaly detection, review workflow)
@@ -48,24 +53,74 @@ src/portal/
 │   ├── Renewals/ (reminders, renewal orders)
 │   ├── Reporting/
 │   ├── Notifications/ (e-mail templates en/fr/ar)
-│   └── Audit/ (append-only portal audit)
+│   ├── Audit/ (append-only portal audit)
+│   ├── Storage/ (database, migrations, `migrate`)
+│   └── Web/ (endpoints, refusals)
 ├── Watchpoint.Portal.Signer/   (gRPC service on an isolated network; holds the signing key)
 └── ui/                          (React app: customer/partner area, licensing team area)
 ```
 
 ## 4. Accounts and roles (T7.03)
 
+### 4.1 Roles
+
 | Role | Can |
 |---|---|
-| `customer.admin` / `customer.user` | See own organisation's sites, licences, requests; upload request files; download licences |
-| `partner.admin` / `partner.user` | Same for their customers' sites (partner → customer relation), create requests on their behalf, see orders they placed |
-| `staff.sales` | Manage orders and activation codes, accounts |
+| `customer.admin` / `customer.user` | See own organisation's sites, licences, requests; upload request files; download licences. The admin also manages the accounts of the organisation |
+| `partner.admin` / `partner.user` | Same for their customers' sites (partner → customer relation), create requests on their behalf, see orders they placed. The admin manages the partner's own accounts, not those of its customers |
+| `staff.sales` | Manage orders and activation codes, organisations and their accounts |
 | `staff.licensing` | Review queue, approve/reject, issue, re-issue, revoke |
-| `staff.admin` | Users, roles, signer key rotation workflow, settings |
+| `staff.admin` | Staff accounts and roles, signer key rotation workflow, settings, audit |
 | `staff.viewer` | Read-only reporting |
 
-MFA mandatory for all staff and partner users; customer users optional (enforced per
-organisation setting). Sessions 8 h, idle 30 min.
+The permissions of each role are the matrix in `Accounts/Roles.cs`. Every endpoint names one permission; an endpoint that names none
+answers nobody. A person can have several roles, only those of the own kind (`customer.*`, `partner.*`, `staff.*`), and cannot change
+the own roles or disable the own account. One active `staff.admin` always stays. Roles are read for every request, so a change counts
+at once.
+
+What a person may not see is answered like something that does not exist. An account that cannot be created because the address has one
+elsewhere is refused without that reason (`portal.user.not_created`).
+
+### 4.2 Sign-in
+
+- **Customers and partners**: e-mail address and password (at least 12 characters, no other rule), then the second factor. An account is
+  made by an administrator; the person sets the password with a link by e-mail (24 hours, one use; the token is behind the `#`, so no
+  server sees it before it is used). "Forgot password" works the same and its answer never tells whether the account exists.
+  An account gets one link in 5 minutes and five in 24 hours; the link of a reset is always sent. Only an administrator who invites
+  again is told that there were too many.
+  *Open*: refuse the most common passwords, with a list in the program.
+- **Second factor**: mandatory for partners, and for customers when their organisation asks for it; a customer's user may turn it on by
+  choice, and whoever has one always uses it. Authenticator app (RFC 6238, one step around now, no code twice) or one of ten recovery
+  codes (one use each). Somebody who must have one and has none sets it up before the first sign-in ends. An administrator can reset it: that
+  ends the password too, and the person starts again with a link by e-mail, so the old password alone never sets up a new one.
+  When an organisation starts to ask for it, the open sessions of its people who have none end.
+  Passkeys (WebAuthn) come with the pages of T7.04.
+- **Staff**: only with the company's OpenID Connect provider (code flow with PKCE). The provider must say in `amr` that it checked a
+  second factor. The first visit makes an account without a role; a `staff.admin` gives the roles. While there is no `staff.admin`, the
+  person named in `Portal:StaffSignIn:FirstAdministrator` becomes one.
+- Every refused password sign-in is the same answer. Five wrong passwords or codes lock an account for 15 minutes; a new password unlocks it.
+
+### 4.3 Sessions
+
+Kept in the database, 30 minutes without a request, 8 hours at most; a sign-in that is not finished lasts 10 minutes. The cookie holds a
+random value of which the database has the SHA-256. A new password, a reset second factor and disabling an account or its organisation
+end all sessions of the person.
+
+### 4.4 API
+
+| Method and path (`/api/v1`) | Permission | Description |
+|---|---|---|
+| `GET session` | — | Stage of the sign-in (`none`, `secondFactor`, `secondFactorSetup`, `complete`), the person and the permissions, the antiforgery token |
+| `POST session`, `POST session/second-factor` | — | Password; code of the app or a recovery code |
+| `POST session/second-factor/setup`, `…/confirm` | — | Secret for the app; first code → recovery codes, shown once |
+| `POST session/password/forgotten`, `POST session/password` | — | Ask for a link; set the password with it |
+| `GET session/staff` | — | To the company's provider |
+| `DELETE session` | — | Sign out |
+| `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id |
+| `PUT`/`DELETE organisations/{partner}/customers/{customer}` | `WriteOrganisations` | Partner → customer relation |
+| `GET`/`POST users`, `PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
+| `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor and the password |
+| `GET audit` | `ReadAudit` | 100 lines, newest first, `before` = last id |
 
 ## 5. Orders and activation codes (T7.03)
 
@@ -160,7 +215,13 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 
 ## 10. Security
 
-- OWASP ASVS L2 target; rate limits on anonymous endpoints; CSRF protection for the UI (cookie
+- Two database logins: `migrate` runs as the owner; the portal's own login cannot change the structure and can only add to and read the
+  audit. The portal refuses to start with a login that could change it. An audit line is saved in the transaction of its change.
+- Requests per minute and address are limited (300, sign-in 10; an IPv6 /64 counts as one address); `X-Forwarded-For` is believed only
+  from `Portal:KnownProxies`. A request is at most 256 KiB; a request with an unknown field, for
+  another host name or without https is refused.
+- Logs hold no names, addresses, passwords or codes, and requests are not logged.
+- OWASP ASVS L2 target; CSRF protection for the UI (cookie
   auth + antiforgery); strict CSP; all staff actions audited (who, what, request, licence
   version); database backups encrypted; signer isolated and unreachable from the internet.
 - Licence documents contain no personal data beyond organisation names.
@@ -177,12 +238,19 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 | 6020 | Warning | Anomaly {Anomaly} on request {RequestId} |
 | 6030 | Warning | Duplicate installation {InstallationId} check-in from {Ip} |
 | 6040 | Information | Signer signed payload {PayloadHash} with key {KeyId} |
+| 6041 | Information | User {UserId} signed in |
+| 6042 | Warning | A sign-in was refused at the step {Step} |
+| 6043 | Warning | A staff sign-in was refused: the provider names no person or no second factor |
+| 6044 | Warning | An e-mail ({Kind}) was not sent: no mail server is set, or too many are waiting |
+| 6045 | Warning | An e-mail was not sent: {Error} |
+
+Health: `/health/live`, `/health/ready` (the database answers).
 
 ## 12. Tests
 
 | Id | Test |
 |---|---|
-| LPT-U-001…008 | Accounts and roles: permissions matrix, partner→customer visibility, MFA enforcement, session timeouts |
+| LPT-U-001…008 | Accounts and roles: permissions matrix (001), every endpoint asks for one (002), partner→customer visibility (003), MFA enforcement (004, 005), session timeouts (006), changes that count at once (007), refusals and locking (008) |
 | LPT-U-009…015 | Orders: model validation, ERP CSV/JSON import with product mapping, activation code format/check digit, consumption rules |
 | LPT-U-016…022 | Intake: online request validation, `.wprq` signature verification, activation code ownership, consumed code refusal, rate limit |
 | LPT-U-023…030 | Anomaly detection: each check with fixtures |
@@ -213,3 +281,25 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 |---|---|---|
 | T7.03 | §4–§8, §10–§11 | LPT-U-001…LPT-U-050, LPT-I-001…LPT-I-010 |
 | T7.04 | §9 | LPT-U-051…LPT-U-070 |
+
+## 14. Settings
+
+| Key | Default |
+|---|---|
+| `ConnectionStrings:Portal` | The portal's own login |
+| `ConnectionStrings:PortalOwner` | The owner, for `Watchpoint.Portal migrate` only |
+| `Portal:PublicUrl` | Required, `https`: the address people open |
+| `Portal:KeysFolder` | Required outside development: the keys that protect cookies and second factors; only the portal may read the folder; back it up apart from the database |
+| `Portal:KnownProxies` | None. The addresses of the proxies in front; needed when a proxy ends TLS |
+| `Portal:RequestsPerMinute`, `Portal:SignInsPerMinute` | 300, 10 |
+| `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
+| `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
+| `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
+| `Portal:Mail:Host`, `Port`, `User`, `Password`, `From` | None: no e-mail is sent; port 587. Always encrypted |
+
+## 15. Error codes
+
+Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.04): `portal.signIn.refused`,
+`portal.secondFactor.not_open`, `portal.secondFactor.code_wrong`, `portal.password.link_invalid`, `portal.password.too_weak`,
+`portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`, `portal.user.too_many_links`,
+`portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`.

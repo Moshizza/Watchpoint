@@ -24,12 +24,16 @@ internal sealed class ModelSchemas
             using var document = JsonDocument.Parse(stream);
             var kind = name[Prefix.Length..^".json".Length];
             var paths = new ModelPaths();
-            Collect(document.RootElement, string.Empty, paths, paths.Root);
+            Collect(document.RootElement, string.Empty, string.Empty, paths, paths.Root);
             map[kind] = paths;
         }
 
         _byKind = map.ToFrozenDictionary(StringComparer.Ordinal);
+        AllPersonal = map.Values.SelectMany(p => p.Personal).ToFrozenSet(StringComparer.Ordinal);
     }
+
+    /// <summary>Gets the personal paths of all kinds, for a kind without a model of its own.</summary>
+    public IReadOnlySet<string> AllPersonal { get; }
 
     /// <summary>Gets the kinds that have a documented model.</summary>
     public IEnumerable<string> Kinds => _byKind.Keys;
@@ -39,7 +43,7 @@ internal sealed class ModelSchemas
     /// <returns>The paths.</returns>
     public ModelPaths? For(NotificationKind kind) => kind.Value is { } k && _byKind.TryGetValue(k, out var paths) ? paths : null;
 
-    private static void Collect(JsonElement schema, string prefix, ModelPaths all, HashSet<string> into)
+    private static void Collect(JsonElement schema, string prefix, string above, ModelPaths all, HashSet<string> into)
     {
         if (!schema.TryGetProperty("properties", out var properties))
         {
@@ -50,15 +54,22 @@ internal sealed class ModelSchemas
         {
             var path = prefix.Length == 0 ? property.Name : prefix + "." + property.Name;
             into.Add(path);
+            var full = above + path;
+            all.Full.Add(full);
+            if (property.Value.TryGetProperty("personal", out var personal) && personal.ValueKind == JsonValueKind.True)
+            {
+                all.Personal.Add(full);
+            }
+
             var type = property.Value.TryGetProperty("type", out var t) ? t.GetString() : null;
             if (type == "object")
             {
-                Collect(property.Value, path, all, into);
+                Collect(property.Value, path, above, all, into);
             }
             else if (type == "array" && property.Value.TryGetProperty("items", out var items))
             {
                 var itemPaths = new HashSet<string>(StringComparer.Ordinal);
-                Collect(items, string.Empty, all, itemPaths);
+                Collect(items, string.Empty, full + ".", all, itemPaths);
                 all.Items[path] = itemPaths;
             }
         }
@@ -69,6 +80,12 @@ internal sealed class ModelSchemas
 internal sealed class ModelPaths
 {
     public HashSet<string> Root { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets every path, those of items after the path of their array.</summary>
+    public HashSet<string> Full { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the paths with names or free text about people (<c>"personal": true</c>): not for SMS.</summary>
+    public HashSet<string> Personal { get; } = new(StringComparer.Ordinal);
 
     public Dictionary<string, HashSet<string>> Items { get; } = new(StringComparer.Ordinal);
 }
