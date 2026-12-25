@@ -155,4 +155,28 @@ public sealed class AutomationAlarmTests : AlarmRig
         _granted.Grants = (_, _, _) => new AlarmRight(true);
         (await _actions.SetPriorityAsync(gate.Id, _actor, 1001, Ct)).Error.Kind.ShouldBe(ErrorKind.Validation);
     }
+
+    [Fact]
+    public async Task ALM_U_246_One_alarm_too_many_is_counted_in_an_open_one_of_the_automation()
+    {
+        var last = await RaisedAsync(Gate());
+        var more = Gate() with { Text = "Gate open again", Device = Ids.D2, CountedIn = last.Id, CountedInDevice = Ids.D1 };
+        _operations.LosesAnswer = _ => true;
+        (await _alarms.RaiseAsync(more, Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _operations.LosesAnswer = _ => false;
+        (await _alarms.RaiseAsync(more, Ct)).Value.ShouldBe(last.Id);
+        (Current(last.Id).Count, Current(last.Id).State).ShouldBe((2, AlarmState.Active));
+        var record = _partitions.Records[^1];
+        (record.Kind, record.Dev, record.Corr.AutomationRun).ShouldBe(("alarm.occurred", Ids.D1, _run));
+
+        // It needs the right to see the alarm it would be, as every other one.
+        _granted.Grants = (_, _, alarm) => new AlarmRight(alarm.Source.Device == Ids.D1);
+        (await _alarms.RaiseAsync(more with { Id = AlarmId.New() }, Ct)).Error.Code.Value.ShouldBe(AlarmErrors.Forbidden);
+        _granted.Grants = (_, _, _) => new AlarmRight(true);
+
+        // Closed meanwhile: a new alarm, about its own device.
+        (await _actions.FinishAsync(last.Id, _actor, null, Ct)).IsSuccess.ShouldBeTrue();
+        var next = await RaisedAsync(more with { Id = AlarmId.New() });
+        (next.Id == last.Id, next.Source.Device, next.Count).ShouldBe((false, Ids.D2, 1));
+    }
 }

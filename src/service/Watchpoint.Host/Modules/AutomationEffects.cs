@@ -17,7 +17,8 @@ internal sealed class AutomationEffects(IAutomationAlarms raising, IAlarmService
     public Task<Result<AlarmId>> RaiseAsync(AlarmToRaise alarm, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(alarm);
-        return raising.RaiseAsync(new AutomationAlarm(alarm.Id, alarm.Automation, alarm.Run, alarm.Text, alarm.Priority, alarm.Device, alarm.Identity, alarm.Error), ct);
+        return raising.RaiseAsync(new AutomationAlarm(alarm.Id, alarm.Automation, alarm.Run, alarm.Text, alarm.Priority, alarm.Device, alarm.Identity, alarm.Error,
+            alarm.CountedIn, alarm.CountedInDevice), ct);
     }
 
     public Task<Result> ChangeAsync(AlarmToChange change, CancellationToken ct)

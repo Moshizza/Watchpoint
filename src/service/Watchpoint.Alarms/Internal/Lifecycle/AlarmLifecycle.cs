@@ -271,6 +271,13 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         return [Store(new AlarmTransition("alarm.raised", alarm, AlarmActor.System, at, detail))];
     }
 
+    /// <summary>Counts one more occurrence of an open alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transition, or <see langword="null"/> when the alarm is not open.</returns>
+    public AlarmTransition? Occur(AlarmId id, DateTimeOffset at) => Open(id) is not { } alarm ? null
+        : Store(new AlarmTransition("alarm.occurred", alarm with { Count = alarm.Count + 1, LastOccurrenceAt = at }, AlarmActor.System, at));
+
     /// <summary>Applies a resolve request: the condition of the open alarms of (rule, source) ended.</summary>
     /// <param name="rule">The rule.</param>
     /// <param name="source">The source.</param>

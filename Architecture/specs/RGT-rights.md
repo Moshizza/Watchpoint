@@ -209,7 +209,7 @@ Performance:
 - `ICommandAuthorizer` (CMD §5 step 6): `Authorize(user, "commands.<cap>.<cmd>", Device)` →
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.
-- ALM visibility: `alarms.view` decision with `PriorityRange` constraint.
+- ALM visibility: `alarms.view` decision with `PriorityRange` constraint. An automation may raise an alarm its identity could see: there is no right of its own for that (AUT §7.7).
 - `IAlarmAuthorizer` (ALM §7.3), in the host: the right of each action on an alarm, for its device or the system, with `PriorityRange` and `MaxDuration`; the
   members of a group. **Upgrade note** (T3.18b): whoever works on alarms needs the grants of the table in ALM §7.3, for example `alarms.*`. There are no built-in roles:
   look at the grants of the operators, and at the template users they are copied from, before the upgrade.

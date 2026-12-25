@@ -183,7 +183,7 @@ internal sealed class FakeEffects : IAutomationEffects
     /// <summary>Gets or sets a value indicating whether what is asked is done and the answer lost.</summary>
     public bool LosesAnswers { get; set; }
 
-    public Task<Result<AlarmId>> RaiseAsync(AlarmToRaise alarm, CancellationToken ct) => Task.FromResult(Do(alarm.Id.Value, alarm) is { } error ? Result.Failure<AlarmId>(error) : alarm.Id);
+    public Task<Result<AlarmId>> RaiseAsync(AlarmToRaise alarm, CancellationToken ct) => Task.FromResult(Do(alarm.Id.Value, alarm) is { } error ? Result.Failure<AlarmId>(error) : alarm.CountedIn ?? alarm.Id);
 
     public Task<Result> ChangeAsync(AlarmToChange change, CancellationToken ct) => Task.FromResult(Do(change.Request, change) is { } error ? Result.Failure(error) : Result.Success());
 

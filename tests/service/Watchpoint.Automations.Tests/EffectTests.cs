@@ -18,6 +18,7 @@ public sealed class EffectTests : IDisposable
     private const string Shut = """{"id":"shut","type":"closeAlarm","alarm":"{{steps.raise.alarm}}","report":"over"}""";
     private static readonly Guid _guard = Guid.NewGuid();
     private readonly EngineSite _s = new();
+    private AutomationId? _first;
 
     private Harness H => _s.Harness;
 
@@ -244,5 +245,36 @@ public sealed class EffectTests : IDisposable
         (await EndAsync("the next node ends it")).ShouldBe("Failed aut.flow.failed");
         _s.Effects.Done.ShouldHaveSingleItem();
         _s.Effects.Asked.Distinct().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AUT_U_144_An_automation_that_raises_too_many_alarms_counts_the_others_in_its_last_one()
+    {
+        static string Flood(int count, string more = "") => $$"""{"id":"flood","type":"repeat","count":{{count}},"body":{"nodes":[{{Raise}}{{more}}]} }""";
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+        async Task<List<AlarmToRaise>> RunAsync(string nodes, string edges = "")
+        {
+            var (ended, done) = (_s.Ended().Count, _s.Effects.Done.Count);
+            _s.Request(_first is { } id ? await _s.PublishAsync(d => Flow(d, nodes, edges), replaces: id) : (_first = await PublishAsync(nodes, edges)).Value);
+            await node.ReloadAsync();
+            await _s.UntilAsync(() => _s.Ended().Count > ended, "it ends");
+            _s.Ended()[^1].ShouldBe("Succeeded");
+            return [.. _s.Effects.Done.Skip(done).Cast<AlarmToRaise>()];
+        }
+
+        var alarms = await RunAsync(Flood(25));
+        alarms.Count.ShouldBe(25);
+        alarms.Take(20).ShouldAllBe(a => a.CountedIn == null);
+        alarms.Skip(20).ShouldAllBe(a => a.CountedIn == alarms[19].Id && a.CountedInDevice == H.DoorA1);
+        node.Logs.WithEventId(2917).ShouldHaveSingleItem();
+
+        // A more urgent one is not hidden in one that is less so.
+        (await RunAsync("""{"id":"fire","type":"raiseAlarm","text":"Fire","priority":1}""")).ShouldHaveSingleItem().CountedIn.ShouldBeNull();
+        (await RunAsync(Raise)).ShouldHaveSingleItem().CountedIn.ShouldBe(_s.Effects.Done.Cast<AlarmToRaise>().Single(a => a.Priority == 1).Id);
+
+        // A minute later it raises again.
+        await _s.PassAsync(TimeSpan.FromSeconds(61));
+        (await RunAsync(Raise)).ShouldHaveSingleItem().CountedIn.ShouldBeNull();
     }
 }

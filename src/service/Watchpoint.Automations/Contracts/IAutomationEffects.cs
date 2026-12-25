@@ -12,7 +12,10 @@ namespace Watchpoint.Automations.Contracts;
 /// <param name="Device">The device it is about; <see langword="null"/> for a system alarm.</param>
 /// <param name="Identity">Who the automation acts as; <see langword="null"/>: the service says that the automation failed.</param>
 /// <param name="Error">Why it failed.</param>
-public sealed record AlarmToRaise(AlarmId Id, AutomationId Automation, AutomationRunId Run, string Text, int Priority, DeviceId? Device, UserId? Identity, string? Error = null);
+/// <param name="CountedIn">An alarm of the automation to count it in when that one is still open, because it raises too many (spec AUT §7.7).</param>
+/// <param name="CountedInDevice">The device of that alarm.</param>
+public sealed record AlarmToRaise(AlarmId Id, AutomationId Automation, AutomationRunId Run, string Text, int Priority, DeviceId? Device, UserId? Identity, string? Error = null,
+    AlarmId? CountedIn = null, DeviceId? CountedInDevice = null);
 
 /// <summary>What a run does to an alarm.</summary>
 public enum AlarmChangeKind
