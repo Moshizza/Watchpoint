@@ -252,7 +252,8 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   const lighten = (shape: Konva.Shape) => {
     shape.perfectDrawEnabled(false);
     shape.shadowForStrokeEnabled(false);
-    // Nothing is picked by its shape yet, so no second drawing for the pointer.
+    // Nothing is picked by its shape, so no second drawing for the pointer. The part that brings the click on a device
+    // (T6.02, interaction) turns picking on again for one invisible hit area per symbol.
     shape.listening(false);
   };
 
@@ -341,7 +342,6 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     background.batchDraw();
   };
 
-  /** Zoom ranges and levels of detail, and the tiles of what is now seen. */
   /** Within its zoom range and level of detail, and not hidden by its rules. */
   const isShown = (item: DrawItem, look: LiveLook | undefined) => {
     const scale = konva.scaleX();
@@ -353,6 +353,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     );
   };
 
+  /** Zoom ranges and levels of detail, and the tiles of what is now seen. */
   const viewed = () => {
     if (scene === undefined) {
       return;
@@ -457,12 +458,8 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     const symbol = item.shapes.find((s) => s.draw === 'symbol');
     if (symbol !== undefined) {
       const half = symbol.size / 2;
-      // The placeholder is under the symbol and its ring: not drawn while they are there.
-      const placeholder =
-        look.symbol === undefined
-          ? []
-          : node.getChildren().filter((child: Konva.Node) => child.getAttr('placeholder') === true);
-      placeholder.forEach((child) => child.visible(false));
+      // The placeholder is not drawn under a symbol, once the symbol's picture is there.
+      const placeholder = node.getChildren().filter((child: Konva.Node) => child.getAttr('placeholder') === true);
       restores.push(() => {
         placeholder.forEach((child) => child.visible(true));
       });
@@ -488,6 +485,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
         void picture.image.then((found) => {
           if (asked === generation && found !== undefined && image.getParent() !== null) {
             image.image(found);
+            placeholder.forEach((child) => child.visible(false));
             elements.batchDraw();
           }
         });
@@ -588,7 +586,6 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       blinking.delete(node);
       node.opacity(1);
       // Only what changed: the zoom range is unchanged, the look may hide or show the item.
-      node.visible(isShown(item, look));
       // Only what changed: the view did not move, the look may hide or show the item.
       node.visible(isShown(item, look));
       if (look !== undefined) {
