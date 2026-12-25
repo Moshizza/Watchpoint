@@ -3300,6 +3300,7 @@
       "channel": "Channel",
       "channels": "Channels",
       "newChannel": "New channel",
+      "dropMine": "Reload and drop my changes",
       "noChannels": "There is no channel yet: no message can leave Watchpoint.",
       "gone": "This channel does not exist any more.",
       "kind": "Kind",

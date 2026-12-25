@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ApiClient } from '@watchpoint/api-client';
-import { ifMatch } from '../shared/configApi.ts';
+import { ifMatch, type DiffChange } from '../shared/configApi.ts';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
+import { withValueAt } from '../shared/problems.ts';
 
 export const notificationsRoot = '/config/notifications';
 export const channelType = 'notifications.channel';
@@ -58,6 +59,40 @@ export function withoutEmpty(value: unknown): unknown {
       .map(([key, field]) => [key, key === 'headers' ? field : withoutEmpty(field)]),
   );
 }
+
+/** The single values of a document by JSON pointer; a list is one value. */
+function leaves(value: unknown, at = ''): Map<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return new Map(value === undefined || value === null || value === '' ? [] : [[at, value]]);
+  }
+  return new Map(Object.entries(value).flatMap(([key, child]) => [...leaves(child, `${at}/${key}`)]));
+}
+
+/** The values that differ between two documents. */
+export function channelChanges(before: ChannelDocument, after: ChannelDocument): DiffChange[] {
+  const [from, to] = [leaves(before), leaves(after)];
+  return [...new Set([...from.keys(), ...to.keys()])]
+    .filter((path) => JSON.stringify(from.get(path)) !== JSON.stringify(to.get(path)))
+    .map((path) => ({ path, before: from.get(path), after: to.get(path) }));
+}
+
+/** What somebody else stored, with what was changed here put back on it, value by value. */
+export const withMyChanges = (base: ChannelDocument, mine: ChannelDocument, theirs: ChannelDocument): ChannelDocument =>
+  channelChanges(base, mine).reduce<unknown>(
+    (document, change) => withValueAt(document, change.path, change.after),
+    theirs,
+  ) as ChannelDocument;
+
+const passwords = /\/(password|secret|clientSecret|refreshToken|signingSecret|pin)$/;
+
+/** Changes to show: of a password only that it changed, not the id under which it is stored. */
+export const shownChanges = (changes: readonly DiffChange[]): DiffChange[] =>
+  changes.map((change) => {
+    const hidden = (value: unknown) => (value === undefined ? undefined : '•••');
+    return passwords.test(change.path)
+      ? { ...change, before: hidden(change.before), after: hidden(change.after) }
+      : change;
+  });
 
 const root = '/api/v1/notification-channels';
 

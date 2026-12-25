@@ -362,8 +362,8 @@ One page, `/config/notifications` (`config.notifications.view`; changes need `.e
 **Channels** (NOT §7.1, §8, §9, §11): list with name, kind and provider, sending limits (its own, else the usual ones of the kind), on or off, preferred. The editor
 `/config/notifications/channels/:id` (`new` for a new one):
 
-- **Saved at once, never in a draft**: others can read a draft, and a draft never holds a password. `If-Match` guards the change of somebody else: it is said, and
-  the page loads the channel anew.
+- **Saved at once, never in a draft**: others can read a draft, and a draft never holds a password. `If-Match` guards the change of somebody else: it is said and shown, and
+  what was typed, passwords too, is kept on top of it or dropped, as its author decides.
 - It shows only the fields that count for the kind, the provider and the way to sign in; what is seldom needed is folded, and opens when something in it is wrong.
   Another provider or way to sign in takes the settings of the old one away, its password too.
 - **A password is stored or not**: the page never shows more. Typing replaces it, a button takes it away. After a change of address the service asks for it again

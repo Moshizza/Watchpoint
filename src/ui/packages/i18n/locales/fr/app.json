@@ -3300,6 +3300,7 @@
       "channel": "Canal",
       "channels": "Canaux",
       "newChannel": "Nouveau canal",
+      "dropMine": "Recharger et abandonner mes modifications",
       "noChannels": "Il n’y a pas encore de canal : aucun message ne peut partir de Watchpoint.",
       "gone": "Ce canal n’existe plus.",
       "kind": "Type",

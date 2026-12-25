@@ -5,6 +5,7 @@ import { useErrorText, useOperation, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useParams } from 'react-router';
+import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useLeaveGuard } from '../forms/useLeaveGuard.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldClass } from '../registry/fields.tsx';
@@ -16,12 +17,15 @@ import { usePermission } from '../shared/usePermission.ts';
 import { TextField, TickField, type ChannelForm } from './channelFields.tsx';
 import { KindForm, QuotaForm } from './ChannelForms.tsx';
 import {
+  channelChanges,
   channelKinds,
   channelsApi,
   channelsKey,
   newChannel,
   notificationsRoot,
+  shownChanges,
   useChannels,
+  withMyChanges,
   withoutEmpty,
   type ChannelDocument,
   type ChannelKind,
@@ -123,13 +127,14 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
   const [document, setDocument] = useState<ChannelDocument>(props.channel?.document ?? newChannel('email'));
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(undefined);
+  // What somebody else stored meanwhile, while that is in the way of a save.
+  const [theirs, setTheirs] = useState<ChannelRecord | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const messages = useFieldMessages(error);
   const dirty = Object.keys(secrets).length > 0 || !same(document, stored?.document ?? newChannel(document.kind));
   const leaveQuestion = useLeaveGuard(dirty && !saving);
-  const stale = error instanceof ApiError && (error.status === 409 || error.status === 412);
 
   // After a refused save the first wrong field is where to go on.
   const fields = useRef<HTMLFieldSetElement>(null);
@@ -150,6 +155,7 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
     setDocument(channel.document);
     setSecrets({});
     setError(undefined);
+    setTheirs(undefined);
   };
   const form: ChannelForm = {
     document,
@@ -171,9 +177,19 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
   const run = async (action: () => Promise<void>) => {
     setSaving(true);
     setError(undefined);
+    setTheirs(undefined);
     try {
       await action();
     } catch (failure) {
+      if (failure instanceof ApiError && (failure.status === 409 || failure.status === 412)) {
+        const all = await channelsApi(api)
+          .list()
+          .catch(() => undefined);
+        if (all !== undefined) {
+          queryClient.setQueryData<ChannelRecord[]>(channelsKey, all);
+        }
+        setTheirs(all?.find((channel) => channel.id === stored?.id));
+      }
       setError(failure);
     } finally {
       setSaving(false);
@@ -193,14 +209,19 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
         navigate(`${notificationsRoot}/channels/${channel.id}`);
       }
     });
-  const reload = () =>
-    run(async () => {
-      await queryClient.invalidateQueries({ queryKey: channelsKey });
-      const fresh = (await channelsApi(api).list()).find((channel) => channel.id === stored?.id);
-      if (fresh !== undefined) {
-        show(fresh);
-      }
-    });
+  // What was typed stays until its author decides: a typed password cannot be read from anywhere again.
+  const reload = (keep: boolean) => {
+    if (theirs === undefined || stored === undefined) {
+      return;
+    }
+    const mine = withMyChanges(stored.document, document, theirs.document);
+    const typed = secrets;
+    show(theirs);
+    if (keep) {
+      setDocument(mine);
+      setSecrets(typed);
+    }
+  };
   const remove = () =>
     run(async () => {
       if (stored !== undefined) {
@@ -257,10 +278,28 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
       ) : (
         <PageError error={error} />
       )}
-      {stale ? (
-        <button type="button" className={`${buttonClass} self-start`} onClick={() => void reload()}>
-          {t('config.editor.reload')}
-        </button>
+      {error !== undefined && theirs !== undefined && stored !== undefined ? (
+        <div role="group" aria-label={t('config.editor.conflict')} className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => {
+              reload(true);
+            }}
+          >
+            {t('config.editor.merge')}
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            onClick={() => {
+              reload(false);
+            }}
+          >
+            {t('config.notifications.dropMine')}
+          </button>
+          <FieldDiff changes={shownChanges(channelChanges(stored.document, theirs.document))} />
+        </div>
       ) : null}
       <fieldset ref={fields} disabled={!props.canEdit || saving} className="flex flex-col gap-4">
         {stored === undefined ? (

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { json, problem, type HarnessOptions } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
@@ -102,7 +102,7 @@ const invalid = (...fields: [path: string, reason: string][]) =>
 const save = () => screen.getByRole('button', { name: 'Save' });
 
 describe('notification channels', () => {
-  it('UIF-U-159 the page lists the channels with their kind, limits and state', async () => {
+  it('UIF-U-167 the page lists the channels with their kind, limits and state', async () => {
     const { user } = await open('/config/notifications');
     const table = await screen.findByTestId('channels');
     const rowOf = (id: string) => plain(within(table).getByTestId(`channel-${id}`).textContent);
@@ -114,7 +114,7 @@ describe('notification channels', () => {
     expect(await screen.findByRole('heading', { name: 'mail', level: 1 })).toBeTruthy();
   });
 
-  it('UIF-U-159 who may only look changes nothing; without the right there is nothing to see', async () => {
+  it('UIF-U-167 who may only look changes nothing; without the right there is nothing to see', async () => {
     const { h } = await open('/config/notifications/channels/c-mail', { permissions: ['config.notifications.view'] });
     await screen.findByTestId('channel-editor');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
@@ -234,20 +234,53 @@ describe('notification channels', () => {
     expectNoUntranslatedText(document.body);
   });
 
-  it('UIF-U-163 somebody else changed the channel: nothing is overwritten, the page loads it anew', async () => {
-    const { user, channels, saves } = await open('/config/notifications/channels/c-mail', {
-      refuse: () => problem(412, 'common.concurrency.stale', {}),
-    });
-    const host = await screen.findByLabelText<HTMLInputElement>('Mail server');
-    await user.type(host, '.org');
-    channels[0] = { ...mail, version: 4, document: { ...mail.document, email: { host: 'theirs.example.com' } } };
-    await user.click(save());
-    await user.click(await screen.findByRole('button', { name: 'Reload' }));
+  it('UIF-U-163 somebody else changed the channel: nothing is overwritten, and what was typed is kept or dropped as its author says', async () => {
+    const theirs = {
+      ...mail,
+      version: 4,
+      document: {
+        ...mail.document,
+        email: { ...(mail.document['email'] as object), port: 465, password: 'secret-id-9' },
+      },
+    };
+    const attempt = async (button: string) => {
+      const page = await open('/config/notifications/channels/c-mail', {
+        refuse: ({ document }) =>
+          (document['email'] as { port: number }).port === 465
+            ? undefined
+            : problem(412, 'common.concurrency.stale', {}),
+      });
+      await page.user.type(await screen.findByLabelText('Mail server'), '.org');
+      await page.user.type(screen.getByLabelText('Password'), 'typed');
+      page.channels[0] = theirs;
+      await page.user.click(save());
+      const diff = await screen.findByTestId('field-diff');
+      expect(within(diff).getByText('/email/port')).toBeTruthy();
+      expect(within(diff).getByText('/email/password')).toBeTruthy();
+      expect(diff.textContent).not.toContain('secret-id');
+      expect(diff.textContent).not.toContain('/email/host');
+      expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('typed');
+      await page.user.click(screen.getByRole('button', { name: button }));
+      expect(screen.getByLabelText<HTMLInputElement>('Port').value).toBe('465');
+      expect(screen.queryByTestId('field-diff')).toBeNull();
+      return page;
+    };
+
+    const kept = await attempt('Reload and keep my changes');
+    await kept.user.click(save());
     await waitFor(() => {
-      expect(screen.getByLabelText<HTMLInputElement>('Mail server').value).toBe('theirs.example.com');
+      expect(kept.saves).toHaveLength(2);
     });
-    expect(saves).toHaveLength(1);
+    expect(kept.saves[1]?.version).toBe('"4"');
+    expect(kept.saves[1]?.body.secrets).toEqual({ '/email/password': 'typed' });
+    expect(kept.saves[1]?.body.document['email']).toMatchObject({ host: 'smtp.example.com.org', port: 465 });
+    cleanup();
+
+    const dropped = await attempt('Reload and drop my changes');
+    expect(screen.getByLabelText<HTMLInputElement>('Mail server').value).toBe('smtp.example.com');
+    expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
     expect((save() as HTMLButtonElement).disabled).toBe(true);
+    expect(dropped.saves).toHaveLength(1);
   });
 
   it('UIF-U-164 a test message goes through the channel as it is saved', async () => {
