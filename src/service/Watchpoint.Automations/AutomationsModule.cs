@@ -46,6 +46,7 @@ public static class AutomationsModule
         services.AddSingleton<AutomationCatalog>();
         services.AddConfigurationPart(ConfigurationParts.Automations, (sp, ct) => sp.GetRequiredService<AutomationCatalog>().LoadAsync(ct));
         services.AddSingleton<SiteZone>();
+        services.AddSingleton<TriggerDevice>();
         services.AddSingleton<TriggerPositions>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());
         services.AddSingleton<Func<ICommandService>>(sp => sp.GetRequiredService<ICommandService>);
