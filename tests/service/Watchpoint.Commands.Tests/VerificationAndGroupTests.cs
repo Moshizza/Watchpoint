@@ -423,7 +423,7 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_086_A_node_shows_the_commands_of_a_partition_of_another_node_and_does_nothing_for_them()
+    public async Task CMD_U_093_A_node_shows_the_commands_of_a_partition_of_another_node_and_does_nothing_for_them()
     {
         await using var other = new CommandsHarness();
         var p = Partitioning.Of(_h.Door);
@@ -474,7 +474,7 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_087_A_group_counts_the_children_that_run_on_another_node()
+    public async Task CMD_U_094_A_group_counts_the_children_that_run_on_another_node()
     {
         await using var other = new CommandsHarness();
         var doors = Doors(3);
