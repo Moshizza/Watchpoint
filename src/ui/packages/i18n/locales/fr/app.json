@@ -762,6 +762,11 @@
       "recovered": {
         "title": "Santé du système rétablie"
       }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "Un message d’alarme n’a atteint personne"
+      }
     }
   },
   "signIn": {
@@ -1194,7 +1199,27 @@
         "closed": "Close",
         "escalated": "Escaladée",
         "actionExecuted": "Action",
-        "notified": "Notification envoyée"
+        "notified": "Notification envoyée",
+        "priorityChanged": "Priorité modifiée",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message envoyé",
+        "delivered": "Message reçu",
+        "failed": "Message non remis",
+        "nobodyReached": "Le message n'a atteint personne",
+        "reasons": {
+          "noRecipient": "Aucun destinataire n'est désigné",
+          "noAddress": "Aucun destinataire n'a d'adresse utilisable",
+          "noChannel": "Aucun canal d'envoi n'est configuré",
+          "notDelivered": "Toutes les tentatives d'envoi ont échoué"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Notification mobile"
+        }
       },
       "escalatedTo": "Escaladée au niveau {level}",
       "answer": "{step} : {value}"
@@ -1641,8 +1666,8 @@
       "customFields": {
         "new": "Nouveau champ personnalisé",
         "none": "Il n'y a pas encore de champ personnalisé.",
-        "intro": "Vos propres informations sur chaque équipement, par exemple un numéro d'inventaire ou une date d'installation.",
-        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement en voit les valeurs.",
+        "intro": "Vos propres informations sur les équipements et les emplacements, par exemple un numéro d'inventaire ou une date d'installation.",
+        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement ou modifie l'emplacement en voit les valeurs.",
         "key": "Clé",
         "kind": "Type",
         "required": "Obligatoire",
@@ -1654,7 +1679,8 @@
           "boolean": "Oui ou non",
           "date": "Date",
           "enum": "Choix dans une liste"
-        }
+        },
+        "target": "Pour"
       }
     },
     "workstations": {
@@ -2900,7 +2926,8 @@
       "security": "Sécurité",
       "licence": "Licence",
       "backups": "Sauvegardes",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Enregistrements d’audit de {node}",
@@ -2936,6 +2963,7 @@
       "licence": "Licence",
       "load": "Charge de {node}",
       "memory": "Mémoire de {node}",
+      "pdf": "Documents PDF sur {node}",
       "pipelineBacklog": "File du pipeline sur {node}",
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
@@ -2944,7 +2972,8 @@
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
-      "historyArchiveNode": "Archivage de l’ancien historique sur {node}"
+      "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
+      "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2972,6 +3001,8 @@
       "licenceRestricted": "La licence restreint le produit.",
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
+      "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
+      "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "eventLogReplaced": "Des enregistrements de {stream} peuvent manquer : le plus récent connu datait du {had}, le plus récent aujourd'hui date du {now}.",
@@ -2981,7 +3012,8 @@
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
-      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
+      "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi."
     },
     "recommendations": {
       "pipeline": {
@@ -3320,6 +3352,12 @@
       "late": "En retard",
       "missed": "Non armé"
     },
+    "parameters": "Paramètres",
+    "report": "Rapport",
+    "figures": "Chiffres clés",
+    "figure": "Chiffre",
+    "value": "Valeur",
+    "valueBefore": "Période précédente",
     "notes": {
       "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
     }

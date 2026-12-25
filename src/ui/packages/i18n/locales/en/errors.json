@@ -16,9 +16,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "in_use": "{target, select, location {{count, plural, one {# location has} other {# locations have}}} other {{count, plural, one {# device has} other {# devices have}}}} a value of the custom field {key} that the change would not allow. Clear or change those values first.",
       "not_found": "Custom field {id} was not found.",
-      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
+      "values_deleted": "After the publish, {target, select, location {{count, plural, one {# location loses its value} other {# locations lose their value}}} other {{count, plural, one {# device loses its value} other {# devices lose their value}}}} of the custom field {key}. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -485,6 +485,10 @@
     "observation": {
       "malformed": "The observation is malformed.",
       "superseded": "The connection now runs on another node, which reports the current values."
+    },
+    "operation": {
+      "not_confirmed": "The action could not be confirmed. Repeat it: it is not done twice.",
+      "not_taken": "No node could do this at the moment, nothing was changed; try again."
     },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."
@@ -966,7 +970,18 @@
       "invalid": "The value of {parameter} is not valid ({reason})."
     },
     "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
-    "busy": "You already have a report in progress."
+    "busy": "You already have reports in progress. Wait until one is done.",
+    "queue_full": "{waiting} reports are already waiting. Try again later.",
+    "interrupted": "The service stopped while the report was being made. Start it again.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {PDF is not installed on this server. Choose HTML, XLSX or CSV.} sandbox {PDF is not available: this server does not allow the protection its browser needs. Your administrator finds more in the system health.} other {PDF is not available: its browser does not start on this server. Your administrator finds more in the system health.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {Making the PDF took too long. Choose a shorter period or fewer locations.} memory {The report is too large for a PDF. Choose a shorter period or fewer locations.} other {The PDF could not be made. Try again.}}"
+    },
+    "run": {
+      "not_found": "There is no such report run."
+    }
   },
   "aut": {
     "key": {
@@ -1034,7 +1049,8 @@
     "document": {
       "invalid": "The plan is not valid ({reason}).",
       "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
-      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max})."
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max}).",
+      "not_found": "The plan was not found."
     },
     "binding": {
       "device_missing": "A device used by the plan does not exist.",

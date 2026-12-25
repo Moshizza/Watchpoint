@@ -137,11 +137,15 @@ public sealed class ConnectionRuntimeTests
 
         await h.Manager.ActivateAsync(Ct);
         (await h.WaitForAsync(a, ConnectionState.Starting)).Since.ShouldBe(t0);
-        await h.AdvanceUntilAsync(() => h.States(b).Count > 0, TimeSpan.FromMilliseconds(100), "B starts");
-        await h.AdvanceUntilAsync(() => h.States(c).Count > 0, TimeSpan.FromMilliseconds(100), "C starts");
 
+        // The clock moves to each start and stays there until it happened; running on would make a busy machine's start look late.
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
         (await h.WaitForAsync(b, ConnectionState.Starting)).Since.ShouldBe(t0.AddMilliseconds(200));
+        await h.RecordedAsync(c);
+        h.States(c).ShouldBeEmpty("C is not due yet");
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
         (await h.WaitForAsync(c, ConnectionState.Starting)).Since.ShouldBe(t0.AddMilliseconds(400));
+        await Eventually.UntilAsync(() => h.Host.Created.Count >= 3, because: "the three connectors are created", ct: Ct);
         h.Manager.GetStatus(disabled).State.ShouldBe(ConnectionState.Disabled);
         h.Host.Created.Count.ShouldBe(3);
     }
@@ -435,12 +439,18 @@ public sealed class ConnectionRuntimeTests
         var id = await h.StartedAsync();
         await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "connected", ct: Ct);
 
-        await h.AdvanceUntilAsync(() => h.Logs.WithEventId(1862).Any(), TimeSpan.FromSeconds(10), "the silence is reported");
+        // Each check of the watchdog ends before the clock moves on: it measures the silence when it runs.
+        for (var silent = TimeSpan.Zero; !h.Logs.WithEventId(1862).Any() && silent <= h.Options.SilenceTimeout + h.Options.WatchdogInterval; silent += h.Options.WatchdogInterval)
+        {
+            h.Clock.Advance(h.Options.WatchdogInterval);
+            await h.RecordedAsync(id);
+        }
 
         var silence = (TimeSpan)h.Logs.WithEventId(1862).Single().Properties["Silence"]!;
         silence.ShouldBeGreaterThanOrEqualTo(h.Options.SilenceTimeout);
         silence.ShouldBeLessThan(h.Options.SilenceTimeout + h.Options.WatchdogInterval + TimeSpan.FromSeconds(1));
         h.Clock.Advance(TimeSpan.FromMinutes(10));
+        await h.RecordedAsync(id);
         h.Logs.WithEventId(1862).Count().ShouldBe(1, "a warning once per silence");
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
         h.Host.Created.Count.ShouldBe(1, "a warning only: no restart");

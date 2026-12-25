@@ -56,3 +56,5 @@ static Watchpoint.Kernel.Cluster.WorkOwnershipChange.operator !=(Watchpoint.Kern
 static Watchpoint.Kernel.Cluster.WorkOwnershipChange.operator ==(Watchpoint.Kernel.Cluster.WorkOwnershipChange? left, Watchpoint.Kernel.Cluster.WorkOwnershipChange? right) -> bool
 ~override Watchpoint.Kernel.Cluster.OwnedWork.Equals(object obj) -> bool
 ~override Watchpoint.Kernel.Cluster.OwnedWork.ToString() -> string
+Watchpoint.Kernel.Text.CsvText
+static Watchpoint.Kernel.Text.CsvText.Field(string? value) -> string!

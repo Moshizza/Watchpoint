@@ -50,6 +50,24 @@ internal static class RegistrySnapshotLoader
             site = new Site(storedSiteId, new LocalizedName(siteRecord.NameDefault, translations), siteRecord.DefaultTimezone, siteRecord.RowVersion);
         }
 
+        var customFields = (await db.CustomFields.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
+            r => CustomFieldId.From(r.Id),
+            r => new CustomFieldDefinition(
+                CustomFieldId.From(r.Id),
+                Enum.Parse<CustomFieldTarget>(r.Target),
+                r.Key,
+                JsonSerializer.Deserialize<LocalizedName>(r.Label)!,
+                Enum.TryParse<CustomFieldKind>(r.Kind, out var kind) ? kind : CustomFieldKind.String,
+                r.Required,
+                r.Options != null ? JsonSerializer.Deserialize<List<string>>(r.Options)! : [],
+                r.RowVersion));
+
+        // A value whose definition is gone (deleted before its values went with it) means nothing any more.
+        Dictionary<CustomFieldId, WpValue> Values(string? json) => (json is null ? null : JsonSerializer.Deserialize<Dictionary<string, WpValue>>(json))?
+            .Select(v => KeyValuePair.Create(CustomFieldId.From(Guid.Parse(v.Key)), v.Value))
+            .Where(v => customFields.ContainsKey(v.Key))
+            .ToDictionary() ?? [];
+
         var locations = (await db.Locations.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => LocationId.From(r.Id),
             r =>
@@ -66,7 +84,8 @@ internal static class RegistrySnapshotLoader
                     r.Address,
                     r.Notes,
                     r.SortOrder,
-                    r.RowVersion);
+                    r.RowVersion)
+                { CustomFields = Values(r.CustomFields) };
             });
 
         var tagFamilies = (await db.TagFamilies.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
@@ -119,18 +138,6 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var customFields = (await db.CustomFields.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
-            r => CustomFieldId.From(r.Id),
-            r => new CustomFieldDefinition(
-                CustomFieldId.From(r.Id),
-                Enum.Parse<CustomFieldTarget>(r.Target),
-                r.Key,
-                JsonSerializer.Deserialize<LocalizedName>(r.Label)!,
-                Enum.TryParse<CustomFieldKind>(r.Kind, out var kind) ? kind : CustomFieldKind.String,
-                r.Required,
-                r.Options != null ? JsonSerializer.Deserialize<List<string>>(r.Options)! : [],
-                r.RowVersion));
-
         var devices = (await db.Devices.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => DeviceId.From(r.Id),
             r =>
@@ -138,11 +145,7 @@ internal static class RegistrySnapshotLoader
                 var dn = r.DisplayName != null ? JsonSerializer.Deserialize<LocalizedName>(r.DisplayName) : null;
                 var geom = r.Geometry != null ? DeviceGeometries.Read(r.Geometry) : null;
                 var attrs = JsonSerializer.Deserialize<Dictionary<string, WpValue>>(r.Attributes) ?? new();
-                var rawCf = JsonSerializer.Deserialize<Dictionary<string, WpValue>>(r.CustomFields) ?? new();
-                // A value whose definition is gone (deleted before its values went with it) means nothing any more.
-                var cfs = rawCf.Select(kvp => KeyValuePair.Create(CustomFieldId.From(Guid.Parse(kvp.Key)), kvp.Value))
-                    .Where(kvp => customFields.ContainsKey(kvp.Key))
-                    .ToDictionary();
+                var cfs = Values(r.CustomFields);
                 var unsupp = r.UnsupportedCaps.Select(CapabilityId.FromTrusted).ToHashSet();
                 return new Device(
                     DeviceId.From(r.Id),

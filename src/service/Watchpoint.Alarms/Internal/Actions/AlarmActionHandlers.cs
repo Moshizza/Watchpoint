@@ -83,7 +83,7 @@ internal sealed class NotifyActionHandler(IAlarmNotificationHook hook) : IAlarmA
     public Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        hook.Notify(new AlarmNotification(request.Alarm, "action", [], Parameters: request.Action.Parameters));
+        hook.Notify(new AlarmNotification(request.Alarm, "action", [], Parameters: request.Action.Parameters, On: request.Action.On, At: request.At));
         return Task.FromResult(Result.Success());
     }
 }

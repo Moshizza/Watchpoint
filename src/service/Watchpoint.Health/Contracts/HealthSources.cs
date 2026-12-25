@@ -226,6 +226,19 @@ public interface IScriptHostHealthSource
     ScriptHostSample Sample();
 }
 
+/// <summary>Whether this node makes PDF documents (RPT).</summary>
+/// <param name="Installed">Whether the browser for them is there. PDF is optional.</param>
+/// <param name="Problem"><c>sandbox</c> or <c>not_started</c> when it is there and does not work.</param>
+public sealed record PdfSample(bool Installed, string? Problem);
+
+/// <summary>Reads whether this node makes PDF documents.</summary>
+public interface IPdfHealthSource
+{
+    /// <summary>Reads the last result.</summary>
+    /// <returns>The sample.</returns>
+    PdfSample Sample();
+}
+
 /// <summary>The file storage of one category.</summary>
 /// <param name="Category">The file category.</param>
 /// <param name="UsedBytes">Bytes used.</param>
@@ -334,6 +347,21 @@ public interface IBackupHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample.</returns>
     ValueTask<BackupSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The messages about alarms that reached nobody (NOT §7).</summary>
+/// <param name="Unreached">How many in the period asked for.</param>
+/// <param name="Latest">When the latest was, or null.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest);
+
+/// <summary>Reads the state of the notifications.</summary>
+public interface INotificationHealthSource
+{
+    /// <summary>Reads now.</summary>
+    /// <param name="since">The oldest message counted.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct);
 }
 
 /// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>

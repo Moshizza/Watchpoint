@@ -38,6 +38,14 @@ public interface IEventLogReader
     /// <returns>The first available sequence.</returns>
     ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct);
 
+    /// <summary>The first record of a stream stored at or after a time, by the clock of the log.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="partition">Only of this partition; <see langword="null"/> for the whole stream.</param>
+    /// <param name="from">The time.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Its sequence; <see langword="null"/> when there is none.</returns>
+    ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct) => ValueTask.FromResult<long?>(1);
+
     /// <summary>
     /// Returns which stream this is and where it ends, as its leader says (spec PIP §5.4): a recovery compares the stored
     /// positions with it.

@@ -3,6 +3,9 @@ namespace Watchpoint.Synoptics.Contracts;
 /// <summary>The error codes of synoptics (spec SYN §13).</summary>
 public static class SynopticErrors
 {
+    /// <summary>There is no such plan, or nothing of it is for this user (args <c>id</c>).</summary>
+    public const string NotFound = "synoptics.document.not_found";
+
     /// <summary>The document does not satisfy the schema or a structural rule (args <c>reason</c>).</summary>
     public const string DocumentInvalid = "synoptics.document.invalid";
 

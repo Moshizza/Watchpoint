@@ -269,6 +269,9 @@ public sealed class UpgradeBatchTests
 
         (await h.Manager.StartUpgradeAsync(ids[0], _next, _none, _alice, Ct)).IsSuccess.ShouldBeTrue();
         var first = await CreateAsync(h, [ids[1], ids[2]]);
+
+        // The older batch leads: on a standing clock both would be requested at the same moment, and their random ids would decide.
+        h.Clock.Advance(TimeSpan.FromMilliseconds(1));
         var second = await CreateAsync(h, [ids[3]]);
         await EndsAsync(h, first.Id, UpgradeBatchStatus.Completed);
         h.Repository.Batch(second.Id)!.Items[0].Status.ShouldNotBe(UpgradeItemStatus.Upgraded, "the younger batch waits for the older one");

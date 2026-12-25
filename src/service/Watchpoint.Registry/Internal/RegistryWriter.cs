@@ -199,6 +199,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var touchedLocationPaths = new Dictionary<LocationId, (string OldPath, string NewPath)>();
         var touchedServers = new Dictionary<ServerId, Server>();
         var touchedDevices = new Dictionary<DeviceId, Device>();
+        var touchedLocations = new HashSet<LocationId>();
 
         // 2. Validate optimistic concurrency and apply to staged dictionaries
         var fieldErrors = new List<FieldError>();
@@ -218,6 +219,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 touchedLocationPaths,
                 touchedServers,
                 touchedDevices,
+                touchedLocations,
                 fieldErrors,
                 index);
 
@@ -233,7 +235,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         // R8: attributes valid for the device type (MOD), custom fields for their definitions, the geometry in its bounds:
         // every faulty change of the batch reported at its own path.
-        DeviceFieldRules.Check(batch, currentSnapshot, devices, customFields, fieldErrors);
+        DeviceFieldRules.Check(batch, currentSnapshot, devices, locations, customFields, fieldErrors);
         if (fieldErrors.Count > 0)
         {
             var invalid = CommonErrors.ValidationFailed(fieldErrors);
@@ -241,7 +243,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             return invalid;
         }
 
-        if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, customFields) is { } inUse)
+        if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, locations, customFields) is { } inUse)
         {
             RegistryLog.InvariantViolation(_logger, inUse.Code.Value, "custom field definition in use");
             return inUse;
@@ -283,7 +285,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, ct);
+        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, touchedLocations, ct);
         RegistryOutbox.Add(db, record.Revision, record.CreatedAt, record.Context, record.Changes);
 
         await db.SaveChangesAsync(ct);
@@ -412,6 +414,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
+        HashSet<LocationId> touchedLocations,
         List<FieldError> fieldErrors,
         int index)
     {
@@ -424,8 +427,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 break;
 
             case RegistryChange.UpsertLocation ul:
-                var loc = ul.Location;
-                var currentLoc = locations.GetValueOrDefault(loc.Id);
+                var currentLoc = locations.GetValueOrDefault(ul.Location.Id);
+                var loc = ul.Location with { CustomFields = ul.Location.CustomFields ?? currentLoc?.CustomFields ?? new Dictionary<CustomFieldId, Kernel.Values.WpValue>() };
                 var placement = ComputePlacement(loc.ParentId, loc.Name.Default, locations);
                 if (!placement.IsSuccess)
                     return placement.Error;
@@ -721,6 +724,16 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     };
                     devices[holder.Id] = without;
                     touchedDevices[holder.Id] = without;
+                }
+
+                foreach (var holder in locations.Values.Where(l => l.CustomFields?.ContainsKey(dcf.Id) == true).ToList())
+                {
+                    locations[holder.Id] = holder with
+                    {
+                        CustomFields = holder.CustomFields!.Where(f => f.Key != dcf.Id).ToDictionary(),
+                        Version = holder.Version + 1
+                    };
+                    touchedLocations.Add(holder.Id);
                 }
 
                 break;
@@ -1062,6 +1075,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
+        HashSet<LocationId> touchedLocations,
         CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
@@ -1095,9 +1109,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades)
+        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades) or whose value went with its definition
         var upsertedLocationIds = batch.Changes.OfType<RegistryChange.UpsertLocation>().Select(c => c.Location.Id);
-        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Distinct().OrderBy(id => locations[id].Depth);
+        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).OrderBy(id => locations[id].Depth);
         foreach (var locId in locationIdsToSave)
         {
             var loc = locations[locId];
@@ -1116,6 +1130,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     Tz = loc.Tz,
                     Address = loc.Address,
                     Notes = loc.Notes,
+                    CustomFields = JsonSerializer.Serialize(loc.CustomFields),
                     SortOrder = loc.SortOrder,
                     RowVersion = loc.Version,
                     CreatedAt = now,
@@ -1133,6 +1148,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 el.Tz = loc.Tz;
                 el.Address = loc.Address;
                 el.Notes = loc.Notes;
+                el.CustomFields = JsonSerializer.Serialize(loc.CustomFields);
                 el.SortOrder = loc.SortOrder;
                 el.RowVersion = loc.Version;
                 el.UpdatedAt = now;

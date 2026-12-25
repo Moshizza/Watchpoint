@@ -33,6 +33,10 @@
           "type": "string",
           "format": "date-time"
         },
+        "changedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "count": {
           "type": "integer"
         },

@@ -47,6 +47,12 @@ internal sealed class EventLogReader(
         return new LogStreamEnd(state.Created.UtcTicks + generation, state.LastSequence) { ResumeFrom = identity?.ResumeFrom(stream) ?? 1 };
     }
 
+    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct) =>
+        BrokerRetry.RunAsync(
+            token => broker.FindSequenceAsync(
+                _naming.StreamName(stream), [partition is { } p ? _naming.PartitionFilter(p) : _naming.StreamSubjects(stream)], from, token),
+            options, timeProvider, logger, ct);
+
     private ValueTask<BrokerStreamState> StateAsync(LogStream stream, CancellationToken ct) =>
         BrokerRetry.RunAsync(token => broker.GetStateAsync(_naming.StreamName(stream), token), options, timeProvider, logger, ct);
 

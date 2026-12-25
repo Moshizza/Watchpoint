@@ -64,13 +64,38 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         request.Model.GetProperty("alarm").GetProperty("priorityBand").GetString().ShouldBe("critical");
         request.Model.GetProperty("alarm").GetProperty("id").GetString().ShouldBe(alarm.Id.Value.ToString());
         request.DeduplicationKey.ShouldBe(hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: parameters))!.DeduplicationKey);
-        hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: JsonOf("{}"))).ShouldBeNull(); // nobody to notify
+        hook.ToRequest(new AlarmNotification(alarm, "escalated", [])).ShouldBeNull(); // a step without groups only raises the level
 
         hook.Notify(null!); // never throws
         await hook.ProcessAsync(new AlarmNotification(alarm, "action", [], Parameters: parameters), Ct);
         var messages = await _h.MessagesAsync();
         messages.Single().Address.ShouldBe("ada@example.com"); // the webhook recipient has no e-mail channel
         messages.Single().Subject.ShouldBe("[Critical] Door forced");
+    }
+
+    [Fact]
+    public async Task NOT_U_079_The_same_notify_action_on_every_transition_sends_a_message_for_each_that_says_what_happened()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var alarm = FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New()) with { EscalationLevel = 1 };
+        var parameters = JsonOf("{\"channels\":[\"email\"],\"recipients\":[{\"user\":\"" + user.Value + "\"}]}");
+        var at = _h.Clock.GetUtcNow();
+        AlarmNotification On(AlarmActionOn on, int minute) => new(alarm, "action", [], Parameters: parameters, On: on, At: at.AddMinutes(minute));
+        AlarmNotification[] all =
+        [
+            On(AlarmActionOn.Raised, 0), On(AlarmActionOn.Acknowledged, 1), On(AlarmActionOn.Escalated, 2), On(AlarmActionOn.Resolved, 3), On(AlarmActionOn.Closed, 4),
+            On(AlarmActionOn.Resolved, 5), // Active again in between.
+        ];
+        foreach (var notification in all.Append(all[0]).Append(all[3]))
+        {
+            await Hook().ProcessAsync(notification, Ct);
+        }
+
+        var messages = await _h.MessagesAsync();
+        messages.Select(m => m.Subject).ShouldBe(["[Critical] Door forced", "Acknowledged: Door forced", "Escalated (level 1): Door forced", "Resolved: Door forced",
+            "Closed: Door forced", "Resolved: Door forced"], ignoreOrder: true);
+        messages.Select(m => m.Kind).Distinct().Order().ShouldBe(["alarm.acknowledged", "alarm.closed", "alarm.escalated", "alarm.raised", "alarm.resolved"]);
     }
 
     [Fact]
@@ -480,24 +505,5 @@ public sealed partial class AdapterAndAdminTests : IDisposable
 
         public SystemEventDefinition? Find(string kind) =>
             Definitions.GetValueOrDefault(kind) ?? (TryGetValue(kind, out var s) ? new SystemEventDefinition(kind, s, new Model.Documents.ParameterSchema(JsonOf("{}")), kind + ".title", [], false) : null);
-    }
-
-    private sealed class RecordingPublisher : ISystemEventPublisher
-    {
-        public List<string> Kinds { get; } = [];
-
-        public List<Guid> Ids { get; } = [];
-
-        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
-        {
-            Ids.Add(eventId);
-            return PublishAsync(kind, payload, relatedEntity, origin, ct);
-        }
-
-        public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
-        {
-            Kinds.Add(kind);
-            return ValueTask.CompletedTask;
-        }
     }
 }

@@ -61,7 +61,7 @@ packages/configuration/src/
 |---|---|---|
 | Integrations | `/config/integrations` | `config.integrations.view` |
 | Devices | `/config/devices` | `config.registry.view` |
-| Custom fields of devices (T3.12d) | `/config/custom-fields` | `config.registry.view` |
+| Custom fields (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
@@ -268,14 +268,14 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
 - **LocationsEditor**: tree with drag-and-drop move (never under itself; confirm when moving subtrees containing
   devices: sub-location and device counts shown), create/rename/delete (delete blocked if not empty → problem with fix
   "move contents to parent": children and the location's own devices move to its parent, then the delete entry), kind,
-  time zone (IANA list), address. Moves and deletes are entries of the active draft (locations have no quick edit).
+  time zone (IANA list), address, custom fields (as the device's, T3.12e). Moves and deletes are entries of the active draft (locations have no quick edit).
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
   the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
   Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`
   (REG pages carry no total; 1,000 per page, "more than N" past 20 pages).
-- **CustomFieldsEditor** (T3.12d): list of the custom fields of devices (name, key, kind, required); create, change and delete as
+- **CustomFieldsEditor** (T3.12d): list of the custom fields of devices and locations (name, what it is for, key, kind, required); create, change and delete as
   entries of the active draft (no quick edit), choices one per line in the order they are offered. The page says that the fields are no
-  place for personal data. How many devices a change or deletion concerns is the server's problem in the draft (CFG §4).
+  place for personal data. How many devices or locations a change or deletion concerns is the server's problem in the draft (CFG §4).
 - **LinksEditor**: links of a device: kind (the REG link kinds: cameraViews, memberOf, controls, powers, partOf),
   target picker (device search), bidirectional display (outgoing →, incoming ←) with the active draft's creations and
   deletions; `registry.link` entries, so editing needs an active draft.

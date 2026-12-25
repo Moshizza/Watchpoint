@@ -38,6 +38,39 @@
       ],
       "sms": "تصعيد م{{escalation.level}}: {{alarm.title}} - {{source.name}}"
     },
+    "alarm.acknowledged": {
+      "subject": "تم الإقرار: {{alarm.title}}",
+      "lines": [
+        "تم الإقرار بالإنذار {{alarm.title}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت الإقرار: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "تم الإقرار: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.resolved": {
+      "subject": "انتهى السبب: {{alarm.title}}",
+      "lines": [
+        "انتهى سبب الإنذار {{alarm.title}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت انتهاء السبب: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "انتهى السبب: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
+    "alarm.closed": {
+      "subject": "تم الإغلاق: {{alarm.title}}",
+      "lines": [
+        "تم إغلاق الإنذار {{alarm.title}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت الإغلاق: {{alarm.changedAt | time}}",
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+      ],
+      "sms": "تم الإغلاق: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
+    },
     "alarm.reminder": {
       "subject": "تذكير: {{alarm.title}}",
       "lines": [

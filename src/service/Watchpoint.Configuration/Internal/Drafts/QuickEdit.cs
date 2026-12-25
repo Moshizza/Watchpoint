@@ -46,7 +46,7 @@ internal sealed class QuickEdit(
         var draft = created.Value;
         foreach (var request in entries)
         {
-            if (!(await drafts.SetEntryAsync(draft.Id, actor, draft.Version, request, ct).ConfigureAwait(false)).TryGetValue(out var set, out var error))
+            if (!(await drafts.SetEntryCoreAsync(draft.Id, actor, draft.Version, request, quick: true, ct).ConfigureAwait(false)).TryGetValue(out var set, out var error))
             {
                 await drafts.DiscardAsync(draft.Id, actor, ct).ConfigureAwait(false);
                 return error;
