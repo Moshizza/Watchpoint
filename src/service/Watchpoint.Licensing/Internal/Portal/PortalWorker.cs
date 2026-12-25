@@ -13,6 +13,9 @@ internal sealed class PortalWorker(PortalClient portal, OnlineRequests requests,
 {
     public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
+    // Longer than the slowest tick: three polls and a check-in, each up to the client's time limit.
+    public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(5);
+
     private static readonly LeaseKey _lease = LeaseKey.Singleton("licensing-portal");
 
     public async Task RunOnceAsync(CancellationToken ct)
@@ -25,7 +28,7 @@ internal sealed class PortalWorker(PortalClient portal, OnlineRequests requests,
         Lease? lease = null;
         if (leases is not null)
         {
-            var taken = await leases.TryAcquireAsync(_lease, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+            var taken = await leases.TryAcquireAsync(_lease, LeaseTime, ct).ConfigureAwait(false);
             if (!taken.IsSuccess)
             {
                 return;

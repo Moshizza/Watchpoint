@@ -196,8 +196,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   account, not the site).
 - **Online**, only when `Licensing:PortalUrl` is set (`https`): the user sends a previewed request by its SHA-256, with
   a step-up. `POST {PortalUrl}/api/v1/requests` (system trust store, `Licensing:PortalPin` on top when set), body = the
-  signed `.wprq`; response `{ requestId }`. The request is then `submitted`; one node at a time asks
-  `GET …/requests/{id}` every 15 minutes (backing off to 4 hours while the portal fails, with jitter) until `issued`
+  signed `.wprq`; response `{ requestId }`, also for a `requestId` the portal already has. The request is `saved` before
+  the call, so one whose answer is lost is kept and can be sent again. The request is then `submitted`; one node at a time asks
+  `GET …/requests/{id}` every 15 minutes (backing off to 4 hours while the portal fails, with jitter; at most three per minute) until `issued`
   (the licence is imported as in §9, audited as the system with the request id), `rejected` or `needsCorrection`
   (message shown as plain text); a licence that does not pass the import is `importRefused` with its code. Portal answers
   are untrusted: no redirect, 30 s, 512 KiB, only the named fields. Configurators are not notified yet.

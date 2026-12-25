@@ -88,7 +88,7 @@ public sealed class OnlineTests : IDisposable
         (await _online.SubmitAsync(prepared.Id, "0000", _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.RequestChanged);
         _portal.Calls.ShouldBeEmpty();
         (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.PortalUnreachable);
-        (await OneAsync()).Status.ShouldBe("prepared");
+        (await OneAsync()).Status.ShouldBe("saved");
 
         Accept(prepared.Id);
         (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).IsSuccess.ShouldBeTrue();
@@ -99,6 +99,47 @@ public sealed class OnlineTests : IDisposable
         (await OneAsync()).Status.ShouldBe("submitted");
         (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).Error.Code.Value.ShouldBe(LicensingErrors.RequestNotOpen);
         _node.Audit.Records.Count(r => r.Action.Value == "licence.requested").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task LIC_U_138_A_request_that_may_have_left_is_kept_and_can_be_sent_again()
+    {
+        var first = (await _requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-1", null, null), _user, Ct)).Value;
+        // The portal takes it; its answer is lost on the way.
+        _portal.Answer = (_, _, _) => (HttpStatusCode.BadGateway, "{}");
+        (await _online.SubmitAsync(first.Id, first.Sha256, _user, Ct)).IsSuccess.ShouldBeFalse();
+
+        _node.Time.Advance(TimeSpan.FromMinutes(1));
+        await _requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-2", null, null), _user, Ct);
+
+        (await _requests.GetAsync(first.Id, Ct)).IsSuccess.ShouldBeTrue();
+        Accept(first.Id);
+        (await _online.SubmitAsync(first.Id, first.Sha256, _user, Ct)).IsSuccess.ShouldBeTrue();
+        (await _requests.GetAsync(first.Id, Ct)).Value.Status.ShouldBe("submitted");
+    }
+
+    [Fact]
+    public async Task LIC_U_139_One_tick_asks_about_three_requests_at_most_the_longest_waiting_first()
+    {
+        var ids = new List<Guid>();
+        for (var i = 0; i < 5; i++)
+        {
+            var prepared = (await _requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-" + i, null, null), _user, Ct)).Value;
+            Accept(prepared.Id);
+            (await _online.SubmitAsync(prepared.Id, prepared.Sha256, _user, Ct)).IsSuccess.ShouldBeTrue();
+            ids.Add(prepared.Id);
+            _node.Time.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        _portal.Calls.Clear();
+        _node.Time.Advance(TimeSpan.FromHours(1));
+        Answers(new { status = "pending" });
+        await _online.PollDueAsync(Ct);
+
+        _portal.Calls.Select(c => c.Path).ShouldBe(ids.Take(3).Select(id => $"/api/v1/requests/{id:D}"));
+        _portal.Calls.Clear();
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.Select(c => c.Path).ShouldBe(ids.Skip(3).Select(id => $"/api/v1/requests/{id:D}"));
     }
 
     [Fact]

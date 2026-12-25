@@ -20,6 +20,9 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
     public static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan PollCeiling = TimeSpan.FromHours(4);
 
+    /// <summary>Calls take up to 30 s each, and the node holds the portal's lease meanwhile.</summary>
+    public const int PollsPerTick = 3;
+
     public bool Available => portal.Configured;
 
     public async Task<Result> SubmitAsync(Guid id, string? sha256, UserId user, CancellationToken ct)
@@ -57,6 +60,9 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
             AuditActor.User(user.Value, user.ToString()), [], null,
             LicenceRequests.Element(new JsonObject { ["requestId"] = row.Id, ["kind"] = row.Kind, ["sha256"] = row.Sha256, ["mode"] = "online" }),
             AuditSeverity.Sensitive), ct).ConfigureAwait(false);
+        // From here on the portal may have it, whatever comes back: it is no preview any more and is never removed.
+        row.Status = LicenceRequests.Saved;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
         var sent = await portal.SubmitAsync(id, signed, ct).ConfigureAwait(false);
         if (!sent.IsSuccess)
         {
@@ -78,7 +84,7 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
             var now = time.GetUtcNow();
             var open = await db.Requests.Where(r => r.Status == LicenceRequests.Submitted).Select(r => new { r.Id, r.NextPollAt })
                 .ToListAsync(ct).ConfigureAwait(false);
-            due = [.. open.Where(r => r.NextPollAt is null || r.NextPollAt <= now).Select(r => r.Id)];
+            due = [.. open.Where(r => r.NextPollAt is null || r.NextPollAt <= now).OrderBy(r => r.NextPollAt).Take(PollsPerTick).Select(r => r.Id)];
         }
 
         foreach (var id in due)
