@@ -23,7 +23,8 @@
         "الإنذار: {{alarm.title}}",
         "المصدر: {{source.name}} — {{source.locationPath}}",
         "الأولوية: {{alarm.priorityLabel}}",
-        "وقت الإطلاق: {{alarm.raisedAt | time}}"
+        "وقت الإطلاق: {{alarm.raisedAt | time}}",
+        "{{#alarm.since}}أُرسلت متأخرة: حدث ذلك في {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "[{{alarm.priorityLabel}}] {{alarm.title}} - {{source.name}} - {{alarm.raisedAt | time}}"
     },
@@ -34,9 +35,10 @@
         "المصدر: {{source.name}} — {{source.locationPath}}",
         "الأولوية: {{alarm.priorityLabel}}",
         "وقت الإطلاق: {{alarm.raisedAt | time}}",
-        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}أُرسلت متأخرة: حدث ذلك في {{alarm.since | time}}.{{/alarm.since}}"
       ],
-      "sms": "تصعيد م{{escalation.level}}: {{alarm.title}} - {{source.name}}"
+      "sms": "تصعيد م{{escalation.level}}: {{alarm.title}} - {{source.name}}{{#alarm.since}} (منذ {{alarm.since | time}}){{/alarm.since}}"
     },
     "alarm.acknowledged": {
       "subject": "تم الإقرار: {{alarm.title}}",
@@ -45,7 +47,8 @@
         "المصدر: {{source.name}} — {{source.locationPath}}",
         "الأولوية: {{alarm.priorityLabel}}",
         "وقت الإقرار: {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}أُرسلت متأخرة: حدث ذلك في {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "تم الإقرار: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },
@@ -56,7 +59,8 @@
         "المصدر: {{source.name}} — {{source.locationPath}}",
         "الأولوية: {{alarm.priorityLabel}}",
         "وقت انتهاء السبب: {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}أُرسلت متأخرة: حدث ذلك في {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "انتهى السبب: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },
@@ -67,7 +71,8 @@
         "المصدر: {{source.name}} — {{source.locationPath}}",
         "الأولوية: {{alarm.priorityLabel}}",
         "وقت الإغلاق: {{alarm.changedAt | time}}",
-        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}"
+        "{{#alarm.owner}}المسؤول: {{alarm.owner}}{{/alarm.owner}}",
+        "{{#alarm.since}}أُرسلت متأخرة: حدث ذلك في {{alarm.since | time}}.{{/alarm.since}}"
       ],
       "sms": "تم الإغلاق: {{alarm.title}} - {{source.name}} - {{alarm.changedAt | time}}"
     },

@@ -659,9 +659,17 @@
     "already_ended": "This maintenance period has already ended."
   },
   "cluster": {
+    "disabled": "This node is not in a cluster; no node can join it.",
     "no_quorum": "This node has lost contact with the rest of the cluster; changes are refused until it is back.",
     "join": {
-      "token_invalid": "The join token is unknown, already used or expired."
+      "token_invalid": "The join token is unknown, already used or expired.",
+      "rate_limited": "Too many requests to join; try again in {retryAfterSeconds} s.",
+      "no_witness": "The cluster would have two nodes and no witness: one that stops, stops both. Accept that explicitly, or add a third node or a witness.",
+      "node_exists": "A node named {name} is already in the cluster.",
+      "database_local": "The database {database} is set to this machine (localhost), which another node cannot reach. Set an address every node reaches first."
+    },
+    "version": {
+      "incompatible": "This node runs version {actual}, the cluster runs {expected}. Install the same version first."
     },
     "node": {
       "not_found": "Node {node} was not found in the cluster."
@@ -893,6 +901,12 @@
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
+    },
+    "request": {
+      "node_unknown": "The hardware of these cluster members is not known yet: {nodes}. Start them, then prepare the request again.",
+      "key_unavailable": "The secrets vault does not give the installation key. Check the vault, then try again.",
+      "invalid": "A field of the request is too long or not in the expected form.",
+      "not_found": "This request is no longer there. Prepare it again."
     },
     "restricted": {
       "connection": "The site is restricted: import a valid licence before adding anything new.",

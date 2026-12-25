@@ -29,7 +29,7 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2440, Level = LogLevel.Error, Message = "Command dispatch of connection {ConnectionId} failed")]
     public static partial void DispatchFailed(ILogger logger, Exception exception, Guid connectionId);
 
-    [LoggerMessage(EventId = 2442, Level = LogLevel.Debug, Message = "Command {CommandId} left to the new owner of partition {Partition}")]
+    [LoggerMessage(EventId = 2442, Level = LogLevel.Debug, Message = "Command {CommandId} waits for an owner of partition {Partition}")]
     public static partial void HandedOver(ILogger logger, Guid commandId, int partition);
 
     [LoggerMessage(EventId = 2443, Level = LogLevel.Warning, Message = "A record about a command could not be written to the audit; it is tried again unless it could not be made")]

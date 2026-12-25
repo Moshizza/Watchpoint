@@ -17,8 +17,11 @@
 
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
+    <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />
+    <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
   </ItemGroup>
 
   <ItemGroup>

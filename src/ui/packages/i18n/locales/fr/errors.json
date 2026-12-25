@@ -659,9 +659,17 @@
     "already_ended": "Cette période de maintenance est déjà terminée."
   },
   "cluster": {
+    "disabled": "Ce nœud ne fait pas partie d'un cluster ; aucun nœud ne peut le rejoindre.",
     "no_quorum": "Ce nœud a perdu le contact avec le reste du cluster ; les modifications sont refusées jusqu'à son retour.",
     "join": {
-      "token_invalid": "Le jeton d'adhésion est inconnu, déjà utilisé ou expiré."
+      "token_invalid": "Le jeton d'adhésion est inconnu, déjà utilisé ou expiré.",
+      "rate_limited": "Trop de demandes d'adhésion ; réessayez dans {retryAfterSeconds} s.",
+      "no_witness": "Le cluster aurait deux nœuds et aucun témoin : si l'un s'arrête, les deux s'arrêtent. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
+      "node_exists": "Un nœud nommé {name} fait déjà partie du cluster.",
+      "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds."
+    },
+    "version": {
+      "incompatible": "Ce nœud est en version {actual}, le cluster en version {expected}. Installez d'abord la même version."
     },
     "node": {
       "not_found": "Le nœud {node} est introuvable dans le cluster."
@@ -893,6 +901,12 @@
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
+    },
+    "request": {
+      "node_unknown": "Le matériel de ces membres du cluster n’est pas encore connu : {nodes}. Démarrez-les, puis préparez de nouveau la demande.",
+      "key_unavailable": "Le coffre des secrets ne donne pas la clé de l’installation. Vérifiez le coffre, puis réessayez.",
+      "invalid": "Un champ de la demande est trop long ou n’a pas la forme attendue.",
+      "not_found": "Cette demande n’existe plus. Préparez-la à nouveau."
     },
     "restricted": {
       "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",

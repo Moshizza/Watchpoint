@@ -106,7 +106,8 @@ public sealed record CommandQueuedBody(CommandId Id, CommandPriority Priority, i
 /// <param name="Id">The command id.</param>
 /// <param name="Attempt">The attempt.</param>
 /// <param name="NodeId">The dispatching node.</param>
-public sealed record CommandDispatchedBody(CommandId Id, int Attempt, NodeId? NodeId);
+/// <param name="Fence">The token of the connection's lease it is sent with; none on a single node.</param>
+public sealed record CommandDispatchedBody(CommandId Id, int Attempt, NodeId? NodeId, ulong? Fence = null);
 
 /// <summary><c>command.succeeded</c>.</summary>
 /// <param name="Id">The command id.</param>

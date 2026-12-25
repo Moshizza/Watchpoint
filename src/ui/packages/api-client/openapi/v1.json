@@ -846,6 +846,129 @@
         }
       }
     },
+    "/api/v1/cluster/join-tokens": {
+      "post": {
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Create a join token, shown once: valid 15 minutes for one node",
+        "operationId": "Cluster_CreateJoinToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JoinTokenBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinTokenDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.system.cluster"
+      }
+    },
+    "/api/v1/cluster/join": {
+      "post": {
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "A new node joins: a proof that it knows a join token, for certificates and secrets encrypted for it",
+        "operationId": "Cluster_Join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JoinBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinAnswerDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/event-types": {
       "get": {
         "tags": [
@@ -11816,6 +11939,240 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/licensing/requests": {
+      "post": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Prepare a licence request; nothing is sent",
+        "operationId": "Licensing_PrepareRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenceRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceRequestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      },
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "Licence request history",
+        "operationId": "Licensing_Requests",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceRequestListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/requests/{id}": {
+      "get": {
+        "tags": [
+          "Licensing"
+        ],
+        "operationId": "Licensing_Request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenceRequestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/licensing/requests/{id}/file": {
+      "post": {
+        "tags": [
+          "Licensing"
+        ],
+        "summary": "The signed request file, to upload at the portal",
+        "operationId": "Licensing_RequestFile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.licence",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/notifications/messages": {
       "get": {
         "tags": [
@@ -19062,6 +19419,99 @@
           }
         }
       },
+      "JoinAnswerDto": {
+        "required": [
+          "ephemeralPublicKey",
+          "nonce",
+          "ciphertext",
+          "tag"
+        ],
+        "type": "object",
+        "properties": {
+          "ephemeralPublicKey": {
+            "type": "string",
+            "format": "byte"
+          },
+          "nonce": {
+            "type": "string",
+            "format": "byte"
+          },
+          "ciphertext": {
+            "type": "string",
+            "format": "byte"
+          },
+          "tag": {
+            "type": "string",
+            "format": "byte"
+          }
+        }
+      },
+      "JoinBody": {
+        "required": [
+          "tokenId",
+          "payload",
+          "proof"
+        ],
+        "type": "object",
+        "properties": {
+          "tokenId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payload": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "byte"
+          },
+          "proof": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "byte"
+          }
+        }
+      },
+      "JoinTokenBody": {
+        "required": [
+          "stepUpToken"
+        ],
+        "type": "object",
+        "properties": {
+          "stepUpToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withoutWitness": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "JoinTokenDto": {
+        "required": [
+          "id",
+          "token",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time"
+          }
+        }
+      },
       "JsonElement": { },
       "KioskExitBody": {
         "required": [
@@ -19275,6 +19725,113 @@
           "nfr",
           "developer"
         ]
+      },
+      "LicenceRequestBody": {
+        "required": [
+          "kind",
+          "activationCode",
+          "message",
+          "country"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "activationCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LicenceRequestDto": {
+        "required": [
+          "id",
+          "kind",
+          "document",
+          "sha256",
+          "status",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "document": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time"
+          }
+        }
+      },
+      "LicenceRequestListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenceRequestSummaryDto"
+            }
+          }
+        }
+      },
+      "LicenceRequestSummaryDto": {
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "createdAt",
+          "createdBy"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "LicenceState": {
         "enum": [
@@ -20254,6 +20811,14 @@
           },
           "timeout": { }
         }
+      },
+      "RequestKind": {
+        "enum": [
+          "activation",
+          "modification",
+          "rehost",
+          "renewal"
+        ]
       },
       "RetryBody": {
         "required": [

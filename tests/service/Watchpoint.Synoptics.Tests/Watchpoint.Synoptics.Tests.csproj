@@ -9,10 +9,14 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/LiveClientModel.cs" Link="Shared/LiveClientModel.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/service/Watchpoint.Synoptics/Watchpoint.Synoptics.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
