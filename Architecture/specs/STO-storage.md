@@ -238,6 +238,8 @@ services.AddModuleStorage<RegistryDbContext>("Registry", providers => providers
    (PostgreSQL: `pg_try_advisory_lock(hashtext('watchpoint.migrations'))` polled every 250 ms on
    a dedicated connection; timeout 10 minutes → `storage.migration.lock_timeout`, exit 70).
 2. Create schemas if missing; run provider bootstrap SQL (state tables §7.3) idempotently.
+   Each statement in a transaction of its own: other nodes write these tables meanwhile, so a start never holds the lock of one
+   table while it waits for another.
 3. For each module registration in `Order`: `context.Database.MigrateAsync()`. Then, in the configuration database, the
    revisions and their triggers (§7.4).
 4. Release the lock. Log each applied migration (`STO1210`).
