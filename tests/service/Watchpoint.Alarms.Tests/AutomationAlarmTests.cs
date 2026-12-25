@@ -44,7 +44,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     private async Task<Alarm> RaisedAsync(AutomationAlarm alarm) => Current((await _alarms.RaiseAsync(alarm, Ct)).Value);
 
     [Fact]
-    public async Task ALM_U_240_An_alarm_of_an_automation_is_raised_once_and_says_where_it_comes_from()
+    public async Task ALM_U_241_An_alarm_of_an_automation_is_raised_once_and_says_where_it_comes_from()
     {
         var asked = Gate();
         _operations.LosesAnswer = _ => true;
@@ -64,7 +64,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_241_Nobody_raises_an_alarm_they_could_not_see()
+    public async Task ALM_U_242_Nobody_raises_an_alarm_they_could_not_see()
     {
         _granted.Grants = (user, permission, alarm) => new AlarmRight(user == _identity && permission == AlarmPermissions.View && alarm.Source.Device == Ids.D1 && alarm.Priority >= 200);
 
@@ -79,7 +79,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_242_The_failures_of_an_automation_are_one_alarm_while_it_is_open()
+    public async Task ALM_U_243_The_failures_of_an_automation_are_one_alarm_while_it_is_open()
     {
         var first = await RaisedAsync(Failure());
         (first.State, first.Title.Key, first.Title.Args["name"]).ShouldBe((AlarmState.ActiveResolved, "alarms.automationFailed", "Night check"));
@@ -94,7 +94,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_243_Another_node_shows_it_the_same_way_and_no_node_closes_it_for_want_of_a_rule()
+    public async Task ALM_U_244_Another_node_shows_it_the_same_way_and_no_node_closes_it_for_want_of_a_rule()
     {
         var gate = await RaisedAsync(Gate());
         var failure = await RaisedAsync(Failure() with { Device = Ids.D1 });
@@ -113,7 +113,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_244_To_finish_an_alarm_acknowledges_it_when_nobody_has()
+    public async Task ALM_U_245_To_finish_an_alarm_acknowledges_it_when_nobody_has()
     {
         var gate = await RaisedAsync(Gate());
         var before = _partitions.Records.Count;
@@ -137,7 +137,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_245_Another_priority_needs_the_right_for_the_old_and_the_new_one()
+    public async Task ALM_U_246_Another_priority_needs_the_right_for_the_old_and_the_new_one()
     {
         var gate = await RaisedAsync(Gate());
         _granted.Grants = (_, _, alarm) => new AlarmRight(alarm.Priority is >= 100 and <= 300);
@@ -157,7 +157,7 @@ public sealed class AutomationAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_246_One_alarm_too_many_is_counted_in_an_open_one_of_the_automation()
+    public async Task ALM_U_247_One_alarm_too_many_is_counted_in_an_open_one_of_the_automation()
     {
         var last = await RaisedAsync(Gate());
         var more = Gate() with { Text = "Gate open again", Device = Ids.D2, CountedIn = last.Id, CountedInDevice = Ids.D1 };
