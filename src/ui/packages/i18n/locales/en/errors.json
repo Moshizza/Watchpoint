@@ -1108,11 +1108,14 @@
     },
     "step": {
       "stopped": "This step ended because the step around it did.",
-      "target_invalid": "The value for the target names no device, place, server or tag.",
+      "target_invalid": "The value for the target names no device, place, server, tag or alarm.",
       "value_unknown": "The value for the variable is unknown or of another type.",
       "timed_out": "Not every device answered in time.",
       "command_failed": "At least one device did not carry out the command.",
-      "outcome_unknown": "The service stopped while this step was under way. Whether the command was sent is not known, so it was not sent again."
+      "outcome_unknown": "The service stopped while this step was under way. Whether the command was sent is not known, so it was not sent again.",
+      "effect_unknown": "It is not known whether this was done: no answer came in time.",
+      "text_empty": "The text came out empty: what its placeholders name has no value.",
+      "nobody_notified": "The message reached nobody: no recipient has a channel that can be used."
     },
     "run": {
       "maintenance": "Maintenance held this run too long, so it was ended instead of resumed. What it had begun is not finished.",

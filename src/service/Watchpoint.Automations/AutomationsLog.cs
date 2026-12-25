@@ -56,6 +56,9 @@ internal static partial class AutomationsLog
     [LoggerMessage(2915, LogLevel.Information, "Automation {Key} run {RunId} stands: maintenance pauses the automations")]
     public static partial void RunHeld(ILogger logger, string key, Guid runId);
 
+    [LoggerMessage(2916, LogLevel.Error, "Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code}")]
+    public static partial void AlarmNotRaised(ILogger logger, string key, Guid runId, string code);
+
     [LoggerMessage(2931, LogLevel.Error, "The trigger of automation {Key} could not be evaluated for record {RecordId}")]
     public static partial void TriggerFailed(ILogger logger, string key, Guid recordId, Exception exception);
 }

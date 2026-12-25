@@ -71,6 +71,8 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     /// <summary>One document being compiled.</summary>
     private sealed class Pass
     {
+        private static readonly ExprType _counts = ExprType.ObjectOf(Step.Command.Counts.ToDictionary(c => c, _ => ExprType.Int, StringComparer.Ordinal));
+        private static readonly ExprType _alarm = ExprType.ObjectOf(new Dictionary<string, ExprType>(StringComparer.Ordinal) { ["alarm"] = ExprType.String });
         private readonly FlowCompiler _owner;
         private readonly Automation _automation;
         private readonly FlowGraph? _graph;
@@ -130,6 +132,9 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                         break;
                     case Step.Command s:
                         CheckCommand(s, names);
+                        break;
+                    case Step.Effect s:
+                        CheckEffect(s, names);
                         break;
                 }
             }
@@ -203,6 +208,22 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             if (Variable(step.Name, step.Path + "/variable") is { } variable && type is not null && !Fits(variable.Type, type))
             {
                 Problem(AutomationErrors.ValueType, step.Path + "/value", ("expected", Word(variable.Type)), ("actual", Word(type)));
+            }
+        }
+
+        private void CheckEffect(Step.Effect step, Dictionary<string, ExprType> names)
+        {
+            foreach (var (field, text, isId) in step.Texts)
+            {
+                if (text is not null)
+                {
+                    Placeholders(text, $"{step.Path}/{field}", names, isId ? ExprType.String : null);
+                }
+            }
+
+            if (step is Step.RaiseAlarm { Device: { IsPlain: true } device } && _owner._site.Find(DeviceId.From(Guid.Parse(device.Source))) is null)
+            {
+                Problem(AutomationErrors.TargetNotPublished, step.Path + "/deviceId", ("id", device.Source));
             }
         }
 
@@ -361,13 +382,18 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         /// <summary>What expressions and placeholders can name at a step: the results of the steps that may have run before it, not of others.</summary>
         private Dictionary<string, ExprType> NamesAt(Step step)
         {
-            var before = _automation.Steps.OfType<Step.Command>().Where(s => _graph is null || _graph.Before[step.Id].Contains(s.Id));
+            var before = _automation.Steps.Where(s => _graph is null || _graph.Before[step.Id].Contains(s.Id)).ToList();
+            var results = before.OfType<Step.Command>().ToDictionary(s => s.Id, _ => _counts, StringComparer.Ordinal);
+            foreach (var raises in before.OfType<Step.RaiseAlarm>())
+            {
+                results[raises.Id] = _alarm;
+            }
+
             return new Dictionary<string, ExprType>(StringComparer.Ordinal)
             {
                 ["trigger"] = _trigger,
                 ["vars"] = _vars,
-                ["steps"] = ExprType.ObjectOf(before.ToDictionary(s => s.Id,
-                    _ => ExprType.ObjectOf(Step.Command.Counts.ToDictionary(c => c, _ => ExprType.Int, StringComparer.Ordinal)), StringComparer.Ordinal)),
+                ["steps"] = ExprType.ObjectOf(results),
             };
         }
 

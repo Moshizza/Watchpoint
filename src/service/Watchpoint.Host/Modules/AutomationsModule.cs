@@ -24,6 +24,7 @@ public sealed class AutomationsModule : IWatchpointModule
         Watchpoint.Automations.AutomationsModule.AddWatchpointAutomations(services);
         services.AddSingleton<IActiveCalendars, Calendars>();
         services.AddSingleton<IAutomationReports, Reports>();
+        services.AddSingleton<IAutomationEffects, AutomationEffects>();
         services.AddSingleton<IAutomationHealthSource, Faults>();
         services.AddSingleton<IAutomationMaintenance>(sp => new Maintenance(sp.GetService<IMaintenanceStatus>(), sp.GetRequiredService<IRegistryReader>()));
         services.AddStartupTask<LoadTask>();

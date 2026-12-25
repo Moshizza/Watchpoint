@@ -1082,6 +1082,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "Automation \"{name}\" failed",
     "history": {
       "title": "History (last 30 days)",
       "empty": "No alarm closed in the last 30 days",
