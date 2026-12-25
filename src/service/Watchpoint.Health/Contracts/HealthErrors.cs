@@ -19,6 +19,11 @@ public static class HealthErrors
     /// <returns>The error.</returns>
     public static Error BundleNotFound(Guid id) => Error.NotFound("health.bundle.not_found", ("id", id));
 
+    /// <summary>The stream has no replacement of that generation left to acknowledge.</summary>
+    /// <param name="stream">The stream name.</param>
+    /// <returns>The error.</returns>
+    public static Error LogReplacementNotFound(string stream) => Error.NotFound("health.log_replacement.not_found", ("stream", stream));
+
     /// <summary>The bundle is over 2 GB: narrow the time range.</summary>
     /// <param name="bytes">The estimated size.</param>
     /// <returns>The error.</returns>

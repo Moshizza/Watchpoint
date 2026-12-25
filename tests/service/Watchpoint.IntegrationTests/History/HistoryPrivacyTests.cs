@@ -369,6 +369,38 @@ public sealed class HistoryPrivacyTests(PostgresContainerFixture postgres) : IAs
         (await ScalarAsync<long>("SELECT count(*) FROM wp_history.late_days")).ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HIS_I_043_Records_read_again_do_not_bring_a_purged_or_erased_name_back(bool timescale)
+    {
+        await StartAsync(timescale);
+        var old = Today.AddDays(-100).AddHours(9);
+        const string Personal = """{"holderName":{"k":"str","v":"Ann Example"}}""";
+        const string Named = "SELECT count(*) FROM wp_history.events WHERE personal IS NOT NULL";
+        HistoryEventRow[] rows =
+        [
+            Event(old, null, "accessEvents.granted", Payload, Personal, [Holder, Card]),
+            Event(Today.AddDays(-20), null, "accessEvents.granted", Payload, Personal, [Holder, Card]),
+        ];
+        await _store.WriteEventsAsync(rows, Ct);
+        (await Purger().TickAsync(Ct)).ShouldBeTrue();
+        await Privacy().EraseSubjectAsync(Holder, (_, _) => { }, Ct);
+        (await ScalarAsync<long>(Named)).ShouldBe(0);
+
+        // A replaced event log makes history read its records again (PIP §5.6): the rows that are there stay as they are.
+        await _store.WriteEventsAsync(rows, Ct);
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.events")).ShouldBe(2);
+        (await ScalarAsync<long>(Named)).ShouldBe(0);
+
+        // A row that is gone comes back with what the log holds; its day is noted, and the next purge pass takes it.
+        await ExecuteAsync("DELETE FROM wp_history.events WHERE time < now() - INTERVAL '99 days'");
+        await _store.WriteEventsAsync(rows, Ct);
+        (await Purger().TickAsync(Ct)).ShouldBeTrue();
+        (await ScalarAsync<long>("SELECT count(*) FROM wp_history.events")).ShouldBe(2);
+        (await ScalarAsync<long>(Named)).ShouldBe(0);
+    }
+
     /// <summary>The person of the tests, a namesake and another person, 40 days ago and today.</summary>
     private async Task WritePeopleAsync(DateTimeOffset now)
     {

@@ -66,6 +66,8 @@ internal sealed class PipelineHarness : IDisposable
 
     public string LogStreamName => Naming.StreamName(LogStream.Log);
 
+    public ILoggerFactory Loggers => _loggerFactory;
+
     public ILogger Logger(string category) => _loggerFactory.CreateLogger(category);
 
     public ILogger<T> Logger<T>() => _loggerFactory.CreateLogger<T>();

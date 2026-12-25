@@ -37,6 +37,12 @@ internal sealed partial class PipelineOptions
     public TimeSpan AppendTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// <c>Log:RecreateMissingAfter</c>: how long the log must have said without a break that a stream does not exist before a running
+    /// node creates it again (PT0S–PT1H), so that an operator who restores it has the time to (spec PIP §5.6).
+    /// </summary>
+    public TimeSpan RecreateMissingAfter { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// <c>Log:AllowInsecureRemote</c>: allows a NATS server that is not on loopback without TLS (spec PIP §13);
     /// for development and tests only.
     /// </summary>
@@ -123,6 +129,11 @@ internal sealed partial class PipelineOptions
             options.AppendTimeout = ParseDuration("AppendTimeout", appendTimeout, problems);
         }
 
+        if (section["RecreateMissingAfter"] is { } recreateAfter)
+        {
+            options.RecreateMissingAfter = ParseDuration("RecreateMissingAfter", recreateAfter, problems);
+        }
+
         if (section["MaxBytes"] is { } maxBytes)
         {
             if (TryParseSize(maxBytes, out var bytes))
@@ -199,6 +210,11 @@ internal sealed partial class PipelineOptions
         if (AppendTimeout < TimeSpan.FromSeconds(1) || AppendTimeout > TimeSpan.FromSeconds(90))
         {
             problems.Add("Log:AppendTimeout must be between PT1S and PT90S.");
+        }
+
+        if (RecreateMissingAfter < TimeSpan.Zero || RecreateMissingAfter > TimeSpan.FromHours(1))
+        {
+            problems.Add("Log:RecreateMissingAfter must be between PT0S and PT1H.");
         }
 
         return problems;

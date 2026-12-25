@@ -876,6 +876,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "No replacement of {stream} is waiting to be acknowledged."
+    },
     "item": {
       "not_found": "Health item {id} was not found."
     },
