@@ -40,8 +40,8 @@ public sealed class CommandOperationTests
             MinStreamBytes = 8 * Mb,
             AllowInsecureRemote = true,
         };
-        await using var a = await Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
-        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
+        await using var a = await CommandClusterNode.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true);
+        await using var b = await CommandClusterNode.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false);
         await Eventually.UntilAsync(() => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount,
             timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions", ct: Ct);
         var devices = Enumerable.Range(1, 2_000).Select(i => TestIds.Device(i)).ToList();
@@ -90,70 +90,74 @@ public sealed class CommandOperationTests
             kinds.Count(k => k == CommandRecordKinds.Cancelled).ShouldBe(door == there[0] ? 1 : 0);
         }
     }
+}
 
-    /// <summary>The pipeline and the commands of a node, without the dispatch.</summary>
-    private sealed class Node : IAsyncDisposable
+/// <summary>The pipeline and the commands of a node, without the dispatch.</summary>
+internal sealed class CommandClusterNode : IAsyncDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly ClusterTestNode _cluster;
+
+    private CommandClusterNode(ClusterTestNode cluster)
     {
-        private readonly ClusterTestNode _cluster;
+        _cluster = cluster;
+        var services = cluster.Services;
+        var registry = services.GetRequiredService<ILogRecordTypeRegistry>();
+        Service = new CommandService(Harness.Validator, services.GetRequiredService<CommandProcessor>(), services.GetRequiredService<CommandDirectory>(),
+            services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
+            Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, Harness.Groups,
+            new GroupClientKeys(Harness.Sys, registry, Harness.Options, TimeProvider.System),
+            new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
+    }
 
-        private Node(ClusterTestNode cluster)
+    public ClusterTestNode Cluster => _cluster;
+
+    public CommandsHarness Harness { get; } = new();
+
+    public CommandService Service { get; }
+
+    public IReadOnlySet<int> Owned => _cluster.OwnedPartitions;
+
+    public static async Task<CommandClusterNode> StartAsync(string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision)
+    {
+        var node = new CommandClusterNode(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register));
+        await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
+        return node;
+    }
+
+    public CommandState StateOf(CommandId id) => Service.Get(id).ShouldBeSuccess().State;
+
+    /// <summary>The kinds of the records of a device in the log.</summary>
+    public async Task<IReadOnlyList<string>> KindsAsync(DeviceId device)
+    {
+        var kinds = new List<string>();
+        await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadPartitionAsync(Partitioning.Of(device), 1, Ct))
         {
-            _cluster = cluster;
-            var services = cluster.Services;
-            var registry = services.GetRequiredService<ILogRecordTypeRegistry>();
-            Service = new CommandService(Harness.Validator, services.GetRequiredService<CommandProcessor>(), services.GetRequiredService<CommandDirectory>(),
-                services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
-                Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, Harness.Groups,
-                new GroupClientKeys(Harness.Sys, registry, Harness.Options, TimeProvider.System),
-                new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
-        }
-
-        public CommandsHarness Harness { get; } = new();
-
-        public CommandService Service { get; }
-
-        public IReadOnlySet<int> Owned => _cluster.OwnedPartitions;
-
-        public static async Task<Node> StartAsync(string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision)
-        {
-            var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register));
-            await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
-            return node;
-        }
-
-        public CommandState StateOf(CommandId id) => Service.Get(id).ShouldBeSuccess().State;
-
-        /// <summary>The kinds of the records of a device in the log.</summary>
-        public async Task<IReadOnlyList<string>> KindsAsync(DeviceId device)
-        {
-            var kinds = new List<string>();
-            await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadPartitionAsync(Partitioning.Of(device), 1, Ct))
+            if (record.Envelope.Dev == device)
             {
-                if (record.Envelope.Dev == device)
-                {
-                    kinds.Add(record.Envelope.Kind);
-                }
+                kinds.Add(record.Envelope.Kind);
             }
-
-            return kinds;
         }
 
-        public async ValueTask DisposeAsync()
-        {
-            await Harness.DisposeAsync();
-            await _cluster.DisposeAsync();
-        }
+        return kinds;
+    }
 
-        private static void Register(IServiceCollection services)
-        {
-            services.AddSingleton(new CommandsOptions());
-            services.AddSingleton<CommandDirectory>();
-            services.AddSingleton<CommandRecordCodec>();
-            services.AddSingleton<CommandWaiters>();
-            services.AddSingleton(_ => new CommandMetrics());
-            services.AddSingleton<CommandProcessor>();
-            services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
-            services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
-        }
+    public async ValueTask DisposeAsync()
+    {
+        await Harness.DisposeAsync();
+        await _cluster.DisposeAsync();
+    }
+
+    private static void Register(IServiceCollection services)
+    {
+        services.AddSingleton(new CommandsOptions());
+        services.AddSingleton<CommandDirectory>();
+        services.AddSingleton<CommandRecordCodec>();
+        services.AddSingleton<CommandWaiters>();
+        services.AddSingleton(_ => new CommandMetrics());
+        services.AddSingleton<CommandProcessor>();
+        services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
+        services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
     }
 }

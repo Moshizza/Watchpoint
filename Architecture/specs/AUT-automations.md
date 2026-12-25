@@ -263,8 +263,8 @@ is checked again when its turn comes.
 
 - The step sends through CMD with the issuer `Automation` and its own key, and waits for what `await` says, `timeout` at most. Every device that
   has not answered by then failed (`aut.step.timed_out`).
-- The command service refuses it → the step fails with that code. The log does not answer, or another node has the device → the engine asks again
-  every 500 ms with the same key, until the time of the step is over. Asking the node that has the device is part 4 of T9.02b.
+- The command service refuses it → the step fails with that code. A device of another node: CMD asks that node (CMD §6.2). Nobody confirms it, or the
+  log does not answer → the engine asks again every 500 ms with the same key, until the time of the step is over.
 - A group: the devices that did not do it are counted; one is enough for the step to have failed (§7.1a).
 
 ### 7.4 Operator tasks
@@ -295,6 +295,9 @@ Scripting-related blocks (`callScript`) require `opt.scripting` (LIC) where the 
   when it cannot hold any of them (`messageLeftOut` says so). The event in the history (HIS) shows them to who may see them, for as long as it is kept.
 - **Kept** 90 days after the end (`Automations:HistoryDays`). A row without an end whose run no node knows any more (30 min after its start) gets
   `aut.run.interrupted`.
+- **A person's data** (HIS §12): a search, export or erase is about somebody the access system names, and nothing of them is here. `started_by` and
+  `cancelled_by` are operators, that is staff, as in alarms and commands: those requests do not reach them, and the row goes after its 90 days.
+- The lists stay readable while a node cannot confirm the sessions (`.OperationRead()`, API §4); starting and ending do not.
 - **Audit**: `automations.started` and `automations.cancelled`, with the run and who did it, without the values: the audit is never erased.
 
 ## 8. Dry run (T8.01)

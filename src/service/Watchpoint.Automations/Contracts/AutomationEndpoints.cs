@@ -43,11 +43,11 @@ public static class AutomationEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
-        automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).WithName("Automations_List").WithSummary("The published automations the caller may see");
+        automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
         var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
-        runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
-        runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).WithName("AutomationRuns_Get").WithSummary("A run with its steps");
+        runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
+        runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
         runs.MapPost("/{id:guid}/cancel", CancelAsync).RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Cancel").WithSummary("End a run or a start that waits");
         return endpoints;
     }
