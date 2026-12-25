@@ -73,15 +73,14 @@ public sealed class VideoBridgeTests
         var context = HostHarness.Context();
         context.Devices.Add(_camera);
         await remote.InitializeAsync(context, Ct);
-        IVideoProvider video = remote;
 
-        (await video.GetSnapshotAsync(_camera, null, Ct)).Value.Image.Span.SequenceEqual(connector.Picture).ShouldBeTrue();
+        (await remote.GetSnapshotAsync(_camera, null, Ct)).Value.Image.Span.SequenceEqual(connector.Picture).ShouldBeTrue();
         connector.Picture = new byte[VideoSnapshot.MaxBytes + 1];
-        var refused = (await video.GetSnapshotAsync(_camera, null, Ct)).Error;
+        var refused = (await remote.GetSnapshotAsync(_camera, null, Ct)).Error;
         (refused.Code.Value, refused.Args["max"]).ShouldBe((VideoProviderErrors.PictureTooLarge, "5242880"));
 
         connector.ReadsTooMuch = true;
-        (await video.ReadExportAsync(new("e-1"), 0, 3, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+        (await remote.ReadExportAsync(new("e-1"), 0, 3, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
     }
 
     [Fact]
