@@ -43,6 +43,9 @@ public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromV
 {
     /// <summary>Gets from when events may be missing after a rollback: a connector could not read its cursor.</summary>
     public DateTimeOffset? EventsMissingSince { get; init; }
+
+    /// <summary>Gets a value indicating whether a version on trial did not stop and was left behind.</summary>
+    public bool InstanceAbandoned { get; init; }
 }
 
 /// <summary>Whether a change to a connection needs a second person (CFG <c>Configuration:ApprovalRequiredFor</c>).</summary>

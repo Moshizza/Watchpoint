@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -39,12 +40,24 @@ internal sealed record UpgradeRun(Guid Id, ConnectionId Connection, SemVersion F
 
     public bool CancelRequested { get; init; }
 
+    /// <summary>Gets a value indicating whether the version at the switch was <c>Degraded</c>: the new one may then be too.</summary>
+    public bool OldDegraded { get; init; }
+
+    /// <summary>Gets how many starts of the trial were ended by an orderly stop of the node: they do not count.</summary>
+    public int OrderlyStops { get; init; }
+
+    /// <summary>Gets a value indicating whether a version on trial did not stop and was left behind.</summary>
+    public bool InstanceAbandoned { get; init; }
+
+    /// <summary>Gets a value indicating whether the secrets left in the record still have to be deleted from the vault.</summary>
+    public bool SecretsPending { get; init; }
+
     /// <summary>Gets from when events may be missing: a connector could not read its cursor after the rollback.</summary>
     public DateTimeOffset? EventsMissingSince { get; init; }
 
     public long Version { get; init; } = 1;
 
-    public ConnectionUpgrade ToUpgrade() => new(Connection, From, To, Phase, Reason, StartedBy, StartedAt, FinishedAt) { EventsMissingSince = EventsMissingSince };
+    public ConnectionUpgrade ToUpgrade() => new(Connection, From, To, Phase, Reason, StartedBy, StartedAt, FinishedAt) { EventsMissingSince = EventsMissingSince, InstanceAbandoned = InstanceAbandoned };
 }
 
 /// <summary>The stored upgrades.</summary>
@@ -59,6 +72,9 @@ internal interface IConnectionUpgradeRepository
     Task<UpgradeRun?> GetLatestAsync(ConnectionId connection, CancellationToken ct);
 
     Task<IReadOnlyList<UpgradeRun>> ListOpenAsync(CancellationToken ct);
+
+    /// <summary>The finished upgrades whose secrets are not yet deleted.</summary>
+    Task<IReadOnlyList<UpgradeRun>> ListSecretsPendingAsync(CancellationToken ct);
 
     /// <summary>
     /// Writes the connection and its upgrade together, or neither: at any instant the stored connection and the phase agree about
@@ -103,6 +119,14 @@ internal sealed class ConnectionUpgradeRecord
 
     public DateTimeOffset? EventsMissingSince { get; set; }
 
+    public bool OldDegraded { get; set; }
+
+    public int OrderlyStops { get; set; }
+
+    public bool InstanceAbandoned { get; set; }
+
+    public bool SecretsPending { get; set; }
+
     public long RunVersion { get; set; }
 
     public static UpgradeRun ToRun(ConnectionUpgradeRecord r)
@@ -128,6 +152,10 @@ internal sealed class ConnectionUpgradeRecord
             Connected = r.Connected,
             CancelRequested = r.CancelRequested,
             EventsMissingSince = r.EventsMissingSince,
+            OldDegraded = r.OldDegraded,
+            OrderlyStops = r.OrderlyStops,
+            InstanceAbandoned = r.InstanceAbandoned,
+            SecretsPending = r.SecretsPending,
             Version = r.RunVersion,
         };
     }
@@ -150,12 +178,25 @@ internal sealed class ConnectionUpgradeRecord
         Connected = run.Connected;
         CancelRequested = run.CancelRequested;
         EventsMissingSince = run.EventsMissingSince?.ToUniversalTime();
+        OldDegraded = run.OldDegraded;
+        OrderlyStops = run.OrderlyStops;
+        InstanceAbandoned = run.InstanceAbandoned;
+        SecretsPending = run.SecretsPending;
         RunVersion = run.Version;
     }
 }
 
 internal sealed partial class EfConnectionRepository : IConnectionUpgradeRepository
 {
+    private const string UniqueViolation = "23505";
+
+    public async Task<IReadOnlyList<UpgradeRun>> ListSecretsPendingAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var records = await db.ConnectionUpgrades.AsNoTracking().Where(u => u.FinishedAt != null && u.SecretsPending).ToListAsync(ct).ConfigureAwait(false);
+        return [.. records.Select(ConnectionUpgradeRecord.ToRun)];
+    }
+
     public async Task<bool> TryInsertAsync(UpgradeRun run, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -167,9 +208,9 @@ internal sealed partial class EfConnectionRepository : IConnectionUpgradeReposit
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return true;
         }
-        catch (StorageException)
+        catch (DbUpdateException ex) when (ex.InnerException is DbException { SqlState: UniqueViolation })
         {
-            // The unique index of open upgrades: another one is under way. Anything else shows again on the read that follows.
+            // The unique index of open upgrades: another one is under way. Any other failure is an error of its own.
             return false;
         }
     }
@@ -185,7 +226,16 @@ internal sealed partial class EfConnectionRepository : IConnectionUpgradeReposit
 
         var next = run with { Version = run.Version + 1 };
         record.Fill(next);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (StorageException)
+        {
+            // Written by someone else between the read and this save.
+            return null;
+        }
+
         return next;
     }
 
@@ -271,6 +321,14 @@ internal sealed partial class InMemoryConnectionRepository : IConnectionUpgradeR
         }
     }
 
+    public Task<IReadOnlyList<UpgradeRun>> ListSecretsPendingAsync(CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult<IReadOnlyList<UpgradeRun>>([.. _upgrades.Where(u => u.FinishedAt is not null && u.SecretsPending)]);
+        }
+    }
+
     /// <summary>The newest upgrade, for tests that poll.</summary>
     public UpgradeRun? Latest(ConnectionId connection)
     {
@@ -332,6 +390,10 @@ internal sealed class ConnectionUpgradesMigration : Migration
                 connected = table.Column<bool>(type: "boolean", nullable: false),
                 cancel_requested = table.Column<bool>(type: "boolean", nullable: false),
                 events_missing_since = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
+                old_degraded = table.Column<bool>(type: "boolean", nullable: false),
+                orderly_stops = table.Column<int>(type: "integer", nullable: false),
+                instance_abandoned = table.Column<bool>(type: "boolean", nullable: false),
+                secrets_pending = table.Column<bool>(type: "boolean", nullable: false),
                 run_version = table.Column<long>(type: "bigint", nullable: false),
             },
             constraints: table =>

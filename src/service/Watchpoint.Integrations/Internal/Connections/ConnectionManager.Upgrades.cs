@@ -154,9 +154,21 @@ internal sealed partial class ConnectionManager
                 StartedBy = ctx.Actor,
                 NewSecrets = secrets,
             };
-            if (!await _upgrades.TryInsertAsync(run, ct).ConfigureAwait(false))
+            var inserted = false;
+            try
             {
-                await DeleteSecretsAsync(id, secrets.Values).ConfigureAwait(false);
+                inserted = await _upgrades.TryInsertAsync(run, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (!inserted)
+                {
+                    await DeleteSecretsAsync(id, secrets.Values).ConfigureAwait(false);
+                }
+            }
+
+            if (!inserted)
+            {
                 return InProgress(id);
             }
 
@@ -338,12 +350,28 @@ internal sealed partial class ConnectionManager
     private async Task StopUpgradesAsync()
     {
         var drivers = _active.Values.Select(a => a.Driver).ToArray();
+        var trials = _active.Where(a => a.Value.Counted).Select(a => a.Key).ToList();
         foreach (var id in _active.Keys)
         {
             StopDriving(id);
         }
 
         await Task.WhenAll(drivers).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        // A planned stop is not the version taking the node down: the start it cuts short does not count.
+        foreach (var id in trials)
+        {
+            try
+            {
+                await AmendAsync(id, run => run is { FinishedAt: null, Phase: UpgradePhase.Canary } && run.OrderlyStops < run.Starts
+                    ? run with { OrderlyStops = run.OrderlyStops + 1 }
+                    : null).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                IntegrationLog.UpgradeStalled(_logger, ex, id.Value);
+            }
+        }
     }
 
     /// <summary>
@@ -393,7 +421,7 @@ internal sealed partial class ConnectionManager
         if (run.CancelRequested || !check.IsSuccess)
         {
             var reason = run.CancelRequested ? Reason("cancelled") : KernelMessage.Of(check.Error.Code.Value);
-            var refused = await _upgrades!.TryUpdateAsync(Ended(run, UpgradePhase.Refused, reason), ct).ConfigureAwait(false);
+            var refused = await _upgrades!.TryUpdateAsync(Ended(run, UpgradePhase.Refused, reason, run.NewSecrets), ct).ConfigureAwait(false);
             if (refused is null)
             {
                 return;
@@ -401,13 +429,19 @@ internal sealed partial class ConnectionManager
 
             var refusedVersion = run.To.ToString();
             IntegrationLog.UpgradeRefused(_logger, run.Connection.Value, refusedVersion, reason.Key);
-            await DeleteSecretsAsync(run.Connection, run.NewSecrets.Values).ConfigureAwait(false);
+            await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
             await AuditAsync("integrations.connectionUpgradeRefused", AuditOutcome.Failure, refused, run.StartedBy, "upgrade").ConfigureAwait(false);
             await FinishedAsync(runtime).ConfigureAwait(false);
             return;
         }
 
-        await _upgrades!.TryUpdateAsync(run with { Phase = UpgradePhase.Switching, OldSettings = current.Settings, OldSecrets = current.Secrets }, ct).ConfigureAwait(false);
+        await _upgrades!.TryUpdateAsync(run with
+        {
+            Phase = UpgradePhase.Switching,
+            OldSettings = current.Settings,
+            OldSecrets = current.Secrets,
+            OldDegraded = runtime.Status.State == ConnectionState.Degraded,
+        }, ct).ConfigureAwait(false);
     }
 
     /// <summary>Stops the old version, then names the new one in the row.</summary>
@@ -456,7 +490,7 @@ internal sealed partial class ConnectionManager
         if (!active.Counted)
         {
             // Counted before the start: a package that takes the node down is counted all the same.
-            if (run.Starts >= MaxTrialStarts)
+            if (run.Starts - run.OrderlyStops >= MaxTrialStarts)
             {
                 await _upgrades!.TryUpdateAsync(run with { Phase = UpgradePhase.RollingBack, Reason = Reason("startedTooOften") }, ct).ConfigureAwait(false);
                 return;
@@ -480,15 +514,16 @@ internal sealed partial class ConnectionManager
             var moved = runtime.Moved;
             var state = runtime.Status.State;
             var now = _time.GetUtcNow();
-            var healthy = state == ConnectionState.Connected && runtime.Described;
-            if (state == ConnectionState.Connected && !run.Connected)
+            var up = state == ConnectionState.Connected || (run.OldDegraded && state == ConnectionState.Degraded);
+            var healthy = up && runtime.Described;
+            if (up && !run.Connected)
             {
                 await MarkConnectedAsync(run.Connection).ConfigureAwait(false);
                 run = (await _upgrades!.GetLatestAsync(run.Connection, ct).ConfigureAwait(false))!;
             }
 
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
-                : state == ConnectionState.Faulted ? "faulted"
+                : runtime.TrialFaulted ? "faulted"
                 : healthySince is not null && !healthy ? "connectionLost"
                 : healthySince is null && !healthy && now >= window ? "notConnected"
                 : null;
@@ -516,15 +551,15 @@ internal sealed partial class ConnectionManager
         }
 
         var latest = await _upgrades!.GetLatestAsync(run.Connection, ct).ConfigureAwait(false);
-        if (latest!.CancelRequested || await _upgrades.TryUpdateAsync(Ended(latest, UpgradePhase.Upgraded, null), ct).ConfigureAwait(false) is not { } kept)
+        var replaced = latest!.OldSecrets.Where(s => !runtime.Connection.Secrets.Values.Contains(s.Value)).ToDictionary(StringComparer.Ordinal);
+        if (latest.CancelRequested || await _upgrades.TryUpdateAsync(Ended(latest, UpgradePhase.Upgraded, null, replaced), ct).ConfigureAwait(false) is not { } kept)
         {
             return;
         }
 
         var keptVersion = run.To.ToString();
         IntegrationLog.Upgraded(_logger, run.Connection.Value, keptVersion);
-        var replaced = latest.OldSecrets.Values.Except(runtime.Connection.Secrets.Values).ToList();
-        await DeleteSecretsAsync(run.Connection, replaced).ConfigureAwait(false);
+        await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
         await AuditAsync("integrations.connectionUpgraded", AuditOutcome.Success, kept, run.StartedBy, "upgrade").ConfigureAwait(false);
         await runtime.EndTrialAsync().ConfigureAwait(false);
         await FinishedAsync(runtime).ConfigureAwait(false);
@@ -533,11 +568,12 @@ internal sealed partial class ConnectionManager
     /// <summary>Stops the new version, puts the row and, when it is safe, the store back, and starts the old one.</summary>
     private async Task RollBackAsync(UpgradeRun run, ConnectionRuntime runtime, CancellationToken ct)
     {
-        await runtime.SuspendAsync(drain: true).ConfigureAwait(false);
+        var clean = await runtime.SuspendAsync(drain: true).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var current = runtime.Connection;
         var reason = run.Reason ?? Reason("cancelled");
-        var ended = Ended(run, UpgradePhase.RolledBack, reason);
+        var ended = Ended(run, UpgradePhase.RolledBack, reason, run.NewSecrets);
+        ended = ended with { InstanceAbandoned = !clean && current.PackageVersion == run.To };
         var replaced = current.PackageVersion == run.To;
         if (replaced)
         {
@@ -578,7 +614,7 @@ internal sealed partial class ConnectionManager
 
         var leftVersion = run.To.ToString();
         IntegrationLog.UpgradeRolledBack(_logger, run.Connection.Value, leftVersion, reason.Key);
-        await DeleteSecretsAsync(run.Connection, run.NewSecrets.Values).ConfigureAwait(false);
+        await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
         await AuditAsync("integrations.connectionUpgradeRolledBack", AuditOutcome.Failure, ended, run.StartedBy, "upgrade").ConfigureAwait(false);
         await runtime.ResumeAsync(current, canary: false).ConfigureAwait(false);
         await FinishedAsync(runtime).ConfigureAwait(false);
@@ -621,17 +657,40 @@ internal sealed partial class ConnectionManager
 
     private static KernelMessage Reason(string reason) => KernelMessage.Of("irt.upgrade." + reason);
 
-    /// <summary>The record of a finished upgrade keeps nothing of the settings or secrets.</summary>
-    private UpgradeRun Ended(UpgradeRun run, UpgradePhase phase, KernelMessage? reason) => run with
+    /// <summary>
+    /// The record of a finished upgrade keeps nothing of the settings; the ids of the secrets to delete stay until they are
+    /// deleted, so that a stop in between leaves none that nobody knows.
+    /// </summary>
+    private UpgradeRun Ended(UpgradeRun run, UpgradePhase phase, KernelMessage? reason, IReadOnlyDictionary<string, SecretId> toDelete) => run with
     {
         Phase = phase,
         Reason = reason,
         FinishedAt = _time.GetUtcNow(),
         OldSettings = null,
         OldSecrets = new Dictionary<string, SecretId>(),
-        NewSecrets = new Dictionary<string, SecretId>(),
+        NewSecrets = toDelete,
+        SecretsPending = toDelete.Count > 0,
         Store = new Dictionary<string, byte[]>(),
     };
+
+    /// <summary>Deletes what finished upgrades left in the vault (after the end, and at the next start when that was cut short).</summary>
+    private async Task DeletePendingSecretsAsync(CancellationToken ct)
+    {
+        if (_upgrades is null)
+        {
+            return;
+        }
+
+        foreach (var run in await _upgrades.ListSecretsPendingAsync(ct).ConfigureAwait(false))
+        {
+            // The stored row decides what is in use: the runtime may not have taken it yet.
+            var used = (await _repository.GetAsync(run.Connection, ct).ConfigureAwait(false))?.Secrets.Values.ToHashSet() ?? [];
+            if (await DeleteSecretsAsync(run.Connection, run.NewSecrets.Values.Where(s => !used.Contains(s))).ConfigureAwait(false))
+            {
+                await _upgrades.TryUpdateAsync(run with { NewSecrets = new Dictionary<string, SecretId>(), SecretsPending = false }, ct).ConfigureAwait(false);
+            }
+        }
+    }
 
     private async Task AuditAsync(string action, AuditOutcome outcome, UpgradeRun run, UserId? actor, string origin)
     {

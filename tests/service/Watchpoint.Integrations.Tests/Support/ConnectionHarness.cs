@@ -648,6 +648,9 @@ internal sealed class FakeVault : ISecretVault
 
     public int Count => _secrets.Count;
 
+    /// <summary>Gets or sets a value indicating whether deleting a secret fails.</summary>
+    public bool FailDeletes { get; set; }
+
     public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
     {
         var id = SecretId.New();
@@ -667,6 +670,11 @@ internal sealed class FakeVault : ISecretVault
     public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
     {
         Calls.Enqueue(("delete", id, caller, null));
+        if (FailDeletes)
+        {
+            throw new InvalidOperationException("The vault is away.");
+        }
+
         _secrets.TryRemove(id, out _);
         return Task.FromResult(Result.Success());
     }

@@ -186,6 +186,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             }
         }
 
+        Observe(DeletePendingSecretsAsync(_shutdown.Token), default, "delete upgrade secrets");
         DriveOpenUpgrades();
         _lastPurge = _time.GetUtcNow();
         _watchdog = _time.CreateTimer(_ => Watchdog(), null, _options.WatchdogInterval, _options.WatchdogInterval);
@@ -435,6 +436,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 return busy;
             }
 
+            // The records go with the connection: what they still have to delete is deleted first.
+            await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
             await runtime.DeleteAsync().ConfigureAwait(false);
             var connection = runtime.Connection;
             if (deleteDevices)
@@ -1461,19 +1464,29 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         return stored;
     }
 
-    private async Task DeleteSecretsAsync(ConnectionId id, IEnumerable<SecretId> secrets)
+    private async Task<bool> DeleteSecretsAsync(ConnectionId id, IEnumerable<SecretId> secrets)
     {
+        var all = true;
         foreach (var secret in secrets.ToList())
         {
             try
             {
-                await _vault.DeleteAsync(secret, SecretAccessor.OwnerOf(id), CancellationToken.None).ConfigureAwait(false);
+                var deleted = await _vault.DeleteAsync(secret, SecretAccessor.OwnerOf(id), CancellationToken.None).ConfigureAwait(false);
+                if (!deleted.IsSuccess && deleted.Error.Code.Value != "secrets.not_found")
+                {
+                    all = false;
+                    var refused = secret.Value.ToString("D");
+                    IntegrationLog.SecretUnavailable(_logger, id.Value, refused, deleted.Error.Code.Value);
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                all = false;
                 IntegrationLog.SecretUnavailable(_logger, id.Value, secret.Value.ToString("D"), ex.GetType().Name);
             }
         }
+
+        return all;
     }
 
     private static SecretKind SecretKindOf(string? kind) => kind switch

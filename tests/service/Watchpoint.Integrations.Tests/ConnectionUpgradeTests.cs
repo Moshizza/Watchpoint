@@ -26,8 +26,10 @@ public sealed class ConnectionUpgradeTests
     private static UpgradeRun? Latest(ConnectionHarness h, ConnectionId id) => h.Repository.Latest(id);
 
     /// <summary>Offers 1.5.0, whose connector behaves as <paramref name="next"/> sets it up; 1.0.0 keeps the default.</summary>
-    private static void Offer(ConnectionHarness h, Action<FakeConnector>? next = null)
+    /// <returns>Completes when a trial's <c>StartAsync</c> returned: advancing the test clock before would time the start out.</returns>
+    private static Task Offer(ConnectionHarness h, Action<FakeConnector>? next = null)
     {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Packages.Others[_next] = new OtherVersion(NextSchema)
         {
             Migrations = [new SettingsMigrationDoc(SemVersionRange.Parse("^1.0").Value, _next, [new SettingsPatchDoc("add", "/maxConcurrency", Value: ConnectionHarness.Json("5"))])],
@@ -37,14 +39,21 @@ public sealed class ConnectionUpgradeTests
             if (connection.PackageVersion == _next)
             {
                 next?.Invoke(connector);
+                var start = connector.OnStart;
+                connector.OnStart = async (c, ct) =>
+                {
+                    await start(c, ct);
+                    started.TrySetResult();
+                };
             }
         };
+        return started.Task.WaitAsync(TestTimeouts.Default, TestContext.Current.CancellationToken);
     }
 
     private static void NeverConnects(FakeConnector connector) => connector.OnStart = (_, _) => ValueTask.CompletedTask;
 
     private static Task EndsAsync(ConnectionHarness h, ConnectionId id, UpgradePhase phase) =>
-        h.AdvanceUntilAsync(() => Phase(h, id) == phase, TimeSpan.FromSeconds(5), $"the upgrade ends {phase}");
+        h.AdvanceUntilAsync(() => Phase(h, id) == phase && !h.Manager.GetStatus(id).Upgrading, TimeSpan.FromSeconds(5), $"the upgrade ends {phase}");
 
     private static async Task StartAsync(ConnectionHarness h, ConnectionId id) =>
         (await h.Manager.StartUpgradeAsync(id, _next, _apiKey, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
@@ -71,13 +80,14 @@ public sealed class ConnectionUpgradeTests
         var id = await h.StartedAsync();
         var before = h.Manager.Get(id).Value;
         await h.Repository.SetAsync(id, "cursor", [1], Ct);
-        Offer(h, c => c.OnStart = async (connector, ct) =>
+        var trialStarted = Offer(h, c => c.OnStart = async (connector, ct) =>
         {
             await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct);
             await connector.Context.Store.SetAsync("format", new byte[] { 3 }, ct);
         });
 
         await StartAsync(h, id);
+        await trialStarted;
         await EndsAsync(h, id, UpgradePhase.RolledBack);
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
 
@@ -119,7 +129,7 @@ public sealed class ConnectionUpgradeTests
         await h.Repository.SetAsync(id, "cursor", [1], Ct);
         var storedBeforeCursorMoved = false;
         FakeConnector? trial = null;
-        Offer(h, c =>
+        _ = Offer(h, c =>
         {
             trial = c;
             c.OnStart = async (connector, ct) =>
@@ -146,14 +156,36 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
+    public async Task IRT_U_110_A_version_that_connects_moves_its_cursor_and_faults_at_once_keeps_the_store()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        await h.Repository.SetAsync(id, "cursor", [1], Ct);
+        var trialStarted = Offer(h, c => c.OnStart = async (connector, ct) =>
+        {
+            connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+            await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct);
+            throw new InvalidOperationException("boom");
+        });
+
+        await StartAsync(h, id);
+        await EndsAsync(h, id, UpgradePhase.RolledBack);
+
+        Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.faulted");
+        Latest(h, id)!.Connected.ShouldBeTrue();
+        (await h.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 2 });
+    }
+
+    [Fact]
     public async Task IRT_U_106_Upgrade_is_kept_once_the_new_version_stays_connected_and_imports_only_then()
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
         var oldSecrets = h.Manager.Get(id).Value.Secrets;
-        Offer(h);
+        var trialStarted = Offer(h);
 
         await StartAsync(h, id);
+        await trialStarted;
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
         h.Manager.GetStatus(id).Upgrading.ShouldBeTrue();
         await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count >= 2, TestTimeouts.Default, "the trial reconciles", TimeSpan.FromMilliseconds(5), Ct);
@@ -195,7 +227,7 @@ public sealed class ConnectionUpgradeTests
         h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
         await h.Manager.ActivateAsync(Ct);
         await h.WaitForAsync(id, ConnectionState.Connected);
-        Offer(h);
+        var trialStarted = Offer(h);
         Task<ConnectorCommandResult> Send() => h.Manager.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", h.Clock.GetUtcNow().AddMinutes(5)), Ct).AsTask();
         var command = Send();
         await Eventually.UntilAsync(() => Volatile.Read(ref executed) == 1, TestTimeouts.Default, "the command runs", TimeSpan.FromMilliseconds(5), Ct);
@@ -215,6 +247,7 @@ public sealed class ConnectionUpgradeTests
         h.Manager.IsInUse(ConnectionHarness.Package, _next).ShouldBeTrue();
 
         release.SetResult();
+        await trialStarted;
         (await command).Failure.ShouldBeNull();
         await EndsAsync(h, id, UpgradePhase.Upgraded);
         executed.ShouldBe(1, "sent once");
@@ -222,31 +255,100 @@ public sealed class ConnectionUpgradeTests
     }
 
     [Fact]
-    public async Task IRT_U_098_An_upgrade_goes_on_after_a_restart_and_a_third_trial_start_rolls_back()
+    public async Task IRT_U_098_An_upgrade_goes_on_after_a_crash_and_a_third_trial_start_rolls_back()
     {
         await using var first = new ConnectionHarness();
         var id = await first.StartedAsync();
         await first.Repository.SetAsync(id, "cursor", [1], Ct);
-        Offer(first, c => c.OnStart = async (connector, ct) => await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct));
+        var trialStarted = Offer(first, c => c.OnStart = async (connector, ct) => await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct));
         await StartAsync(first, id);
+        await trialStarted;
         await first.AdvanceUntilAsync(() => Latest(first, id) is { Phase: UpgradePhase.Canary, Starts: 1 }, TimeSpan.FromSeconds(1), "on trial");
-        await first.Manager.DisposeAsync();
 
+        // A crash: the first node is not stopped, its clock simply never moves again.
         await using var second = new ConnectionHarness { Repository = first.Repository, Vault = first.Vault };
-        Offer(second, NeverConnects);
+        var secondStarted = Offer(second, NeverConnects);
         await second.Manager.ActivateAsync(Ct);
+        await secondStarted;
         await second.AdvanceUntilAsync(() => Latest(second, id) is { Starts: 2 }, TimeSpan.FromSeconds(1), "started again, counted");
-        second.Host.Created.ShouldAllBe(c => second.Manager.Get(id).Value.PackageVersion == _next);
-        await second.Manager.DisposeAsync();
 
         await using var third = new ConnectionHarness { Repository = first.Repository, Vault = first.Vault };
-        Offer(third, NeverConnects);
+        _ = Offer(third, NeverConnects);
         await third.Manager.ActivateAsync(Ct);
         await EndsAsync(third, id, UpgradePhase.RolledBack);
         await third.WaitForAsync(id, ConnectionState.Connected);
         Latest(third, id)!.Reason!.Key.ShouldBe("irt.upgrade.startedTooOften");
-        (await third.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 2 }, "after a restart it is not certain that it never connected");
+        (await third.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 2 }, "after a crash it is not certain that it never connected");
         third.Host.Connections.ShouldAllBe(c => c.PackageVersion == ConnectionHarness.Version, "the version that took the node down is not started");
+    }
+
+    [Fact]
+    public async Task IRT_U_107_Planned_stops_of_the_node_do_not_count_as_trial_starts()
+    {
+        await using var first = new ConnectionHarness();
+        var id = await first.StartedAsync();
+        var firstStarted = Offer(first, NeverConnects);
+        await StartAsync(first, id);
+        await firstStarted;
+        await first.AdvanceUntilAsync(() => Latest(first, id) is { Phase: UpgradePhase.Canary, Starts: 1 }, TimeSpan.FromSeconds(1), "on trial");
+        await first.Manager.DisposeAsync();
+
+        for (var restart = 2; restart <= 3; restart++)
+        {
+            await using var next = new ConnectionHarness { Repository = first.Repository, Vault = first.Vault };
+            var started = Offer(next, NeverConnects);
+            await next.Manager.ActivateAsync(Ct);
+            await started;
+            var starts = restart;
+            await next.AdvanceUntilAsync(() => Latest(next, id)!.Starts == starts, TimeSpan.FromSeconds(1), "the trial starts again");
+            await next.Manager.DisposeAsync();
+        }
+
+        await using var last = new ConnectionHarness { Repository = first.Repository, Vault = first.Vault };
+        _ = Offer(last);
+        await last.Manager.ActivateAsync(Ct);
+        await EndsAsync(last, id, UpgradePhase.Upgraded);
+    }
+
+    [Fact]
+    public async Task IRT_U_108_A_degraded_connection_can_be_upgraded()
+    {
+        await using var h = new ConnectionHarness();
+        static ValueTask Degraded(FakeConnector connector, CancellationToken ct)
+        {
+            connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Degraded);
+            return ValueTask.CompletedTask;
+        }
+
+        h.Host.Configure = c => c.OnStart = Degraded;
+        var id = await h.StartedAsync(ConnectionState.Degraded);
+        var trialStarted = Offer(h);
+
+        await StartAsync(h, id);
+        await trialStarted;
+        await EndsAsync(h, id, UpgradePhase.Upgraded);
+    }
+
+    [Fact]
+    public async Task IRT_U_109_Secrets_left_by_a_finished_upgrade_are_deleted_at_the_next_start()
+    {
+        await using var first = new ConnectionHarness();
+        var id = await first.StartedAsync();
+        first.Vault.FailDeletes = true;
+        var firstStarted = Offer(first, NeverConnects);
+        await StartAsync(first, id);
+        await firstStarted;
+        await EndsAsync(first, id, UpgradePhase.RolledBack);
+        first.Vault.Count.ShouldBe(2);
+        Latest(first, id)!.NewSecrets.Count.ShouldBe(1, "the ids are kept until the secrets are deleted");
+        await first.Manager.DisposeAsync();
+
+        first.Vault.FailDeletes = false;
+        await using var second = new ConnectionHarness { Repository = first.Repository, Vault = first.Vault };
+        await second.Manager.ActivateAsync(Ct);
+        await Eventually.UntilAsync(() => !Latest(second, id)!.SecretsPending, TestTimeouts.Default, "deleted at the start", TimeSpan.FromMilliseconds(5), Ct);
+        second.Vault.Count.ShouldBe(1);
+        Latest(second, id)!.NewSecrets.ShouldBeEmpty();
     }
 
     [Fact]
@@ -255,7 +357,7 @@ public sealed class ConnectionUpgradeTests
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
         h.Host.Created[0].OnStop = (_, _) => new ValueTask(new TaskCompletionSource().Task);
-        Offer(h);
+        _ = Offer(h);
 
         await StartAsync(h, id);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
@@ -265,7 +367,7 @@ public sealed class ConnectionUpgradeTests
 
         await using var guarded = new ConnectionHarness { Approval = new Required() };
         var other = await guarded.StartedAsync();
-        Offer(guarded);
+        _ = Offer(guarded);
         (await guarded.Manager.StartUpgradeAsync(other, _next, _apiKey, ConnectionHarness.Ctx, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeApprovalRequired);
         guarded.Vault.Count.ShouldBe(1);
     }

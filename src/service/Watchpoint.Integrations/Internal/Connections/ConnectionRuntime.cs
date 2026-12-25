@@ -111,6 +111,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _held;
     private bool _upgrading;
     private bool _canary;
+    private bool _trialFaulted;
     private TaskCompletionSource _moved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // Read from any thread.
@@ -163,6 +164,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// <summary>Gets a value indicating whether the running instance connected and its inventory was reconciled.</summary>
     internal bool Described => Running is { Described: true };
 
+    /// <summary>Gets a value indicating whether the version on trial faulted since it was resumed, even if it restarted since.</summary>
+    internal bool TrialFaulted => Volatile.Read(ref _trialFaulted);
+
     /// <summary>Before activation: an upgrade is under way; <paramref name="held"/> keeps the connector down until it is taken up.</summary>
     internal void InitializeUpgrade(bool held)
     {
@@ -213,6 +217,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _connection = connection;
         _held = false;
         _canary = canary;
+        _trialFaulted = false;
         _blocked = false;
         _describedOnce = false;
         _backoffAttempt = 0;
@@ -1085,6 +1090,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void Publish(ConnectionState next, KernelMessage? reason)
     {
+        if (_canary && next == ConnectionState.Faulted)
+        {
+            // Kept: the restart after a back-off may be faster than whoever judges the trial.
+            Volatile.Write(ref _trialFaulted, true);
+        }
+
         var previous = _state;
         _state = next;
         _reason = reason;

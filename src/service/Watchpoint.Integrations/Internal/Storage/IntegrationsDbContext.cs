@@ -78,6 +78,8 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
         upgrade.ToTable("connection_upgrades");
         upgrade.HasKey(u => u.Id);
         upgrade.Property(u => u.Id).ValueGeneratedNever();
+        // Compare-and-swap: a cancel, the driver, or the old and the new owner cannot both write over the same version.
+        upgrade.Property(u => u.RunVersion).IsConcurrencyToken();
         upgrade.HasIndex(u => new { u.ConnectionId, u.StartedAt });
         // One upgrade of a connection at a time, whatever node asks.
         upgrade.HasIndex(u => u.ConnectionId, "ux_connection_upgrades_open").IsUnique().HasFilter("finished_at IS NULL");
@@ -106,6 +108,11 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
             package.Property(p => p.Problems).HasColumnType("jsonb");
             connection.Property(c => c.Settings).HasColumnType("jsonb");
             connection.Property(c => c.Secrets).HasColumnType("jsonb");
+            upgrade.Property(u => u.Reason).HasColumnType("jsonb");
+            upgrade.Property(u => u.OldSettings).HasColumnType("jsonb");
+            upgrade.Property(u => u.OldSecrets).HasColumnType("jsonb");
+            upgrade.Property(u => u.NewSecrets).HasColumnType("jsonb");
+            upgrade.Property(u => u.Store).HasColumnType("jsonb");
             events.Property(e => e.Reason).HasColumnType("jsonb");
             hostEvents.Property(e => e.Details).HasColumnType("jsonb");
         }

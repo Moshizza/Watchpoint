@@ -214,7 +214,7 @@ package code (they root the load context and prevent unloading).
 |---|---|---|
 | `packages` | id text, version text, state text, source text, file_path text null, problems jsonb, signed_by_dev bool, enabled bool, discovered_at, updated_at | PK (id, version) |
 | `connections` | id uuid, name jsonb (LocalizedName), package_id text, package_version text, server_type text, settings jsonb, secrets jsonb (`{ fieldId: secretId }`), location_id uuid, host_mode text (`inProcess` \| `isolated` \| `remote`), host_id uuid null, enabled bool, auto_import bool, describe_interval interval, protocol_trace_until timestamptz null, row_version bigint, created_at, updated_at | PK id; index (package_id, package_version) |
-| `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, run_version bigint | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
+| `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, old_degraded bool, orderly_stops int, instance_abandoned bool, secrets_pending bool, run_version bigint (concurrency token: one writer per version) | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
 | `connection_store` | connection_id uuid, key text, value bytea, updated_at | PK (connection_id, key); FK connection_id ON DELETE CASCADE |
 | `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog) — used by the connection *Health* timeline |
 
@@ -606,10 +606,13 @@ Live stream topic `connections` (API §8): status changes.
   | `rollingBack` | Stops it | One transaction: old version, settings and secrets exactly as they were, `rolledBack` (log 1880); old version starts |
 
 - **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
-  reconciled, then stays `Connected` for `Upgrade:Stability`. It is rolled back with reason `irt.upgrade.notConnected`,
-  `faulted`, `connectionLost`, `cancelled` or `startedTooOften` (a third start of the trial: the version takes the node down).
-  A restart of the node or a failover goes on from the phase, with a fresh window.
-- **Kept**: replaced secrets are deleted. At the end of every upgrade the record drops the old settings, secret ids and store.
+  reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
+  as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted),
+  `connectionLost`, `cancelled` or `startedTooOften`: a third start of the trial that no orderly stop accounts for (the
+  version takes the node down). A restart of the node or a failover goes on from the phase, with a fresh window; a start cut
+  short by an orderly stop (or an orderly loss of the lease) does not count.
+- **Kept**: replaced secrets are deleted. At the end of every upgrade the record drops the old settings and store; the ids
+  of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
 - **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
   record does not say so and the trial was started once. That it connected is stored before any store write it makes after
   reporting it, so before a cursor can move. Re-read events are not deduplicated, so otherwise the store stays as it is:
@@ -619,7 +622,8 @@ Live stream topic `connections` (API §8): status changes.
 - **During it** the connection shows `upgrading` (status, API; its stop reason `irt.connection.upgrading` reaches the root
   servers' health). Commands: CMD §7. Events between the two versions come back only from connectors with `IStateRefresh`
   or `IEventCatchUp`.
-- A new version that does not stop during a rollback is abandoned as any hung instance (§7.2) and the old one starts.
+- A new version that does not stop during a rollback is abandoned as any hung instance (§7.2), the old one starts (the
+  devices do not stay unwatched), and the record says so (`instanceAbandoned`).
 - The version an upgrade may go back to cannot be disabled (`irt.package.in_upgrade`), and both versions count as in use.
 - Bulk upgrade (part 3): same per connection, sequentially, stopping on the first failure.
 - Old package versions become `Removed` when no connection references them and the file is
