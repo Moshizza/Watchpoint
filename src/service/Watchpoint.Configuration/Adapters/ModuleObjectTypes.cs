@@ -38,6 +38,10 @@ public static class ModuleObjectTypes
         new(at + "/tagsAll", "registry.tag"), new(at + "/tagsAny", "registry.tag"),
     ];
 
+    /// <summary>Where the steps of a flow stand: its own, and those the steps hold themselves, five deep (AUT §4).</summary>
+    private static IEnumerable<string> Steps(string flow = "", int depth = 0) => depth > 5 ? []
+        : [flow + "/nodes/*", .. Steps(flow + "/nodes/*/body", depth + 1), .. Steps(flow + "/nodes/*/branches/*", depth + 1)];
+
     private static TabularColumn Column(string field, string en, string fr, string ar, TabularValueKind kind = TabularValueKind.Text) => new(field, Header(en, fr, ar), kind);
 
     private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal)
@@ -124,7 +128,8 @@ public static class ModuleObjectTypes
         new("automations.automation", "Automations", _automations, """{"type":"object"}""",
             [
                 new("/identity", "identity.user"), new("/location", "registry.location"), new("/trigger/rules", "alarms.rule"),
-                .. Selector("/trigger/scope"), new("/nodes/*/target/deviceId", "registry.device"), .. Selector("/nodes/*/target/selector"),
+                .. Selector("/trigger/scope"),
+                .. Steps().SelectMany(s => (ReferenceRule[])[new(s + "/target/deviceId", "registry.device"), .. Selector(s + "/target/selector")]),
             ])
         { SupportsSoftLock = true, MatchKey = "/key" },
     ];

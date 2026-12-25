@@ -124,6 +124,8 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "held": "Automation run paused by hand",
+        "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",
         "cancelled": "Automation run ended by hand"
       },
@@ -750,6 +752,9 @@
       }
     },
     "automations": {
+      "runNotResumed": {
+        "title": "An automation run was ended instead of resumed"
+      },
       "runsInterrupted": {
         "title": "Automation runs were interrupted"
       }
