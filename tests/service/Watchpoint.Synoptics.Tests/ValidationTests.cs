@@ -1,0 +1,263 @@
+using System.Text.Json.Nodes;
+using Shouldly;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Synoptics.Contracts;
+using Watchpoint.Testing.Async;
+using TestIds = Watchpoint.Testing.Ids.TestIds;
+using Xunit;
+using static Watchpoint.Synoptics.Tests.Harness;
+
+namespace Watchpoint.Synoptics.Tests;
+
+public sealed class ValidationTests : IDisposable
+{
+    private readonly Harness _h = new(new SynopticsSettings { AllowedUrls = ["https://intranet.example/wiki", "http://cam.example:8080"] });
+
+    public void Dispose() => _h.Dispose();
+
+    private static JsonObject Text(string value) => new() { ["en"] = value };
+
+    private static JsonArray Points() => new(new JsonArray(0, 0), new JsonArray(10, 0), new JsonArray(10, 10));
+
+    private static IEnumerable<string> Errors(IEnumerable<Problem> problems) => problems.Where(p => p.Severity == ProblemSeverity.Error).Select(p => p.Code);
+
+    [Fact]
+    public async Task SYN_U_001_The_schema_takes_every_element_type_and_refuses_unknown_fields_and_types()
+    {
+        var file = _h.Files.Add();
+        var id = _h.Door.Value.ToString();
+        var place = _h.BuildingA.Value.ToString();
+        const string Property = "doorPosition.position";
+        var instance = Element("smartSymbolInstance", 18, ("definition", TestIds.Uuid(900).ToString()), ("parameters", new JsonObject { ["door"] = id }));
+        var plan = Plan(
+            _h.DoorElement(1),
+            Element("zone", 2, ("points", Points()), ("location", place)),
+            Element("cameraCone", 3, ("device", id)),
+            Element("link", 4, ("target", new JsonObject { ["location"] = place })),
+            Element("commandButton", 5, ("device", id), ("command", "lock.unlock"), ("arguments", new JsonObject { ["seconds"] = 5 })),
+            Element("value", 6, ("device", id), ("property", Property)),
+            Element("gauge", 7, ("device", id), ("property", Property)),
+            Element("bar", 8, ("device", id), ("property", Property)),
+            Element("sparkline", 9, ("device", id), ("property", Property)),
+            Element("widget", 10, ("widget", "clock")),
+            Element("shape", 11, ("shape", "rect")),
+            Element("text", 12, ("text", Text("Hall"))),
+            Element("image", 13, ("file", file.ToString())),
+            Element("icon", 14, ("icon", "door-open")),
+            Element("group", 15, ("children", new JsonArray(TestIds.Uuid(1011).ToString(), TestIds.Uuid(1012).ToString()))),
+            instance);
+        plan["smartSymbols"] = new JsonArray(Definition(TestIds.Uuid(900)));
+
+        Errors(await _h.ProblemsAsync(plan)).ShouldBeEmpty();
+
+        var unknownField = Plan(_h.DoorElement(1, more: ("onload", "alert(1)")));
+        var problem = (await _h.ProblemsAsync(unknownField)).ShouldHaveSingleItem();
+        problem.Code.ShouldBe(SynopticErrors.DocumentInvalid);
+        problem.Path!.ShouldStartWith("/elements/0");
+
+        var unknownType = Plan(Element("script", 1));
+        (await _h.ProblemsAsync(unknownType)).ShouldHaveSingleItem().Path.ShouldBe("/elements/0/type");
+
+        var markup = Plan();
+        markup["canvas"]!["background"] = new JsonObject { ["svg"] = "<svg/>", ["kind"] = "svg" };
+        Errors(await _h.ProblemsAsync(markup)).ShouldAllBe(c => c == SynopticErrors.DocumentInvalid);
+
+        var named = Plan(_h.DoorElement(1));
+        named["elements"]![0]!["id"] = "door-of-the-director";
+        Errors(await _h.ProblemsAsync(named)).ShouldContain(SynopticErrors.DocumentInvalid, "an id that is not a UUID could carry a name");
+    }
+
+    private static JsonObject Definition(Guid id) => new()
+    {
+        ["id"] = id.ToString(),
+        ["name"] = Text("Door"),
+        ["parameters"] = new JsonArray(new JsonObject { ["name"] = "door", ["kind"] = "device" }),
+        ["elements"] = new JsonArray(new JsonObject { ["type"] = "device", ["device"] = "$door" }),
+    };
+
+    [Fact]
+    public async Task SYN_U_002_A_missing_target_is_an_error_when_new_and_a_warning_when_published_already()
+    {
+        var gone = TestIds.Device(99).Value.ToString();
+        var plan = Plan(
+            Element("device", 1, ("device", gone), ("x", 0), ("y", 0)),
+            Element("zone", 2, ("points", Points()), ("location", TestIds.Location(99).Value.ToString())),
+            Element("image", 3, ("file", TestIds.Uuid(99).ToString())),
+            Element("link", 4, ("target", new JsonObject { ["synoptic"] = TestIds.Uuid(98).ToString() })),
+            Element("image", 5, ("file", _h.Files.Add("video.export").ToString())),
+            Element("automationButton", 6, ("automation", TestIds.Uuid(97).ToString())));
+        string[] codes =
+        [
+            SynopticErrors.DeviceMissing, SynopticErrors.LocationMissing, SynopticErrors.FileMissing, SynopticErrors.SynopticMissing, SynopticErrors.FileMissing,
+            SynopticErrors.AutomationMissing,
+        ];
+
+        var fresh = await _h.ProblemsAsync(plan);
+
+        Errors(fresh).ShouldBe(codes, ignoreOrder: true);
+        fresh.ShouldContain(p => p.Path == "/elements/0/device");
+
+        _h.Publish(plan);
+        var again = await _h.ProblemsAsync((JsonObject)plan.DeepClone(), EntryOperation.Update);
+
+        Errors(again).ShouldBeEmpty();
+        again.Where(p => codes.Contains(p.Code)).Count().ShouldBe(codes.Length);
+    }
+
+    [Fact]
+    public async Task SYN_U_003_Commands_exist_on_the_type_and_their_arguments_fit()
+    {
+        JsonObject Button(long n, string command, int seconds) => Element("commandButton", n, ("device", _h.Door.Value.ToString()), ("command", command),
+            ("arguments", new JsonObject { ["seconds"] = seconds }));
+        var group = Element("commandButton", 3, ("group", new JsonObject { ["types"] = new JsonArray("test.window") }), ("command", "lock.unlock"));
+
+        var problems = await _h.ProblemsAsync(Plan(Button(1, "lock.explode", 5), Button(2, "lock.unlock", 999), group));
+
+        problems.Where(p => p.Code == SynopticErrors.CommandInvalid).Select(p => (p.Path, p.Args["reason"])).ShouldBe(
+        [
+            ("/elements/0/command", "command_unknown"), ("/elements/1/command", "arguments"), ("/elements/2/command", "type_unknown"),
+        ], ignoreOrder: true);
+        Errors(await _h.ProblemsAsync(Plan(Button(1, "lock.unlock", 5)))).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SYN_U_004_Expressions_compile_with_the_engine_on_the_elements_own_device_only()
+    {
+        JsonObject Rule(string expression) => _h.DoorElement(1, more:
+            ("appearance", new JsonArray(new JsonObject { ["when"] = new JsonObject { ["expression"] = expression }, ["badge"] = "x" })));
+
+        Errors(await _h.ProblemsAsync(Plan(Rule("device.doorPosition.position == 'open'")))).ShouldBeEmpty();
+        foreach (var bad in new[] { "device.doorPosition.position ==", "device.doorPosition.colour == 'red'", "refs.other.doorPosition.position == 'open'", "1 + 1" })
+        {
+            var found = await _h.ProblemsAsync(Plan(Rule(bad)));
+            found.Count.ShouldBe(1, bad);
+            var problem = found[0];
+            problem.Code.ShouldBe(SynopticErrors.ExpressionInvalid);
+            problem.Path.ShouldBe("/elements/0/appearance/0/when/expression");
+        }
+
+        // The schema bounds the length, so that nothing longer reaches the compiler: 500 characters pass, 501 do not.
+        static string OfLength(int length) => "device.doorPosition.position != 'open'".PadRight(length);
+        Errors(await _h.ProblemsAsync(Plan(Rule(OfLength(500))))).ShouldBeEmpty();
+        var refused = await _h.ProblemsAsync(Plan(Rule(OfLength(501))));
+        refused.ShouldContain(p => p.Path == "/elements/0/appearance/0/when/expression");
+        refused.ShouldAllBe(p => p.Code == SynopticErrors.DocumentInvalid);
+        var property = _h.DoorElement(1, more: ("visibleWhen", new JsonObject { ["property"] = "doorPosition.colour", ["equals"] = "red" }));
+        (await _h.ProblemsAsync(Plan(property))).ShouldHaveSingleItem().Code.ShouldBe(SynopticErrors.PropertyUnknown);
+    }
+
+    [Theory]
+    [InlineData("https://intranet.example/wiki", true)]
+    [InlineData("https://intranet.example/wiki/doors?id=1", true)]
+    [InlineData("http://cam.example:8080/live", true)]
+    [InlineData("https://intranet.example/wikipedia", false)]
+    [InlineData("https://intranet.example/wiki/../admin", false)]
+    [InlineData("https://intranet.example.evil.test/wiki", false)]
+    [InlineData("http://intranet.example/wiki", false)]
+    [InlineData("https://user@intranet.example/wiki", false)]
+    [InlineData("https://intranet.example\\@evil.test/wiki", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("/relative", false)]
+    public async Task SYN_U_005_Only_addresses_on_the_allow_list_are_taken(string url, bool allowed)
+    {
+        var link = Plan(Element("link", 1, ("target", new JsonObject { ["url"] = url })));
+        var page = Plan(Element("widget", 1, ("widget", "webPage"), ("url", url)));
+
+        foreach (var plan in new[] { link, page })
+        {
+            var errors = Errors(await _h.ProblemsAsync(plan)).ToList();
+            errors.ShouldBe(allowed ? [] : [SynopticErrors.UrlNotAllowed]);
+        }
+    }
+
+    [Theory]
+    [InlineData("see [here](https://evil.test)")]
+    [InlineData("![x](//evil.test/p.png)")]
+    [InlineData("<img src=x>")]
+    [InlineData("www.evil.test")]
+    public async Task SYN_U_005_A_text_widget_holds_no_links_images_or_markup(string markdown)
+    {
+        var plan = Plan(Element("widget", 1, ("widget", "text"), ("text", Text(markdown))));
+
+        Errors(await _h.ProblemsAsync(plan)).ShouldBe([SynopticErrors.UrlNotAllowed]);
+    }
+
+    [Fact]
+    public async Task SYN_U_006_Limits_ids_groups_and_layers()
+    {
+        using var small = new Harness(new SynopticsSettings { MaxElements = 2, MaxDocumentBytes = 2000 });
+        (await small.ProblemsAsync(Plan(small.DoorElement(1), small.DoorElement(2), small.DoorElement(3)))).ShouldHaveSingleItem().Args["limit"].ShouldBe("elements");
+        (await small.ProblemsAsync(Plan(Element("text", 1, ("text", Text(new string('x', 2000))))))).ShouldHaveSingleItem().Args["limit"].ShouldBe("bytes");
+
+        var twice = await _h.ProblemsAsync(Plan(_h.DoorElement(1), _h.DoorElement(1, x: 500)));
+        twice.ShouldContain(p => p.Code == SynopticErrors.DocumentInvalid && (string)p.Args["reason"]! == "id_duplicate");
+
+        JsonObject Group(long n, params long[] children) => Element("group", n, ("children", new JsonArray([.. children.Select(c => (JsonNode)TestIds.Uuid(1000 + c).ToString())])));
+        var cycle = await _h.ProblemsAsync(Plan(Group(1, 2), Group(2, 3), Group(3, 1)));
+        cycle.ShouldContain(p => (string)p.Args["reason"]! == "group_cycle");
+        (await _h.ProblemsAsync(Plan(Group(1, 2, 3), Group(2, 3), Element("shape", 3, ("shape", "rect"))))).ShouldBeEmpty("shared children are no cycle");
+        (await _h.ProblemsAsync(Plan(Group(1, 77)))).ShouldContain(p => (string)p.Args["reason"]! == "child_unknown");
+
+        var layer = _h.DoorElement(1);
+        layer["layer"] = TestIds.Uuid(201).ToString();
+        (await _h.ProblemsAsync(Plan(layer))).ShouldContain(p => (string)p.Args["reason"]! == "layer_unknown");
+
+        var other = Plan();
+        other["id"] = TestIds.Uuid(101).ToString();
+        (await _h.ProblemsAsync(other)).ShouldContain(p => (string)p.Args["reason"]! == "id_mismatch");
+    }
+
+    [Fact]
+    public async Task SYN_U_007_Warnings_for_place_overlaps_translations_and_tiny_symbols()
+    {
+        var plan = Plan(
+            _h.DoorElement(1, x: 100),
+            _h.DoorElement(2, x: 102),
+            _h.DoorElement(3, _h.DoorB, x: 900),
+            _h.DoorElement(4, x: 1500, more: ("size", 8)),
+            Element("text", 5, ("text", new JsonObject { ["fr"] = "Salle" })));
+        plan["location"] = _h.BuildingA.Value.ToString();
+
+        var problems = await _h.ProblemsAsync(plan);
+
+        Errors(problems).ShouldBeEmpty();
+        problems.Select(p => (p.Code, p.Path)).ShouldBe(
+        [
+            (SynopticErrors.SymbolsOverlap, "/elements/1"),
+            (SynopticErrors.OutsideLocation, "/elements/2/device"),
+            (SynopticErrors.SymbolTooSmall, "/elements/3/size"),
+            (SynopticErrors.TranslationMissing, "/elements/4/text"),
+        ], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task SYN_U_025_A_plan_of_20000_elements_is_validated_in_seconds()
+    {
+        var plan = Plan([.. Enumerable.Range(0, 20_000).Select(i =>
+        {
+            var element = _h.DoorElement(i, x: (i % 200) * 40);
+            element["y"] = (i / 200) * 40;
+            return element;
+        })]);
+        plan["canvas"] = new JsonObject { ["width"] = 8000, ["height"] = 5000 };
+
+        var entry = Entry(plan);
+        var view = new NewDraft();
+
+        // The module's validation of the document, which is what SYN §14 bounds; saving the draft around it is CFG's.
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var problems = await _h.Type().ValidateAsync(entry, view, TestContext.Current.CancellationToken);
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+
+        Errors(problems).ShouldBeEmpty();
+        TestContext.Current.TestOutputHelper!.WriteLine($"{plan.ToJsonString().Length} bytes, {elapsed.TotalMilliseconds:F0} ms");
+        elapsed.ShouldBeLessThan(TimingLimits.For(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)));
+    }
+
+    /// <summary>A draft that holds nothing else, over no published plan.</summary>
+    private sealed class NewDraft : IDraftView
+    {
+        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) =>
+            ValueTask.FromResult(new DraftObjectState(DraftObjectSource.Missing, null, null));
+    }
+}

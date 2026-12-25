@@ -9,6 +9,9 @@ public interface IHistoryStore
     /// <summary>The removal of personal data from old rows (spec HIS §12).</summary>
     IHistoryPrivacyStore Privacy { get; }
 
+    /// <summary>Moves old rows out to an archive (spec HIS §11).</summary>
+    IHistoryArchiveStore Archive { get; }
+
     /// <summary>Creates the history tables, indexes and (hyper)tables or partitions if they are missing; safe to call repeatedly and from several nodes.</summary>
     /// <param name="now">The current time: partitions are created from the month before it, up to three months ahead.</param>
     /// <param name="ct">Cancellation.</param>
@@ -125,9 +128,10 @@ public interface IHistoryStore
     /// <param name="retentionByTable">How long to keep rows, by table name (<c>events</c>, <c>alarms</c>, <c>alarm_timeline</c>, <c>commands</c>,
     /// <c>property_changes</c>, and the <see cref="HistoryAggregates"/> table names).</param>
     /// <param name="now">The current time.</param>
+    /// <param name="archive">Whether this node archives. While any node does, only the aggregates are dropped here, the tables by <see cref="Archive"/>.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>How many chunks or partitions were dropped, by table.</returns>
-    Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct);
+    /// <returns>How many chunks or partitions were dropped, by table, and whether only another node archives.</returns>
+    Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct);
 
     /// <summary>Enables native compression and its policy on every history table (spec HIS §9); a no-op without TimescaleDB. Throws when a table is busy: the caller retries.</summary>
     /// <param name="ct">Cancellation.</param>

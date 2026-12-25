@@ -77,7 +77,18 @@ public interface IConfigurableObjectType
     // References this document makes to other objects (for delete checks and import mapping).
     IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content);
 
+    // T6.01, all optional. Objects the document points at without needing them: mapped on import like references, never blocking
+    // a delete or a publish (the module reports what is missing); an import warns when a target is not there.
+    IReadOnlyList<ConfigObjectRef> GetSoftReferences(JsonElement content) => [];
+    // Files the document uses, each with the category it must be of. While a draft can be published it references them
+    // (owner `configuration`, entity `draft`), written by the draft store in the transaction of the draft change, so that an
+    // upload only a draft uses is not collected (FIL §7). Published versions are referenced by the module's applier.
+    IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) => [];
+    // The property of the document that holds its location id, for types whose grants can be limited to locations.
+    string? LocationProperty => null;
 }
+// IDraftView also says whether the draft undoes or restores a version (IsRollback: what it brings back may name things that
+// are gone, a warning for the module) and gives the live document of an object (GetLiveAsync).
 
 // T3.02: applying is per module, not per type (one optional applier per module; a type whose module has none is not
 // publishable: config.publish.not_supported, args type, module).

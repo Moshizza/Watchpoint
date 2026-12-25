@@ -47,7 +47,7 @@ internal static class CatalogueV1
         yield return Def("operate.workspaces.publish", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.duringMaintenance", "operation.workspace", "maintenance", PermissionScopeKind.None, sensitive: true);
 
-        foreach (var code in new[] { "config.registry.view", "config.registry.edit", "config.alarms.view", "config.alarms.edit", "config.automations.view", "config.automations.edit" })
+        foreach (var code in new[] { "config.registry.view", "config.registry.edit", "config.alarms.view", "config.alarms.edit", "config.automations.view", "config.automations.edit", "config.synoptics.view", "config.synoptics.edit" })
         {
             yield return Def(code, "configuration", "configuration", PermissionScopeKind.Locations);
         }

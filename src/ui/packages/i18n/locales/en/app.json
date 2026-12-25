@@ -462,6 +462,16 @@
             "description": "Create and change automations."
           }
         },
+        "synoptics": {
+          "view": {
+            "label": "View synoptic configuration",
+            "description": "See plans and smart symbols in the configuration."
+          },
+          "edit": {
+            "label": "Edit synoptic configuration",
+            "description": "Change plans and smart symbols."
+          }
+        },
         "licence": {
           "label": "Manage the licence",
           "description": "See the licence panel, request a licence and import one."
@@ -2495,7 +2505,10 @@
         "degraded": "Working with limits",
         "initializeRefused": "The connector refused to start ({code})",
         "faulted": "The connector failed ({operation}: {exception})",
-        "reconnectTimeout": "No connection for too long; still trying"
+        "reconnectTimeout": "No connection for too long; still trying",
+        "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
+        "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",
@@ -2859,6 +2872,7 @@
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
       "historyPrivacyNode": "Removal of personal data on {node}",
+      "historyArchiveNode": "Archive of old history on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
@@ -2891,6 +2905,9 @@
       "historyNoCompression": "No compression without TimescaleDB.",
       "historyNoJob": "No history job of this kind was found in the database.",
       "historyPassFailing": "This pass of the node has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
+      "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
+      "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
@@ -2997,7 +3014,8 @@
       "history": {
         "jobFailures": "Consecutive failures",
         "jobHoursSinceSuccess": "Hours since the last success",
-        "jobMissedRuns": "Missed runs"
+        "jobMissedRuns": "Missed runs",
+        "sizeBytes": "Size of the history"
       }
     },
     "ui": {
