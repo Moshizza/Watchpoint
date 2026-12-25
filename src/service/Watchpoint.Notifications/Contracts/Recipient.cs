@@ -37,9 +37,11 @@ public abstract record RecipientRef
     /// <param name="Id">The contact.</param>
     public sealed record Contact(ContactId Id) : RecipientRef;
 
-    /// <summary>The on-duty entries of an on-call roster (T5.05).</summary>
+    /// <summary>Who is on duty in an on-call roster, or its fallback (spec NOT §10).</summary>
     /// <param name="Id">The roster.</param>
-    public sealed record Roster(RosterId Id) : RecipientRef;
+    /// <param name="Step">For a new or escalated alarm: call one after the other, the next one after this time without an acknowledgement;
+    /// <see langword="null"/> calls all of them at once.</param>
+    public sealed record Roster(RosterId Id, TimeSpan? Step = null) : RecipientRef;
 
     /// <summary>An ad-hoc address (e-mail address, webhook endpoint instance id); permission-limited.</summary>
     /// <param name="Channel">The channel.</param>

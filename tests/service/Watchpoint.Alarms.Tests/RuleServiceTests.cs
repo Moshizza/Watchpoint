@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
@@ -236,6 +237,31 @@ public sealed class RuleServiceTests : IDisposable
         refused.Error.Code.Value.ShouldBe(AlarmErrors.RuleCalendarUnknown);
         refused.Error.Kind.ShouldBe(ErrorKind.Conflict);
         (await _store.ListRulesAsync(Ct)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_225_The_notify_actions_are_those_in_force_or_as_a_draft_leaves_them()
+    {
+        static AlarmRule Notifying(string key, string to) => Harness.Rule(_forced, key: key) with
+        {
+            Actions =
+            [
+                new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Notify, JsonDocument.Parse($$"""{"to":"{{to}}"}""").RootElement.Clone()),
+                new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement.Clone()),
+            ],
+        };
+        var first = (await _service.SaveAsync(Notifying("a.rule", "a"), create: true, Ct)).Value;
+        var second = (await _service.SaveAsync(Notifying("b.rule", "b") with { Enabled = false }, create: true, Ct)).Value;
+        var actions = new RuleNotifyActions(_service);
+        string[] To(params DraftEntry[] draft) => [.. actions.List(draft).Select(a => a.Parameters.GetProperty("to").GetString()!).Order(StringComparer.Ordinal)];
+        DraftEntry Entry(Guid id, EntryOperation operation, AlarmRule? rule) =>
+            new(Guid.NewGuid(), new ConfigObjectRef("alarms.rule", id), operation, null, rule is null ? null : AlarmDocuments.Of(rule).Content, DateTimeOffset.UnixEpoch);
+
+        To().ShouldBe(["a", "b"], "a rule that is switched off may be switched on again");
+        actions.List([])[0].Name.ShouldBe(first.Name.Default);
+        To(Entry(first.Id.Value, EntryOperation.Delete, null)).ShouldBe(["b"]);
+        To(Entry(second.Id.Value, EntryOperation.Update, Notifying("b.rule", "c")), Entry(Guid.NewGuid(), EntryOperation.Create, Notifying("d.rule", "d"))).ShouldBe(["a", "c", "d"]);
     }
 
     [Fact]
