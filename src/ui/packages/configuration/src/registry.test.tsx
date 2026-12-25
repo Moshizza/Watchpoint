@@ -527,9 +527,11 @@ describe('device editor', () => {
     const area = (await within(section).findByLabelText('Area')) as HTMLInputElement;
     expect(within(section).queryByLabelText('Floor')).toBeNull();
     const user = userEvent.setup();
+    // The live value is shown first, in fields that are closed until the document of the draft is there.
     await waitFor(() => {
-      expect(area.value).toBe('12.5');
+      expect(area.closest('fieldset')?.disabled).toBe(false);
     });
+    expect(area.value).toBe('12.5');
     await user.clear(area);
     await user.type(area, 'large');
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
