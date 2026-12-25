@@ -189,7 +189,8 @@ device until rules/overrides/registry change.
   template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
   when the current template's hash differs (a user's edit of the rule is not a template change).
   Deleting a rule that has a `TemplateKey` **dismisses** the template: it is never installed
-  again, system templates included.
+  again, system templates included. The rule and the state of its template are one write, and a template is installed only if the site
+  has no rule of it and did not dismiss it at that moment, so that two nodes do not install it twice (T9.02m).
 - The installer also runs in the background on every registry or type-catalogue change
   (`TemplateInstallTrigger`; requests during a run make one more run), so the first device of a
   type installs its templates without a restart.
@@ -420,7 +421,7 @@ API:
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rule-overrides…` | `config.alarms.view/edit` | Validated: `appliesTo` only devices/locations/tags (at least one), priority 1–1000, delays 0–24 h, procedure exists → `alarms.override.invalid` with field errors (`alarms.override.scope_invalid`, …) |
 | `GET/POST/PATCH/DELETE /api/v1/procedures…` | `config.alarms.view/edit` | Procedure CRUD (§12); `PATCH` with `If-Match` = version; `DELETE` refused while a rule or override uses it (`alarms.procedure.in_use`) |
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
-| `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
+| `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band; versioned: `GET` answers an `ETag`, `PUT` needs `If-Match` (T9.02m) |
 
 The workstation of a reader and of an actor is the one of the session (token claim `wks`, IDN §12), in REST and live — see §13.
 
@@ -454,7 +455,8 @@ Closed alarms are removed from snapshots. Recovery restores the alarms before th
 - The other replayed records are evaluated to rebuild the evaluation state (count windows, sequences, delays), but their raise and
   resolve requests change nothing: they were applied before the stop. The replay emits no alarm record.
 - A request whose transition is not in the log was lost with the node (killed between the append of a record and of its alarm
-  records). It is applied once, by the first call of the partition after the replay, without actions (§14). Requests are matched with
+  records). It is applied once, by the first call of the partition after the replay, without actions (§14); its notifications are sent,
+  because its record is new. Requests are matched with
   the recorded transitions by rule, source and time; those that depend on the device state by rule and source only, because the state
   seen while replaying is the one after the replayed batch.
 - Every `alarm.*` record carries the state, the counts, the owner and the procedure with its version. The rest is rebuilt from the
@@ -547,13 +549,13 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - On raise, schedule escalation steps (relative to raisedAt). On each due step: check `When`
   (NotAcknowledged: state Active/ActiveResolved; NotResolved: ConditionActive; NotClosed: not
   Closed; RepeatedCount: Count ≥ threshold) → apply: priority raised (`alarm.priorityChanged`),
-  `alarm.escalated` record with step index, notify groups (NOT hook), louder sound flag in DTO.
+  `alarm.escalated` record with step index and the groups to notify, louder sound flag in DTO.
   The live alarm changes once: a reader never sees the new priority with the old level. The timeline comes from the
   history (HIS), which is written a moment later and record by record.
 - Steps fire once each, when due and their `When` holds (a due step whose condition does not hold
   yet stays pending); cancelled when the alarm closes; shelved alarms do not escalate. Escalated
   steps and the louder-sound flag (`louderSound`, live key 21) are restored on replay. Notifications
-  go through `IAlarmNotificationHook` (M2: log 2602), not during recovery.
+  are in the record of the step and sent from the log (§14.1).
 - Compile checks: `After` ≥ 0, `RaisePriorityTo` 1–1000, `RepeatedCount` threshold 2–1000
   (`alarms.rule.escalation_invalid`).
 
@@ -618,7 +620,7 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
 |---|---|---|
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
-| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, with the transition and its instant; parameters passed as they are (NOT implements in M5; M2: logs) |
+| Notify | `{ channels, recipients, template }` | Not run here: the transition's record asks for it and it is sent from the log (§14.1) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
 | Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |
@@ -636,10 +638,40 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
   registering an `IAlarmActionHandler`.
 - Parameters are checked when the rule compiles (§4.2): `alarms.rule.action_invalid` at
-  `/actions/<i>/parameters/<field>`; other kinds need an object.
+  `/actions/<i>/parameters/<field>`; other kinds need an object. Each recipient of `Notify` has exactly one of `user`, `group`, `contact`, `roster`
+  (an id) or `address` (`channel`, `value`), because NOT leaves out what it cannot read. A **stored** rule with such a recipient goes on raising alarms.
+  No `channels`, or none in the list: each recipient gets the message by the channels they prefer.
 - **Never re-executed on replay**: the subscriber knows it is in recovery (PIP handshake) and skips
   action execution; actions whose `alarm.actionExecuted` record is missing after recovery are
-  **not** retried (at-most-once, documented).
+  **not** retried (at-most-once, documented). This holds for commands, popups and the other kinds; not for notifications.
+
+### 14.1 Notifications (T5.05)
+
+A message about an alarm is not a command: twice is better than never. So a `Notify` action and the groups of an escalation step are sent
+from the log, not by the partition that made the transition.
+
+- **The record decides.** The records `alarm.raised`, `acknowledged`, `resolved`, `closed` and `escalated` carry `notify` when they ask for a
+  message: the alarm after the transition (level and priority of that moment), the `Notify` actions of the rule version that made it, or the
+  groups of the step, and the maintenance mode that covered the device (`IAlarmNotificationHook.PolicyNow`). What happens later changes nothing: a rule changed or
+  deleted, a maintenance that starts or ends, a step whose alarm is acknowledged. Only who is in the groups and their addresses are those of
+  the time of sending. A shelved alarm does not escalate, an inhibited one is not raised: neither has a record. An alarm that closes because its rule was deleted asks for nothing.
+  `notify` stays in the log: history, the timeline and the live journal do not carry it.
+- **One node reads** (lease `alarm-notifications`): the durable consumers `alm-notify` (`WP_LOG`) and `alm-notify-sys` (`WP_SYS`), up to 2,000
+  records at once, the **most urgent alarms first**, the messages of one alarm in their order. `IAlarmNotificationHook.NotifyAsync` returns when NOT stored
+  the request; only then are the records acknowledged. A killed node, a takeover and a database that is away are the same case: the records come again.
+- **Not twice:** the id of a notification comes from the id of its record, the alarm and the action. NOT stores one request per id (NOT §4), also when a restored log is read again (PIP §5.6).
+- **Late:** a message made more than `Alarms:NotifyMaxAge` (default 1 h) after its transition says since when (`alarm.since`). When the alarm is closed by then, nothing is sent and the timeline says `outdated`.
+- **Refused:** a notification that NOT refuses three times while the database works is given up: it counts as "nobody reached" (NOT §7) and
+  holds up no other, also when not even that can be stored (then log 2649 and the timeline say it). Nothing is given up because the database is away, full
+  or read-only: NOT finds out by storing an empty request and taking it back.
+- **Personal data:** `notify` can name addresses (ad-hoc recipients of an action). It stays in the log as long as the log keeps records (`Log:Retention`: 7 days, 30
+  at most, PIP §5.1). The erasure of a person (HIS §12) does not reach it there, as it reaches no record of the log: it is complete when that time has
+  passed, and says so (`eventLogUntil`). Users, groups and contacts are in `notify` by their ids only.
+- **Timeline:** `alarm.actionExecuted { action, on, kind: "notify", outcome: succeeded | failed | outdated }`, written by the owner of the
+  partition (`IPartitionOperations`, operation `alarms.notified`), tried for 10 minutes beside the reading. `succeeded` = the messages are stored; what became of them is `alarm.notificationStatus` (NOT §7).
+- **Health:** `notifications.alarms` (HLT §5), from `IAlarmNotifierStatus.Behind`: a warning above one minute.
+- **What remains:** while the log is away no alarm message leaves, as no alarm is recorded. A node that dies between storing and writing the line leaves the
+  message sent and the line missing. Records of versions before T5.05 have no `notify` and are not sent.
 
 ## 15. Default rules installation (T2.12)
 
@@ -690,6 +722,11 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
 | 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
+| 2649 | Error | The notification of alarm {AlarmId} was refused (attempt {Attempt}); after the third one it is given up and counts as having reached nobody |
+| 2650 | Error | The notifications in alarm record {RecordId} cannot be read and are not sent |
+| 2651 | Warning | Reading the alarm records for notifications ({Consumer}) stopped and will go on |
+| 2652 | Warning | The timeline of alarm {AlarmId} does not say what became of a notification ({Outcome}) |
+| 2653 | Warning | The notifications of alarm {AlarmId} could not be stored; they wait and are tried again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
@@ -785,7 +822,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-081 | Escalation NotClosed |
 | ALM-U-082 | Escalation RepeatedCount |
 | ALM-U-083 | Escalation steps fire once, cancelled on close |
-| ALM-U-084 | Escalation notifies groups via hook |
+| ALM-U-084 | An escalation step asks for the notification of its groups in its record |
 | ALM-U-085 | Escalation louder sound flag in DTO |
 | ALM-U-086 | Procedure step validation by kind |
 | ALM-U-087 | Procedure branching |
@@ -817,7 +854,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-113 | Template changes flagged, rule not modified |
 | ALM-U-114 | System templates always installed |
 | ALM-U-115 | Action Command via CMD with AlarmAction issuer and correlation |
-| ALM-U-116 | Action Notify calls hook |
+| ALM-U-116 | Action Notify is in the record of its transition |
 | ALM-U-117 | Action Popup |
 | ALM-U-118 | Actions skipped during recovery |
 | ALM-U-119 | Action failure recorded in timeline |
@@ -849,7 +886,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-145 | Alarms raised by a tick (start delays, absent step) are not raised again after a replay (T2.10d) |
 | ALM-U-146 | A transition the log lost is applied exactly once after the replay (T2.10d) |
 | ALM-U-147 | Alarms restored from the log are in the next snapshot: a second kill keeps them (T2.10d) |
-| ALM-U-148 | A transition applied after the replay runs no actions (T2.10d) |
+| ALM-U-148 | A transition applied after the replay runs no command, but is notified (T2.10d, T5.05) |
 | ALM-U-149 | A shelved alarm replayed after a kill keeps its end, author, reason and condition, and comes back at its time (T2.10f) |
 | ALM-U-150 | A shelving without an end is over at the next tick (T2.10f) |
 | ALM-U-151 | The procedure, its version and the answers are restored from the log (T2.10f) |

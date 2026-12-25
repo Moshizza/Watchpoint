@@ -36,10 +36,10 @@ internal sealed partial class EventTitles : IDisposable
         }
     }
 
-    /// <summary>The title of an event; a placeholder is filled from the title arguments, else from the (masked) payload.</summary>
+    /// <summary>The title of an event; a placeholder is filled from the title arguments, else from the (masked) payload; one without a value, such as an erased name, is "…".</summary>
     public string Of(JournalEvent e) =>
         Find(e.Title.Key) is { } text
-            ? Placeholder().Replace(text, m => Argument(e, m.Groups[1].Value) ?? m.Value)
+            ? Placeholder().Replace(text, m => Argument(e, m.Groups[1].Value) ?? "…")
             : e.Title.Key;
 
     public void Dispose()

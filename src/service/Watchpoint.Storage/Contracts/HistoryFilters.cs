@@ -190,6 +190,7 @@ public sealed record HistoryEventStatsRow(DateTimeOffset? Period, string? Kind, 
 /// <param name="Descending">Newest first.</param>
 /// <param name="After">The keyset position.</param>
 /// <param name="OwnUser">Also the commands this user issued, outside <paramref name="Scope"/>.</param>
+/// <param name="Issuers">Only the commands of these users: none when the list is empty, no restriction when <see langword="null"/>.</param>
 public sealed record HistoryCommandFilter(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -202,7 +203,8 @@ public sealed record HistoryCommandFilter(
     HistoryScopeClause Scope,
     bool Descending,
     HistoryKeyset? After,
-    Guid? OwnUser = null);
+    Guid? OwnUser = null,
+    IReadOnlyList<Guid>? Issuers = null);
 
 /// <summary>A property series request.</summary>
 /// <param name="DeviceId">The device.</param>

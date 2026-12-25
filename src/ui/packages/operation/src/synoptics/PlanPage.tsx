@@ -1,0 +1,461 @@
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { useApiClient } from '@watchpoint/api-client/react';
+import { useCulture, useT } from '@watchpoint/i18n';
+import {
+  DeviceStateProvider,
+  createDeviceStateManager,
+  useAggregates,
+  useDeviceStates,
+  useLiveClient,
+  useSynopticWatch,
+  type DeviceStateView,
+} from '@watchpoint/live';
+import { ErrorView, StateBadge } from '@watchpoint/ui';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useParams } from 'react-router';
+import { useTabs } from '../shell/tabs.tsx';
+import { useErrorText } from '../shared/errors.ts';
+import { NotFoundPage } from '../shared/NotFoundPage.tsx';
+import { toBadgeState } from '../shared/states.ts';
+import type { TypeDefinition } from '../shared/typeInfo.ts';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
+import { TabLink } from '../shell/TabLink.tsx';
+import { pick, readPlan, type Plan } from './document.ts';
+import { drawList, type DrawItem } from './drawList.ts';
+import { createPictures } from './pictures.ts';
+import { createPlanStage, type Background, type PlanStage, type View } from './stage.ts';
+import { createDrawSchedule } from './drawRate.ts';
+import { createEvaluator } from './expressions.ts';
+import { looksOf, type LiveLook } from './looks.ts';
+import type { Pyramid } from './tiles.ts';
+import { place, wantedIn, type Wanted } from './visible.ts';
+
+/** `/synoptics/:id`: one plan. It follows the `synoptics` topic: read again when that says so, closed when it says so. */
+export function PlanPage() {
+  const { id = '' } = useParams();
+  const t = useT('app');
+  const api = useApiClient();
+  const errorText = useErrorText();
+  const watch = useSynopticWatch(id);
+  const read = useQuery({
+    // A new reading for every version, view and snapshot; nothing of an earlier one is shown meanwhile or kept.
+    queryKey: ['synoptic', id, watch],
+    queryFn: () => api.request('GET', `/api/v1/synoptics/${id}`) as Promise<{ version: number; document: unknown }>,
+    enabled: watch.status === 'open',
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  const plan = useMemo(() => readPlan(read.data?.document), [read.data]);
+
+  if (watch.status === 'closed') {
+    return <NotFoundPage title={t('synoptics.closed')} />;
+  }
+  if (watch.status === 'open' && read.error !== null) {
+    const error = errorText(read.error);
+    return error.code === 'synoptics.document.not_found' ? (
+      <NotFoundPage title={t('synoptics.closed')} />
+    ) : (
+      <ErrorView title={error.title} {...(error.traceId ? { traceId: error.traceId } : {})} />
+    );
+  }
+  if (watch.status !== 'open' || read.data === undefined) {
+    return (
+      <p role="status" className="p-4">
+        {t('synoptics.loading')}
+      </p>
+    );
+  }
+  return plan === undefined ? (
+    <ErrorView title={t('synoptics.unreadable')} />
+  ) : (
+    <PlanStates>
+      <PlanView plan={plan} />
+    </PlanStates>
+  );
+}
+
+/** The device states of a plan: asked for 200 ms after the view stops changing (spec SYN §7.2). */
+function PlanStates({ children }: { children: ReactNode }) {
+  const live = useLiveClient();
+  const manager = useMemo(
+    () => createDeviceStateManager({ client: live, debounceMs: 200, requestFrame: createDrawSchedule() }),
+    [live],
+  );
+  return <DeviceStateProvider manager={manager}>{children}</DeviceStateProvider>;
+}
+
+const hasExpression = (item: DrawItem) =>
+  JSON.stringify([item.appearance ?? null, item.visibleWhen ?? null]).includes('"expression"');
+
+/** How often conditions that may depend on the time are said again. */
+const clockMs = 10_000;
+
+/** The evaluators of the elements that have expressions: their devices' types are read for it. */
+function useExpressions(items: readonly DrawItem[], devices: ReadonlyMap<string, DeviceStateView>) {
+  const api = useApiClient();
+  const evaluate = useMemo(() => createEvaluator(), []);
+  const asking = useMemo(() => items.filter(hasExpression), [items]);
+  const types = [
+    ...new Set(
+      asking.flatMap((i) => {
+        const device = devices.get(i.device ?? '');
+        return device === undefined ? [] : [`${device.typeId}/versions/${device.typeVersion}`];
+      }),
+    ),
+  ];
+  const definitions = useQueries({
+    queries: types.map((path) => ({
+      queryKey: ['type', path],
+      queryFn: () => api.request('GET', `/api/v1/types/${path}`) as Promise<TypeDefinition>,
+      staleTime: Infinity,
+    })),
+    combine: (results) =>
+      new Map(results.flatMap((r) => (r.data === undefined ? [] : [[r.data.ref.id, r.data] as const]))),
+  });
+  const site = useQuery({
+    queryKey: ['site'],
+    queryFn: () => api.request('GET', '/api/v1/site') as Promise<{ defaultTimezone?: string }>,
+    enabled: asking.length > 0,
+    staleTime: Infinity,
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (asking.length === 0) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, clockMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [asking.length]);
+  const siteTimeZone = site.data?.defaultTimezone ?? 'UTC';
+  return useCallback(
+    (item: DrawItem) => {
+      const device = devices.get(item.device ?? '');
+      return evaluate({ device, type: definitions.get(device?.typeId ?? ''), now, siteTimeZone });
+    },
+    [evaluate, devices, definitions, now, siteTimeZone],
+  );
+}
+
+/** The colour of a state: `normalActive` is `--wp-state-normal-active`. */
+function stateColour(element: Element) {
+  return (state: string) =>
+    getComputedStyle(element)
+      .getPropertyValue(`--wp-state-${state.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`)
+      .trim() || '#888';
+}
+
+/** The theme's colours, read from the page so that the canvas follows the theme. */
+function themeColour(element: Element) {
+  const variables = { text: '--wp-text', muted: '--wp-text-muted', accent: '--wp-accent', surface: '--wp-surface' };
+  return (role: keyof typeof variables) =>
+    getComputedStyle(element).getPropertyValue(variables[role]).trim() || (role === 'surface' ? '#fff' : '#666');
+}
+
+/**
+ * Where each plan of an open tab is seen from, so that reading it again does not jump back to the whole plan. Numbers
+ * only, nothing of the content; per API client, that is per application.
+ */
+const views = new WeakMap<object, Map<string, View>>();
+
+function viewsOf(owner: object): Map<string, View> {
+  let of = views.get(owner);
+  if (of === undefined) {
+    of = new Map();
+    views.set(owner, of);
+  }
+  return of;
+}
+
+function PlanView({ plan }: { plan: Plan }) {
+  const t = useT('app');
+  const api = useApiClient();
+  const { culture } = useCulture();
+  const host = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<PlanStage>();
+  const { activeId, tabs } = useTabs();
+  const viewKey = `${activeId}:${plan.id}`;
+  // Views of closed tabs go.
+  useEffect(() => {
+    const open = new Set(tabs.map((tab) => tab.id));
+    for (const key of viewsOf(api).keys()) {
+      if (!open.has(key.slice(0, key.indexOf(':')))) {
+        viewsOf(api).delete(key);
+      }
+    }
+  }, [api, tabs]);
+  const items = useMemo(
+    () =>
+      drawList(
+        plan,
+        {
+          culture,
+          words: {
+            deleted: t('synoptics.deleted'),
+            unavailable: t('synoptics.unavailable'),
+            broken: t('synoptics.broken'),
+          },
+        },
+        (element, cause) => {
+          console.warn(`synoptics: element ${element} of plan ${plan.id} cannot be drawn`, cause);
+        },
+      ),
+    [plan, culture, t],
+  );
+
+  const tiled = plan.background?.kind === 'tiles' ? plan.background.file : undefined;
+  const pyramid = useQuery({
+    queryKey: ['synoptic-tiles', tiled],
+    queryFn: () => api.request('GET', `/api/v1/synoptics/tiles/${tiled ?? ''}`) as Promise<Pyramid>,
+    enabled: tiled !== undefined,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  const background = useMemo((): Background | undefined => {
+    const from = plan.background;
+    if (from === undefined) {
+      return undefined;
+    }
+    if (from.kind === 'tiles') {
+      return pyramid.data === undefined
+        ? undefined
+        : { kind: 'tiles', file: from.file, pyramid: pyramid.data, opacity: from.opacity };
+    }
+    return { kind: 'picture', file: from.file, vector: from.kind === 'svg', opacity: from.opacity };
+  }, [plan, pyramid.data]);
+
+  // What is in view is what is followed.
+  const placed = useMemo(() => place(items), [items]);
+  // A plan that is followed as a whole is followed from the start, before the canvas has its place.
+  const [wanted, setWanted] = useState<Wanted>(() =>
+    wantedIn(placed, { left: 0, top: 0, right: 0, bottom: 0 }, 0, plan.symbolsFrom),
+  );
+  const onView = useRef<() => void>(() => undefined);
+  const stale = useLiveStale();
+  const devices = useDeviceStates(wanted.devices);
+  const followed = useMemo(() => new Set(wanted.devices), [wanted.devices]);
+  const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
+  const aggregates = useAggregates(scopes);
+  const evaluatorFor = useExpressions(items, devices);
+  const looks = useMemo(
+    () =>
+      looksOf(
+        items,
+        {
+          devices,
+          counts: new Map([...aggregates.values()].map((c) => [c.scopeId, c])),
+          connected: !stale,
+          culture,
+          counted: (state, count) => t(state === 'alarm' ? 'synoptics.alarms' : 'synoptics.faults', { count }),
+        },
+        evaluatorFor,
+      ),
+    [items, devices, aggregates, stale, culture, evaluatorFor, t],
+  );
+
+  useEffect(() => {
+    const element = host.current;
+    if (element === null) {
+      return undefined;
+    }
+    const pictures = createPictures(api);
+    const created = createPlanStage(element, {
+      pictures,
+      initial: viewsOf(api).get(viewKey),
+      stateColour: stateColour(element),
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      onView: () => {
+        onView.current();
+      },
+      rtl: getComputedStyle(element).direction === 'rtl',
+      colour: themeColour(element),
+      onBroken: (broken, cause) => {
+        console.warn(`synoptics: element ${broken} cannot be drawn`, cause);
+      },
+    });
+    const sized = new ResizeObserver(() => {
+      created.resize(element.clientWidth, element.clientHeight);
+    });
+    sized.observe(element);
+    // The canvas has its own colours: drawn again when the theme changes.
+    const themed = new MutationObserver(() => {
+      created.redraw();
+    });
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] });
+    setStage(created);
+    return () => {
+      const seen = created.view();
+      if (seen !== undefined) {
+        viewsOf(api).set(viewKey, seen);
+      }
+      sized.disconnect();
+      themed.disconnect();
+      created.destroy();
+      pictures.close();
+      setStage(undefined);
+    };
+  }, [api, culture, viewKey]);
+
+  useEffect(() => {
+    stage?.show({
+      width: plan.width,
+      height: plan.height,
+      items,
+      background,
+      symbolsFrom: plan.symbolsFrom,
+      labelsFrom: plan.labelsFrom,
+    });
+  }, [stage, plan, items, background]);
+
+  useEffect(() => {
+    onView.current = () => {
+      if (stage === undefined) {
+        return;
+      }
+      // Before the plan has its place there is no view; a plan that is followed as a whole needs none.
+      const seen = stage.view() ?? { x: 0, y: 0, scale: 0 };
+      const scale = seen.scale === 0 ? 1 : seen.scale;
+      const next = wantedIn(
+        placed,
+        {
+          left: -seen.x / scale,
+          top: -seen.y / scale,
+          right: (stage.konva.width() - seen.x) / scale,
+          bottom: (stage.konva.height() - seen.y) / scale,
+        },
+        seen.scale,
+        plan.symbolsFrom,
+      );
+      setWanted((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    };
+    onView.current();
+  }, [stage, placed, plan.symbolsFrom]);
+
+  useEffect(() => {
+    stage?.apply(looks);
+  }, [stage, looks]);
+
+  const name = pick(plan.name, culture);
+  const button = 'rounded border border-wp-border px-2 py-1';
+  return (
+    <section className="flex h-full min-h-0 flex-col gap-2 p-2" aria-labelledby="plan-title">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 id="plan-title" className="text-lg font-semibold">
+          {name}
+        </h1>
+        {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
+        {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
+        <span className="ms-auto flex gap-1">
+          <button
+            type="button"
+            className={button}
+            onClick={() => stage?.zoomBy(1.25)}
+            aria-label={t('synoptics.zoomIn')}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={() => stage?.zoomBy(0.8)}
+            aria-label={t('synoptics.zoomOut')}
+          >
+            −
+          </button>
+          <button type="button" className={button} onClick={() => stage?.fit()}>
+            {t('synoptics.fit')}
+          </button>
+        </span>
+      </header>
+      <div className="flex min-h-0 flex-1 gap-2">
+        {/* The drawing is a picture to a screen reader; the list beside it says the same, from the same draw list. */}
+        <div
+          ref={host}
+          role="img"
+          aria-label={t('synoptics.drawing', { name })}
+          className="min-h-0 min-w-0 flex-1 overflow-hidden"
+          dir="ltr"
+        />
+        <ElementList items={items} looks={looks} devices={devices} followed={followed} />
+      </div>
+    </section>
+  );
+}
+
+function ElementList(props: {
+  items: readonly DrawItem[];
+  looks: ReadonlyMap<string, LiveLook>;
+  devices: ReadonlyMap<string, DeviceStateView>;
+  followed: ReadonlySet<string>;
+}) {
+  const t = useT('app');
+  // Decoration without a text of its own says nothing to read. What is hidden on the drawing is not listed either.
+  const listed = props.items.filter(
+    (i) => (i.type === 'device' || i.label !== '' || i.value !== undefined) && props.looks.get(i.id)?.visible !== false,
+  );
+  return (
+    <nav aria-label={t('synoptics.elements')} className="w-56 shrink-0 overflow-auto border-s border-wp-border ps-2">
+      <ul>
+        {listed.map((item) => (
+          <ElementRow
+            key={item.id}
+            item={item}
+            look={props.looks.get(item.id)}
+            deviceName={props.devices.get(item.device ?? '')?.displayName ?? undefined}
+            followed={item.device !== undefined && props.followed.has(item.device)}
+          />
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+interface RowProps {
+  item: DrawItem;
+  look: LiveLook | undefined;
+  deviceName: string | undefined;
+  followed: boolean;
+}
+
+/** Drawn again only when what it says changes: a plan lists thousands, and states change many times a second. */
+const ElementRow = memo(
+  function ElementRow({ item, look, deviceName, followed }: RowProps) {
+    const t = useT('app');
+    const name = item.label || (deviceName ?? '');
+    const zone = item.location !== undefined || item.members.length > 0;
+    if (item.type !== 'device' || item.device === undefined) {
+      return (
+        <li className="flex items-center justify-between gap-1">
+          <span>
+            {name}{' '}
+            {item.value === undefined ? look?.text : look?.noReading === false ? look.text : t('synoptics.noReading')}
+          </span>
+          {zone ? <StateBadge state={toBadgeState(look?.state)} /> : null}
+        </li>
+      );
+    }
+    return (
+      <li className="flex items-center justify-between gap-1">
+        <TabLink to={`/devices/${item.device}`} className="text-wp-accent hover:underline">
+          {name || t('synoptics.device')}
+        </TabLink>
+        {/* A device that is not followed has no state to say: it may be in alarm. */}
+        {followed ? (
+          <StateBadge state={toBadgeState(look?.state)} />
+        ) : (
+          <span className="text-wp-text-muted">{t('synoptics.notInView')}</span>
+        )}
+      </li>
+    );
+  },
+  (was, is) =>
+    was.item === is.item &&
+    was.followed === is.followed &&
+    was.deviceName === is.deviceName &&
+    was.look?.state === is.look?.state &&
+    was.look?.text === is.look?.text &&
+    was.look?.noReading === is.look?.noReading,
+);

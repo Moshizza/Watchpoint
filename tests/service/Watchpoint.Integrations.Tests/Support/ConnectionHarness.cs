@@ -23,6 +23,7 @@ using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.Testing;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Time;
@@ -58,6 +59,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     }
 
     public TestClock Clock { get; } = new();
+
+    /// <summary>Gets or sets the random number of the restart jitter, asked while a fault is being handled.</summary>
+    public Func<double> Random { get; set; } = () => 0.5;
 
     public LogCollector Logs { get; } = new();
 
@@ -168,11 +172,74 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         return done.Task.WaitAsync(TestTimeouts.Default, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time).</summary>
+    /// <summary>
+    /// Waits (bounded, real time) until every connection has done what it can do without the clock: its mailbox is empty, no
+    /// start, stop or inventory is under way, and its upgrade has judged the newest state. A clock that moves before that
+    /// ends calls that have not had their turn yet, and gives a busy machine other results than an idle one. A connection
+    /// whose connector does not return from a call only has its mailbox emptied: that is what the test holds.
+    /// </summary>
+    public async Task SettledAsync()
+    {
+        string? busy = null;
+        try
+        {
+            await Eventually.UntilAsync(async () => (busy = await BusyAsync()) is null, TestTimeouts.Default, null, TimeSpan.FromMilliseconds(1), TestContext.Current.CancellationToken);
+        }
+        catch (TestAssertionException ex)
+        {
+            throw new TestAssertionException($"The clock cannot move on: {busy}. A connector that blocks its thread on purpose sets {nameof(FakeConnector.Holding)}.", ex);
+        }
+    }
+
+    private async Task<string?> BusyAsync()
+    {
+        foreach (var id in Manager.List().Select(c => c.Id))
+        {
+            if (Manager.Runtime(id) is not { } runtime)
+            {
+                continue;
+            }
+
+            // In this order: what ends has posted its result to the mailbox by then, and what the mailbox starts is seen after it.
+            var working = runtime.Working;
+            await RecordedAsync(id);
+            if (!Host.Created.Any(c => c.Connection == id && c.Holding) && (working || runtime.Working || Manager.UpgradeWorking(id)))
+            {
+                return working || runtime.Working ? $"connection {id} is starting, stopping or reading its inventory" : $"the upgrade of connection {id} has not judged the newest state";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Moves the clock by <paramref name="by"/> once everything before is done (<see cref="SettledAsync"/>).</summary>
+    public async Task AdvanceAsync(TimeSpan by)
+    {
+        await SettledAsync();
+        Clock.Advance(by);
+    }
+
+    /// <summary>Moves the clock to <paramref name="utc"/> once everything before is done (<see cref="SettledAsync"/>).</summary>
+    public async Task AdvanceToAsync(DateTimeOffset utc)
+    {
+        await SettledAsync();
+        Clock.AdvanceTo(utc);
+    }
+
+    /// <summary>
+    /// Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time); each step waits for the work of the
+    /// one before, and the end for what the condition was only a part of (an upgrade is stored as rolled back before its connection runs the old version).
+    /// </summary>
     public async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan step, string because)
     {
-        await Eventually.UntilAsync(() =>
+        await Eventually.UntilAsync(async () =>
         {
+            if (condition())
+            {
+                return true;
+            }
+
+            await SettledAsync();
             if (condition())
             {
                 return true;
@@ -181,6 +248,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
             Clock.Advance(step);
             return condition();
         }, TestTimeouts.Default, because, TimeSpan.FromMilliseconds(5), TestContext.Current.CancellationToken);
+        await SettledAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -207,7 +275,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit, Policy, Repository, Repository);
+            _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -265,10 +333,50 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     public Task<bool> AbandonAsync()
     {
         Interlocked.Increment(ref AbandonCalls);
-        return OnAbandon(this);
+        return Observed(OnAbandon(this));
     }
 
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
+
+    /// <summary>Gets or sets the connection this instance was created for.</summary>
+    public ConnectionId? Connection { get; set; }
+
+    private readonly ConcurrentQueue<Task> _calls = new();
+    private volatile bool _holding;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the test holds this instance in a call: the call has returned a task that is not
+    /// complete. A test whose connector blocks the thread instead sets it.
+    /// </summary>
+    public bool Holding
+    {
+        get => _holding || _calls.Any(c => !c.IsCompleted);
+        set => _holding = value;
+    }
+
+    private Task<T> Observed<T>(Task<T> call)
+    {
+        _calls.Enqueue(call);
+        return call;
+    }
+
+    private ValueTask Observed(ValueTask call)
+    {
+        if (call.IsCompleted)
+        {
+            return call;
+        }
+
+        return new(Observed(Finished(call)));
+
+        static async Task<bool> Finished(ValueTask call)
+        {
+            await call;
+            return true;
+        }
+    }
+
+    private ValueTask<T> Observed<T>(ValueTask<T> call) => call.IsCompleted ? call : new(Observed(call.AsTask()));
 
     public int Number { get; }
 
@@ -303,26 +411,26 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     public ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
     {
         Context = context;
-        return OnInitialize(this);
+        return Observed(OnInitialize(this));
     }
 
     public ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) => ValueTask.FromResult(ConnectionTestResult.Succeeded());
 
-    public ValueTask StartAsync(CancellationToken ct) => OnStart(this, ct);
+    public ValueTask StartAsync(CancellationToken ct) => Observed(OnStart(this, ct));
 
     public ValueTask StopAsync(CancellationToken ct)
     {
         Interlocked.Increment(ref StopCalls);
-        return OnStop(this, ct);
+        return Observed(OnStop(this, ct));
     }
 
     public ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct)
     {
         Interlocked.Increment(ref DescribeCalls);
-        return OnDescribe(this, ct);
+        return Observed(OnDescribe(this, ct));
     }
 
-    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectorCommand command, CancellationToken ct) => OnExecute(command, ct);
+    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectorCommand command, CancellationToken ct) => Observed(OnExecute(command, ct));
 
     public ValueTask DisposeAsync()
     {
@@ -409,6 +517,7 @@ internal sealed class FakeHost : IConnectionHost
         }
 
         var connector = Factory();
+        connector.Connection = connection.Id;
         Configure(connector);
         ConfigureFor(connector, connection);
         lock (_created)
@@ -485,11 +594,17 @@ internal sealed class FakePackages : IPackageCatalog
     public Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType) =>
         Result.Success<IReadOnlyList<SettingsMigrationDoc>>(Others.TryGetValue(version, out var other) ? other.Migrations : []);
 
+    /// <summary>Why the package is not usable, when its state is not Active.</summary>
+    public PackageAbsence? Absence { get; set; }
+
+    public PackageAbsence? WhyNotActive(PackageId id, SemVersion version) =>
+        version == ConnectionHarness.Version ? Absence : Others.TryGetValue(version, out var other) ? other.Absence : new PackageAbsence(PackageAbsence.Missing);
+
     public void RaiseChanged(PackageState? previous) => Changed?.Invoke(this, new PackageChangedEventArgs(Info, previous));
 }
 
 /// <summary>Another version of the fake package.</summary>
-internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed")
+internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed", PackageAbsence? Absence = null)
 {
     public IReadOnlyList<SettingsMigrationDoc> Migrations { get; init; } = [];
 }
@@ -559,6 +674,9 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     /// <summary>Called by the reconciler fake (e.g. to import devices).</summary>
     public Action<ConnectionId, InventoryReport>? OnReconcile { get; set; }
 
+    /// <summary>Called after a query of the devices has read them, before it returns (e.g. to hold a slow reader).</summary>
+    public Action? OnQueried { get; set; }
+
     public long Revision => 1;
 
     public Site Site => new(SiteId.New(), LocalizedName.Of("Site"), "UTC", 1);
@@ -608,10 +726,14 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
 
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
     {
+        Page<Device> found;
         lock (_lock)
         {
-            return new Page<Device>([.. _devices.Where(d => query.Servers is null || query.Servers.Contains(d.ServerId))], null);
+            found = new Page<Device>([.. _devices.Where(d => query.Servers is null || query.Servers.Contains(d.ServerId))], null);
         }
+
+        OnQueried?.Invoke();
+        return found;
     }
 
     public Task<Result> ApplyAsync(RegistryChangeBatch batch, ChangeContext context, CancellationToken ct = default)

@@ -1,56 +1,101 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Routing;
+using Watchpoint.Notifications.Internal.Storage;
 
 namespace Watchpoint.Notifications.Internal.Adapters;
 
 /// <summary>
-/// The ALM hook (spec NOT §2, ALM §11, §14): <c>Notify</c> actions (parameters <c>{ channels, recipients, template }</c>) and escalation steps
-/// (their user groups) become notification requests with the alarm model. <see cref="Notify"/> runs on the alarm's partition: it only queues;
-/// a background loop routes.
+/// NOT's implementation of ALM's hook (spec NOT §4, ALM §14.1): a <c>Notify</c> action or an escalation step becomes a request with the id ALM
+/// gives it. ALM reads the asking records again until they are stored here, so nothing is kept in memory.
 /// </summary>
-internal sealed class AlarmNotificationHook(INotificationService notifications, AlarmModel model, ILogger<AlarmNotificationHook> logger) : BackgroundService, IAlarmNotificationHook
+internal sealed class AlarmNotificationHook(INotificationService notifications, AlarmModel model, OutboxStore outbox, UnreachedReport unreached, TimeProvider time,
+    NotificationsReady? ready = null, IMaintenanceStatus? maintenance = null) : IAlarmNotificationHook
 {
-    private readonly System.Threading.Channels.Channel<AlarmNotification> _queue = System.Threading.Channels.Channel.CreateBounded<AlarmNotification>(new System.Threading.Channels.BoundedChannelOptions(10_000)
-    {
-        FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest,
-        SingleReader = true,
-    });
+    /// <inheritdoc />
+    public string? PolicyNow(DeviceId? device) => MaintenanceNow.Of(maintenance, device, null) is { } mode ? JsonNamingPolicy.CamelCase.ConvertName(mode.ToString()) : null;
 
     /// <inheritdoc />
-    public void Notify(AlarmNotification notification)
+    public async Task<bool> NotifyAsync(AlarmNotification notification, CancellationToken ct)
     {
-        if (notification is not null)
+        ArgumentNullException.ThrowIfNull(notification);
+        await (ready?.WaitAsync(ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        try
         {
-            _queue.Writer.TryWrite(notification);
+            var sent = await notifications.SendAsync(ToRequest(notification), ct).ConfigureAwait(false);
+            return sent.TryGetValue(out var ticket, out var error) ? !ticket.Duplicate : throw new AlarmNotificationRefusedException(error.Code.Value);
+        }
+        catch (Exception ex) when (ex is not (AlarmNotificationRefusedException or OperationCanceledException))
+        {
+            // Is it this message, or the database? The latter throws here too, and the caller waits for it.
+            await outbox.ProbeAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
+            throw new AlarmNotificationRefusedException("The notification could not be made into messages.", ex);
         }
     }
 
+    /// <inheritdoc />
+    public async Task<bool> SkipAsync(AlarmNotification notification, AlarmNotificationSkip why, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        await (ready?.WaitAsync(ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        var context = model.Context(notification.Alarm, new NotificationIssuer("Alarms"));
+        var record = new RequestRecord
+        {
+            Id = notification.Id,
+            Kind = KindOf(notification).Value,
+            Model = "{}",
+            Priority = (short)PriorityMap.FromAlarm(notification.Alarm.Priority),
+            Context = NotificationsJson.Serialize(context),
+            CreatedAt = time.GetUtcNow(),
+            Unreached = why == AlarmNotificationSkip.Impossible ? UnreachedReport.NotDelivered : null,
+        };
+        Exception? refused = null;
+        try
+        {
+            if (!await outbox.EnqueueAsync(record, [], ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Not even this can be stored. When the database is the reason, this throws and the caller waits.
+            await outbox.ProbeAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
+            refused = ex;
+        }
+
+        if (record.Unreached is { } reason)
+        {
+            await unreached.PostAsync(notification.Alarm.Id, notification.Alarm.Source.Device, reason, ct).ConfigureAwait(false);
+        }
+
+        return refused is null ? true : throw new AlarmNotificationRefusedException("The notification could not even be noted as given up.", refused);
+    }
+
     /// <summary>Builds the request of an ALM notification.</summary>
-    public NotificationRequest? ToRequest(AlarmNotification notification)
+    public NotificationRequest ToRequest(AlarmNotification notification)
     {
         ArgumentNullException.ThrowIfNull(notification);
         var alarm = notification.Alarm;
         var data = model.Build(alarm);
-        var kind = notification.Reason == "escalated" ? NotificationKind.AlarmEscalated : KindOf(notification.On);
-        var escalated = kind == NotificationKind.AlarmEscalated;
-        if (notification.At is { } changed)
+        var kind = KindOf(notification);
+        data["alarm"]!["changedAt"] = notification.At.ToString("O", CultureInfo.InvariantCulture);
+        if (notification.Late)
         {
-            data["alarm"]!["changedAt"] = changed.ToString("O", CultureInfo.InvariantCulture);
+            data["alarm"]!["since"] = notification.At.ToString("O", CultureInfo.InvariantCulture);
         }
 
-        if (escalated)
+        if (kind == NotificationKind.AlarmEscalated)
         {
-            data["escalation"] = new System.Text.Json.Nodes.JsonObject { ["level"] = notification.EscalationLevel ?? alarm.EscalationLevel };
+            data["escalation"] = new System.Text.Json.Nodes.JsonObject { ["level"] = alarm.EscalationLevel };
         }
 
+        // Without a recipient it still goes to the router: subscribers may want it, and otherwise the alarm says that nobody was reached.
         var recipients = notification.UserGroups.Select(g => (RecipientRef)new RecipientRef.Group(g)).ToList();
         IReadOnlyList<ChannelKind>? channels = null;
         string? template = null;
@@ -59,66 +104,25 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
             recipients.AddRange(ParseRecipients(parameters));
             channels = ParseChannels(parameters);
             template = parameters.TryGetProperty("template", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-            if (parameters.TryGetProperty("kind", out var k) && k.GetString() is { } custom && new NotificationKind(custom) is { IsValid: true, IsAlarm: true } alarmKind)
-            {
-                kind = alarmKind;
-            }
         }
 
-        // An escalation step without groups only raises the level. An action without a recipient still goes to the router: subscribers may
-        // want it, and otherwise the alarm says that nobody was reached.
-        if (recipients.Count == 0 && notification.Reason == "escalated")
-        {
-            return null;
-        }
-
-        var parametersText = notification.Parameters?.GetRawText() ?? string.Empty;
-        // One key per transition: the same action on "raised" and on "resolved" are two messages.
-        var key = $"alarm:{alarm.Id.Value}:{notification.Reason}:{notification.On}:{notification.At?.UtcTicks}:{notification.EscalationLevel ?? alarm.EscalationLevel}:"
-            + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parametersText + string.Join(',', notification.UserGroups.Select(g => g.Value)))))[..16];
         return new NotificationRequest(kind, recipients, channels, template, NotificationsJson.Element(data), PriorityMap.FromAlarm(alarm.Priority),
-            model.Context(alarm, new NotificationIssuer("Alarms")), DeduplicationKey: key);
+            model.Context(alarm, new NotificationIssuer("Alarms")), Id: notification.Id,
+            Maintenance: new MaintenanceAtCause(Enum.TryParse<MaintenanceNotificationMode>(notification.Policy, ignoreCase: true, out var mode) ? mode : null));
     }
 
-    private static NotificationKind KindOf(AlarmActionOn? on) => on switch
-    {
-        AlarmActionOn.Acknowledged => NotificationKind.AlarmAcknowledged,
-        AlarmActionOn.Resolved => NotificationKind.AlarmResolved,
-        AlarmActionOn.Closed => NotificationKind.AlarmClosed,
-        AlarmActionOn.Escalated => NotificationKind.AlarmEscalated,
-        _ => NotificationKind.AlarmRaised,
-    };
-
-    /// <summary>Routes one notification (the background loop's step).</summary>
-    public async Task ProcessAsync(AlarmNotification notification, CancellationToken ct)
-    {
-        try
-        {
-            if (ToRequest(notification) is { } request)
+    private static NotificationKind KindOf(AlarmNotification notification) =>
+        notification.Parameters is { ValueKind: JsonValueKind.Object } parameters && parameters.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
+        && new NotificationKind(k.GetString()!) is { IsValid: true, IsAlarm: true } custom
+            ? custom
+            : notification.On switch
             {
-                await notifications.SendAsync(request, ct).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            NotificationsLog.HookFailed(logger, ex, "alarms");
-        }
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await foreach (var notification in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
-            {
-                await ProcessAsync(notification, stoppingToken).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // stopping
-        }
-    }
+                AlarmActionOn.Acknowledged => NotificationKind.AlarmAcknowledged,
+                AlarmActionOn.Resolved => NotificationKind.AlarmResolved,
+                AlarmActionOn.Closed => NotificationKind.AlarmClosed,
+                AlarmActionOn.Escalated => NotificationKind.AlarmEscalated,
+                _ => NotificationKind.AlarmRaised,
+            };
 
     /// <summary>
     /// The recipients of action parameters: <c>[{ "user": id } | { "group": id } | { "contact": id } | { "roster": id } |
@@ -164,7 +168,7 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
     }
 
     internal static IReadOnlyList<ChannelKind>? ParseChannels(JsonElement parameters) =>
-        parameters.TryGetProperty("channels", out var list) && list.ValueKind == JsonValueKind.Array
+        parameters.TryGetProperty("channels", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0
             ? [.. list.EnumerateArray().Select(c => Channel(c.GetString())).OfType<ChannelKind>()]
             : null;
 

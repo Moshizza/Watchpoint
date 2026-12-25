@@ -83,9 +83,10 @@ function TemplateForm(props: { parts: EditorParts; isNew: boolean; copy: string 
   const parameters = member<TemplateParameter[]>(parts, 'parameters') ?? none;
   const blocks = member<ReportBlock[]>(parts, 'blocks') ?? none;
   const page = member<TemplateDocument['page']>(parts, 'page') ?? {};
+  const [sample, setSample] = useState<Record<string, unknown>>({});
   const scope = useMemo(
-    () => ({ parts, parameters, sources: sources.data ?? none, ids: blockIds(blocks) }),
-    [parts, parameters, sources.data, blocks],
+    () => ({ parts, parameters, sample, sources: sources.data ?? none, ids: blockIds(blocks) }),
+    [parts, parameters, sample, sources.data, blocks],
   );
   const failure = sources.error ?? original.error;
   if (failure !== null) {
@@ -178,18 +179,22 @@ function TemplateForm(props: { parts: EditorParts; isNew: boolean; copy: string 
           <OwnProblems parts={parts} path="/page" />
         </EditorSection>
       </div>
-      <TemplatePreview parts={parts} parameters={parameters} />
+      <TemplatePreview parts={parts} parameters={parameters} sample={sample} onSample={setSample} />
     </div>
   );
 }
 
 /** What the template makes with the rights of who edits it, in the frame of the reports (RPT §8.4). */
-function TemplatePreview(props: { parts: EditorParts; parameters: readonly TemplateParameter[] }) {
+function TemplatePreview(props: {
+  parts: EditorParts;
+  parameters: readonly TemplateParameter[];
+  sample: Record<string, unknown>;
+  onSample: (sample: Record<string, unknown>) => void;
+}) {
   const t = useT('app');
   const headingId = useId();
   const errorText = useErrorText();
   const canRun = usePermission('reports.run');
-  const [sample, setSample] = useState<Record<string, unknown>>({});
   const document = props.parts.value as unknown as TemplateDocument;
   const template = {
     id: null,
@@ -200,7 +205,7 @@ function TemplatePreview(props: { parts: EditorParts; parameters: readonly Templ
     parameters: [...props.parameters],
   };
   // What was chosen for the preview, else the default.
-  const chosen = { ...defaultsOf(template), ...sample };
+  const chosen = { ...defaultsOf(template), ...props.sample };
   const parameters = Object.fromEntries(
     Object.entries(givenParameters(chosen)).filter(([name]) => props.parameters.some((p) => p.name === name)),
   );
@@ -219,7 +224,7 @@ function TemplatePreview(props: { parts: EditorParts; parameters: readonly Templ
         <p className="text-sm text-wp-text-muted">{t('config.reports.noPreview')}</p>
       ) : (
         <>
-          <ParameterForm template={template} value={chosen} dates onChange={setSample} />
+          <ParameterForm template={template} value={chosen} dates onChange={props.onSample} />
           <p role="status" className="min-h-5 text-xs text-wp-text-muted">
             {!ready ? t('config.reports.emptyPreview') : making ? t('config.reports.making') : ''}
           </p>

@@ -55,6 +55,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new HistoryJobsCollector(sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new HistoryPassCollector(Self(sp), sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new EventLogCollector(sp.GetService<IEventLogHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ClusterNodesCollector(sp.GetService<IClusterHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PipelineCollector(Self(sp), sp.GetService<IPipelineHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));
@@ -64,8 +65,10 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(Self(sp), sp.GetService<ISecurityHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new LicenceCollector(sp.GetService<ILicenceHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new AutomationsCollector(sp.GetService<IAutomationHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(Self(sp), sp.GetService<ICalendarHealthSource>(), sp.GetService<IConfigurationRevisions>()));
         services.AddSingleton<IHealthCollector>(sp => new NotificationsCollector(sp.GetService<INotificationHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new AlarmNotifierCollector(sp.GetService<IAlarmNotifierHealthSource>()));
 
         services.TryAddSingleton<HealthThresholdsStore>();
         services.AddConfigurationPart(ConfigurationParts.Health, (sp, ct) => sp.GetRequiredService<HealthThresholdsStore>().LoadAsync(ct));

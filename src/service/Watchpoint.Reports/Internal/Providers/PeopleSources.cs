@@ -9,14 +9,16 @@ using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Reports.Contracts;
+using Watchpoint.Rights.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Reports.Internal.Providers;
 
 /// <summary><c>operators.performance</c>: how many alarms each person acknowledged, and how fast. About named people: a permission of its own, every run is audited.</summary>
-internal sealed class OperatorsSource(IAlarmHistoryReader alarms, IUserNames users) : IReportDataSource
+internal sealed class OperatorsSource(IAlarmHistoryReader alarms, IUserNames users, IUserGroupService? userGroups = null) : IReportDataSource
 {
-    public DataSourceDescriptor Descriptor { get; } = new("operators.performance", [AlarmPermissions.View, ReportPermissions.Operators], [SourceArguments.Range, SourceArguments.Locations],
+    public DataSourceDescriptor Descriptor { get; } = new("operators.performance", [AlarmPermissions.View, ReportPermissions.Operators],
+        [SourceArguments.Range, SourceArguments.Locations, SourceArguments.Users, SourceArguments.UserGroups],
         [
             new("operator", DataType.Text), new("acknowledged", DataType.WholeNumber), new("closed", DataType.WholeNumber), new("acknowledgeMean", DataType.Duration),
             new("acknowledgeP90", DataType.Duration), new("acknowledgeMax", DataType.Duration), new("closeMean", DataType.Duration), new("closeP90", DataType.Duration),
@@ -25,12 +27,13 @@ internal sealed class OperatorsSource(IAlarmHistoryReader alarms, IUserNames use
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct)
     {
         var (from, to) = SourceArguments.TimesOf(arguments, context);
+        var people = SourceArguments.PeopleOf(arguments, userGroups);
         var query = new AlarmStatsQuery(new AlarmHistoryQuery(from, to, LocationsSubtree: SourceArguments.LocationsOf(arguments)), null, context.TimeZone, [HistoryAlarmGroup.AcknowledgedBy]);
         return (await alarms.StatsAsync(context.Reader, query, ct).ConfigureAwait(false)).Map(rows =>
         {
             var name = SourceArguments.Distinct(rows.Select(r => (r.AcknowledgedBy, Name(r.AcknowledgedBy))));
             return new DataSet(Descriptor.Columns,
-                [.. rows.Where(r => r.AcknowledgedBy is not null).OrderByDescending(r => r.Acknowledged).Select(r => new object?[]
+                [.. rows.Where(r => r.AcknowledgedBy is { } id && people?.Contains(UserId.From(id)) != false).OrderByDescending(r => r.Acknowledged).Select(r => new object?[]
                 {
                     name(r.AcknowledgedBy, Name(r.AcknowledgedBy)), r.Acknowledged, r.Closed, r.AcknowledgeMean, r.AcknowledgeP90, r.AcknowledgeMax, r.CloseMean, r.CloseP90,
                 })], rows.Count == AlarmStatsQuery.MaxRows);
@@ -41,17 +44,17 @@ internal sealed class OperatorsSource(IAlarmHistoryReader alarms, IUserNames use
 }
 
 /// <summary><c>commands.list</c>: the own commands, and those of others with <c>commands.viewAll</c>, newest first.</summary>
-internal sealed class CommandListSource(ICommandHistoryReader commands, IUserNames users) : IReportDataSource
+internal sealed class CommandListSource(ICommandHistoryReader commands, IUserNames users, IUserGroupService? userGroups = null) : IReportDataSource
 {
     // Nobody needs a permission to see the own commands (CMD §9).
-    public DataSourceDescriptor Descriptor { get; } = new("commands.list", [], [SourceArguments.Range, SourceArguments.Locations],
+    public DataSourceDescriptor Descriptor { get; } = new("commands.list", [], [SourceArguments.Range, SourceArguments.Locations, SourceArguments.Users, SourceArguments.UserGroups],
         [
             new("time", DataType.Time), new("source", DataType.Text), new("command", DataType.Term), new("user", DataType.Text, Person: true), new("reason", DataType.Text),
             new("state", DataType.Term, [.. Enum.GetNames<CommandHistoryState>().Select(State)]), new("completedAt", DataType.Time), new("count", DataType.WholeNumber),
         ]);
 
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct) =>
-        (await PagesAsync(commands, arguments, context, context.RowLimit, ct).ConfigureAwait(false)).Map(r => new DataSet(Descriptor.Columns,
+        (await PagesAsync(commands, userGroups, arguments, context, context.RowLimit, ct).ConfigureAwait(false)).Map(r => new DataSet(Descriptor.Columns,
             [.. r.Rows.Select(c => new object?[]
             {
                 c.RequestedAt, c.DeviceName, Command(c.Path), users.NameOf(c.IssuerUser is { } id ? UserId.From(id) : null), c.Reason, State(c.State.ToString()), c.CompletedAt, 1L,
@@ -67,11 +70,11 @@ internal sealed class CommandListSource(ICommandHistoryReader commands, IUserNam
     /// <summary>The name of a command: <c>doorMode.unlock</c> is the command <c>unlock</c> of the capability <c>doorMode</c>.</summary>
     internal static string Command(string path) => path.Split('.') is [var capability, var command] ? $"capabilities.{capability}.commands.{command}.name" : path;
 
-    internal static async Task<Result<(List<CommandHistoryRow> Rows, bool More)>> PagesAsync(ICommandHistoryReader commands, IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context,
+    internal static async Task<Result<(List<CommandHistoryRow> Rows, bool More)>> PagesAsync(ICommandHistoryReader commands, IUserGroupService? groups, IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context,
         int most, CancellationToken ct)
     {
         var (from, to) = SourceArguments.TimesOf(arguments, context);
-        var query = new CommandHistoryQuery(from, to, LocationsSubtree: SourceArguments.LocationsOf(arguments));
+        var query = new CommandHistoryQuery(from, to, LocationsSubtree: SourceArguments.LocationsOf(arguments), Issuers: SourceArguments.PeopleOf(arguments, groups)?.ToList());
         List<CommandHistoryRow> rows = [];
         string? cursor = null;
         do
@@ -92,7 +95,7 @@ internal sealed class CommandListSource(ICommandHistoryReader commands, IUserNam
 }
 
 /// <summary><c>commands.stats</c>: numbers of commands per command, device, user or state.</summary>
-internal sealed class CommandStatsSource(ICommandHistoryReader commands, IUserNames users) : IReportDataSource
+internal sealed class CommandStatsSource(ICommandHistoryReader commands, IUserNames users, IUserGroupService? userGroups = null) : IReportDataSource
 {
     /// <summary>The most commands counted: they are sent by people, a few hundred a day.</summary>
     public const int MaxCommands = 50_000;
@@ -102,7 +105,7 @@ internal sealed class CommandStatsSource(ICommandHistoryReader commands, IUserNa
     public DataSourceDescriptor Descriptor { get; } = new("commands.stats", [],
         [
             SourceArguments.Range, SourceArguments.Locations, new(SourceArguments.GroupByName, ParameterKind.Enum, Options: _groups),
-            new(SourceArguments.ThenByName, ParameterKind.Enum, Options: _groups),
+            new(SourceArguments.ThenByName, ParameterKind.Enum, Options: _groups), SourceArguments.Users, SourceArguments.UserGroups,
         ],
         [
             new("command", DataType.Term), new("source", DataType.Text), new("user", DataType.Text, Person: true), new("state", DataType.Term, [.. Enum.GetNames<CommandHistoryState>().Select(CommandListSource.State)]),
@@ -112,7 +115,7 @@ internal sealed class CommandStatsSource(ICommandHistoryReader commands, IUserNa
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct)
     {
         var groups = SourceArguments.GroupsOf(arguments);
-        return (await CommandListSource.PagesAsync(commands, arguments, context, MaxCommands, ct).ConfigureAwait(false)).Map(r =>
+        return (await CommandListSource.PagesAsync(commands, userGroups, arguments, context, MaxCommands, ct).ConfigureAwait(false)).Map(r =>
         {
             var device = SourceArguments.Distinct(r.Rows.Select(c => ((Guid?)c.DeviceId, c.DeviceName)));
             return new DataSet(Descriptor.Columns,

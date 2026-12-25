@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { infra } from './infra.ts';
+import { compose, infra } from './infra.ts';
 
 export interface Mail {
   subject: string;
@@ -20,6 +20,11 @@ async function get<T>(path: string): Promise<T> {
     throw new Error(`mailpit ${path}: ${response.status}`);
   }
   return (await response.json()) as T;
+}
+
+/** Stops the mail server, or starts it (it forgets its e-mails when it stops) and waits until it answers. */
+export async function mailServer(action: 'start' | 'stop'): Promise<void> {
+  await (action === 'stop' ? compose('stop', 'mailpit') : compose('up', '-d', '--wait', 'mailpit'));
 }
 
 /** Forgets the e-mails of the scenario before. */

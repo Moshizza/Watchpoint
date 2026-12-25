@@ -60,20 +60,24 @@ internal sealed class TemplateStates(IAlarmRuleStore store) : IDisposable
     public static bool Changed(IReadOnlyDictionary<string, TemplateState> states, AlarmRule template) =>
         states.TryGetValue(template.Key, out var state) && state.Hash is { } hash && hash != Hash(template);
 
-    /// <summary>Records that the site rule of a template was installed from this version of the template.</summary>
-    /// <param name="template">The template.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>A task.</returns>
-    public Task InstalledAsync(AlarmRule template, CancellationToken ct) =>
-        UpdateAsync(template.Key, s => s with { Hash = Hash(template) }, ct);
+    /// <summary>The stored document with some states changed: a state only adds to what is known of its template.</summary>
+    /// <param name="stored">The stored document, or <see langword="null"/>.</param>
+    /// <param name="changes">The changes by template key: a hash replaces the stored one, a dismissed template stays dismissed.</param>
+    /// <returns>The document to store.</returns>
+    public static string Merge(string? stored, IReadOnlyDictionary<string, TemplateState> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        var states = Parse(stored);
+        foreach (var (key, change) in changes)
+        {
+            var known = states.GetValueOrDefault(key);
+            states[key] = new TemplateState(change.Hash ?? known?.Hash, change.Dismissed || known is { Dismissed: true });
+        }
 
-    /// <summary>Records that a user deleted the site rule of a template: the template is not installed again.</summary>
-    /// <param name="templateKey">The template key.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>A task.</returns>
-    public Task DismissAsync(string templateKey, CancellationToken ct) => UpdateAsync(templateKey, s => s with { Dismissed = true }, ct);
+        return JsonSerializer.Serialize(states, AlarmJson.Info<Dictionary<string, TemplateState>>());
+    }
 
-    /// <summary>Another node changed the alarm settings: the states are read again when they are needed next.</summary>
+    /// <summary>The alarm settings changed, here or on another node: the states are read again when they are needed next.</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
     public async Task ForgetAsync(CancellationToken ct)
@@ -83,37 +87,9 @@ internal sealed class TemplateStates(IAlarmRuleStore store) : IDisposable
         _gate.Release();
     }
 
-    private async Task UpdateAsync(string key, Func<TemplateState, TemplateState> change, CancellationToken ct)
-    {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            var states = await LoadAsync(ct).ConfigureAwait(false);
-            var next = change(states.GetValueOrDefault(key) ?? new TemplateState(null, false));
-            if (states.GetValueOrDefault(key) == next)
-            {
-                return;
-            }
+    private static Dictionary<string, TemplateState> Parse(string? json) =>
+        json is null ? new(StringComparer.Ordinal) : new(JsonSerializer.Deserialize(json, AlarmJson.Info<Dictionary<string, TemplateState>>()) ?? [], StringComparer.Ordinal);
 
-            states[key] = next;
-            await store.SetSettingAsync(SettingKey, JsonSerializer.Serialize(states, AlarmJson.Info<Dictionary<string, TemplateState>>()), ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task<Dictionary<string, TemplateState>> LoadAsync(CancellationToken ct)
-    {
-        if (_states is null)
-        {
-            var json = await store.GetSettingAsync(SettingKey, ct).ConfigureAwait(false);
-            _states = json is null
-                ? new Dictionary<string, TemplateState>(StringComparer.Ordinal)
-                : new Dictionary<string, TemplateState>(JsonSerializer.Deserialize(json, AlarmJson.Info<Dictionary<string, TemplateState>>()) ?? [], StringComparer.Ordinal);
-        }
-
-        return _states;
-    }
+    private async Task<Dictionary<string, TemplateState>> LoadAsync(CancellationToken ct) =>
+        _states ??= Parse(await store.GetSettingAsync(SettingKey, ct).ConfigureAwait(false));
 }

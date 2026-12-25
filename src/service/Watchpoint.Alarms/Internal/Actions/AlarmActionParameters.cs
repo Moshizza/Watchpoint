@@ -52,8 +52,57 @@ internal static class AlarmActionParameters
         {
             AlarmActionKind.Command => ParseCommand(action.Parameters, out _),
             AlarmActionKind.Popup => ParsePopup(action.Parameters, out _),
+            AlarmActionKind.Notify => CheckNotify(action.Parameters),
             _ => action.Parameters.ValueKind == JsonValueKind.Object ? null : string.Empty,
         };
+    }
+
+    /// <summary>
+    /// Checks the parameters of a <c>Notify</c> action: NOT leaves out a recipient it cannot read, so one that is wrong would be told to nobody.
+    /// Without a recipient the message goes to who subscribed to the alarm.
+    /// </summary>
+    private static string? CheckNotify(JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        if (parameters.TryGetProperty("channels", out var channels) && channels.ValueKind != JsonValueKind.Null
+            && (channels.ValueKind != JsonValueKind.Array || channels.EnumerateArray().Any(c => c.ValueKind != JsonValueKind.String)))
+        {
+            return "/channels";
+        }
+
+        if (!parameters.TryGetProperty("recipients", out var recipients) || recipients.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (recipients.ValueKind != JsonValueKind.Array)
+        {
+            return "/recipients";
+        }
+
+        var index = recipients.EnumerateArray().TakeWhile(IsRecipient).Count();
+        return index == recipients.GetArrayLength() ? null : $"/recipients/{index}";
+    }
+
+    private static bool IsRecipient(JsonElement recipient)
+    {
+        if (recipient.ValueKind != JsonValueKind.Object || recipient.EnumerateObject().Take(2).ToList() is not [var only])
+        {
+            return false;
+        }
+
+        return only.Name switch
+        {
+            "user" or "group" or "contact" or "roster" => only.Value.ValueKind == JsonValueKind.String && Guid.TryParse(only.Value.GetString(), out var id) && id != Guid.Empty,
+            "address" => only.Value.ValueKind == JsonValueKind.Object && Text(only.Value, "channel") && Text(only.Value, "value"),
+            _ => false,
+        };
+
+        static bool Text(JsonElement value, string name) => value.TryGetProperty(name, out var text) && text.ValueKind == JsonValueKind.String && text.GetString()!.Length > 0;
     }
 
     /// <summary>Reads the parameters of a <c>Command</c> action.</summary>

@@ -53,4 +53,19 @@ public static class LicensingErrors
 
     /// <summary>The secrets vault does not give the installation key.</summary>
     public const string RequestKeyUnavailable = "licensing.request.key_unavailable";
+
+    /// <summary>No licensing portal is configured; requests go by file.</summary>
+    public const string PortalNotConfigured = "licensing.portal.not_configured";
+
+    /// <summary>The licensing portal did not answer.</summary>
+    public const string PortalUnreachable = "licensing.portal.unreachable";
+
+    /// <summary>The portal refused the request (arg <c>status</c>).</summary>
+    public const string RequestRejected = "licensing.request.rejected";
+
+    /// <summary>What is to be sent is not what was previewed.</summary>
+    public const string RequestChanged = "licensing.request.changed";
+
+    /// <summary>The request was already sent or answered.</summary>
+    public const string RequestNotOpen = "licensing.request.not_open";
 }
