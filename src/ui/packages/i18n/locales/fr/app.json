@@ -1162,6 +1162,13 @@
       "save": "Enregistrer le filtre",
       "delete": "Supprimer le filtre enregistré"
     },
+    "refused": {
+      "actions": "Vous n'avez pas le droit d'effectuer ces actions sur cette alarme : {actions}.",
+      "acknowledge": "Vous n'avez pas le droit d'acquitter cette alarme.",
+      "acknowledgeAny": "Vous n'avez le droit d'acquitter aucune de ces alarmes.",
+      "comment": "Vous n'avez pas le droit de commenter cette alarme.",
+      "steps": "Vous n'avez pas le droit de répondre aux étapes de cette alarme."
+    },
     "actions": {
       "acknowledge": "Acquitter",
       "acknowledgeSelected": "Acquitter la sélection ({count})",

@@ -109,13 +109,29 @@ export function TransferDialog(props: {
 /** Shelve durations offered; the server refuses more than the rule's and the permission's maximum (`alarms.shelve.too_long`). */
 export const shelveMinutes = [15, 60, 240, 480, 1440] as const;
 
+/** The durations up to the longest allowed, which is one of them when it lies between two. */
+export function shelveChoices(maxSeconds: number | undefined): readonly number[] {
+  if (maxSeconds === undefined) {
+    return shelveMinutes;
+  }
+  const longest = Math.floor(maxSeconds / 60);
+  const choices: number[] = shelveMinutes.filter((m) => m <= longest);
+  return longest < Math.max(...shelveMinutes) && longest > 0 && !choices.includes(longest)
+    ? [...choices, longest]
+    : choices;
+}
+
 export function ShelveDialog(props: {
   open: boolean;
+  /** The longest the reader may shelve this alarm. */
+  maxSeconds?: number | undefined;
   onOpenChange(open: boolean): void;
   onShelve(durationSeconds: number, reason: string): void;
 }) {
   const { t } = useAlarmText();
-  const [minutes, setMinutes] = useState<number>(60);
+  const choices = shelveChoices(props.maxSeconds);
+  const [picked, setMinutes] = useState<number>(60);
+  const minutes = choices.includes(picked) ? picked : (choices[choices.length - 1] ?? 0);
   const [reason, setReason] = useState('');
   return (
     <ConfirmDialog
@@ -129,7 +145,7 @@ export function ShelveDialog(props: {
       title={t('alarms.shelve.title')}
       description={t('alarms.shelve.duration')}
       confirmLabel={t('alarms.shelve.confirm')}
-      confirmDisabled={reason.trim() === ''}
+      confirmDisabled={reason.trim() === '' || minutes === 0}
       onConfirm={() => props.onShelve(minutes * 60, reason.trim())}
     >
       <div className="flex flex-col gap-2 text-sm" data-testid="shelve-dialog">
@@ -141,9 +157,9 @@ export function ShelveDialog(props: {
             value={minutes}
             onChange={(e) => setMinutes(Number(e.target.value))}
           >
-            {shelveMinutes.map((m) => (
+            {choices.map((m) => (
               <option key={m} value={m}>
-                {m < 60 ? t('alarms.shelve.minutes', { count: m }) : t('alarms.shelve.hours', { count: m / 60 })}
+                {m % 60 !== 0 ? t('alarms.shelve.minutes', { count: m }) : t('alarms.shelve.hours', { count: m / 60 })}
               </option>
             ))}
           </select>
@@ -209,7 +225,7 @@ export function CloseDialog(props: {
 /** Comment length limit of the API (`alarms.comment.length`). */
 export const maxComment = 2000;
 
-export function CommentBox(props: { pending: boolean; onSend(text: string): Promise<boolean> }) {
+export function CommentBox(props: { allowed: boolean; pending: boolean; onSend(text: string): Promise<boolean> }) {
   const { t } = useAlarmText();
   const [text, setText] = useState('');
   const tooLong = text.length > maxComment;
@@ -233,12 +249,18 @@ export function CommentBox(props: { pending: boolean; onSend(text: string): Prom
         <textarea
           data-testid="comment-text"
           aria-invalid={tooLong}
-          aria-describedby="alarm-comment-length"
+          disabled={!props.allowed}
+          aria-describedby={props.allowed ? 'alarm-comment-length' : 'alarm-comment-refused'}
           className="min-h-16 rounded border border-wp-border px-1"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
       </label>
+      {props.allowed ? null : (
+        <span id="alarm-comment-refused" data-testid="comment-refused" className="text-wp-text-muted">
+          {t('alarms.refused.comment')}
+        </span>
+      )}
       <div className="flex items-center justify-between gap-2">
         <span
           id="alarm-comment-length"
@@ -261,7 +283,7 @@ export function CommentBox(props: { pending: boolean; onSend(text: string): Prom
           <button
             type="submit"
             data-testid="comment-send"
-            disabled={text.trim() === '' || tooLong || props.pending}
+            disabled={!props.allowed || text.trim() === '' || tooLong || props.pending}
             className="rounded border border-wp-border px-2"
           >
             {t('alarms.comment.send')}
