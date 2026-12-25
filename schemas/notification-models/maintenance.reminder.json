@@ -12,7 +12,8 @@
           "type": "string"
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         },
         "scope": {
           "type": "string"
@@ -49,7 +50,8 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         }
       }
     }

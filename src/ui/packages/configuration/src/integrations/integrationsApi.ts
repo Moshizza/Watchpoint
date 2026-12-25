@@ -343,6 +343,7 @@ export function integrationsApi(api: ApiClient) {
       get<ConnectorSettings>(`${packagePath(id, version)}/connectors/${part(serverType)}/settings-schema`),
     setPackageEnabled: (id: string, version: string, enabled: boolean) =>
       post<unknown>(`${packagePath(id, version)}/${enabled ? 'enable' : 'disable'}`),
+    removePackage: (id: string, version: string) => api.send<unknown>('DELETE', packagePath(id, version)),
     install: async (file: File, onProgress: (progress: number) => void) =>
       (await api.upload('/api/v1/packages', file, onProgress)) as PackageRecord,
 

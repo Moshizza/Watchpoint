@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,6 +12,7 @@ using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
+using Watchpoint.Cluster.Internal.Placement;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Time;
@@ -61,7 +63,10 @@ public static class ClusterModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(ClusterBuckets.For(settings));
         services.AddSingleton(new ClusterNodeIdentity(
-            node.Id, node.Name, node.Roles, node.Version, node.Endpoints, Environment.OSVersion.Platform.ToString().ToLowerInvariant(), node.SiteId));
+            node.Id, node.Name, node.Roles, node.Version, node.Endpoints, Environment.OSVersion.Platform.ToString().ToLowerInvariant(), node.SiteId)
+        {
+            Runtime = CurrentRuntime(),
+        });
         services.AddSingleton(sp => new QuorumMonitor(settings, Time(sp), Logger<QuorumMonitor>(sp)));
         services.AddSingleton(sp =>
         {
@@ -75,18 +80,19 @@ public static class ClusterModule
         services.AddSingleton(sp => new LeaseRenewer(sp.GetRequiredService<ILeaseManager>(), settings, Time(sp), Logger<LeaseRenewer>(sp)));
         services.AddSingleton(sp =>
         {
-            var renewer = sp.GetRequiredService<LeaseRenewer>();
+            var source = sp.GetService<IPlacementSource>();
+            var load = new LoadReporter(sp.GetRequiredService<LeaseRenewer>(), source, sp.GetService<IPipelineStatistics>, Time(sp));
             var blocked = joinBlocked is null ? null : (Func<string?>)(() => joinBlocked(sp));
             return new MembershipService(
                 sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<ClusterNodeIdentity>(), settings, sp.GetRequiredService<QuorumMonitor>(),
-                Time(sp), Logger<MembershipService>(sp), blocked, () => Load(renewer));
+                Time(sp), Logger<MembershipService>(sp), blocked, load.Read, source is null ? null : () => source.LinkedHosts);
         });
         services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
         services.AddSingleton(sp => new FailoverMonitor(
             sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), settings, Time(sp), Logger<FailoverMonitor>(sp)));
         services.AddSingleton(sp => new OwnershipService(
             sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
-            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), RendezvousPlacement.Instance,
+            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), new LeasePlacement(PlacementEngine.Instance, sp.GetService<IPlacementSource>()),
             sp.GetRequiredService<FailoverMonitor>()));
         services.AddSingleton<IOwnership>(sp => sp.GetRequiredService<OwnershipService>());
         services.Replace(ServiceDescriptor.Singleton<IWorkOwnership>(sp => sp.GetRequiredService<OwnershipService>()));
@@ -135,27 +141,7 @@ public static class ClusterModule
 
     private static ILogger Logger<T>(IServiceProvider sp) => sp.GetRequiredService<ILogger<T>>();
 
-    private static NodeLoad Load(LeaseRenewer renewer)
-    {
-        int partitions = 0, connections = 0;
-        foreach (var handle in renewer.Held)
-        {
-            if (!handle.IsHeld)
-            {
-                continue;
-            }
-
-            if (handle.Key.TryGetPartition(out _))
-            {
-                partitions++;
-            }
-            else if (handle.Key.TryGetConnection(out _))
-            {
-                connections++;
-            }
-        }
-
-        using var process = System.Diagnostics.Process.GetCurrentProcess();
-        return new NodeLoad(0, process.WorkingSet64, partitions, connections, 0, 0);
-    }
+    /// <summary>The runtime identifier as the platforms of a package spell it.</summary>
+    private static string CurrentRuntime() =>
+        (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux") + "-" + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 }

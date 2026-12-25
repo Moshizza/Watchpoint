@@ -44,6 +44,7 @@ public sealed class ClusterModule : IWatchpointModule
         }
 
         services.AddSingleton(JoinSettings(context.Configuration, node));
+        services.AddSingleton<IPlacementSource, PlacementSource>();
         services.AddSingleton<IClusterPeers, Nats.NatsPeers>();
         services.AddSingleton<Nats.EventLogCopiesService>();
         services.AddSingleton<Watchpoint.Pipeline.Contracts.IEventLogServers>(sp => sp.GetRequiredService<Nats.EventLogCopiesService>());

@@ -390,7 +390,15 @@ public interface IBackupHealthSource
 /// <summary>The messages about alarms that reached nobody (NOT §7).</summary>
 /// <param name="Unreached">How many in the period asked for.</param>
 /// <param name="Latest">When the latest was, or null.</param>
-public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest);
+/// <param name="RostersWithoutFallback">The names of the on-call rosters whose fallback reaches nobody any more.</param>
+/// <param name="Quotas">How the quotas are used, or null when it is not known.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest, IReadOnlyList<string> RostersWithoutFallback, NotificationQuotaSample? Quotas = null);
+
+/// <summary>How the quotas of the notification channels are used (NOT §11).</summary>
+/// <param name="Waiting">Messages that wait for room.</param>
+/// <param name="Refused">Critical messages that a quota stopped, in the period asked for.</param>
+/// <param name="Exceeded">The channels that sent more than their quota of the day, because the site lets Critical messages through.</param>
+public sealed record NotificationQuotaSample(int Waiting, int Refused, IReadOnlyList<string> Exceeded);
 
 /// <summary>Reads the state of the notifications.</summary>
 public interface INotificationHealthSource

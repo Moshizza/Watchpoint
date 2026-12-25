@@ -3,13 +3,18 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
+using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
@@ -140,19 +145,161 @@ internal sealed class FakeLog(TimeProvider time) : IEventLogWriter, IEventLogRea
     public Task<bool> AcknowledgeAsync(string stream, int generation, string by, CancellationToken ct) => throw new NotSupportedException();
 }
 
+/// <summary>What the tests ask of a run whose steps follow each other.</summary>
+internal static class RunViews
+{
+    extension(RunState run)
+    {
+        /// <summary>The step the flow of the automation is at.</summary>
+        public string? Next => run.Strands[string.Empty].Next;
+
+        /// <summary>What it sent.</summary>
+        public SentCommand? Sent => run.Strands[string.Empty].Sent;
+    }
+}
+
+/// <summary>Maintenance that pauses automations at the places of the list; <see langword="null"/>: the whole site.</summary>
+internal sealed class FakeMaintenance : IAutomationMaintenance
+{
+    public HashSet<LocationId?> Paused { get; } = [];
+
+    public bool Pauses(LocationId? place) => Paused.Contains(null) || (place is not null && Paused.Contains(place));
+}
+
 /// <summary>The stored snapshot, kept as text as the database does.</summary>
 internal sealed class FakeSnapshots : IEngineSnapshotStore
 {
     public string? Stored { get; set; }
 
     public Task<EngineSnapshot?> LoadAsync(CancellationToken ct) =>
-        Task.FromResult(Stored is null ? null : JsonSerializer.Deserialize(Stored, AutomationRecords.Info<EngineSnapshot>()));
+        Task.FromResult(EngineSnapshotStore.Read(Stored));
 
     public Task SaveAsync(EngineSnapshot snapshot, CancellationToken ct)
     {
         Stored = JsonSerializer.Serialize(snapshot, AutomationRecords.Info<EngineSnapshot>());
         return Task.CompletedTask;
     }
+}
+
+/// <summary>The tables of the runs, in memory.</summary>
+internal sealed class FakeHistory : IRunHistoryStore
+{
+    private readonly Lock _gate = new();
+
+    public Dictionary<Guid, RunRow> Runs { get; } = [];
+
+    public Dictionary<(Guid, int), RunStepRow> Steps { get; } = [];
+
+    public (int Generation, long Position) Position { get; set; }
+
+    public bool Down { get; set; }
+
+    public Task<(int Generation, long Position)> PositionAsync(CancellationToken ct) => Task.FromResult(Position);
+
+    public Task<bool> ApplyAsync((int Generation, long Position) from, (int Generation, long Position) to, IReadOnlyCollection<Guid> rows, Func<AutomationId, string> nameOf, Action<RunFold> change,
+        CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (Down)
+            {
+                throw new InvalidOperationException("the database is away");
+            }
+
+            if (from != Position)
+            {
+                return Task.FromResult(false);
+            }
+
+            // Only the rows asked for, as the database gives them.
+            var fold = new RunFold(rows.Select(Runs.GetValueOrDefault).OfType<RunRow>(), Steps.Values.Where(s => rows.Contains(s.RunId)), nameOf);
+            change(fold);
+            fold.NewRuns.ForEach(r => Runs.Add(r.Id, r));
+            fold.NewSteps.ForEach(s => Steps.Add((s.RunId, s.Number), s));
+            Position = to;
+            return Task.FromResult(true);
+        }
+    }
+
+    public Task<Result<Page<RunRow>>> QueryAsync(RunQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<(RunRow Run, IReadOnlyList<RunStepRow> Steps)?> FindAsync(Guid id, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<(RunRow, IReadOnlyList<RunStepRow>)?>(Runs.TryGetValue(id, out var run) ? (run, [.. Steps.Values.Where(s => s.RunId == id).OrderBy(s => s.Number)]) : null);
+        }
+    }
+
+    public Task<IReadOnlyList<Guid>> UnfinishedAsync(DateTimeOffset before, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IReadOnlyList<Guid>>([.. Runs.Values.Where(r => r.FinishedAt is null && r.RequestedAt < before).Select(r => r.Id)]);
+        }
+    }
+
+    public Task EndAsync(IReadOnlyCollection<Guid> runs, string error, DateTimeOffset at, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            foreach (var run in runs)
+            {
+                (Runs[run].FinishedAt, Runs[run].Error, Runs[run].Status) = (at, error, RunStage.Failed);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    public Task<int> DeleteAsync(DateTimeOffset before, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult(Runs.Values.Where(r => r.FinishedAt < before).ToList().Count(r => Runs.Remove(r.Id)));
+        }
+    }
+
+    /// <summary>The runs as short lines, the oldest first.</summary>
+    public List<string> Lines()
+    {
+        lock (_gate)
+        {
+            return [.. Runs.Values.OrderBy(r => r.RequestedAt).ThenBy(r => r.Id).Select(r => $"{r.Status}{(r.Error is null ? string.Empty : " " + r.Error)}{(r.Count == 1 ? string.Empty : $" x{r.Count}")}")];
+        }
+    }
+}
+
+/// <summary>Proofs that work once.</summary>
+internal sealed class FakeProofs : IStepUpProofs
+{
+    public HashSet<string> Fresh { get; } = [];
+
+    public Result Consume(string? token, SessionId session, DateTimeOffset now) => token is null ? IdentityErrors.StepUpRequired()
+        : Fresh.Remove(token) ? Result.Success()
+        : IdentityErrors.StepUpInvalid();
+}
+
+/// <summary>The audit trail, kept.</summary>
+internal sealed class FakeAudit : IAuditSink
+{
+    public List<AuditRecord> Records { get; } = [];
+
+    public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+    {
+        lock (Records)
+        {
+            Records.Add(record);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>The names of the users of a harness.</summary>
+internal sealed class FakeNames(IUserDirectory users) : IUserNames
+{
+    public string? NameOf(UserId? id) => id is { } known && users.Get(known).TryGetValue(out var user, out _) ? user.DisplayName : null;
 }
 
 /// <summary>The log and the clock of one node.</summary>
@@ -167,6 +314,8 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     private readonly AutomationEngine _engine;
     private CancellationTokenSource? _lease;
     private readonly TimeProvider _time;
+    private readonly RunHistoryWriter _history;
+    private Task _writing = Task.CompletedTask;
     private Task _running = Task.CompletedTask;
     private Task _following = Task.CompletedTask;
 
@@ -182,7 +331,9 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
         Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
         _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry), h.Devices,
-            options ?? new AutomationsOptions(), _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
+            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
+        _history = new RunHistoryWriter(site.History, Store, _catalog, log.Consumers, log.Identity, log.Records, options ?? new AutomationsOptions(), _time, _loggers.CreateLogger<RunHistoryWriter>());
+        Control = new AutomationControl(_catalog, Store, Journal, site.History, h.Identities, site.Proofs, h.Rights, new FakeNames(h.Users), _time, site.Audit);
     }
 
     public static async Task<EngineNode> CreateAsync(EngineSite site, AutomationsOptions? options = null, NodeLog? log = null)
@@ -201,7 +352,19 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
 
     public RunJournal Journal { get; }
 
+    public AutomationControl Control { get; }
+
+    public Task TidyAsync() => _history.TidyAsync(Harness.Ct);
+
     public List<(int Runs, IReadOnlyList<string> Names)> Interrupted { get; } = [];
+
+    public List<(string Automation, AutomationRunId Run, int Steps, string Place, TimeSpan Stood)> NotResumed { get; } = [];
+
+    public ValueTask RunNotResumedAsync(string automation, AutomationRunId run, int steps, string place, TimeSpan stood, CancellationToken ct)
+    {
+        NotResumed.Add((automation, run, steps, place, stood));
+        return ValueTask.CompletedTask;
+    }
 
     /// <summary>What the node learns of a publish.</summary>
     public Task ReloadAsync() => _catalog.LoadAsync(Harness.Ct);
@@ -213,11 +376,21 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _following = Task.Run(() => FollowAsync(_lease.Token));
     }
 
+    /// <summary>Takes the lease with all that goes with it.</summary>
+    public void WriteHistoryWithLease()
+    {
+        TakeLease();
+        WriteHistory();
+    }
+
+    /// <summary>Copies the runs into the tables while the node has the lease.</summary>
+    public void WriteHistory() => _writing = Task.Run(() => _history.RunAsync(_lease!.Token));
+
     /// <summary>The node dies: nothing more is written.</summary>
     public async Task<Exception?> StopAsync()
     {
         await _lease!.CancelAsync();
-        await _following.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Task.WhenAll(_following, _writing).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         try
         {
             await _running;
@@ -281,6 +454,14 @@ internal sealed class EngineSite : IDisposable
     public FakeLog Log { get; }
 
     public FakeSnapshots Snapshots { get; } = new();
+
+    public FakeHistory History { get; } = new();
+
+    public FakeProofs Proofs { get; } = new();
+
+    public FakeAudit Audit { get; } = new();
+
+    public FakeMaintenance Maintenance { get; } = new();
 
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;

@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Notifications.Internal.Storage;
 
@@ -156,7 +157,7 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
             }
             else if (Id(item, "roster") is { } roster)
             {
-                yield return new RecipientRef.Roster(new RosterId(roster));
+                yield return new RecipientRef.Roster(new RosterId(roster), Step(item));
             }
             else if (item.TryGetProperty("address", out var address) && address.ValueKind == JsonValueKind.Object
                      && address.TryGetProperty("channel", out var c) && Channel(c.GetString()) is { } channel
@@ -168,11 +169,26 @@ internal sealed class AlarmNotificationHook(INotificationService notifications, 
     }
 
     internal static IReadOnlyList<ChannelKind>? ParseChannels(JsonElement parameters) =>
-        parameters.TryGetProperty("channels", out var list) && list.ValueKind == JsonValueKind.Array
+        parameters.TryGetProperty("channels", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0
             ? [.. list.EnumerateArray().Select(c => Channel(c.GetString())).OfType<ChannelKind>()]
             : null;
 
     internal static ChannelKind? Channel(string? name) => Enum.TryParse<ChannelKind>(name, ignoreCase: true, out var c) && Enum.IsDefined(c) ? c : null;
+
+    /// <summary>The time between two calls of a roster (<c>"step": "00:05:00"</c>), between one minute and four hours; <c>true</c> is five minutes.</summary>
+    private static TimeSpan? Step(JsonElement item)
+    {
+        if (!item.TryGetProperty("step", out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind == JsonValueKind.True || (value.ValueKind == JsonValueKind.String && !TimeSpan.TryParse(value.GetString(), CultureInfo.InvariantCulture, out _))
+            ? RosterCalls.DefaultStep
+            : value.ValueKind == JsonValueKind.String
+                ? TimeSpan.FromTicks(Math.Clamp(TimeSpan.Parse(value.GetString()!, CultureInfo.InvariantCulture).Ticks, RosterCalls.MinStep.Ticks, RosterCalls.MaxStep.Ticks))
+                : null;
+    }
 
     private static Guid? Id(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var id) && id != Guid.Empty ? id : null;

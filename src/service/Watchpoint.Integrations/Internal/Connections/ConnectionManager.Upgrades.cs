@@ -415,7 +415,7 @@ internal sealed partial class ConnectionManager
                 active.Run = run;
                 await (run.Phase switch
                 {
-                    UpgradePhase.Requested => AcceptAsync(run, runtime, ct),
+                    UpgradePhase.Requested => AcceptAsync(run, active, runtime, ct),
                     UpgradePhase.Switching => SwitchAsync(run, runtime, ct),
                     UpgradePhase.Canary => TryOutAsync(run, active, runtime, ct),
                     _ => RollBackAsync(run, runtime, ct),
@@ -435,12 +435,25 @@ internal sealed partial class ConnectionManager
         }
     }
 
+    /// <summary>How long an upgrade waits for its target version to reach the node that runs the connection.</summary>
+    private static readonly TimeSpan _packageWait = TimeSpan.FromMinutes(10);
+
     /// <summary>The node that runs the connection checks again: what was asked may no longer hold.</summary>
-    private async Task AcceptAsync(UpgradeRun run, ConnectionRuntime runtime, CancellationToken ct)
+    private async Task AcceptAsync(UpgradeRun run, ActiveUpgrade active, ConnectionRuntime runtime, CancellationToken ct)
     {
         var current = runtime.Connection;
         var given = Present(run.NewSecrets.Keys);
         var check = Validate(current, run.To, given);
+
+        // The node that was asked had the target version; this one may still be getting it.
+        if (!run.CancelRequested && !check.IsSuccess && _time.GetUtcNow() - run.StartedAt < _packageWait
+            && _packages.WhyNotActive(current.PackageId, run.To) is { Reason: PackageAbsence.Fetching or PackageAbsence.Missing })
+        {
+            active.Awaited = [Task.Delay(_upgradeRetry, _time, ct), active.Cancelled.Task];
+            await (await Task.WhenAny(active.Awaited).ConfigureAwait(false)).ConfigureAwait(false);
+            return;
+        }
+
         if (run.CancelRequested || !check.IsSuccess)
         {
             var reason = run.CancelRequested ? Reason("cancelled") : KernelMessage.Of(check.Error.Code.Value);

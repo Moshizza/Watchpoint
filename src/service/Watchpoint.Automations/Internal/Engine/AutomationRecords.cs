@@ -10,13 +10,24 @@ using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Automations.Internal.Engine;
 
-/// <summary>Body of <c>automation.startRequested</c>: a trigger that matched (spec AUT §6). The record's id is the id of the run.</summary>
+/// <summary>
+/// Body of <c>automation.startRequested</c> (spec AUT §6): a trigger that matched, in <c>WP_LOG</c>, or somebody who starts it, in <c>WP_AUT</c>. The record's id is the id
+/// of the run.
+/// </summary>
 /// <param name="Automation">The automation.</param>
 /// <param name="Version">The version whose trigger matched.</param>
 /// <param name="At">When the reason happened, for the age of the start.</param>
 /// <param name="Trigger">The values of <c>trigger</c>.</param>
 /// <param name="Cause">The run whose command led here, if one did.</param>
-internal sealed record StartRequestedBody(AutomationId Automation, long Version, DateTimeOffset At, IReadOnlyDictionary<string, WpValue> Trigger, AutomationRunId? Cause = null);
+/// <param name="By">Who starts it by hand.</param>
+/// <param name="ClientKey">What the client calls this start: asked for twice, it runs once.</param>
+internal sealed record StartRequestedBody(AutomationId Automation, long Version, DateTimeOffset At, IReadOnlyDictionary<string, WpValue> Trigger, AutomationRunId? Cause = null,
+    UserId? By = null, string? ClientKey = null);
+
+/// <summary>Body of <c>automation.cancelRequested</c>: somebody ends a run, or a start that waits.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="By">Who.</param>
+internal sealed record CancelRequestedBody(AutomationRunId Run, UserId By);
 
 /// <summary>What a run starts with.</summary>
 /// <param name="Run">The run.</param>
@@ -53,13 +64,34 @@ internal sealed record RunQueuedBody(RunStart Start, long Request);
 internal sealed record StartSkippedBody(AutomationId Automation, string Reason, long Request, DateTimeOffset At, int Count = 1, AutomationRunId? Run = null, long? Version = null,
     IReadOnlyDictionary<string, WpValue>? Trigger = null);
 
-/// <summary>Body of <c>automation.stepStarted</c>: written before a step has an effect.</summary>
+/// <summary>Body of <c>automation.stepStarted</c>: written before a step has an effect, waits, or goes through the flows it holds.</summary>
 /// <param name="Run">The run.</param>
 /// <param name="Number">The number of the step in the run, from 1.</param>
 /// <param name="Step">The step.</param>
 /// <param name="Log">What <c>WP_LOG</c> was read up to.</param>
 /// <param name="System">Where <c>WP_SYS</c> ended.</param>
-internal sealed record StepStartedBody(AutomationRunId Run, int Number, string Step, long Log, long System);
+/// <param name="Strand">The flow the step is in; <see langword="null"/>: that of the automation.</param>
+/// <param name="Until">When a step that waits stops waiting.</param>
+/// <param name="Opens">The first steps of the flows it holds, by the key of the flow.</param>
+internal sealed record StepStartedBody(AutomationRunId Run, int Number, string Step, long Log, long System, string? Strand = null, DateTimeOffset? Until = null,
+    IReadOnlyDictionary<string, string>? Opens = null);
+
+/// <summary>Body of <c>automation.roundStarted</c>: a flow that is repeated begins once more.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Strand">The flow.</param>
+/// <param name="Round">Which time it is.</param>
+/// <param name="First">Its first step.</param>
+internal sealed record RoundStartedBody(AutomationRunId Run, string Strand, int Round, string First);
+
+/// <summary>Body of <c>automation.runHeld</c>: no step of the run begins until it is resumed.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="By">Who holds it; <see langword="null"/>: maintenance.</param>
+internal sealed record RunHeldBody(AutomationRunId Run, UserId? By);
+
+/// <summary>Body of <c>automation.runResumed</c>.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="By">Who resumes what somebody held; <see langword="null"/>: the maintenance is over.</param>
+internal sealed record RunResumedBody(AutomationRunId Run, UserId? By);
 
 /// <summary>Body of <c>automation.commandSent</c>.</summary>
 /// <param name="Run">The run.</param>
@@ -76,8 +108,11 @@ internal sealed record CommandSentBody(AutomationRunId Run, int Number, SentComm
 /// <param name="Error">Why it failed, when the flow goes on all the same.</param>
 /// <param name="Vars">The variables it changed.</param>
 /// <param name="Results">What it counted.</param>
+/// <param name="Strand">The flow the step is in; <see langword="null"/>: that of the automation.</param>
+/// <param name="Stopped">The steps in the flows it holds that end with it.</param>
+/// <param name="Cause">The step in the flows it holds that failed.</param>
 internal sealed record StepCompletedBody(AutomationRunId Run, int Number, string Step, string? Next, string? Branch, string? Error, IReadOnlyDictionary<string, WpValue> Vars,
-    IReadOnlyDictionary<string, WpValue> Results);
+    IReadOnlyDictionary<string, WpValue> Results, string? Strand = null, IReadOnlyList<StoppedStep>? Stopped = null, string? Cause = null);
 
 /// <summary>Body of <c>automation.runFinished</c>.</summary>
 /// <param name="Run">The run.</param>
@@ -85,18 +120,22 @@ internal sealed record StepCompletedBody(AutomationRunId Run, int Number, string
 /// <param name="Error">Why it did not succeed.</param>
 /// <param name="Message">What the flow says.</param>
 /// <param name="Step">The step it ended at.</param>
-internal sealed record RunFinishedBody(AutomationRunId Run, RunStatus Status, string? Error, string? Message, string? Step);
+/// <param name="Personal">Whether the message can hold personal data: then it is not kept longer than the log (§7.1).</param>
+internal sealed record RunFinishedBody(AutomationRunId Run, RunStatus Status, string? Error, string? Message, string? Step, bool Personal = false);
 
 /// <summary>Body of <c>automation.requestsRead</c>: how far the requests were looked at, when no start says so.</summary>
 /// <param name="Request">The sequence in <c>WP_LOG</c>.</param>
 /// <param name="Generation">Which <c>WP_LOG</c> it is (PIP §5.6).</param>
 internal sealed record RequestsReadBody(long Request, int Generation);
 
-/// <summary>The records of the automations: the request in <c>WP_LOG</c>, all others in <c>WP_AUT</c>.</summary>
+/// <summary>The records of the automations: the request of a trigger in <c>WP_LOG</c>, all others in <c>WP_AUT</c>.</summary>
 internal static class AutomationRecords
 {
-    /// <summary>A trigger matched.</summary>
+    /// <summary>A trigger matched, or somebody starts it.</summary>
     public const string StartRequested = "automation.startRequested";
+
+    /// <summary>Somebody ends a run.</summary>
+    public const string CancelRequested = "automation.cancelRequested";
 
     /// <summary>A run started.</summary>
     public const string RunStarted = "automation.runStarted";
@@ -109,6 +148,15 @@ internal static class AutomationRecords
 
     /// <summary>A step is about to have an effect.</summary>
     public const string StepStarted = "automation.stepStarted";
+
+    /// <summary>A flow that is repeated begins once more.</summary>
+    public const string RoundStarted = "automation.roundStarted";
+
+    /// <summary>A run does not go on for the moment.</summary>
+    public const string RunHeld = "automation.runHeld";
+
+    /// <summary>A run goes on.</summary>
+    public const string RunResumed = "automation.runResumed";
 
     /// <summary>The command service took a command.</summary>
     public const string CommandSent = "automation.commandSent";
@@ -131,10 +179,14 @@ internal static class AutomationRecords
     {
         ArgumentNullException.ThrowIfNull(registry);
         registry.Register(StartRequested, 1, Info<StartRequestedBody>());
+        registry.Register(CancelRequested, 1, Info<CancelRequestedBody>());
         registry.Register(RunStarted, 1, Info<RunStartedBody>());
         registry.Register(RunQueued, 1, Info<RunQueuedBody>());
         registry.Register(StartSkipped, 1, Info<StartSkippedBody>());
         registry.Register(StepStarted, 1, Info<StepStartedBody>());
+        registry.Register(RoundStarted, 1, Info<RoundStartedBody>());
+        registry.Register(RunHeld, 1, Info<RunHeldBody>());
+        registry.Register(RunResumed, 1, Info<RunResumedBody>());
         registry.Register(CommandSent, 1, Info<CommandSentBody>());
         registry.Register(StepCompleted, 1, Info<StepCompletedBody>());
         registry.Register(RunFinished, 1, Info<RunFinishedBody>());
@@ -173,10 +225,14 @@ internal static class AutomationRecords
 
 /// <summary>Source-generated JSON of the automation records.</summary>
 [JsonSerializable(typeof(StartRequestedBody))]
+[JsonSerializable(typeof(CancelRequestedBody))]
 [JsonSerializable(typeof(RunStartedBody))]
 [JsonSerializable(typeof(RunQueuedBody))]
 [JsonSerializable(typeof(StartSkippedBody))]
 [JsonSerializable(typeof(StepStartedBody))]
+[JsonSerializable(typeof(RoundStartedBody))]
+[JsonSerializable(typeof(RunHeldBody))]
+[JsonSerializable(typeof(RunResumedBody))]
 [JsonSerializable(typeof(CommandSentBody))]
 [JsonSerializable(typeof(StepCompletedBody))]
 [JsonSerializable(typeof(RunFinishedBody))]

@@ -47,11 +47,25 @@ internal sealed class EventLogReader(
         return new LogStreamEnd(identity?.Stream(stream) ?? (state.Created.UtcTicks + generation), state.LastSequence) { ResumeFrom = identity?.ResumeFrom(stream) ?? 1 };
     }
 
-    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct) =>
-        BrokerRetry.RunAsync(
-            token => broker.FindSequenceAsync(
-                _naming.StreamName(stream), [partition is { } p ? _naming.PartitionFilter(p) : _naming.StreamSubjects(stream)], from, token),
-            options, timeProvider, logger, ct);
+    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct)
+    {
+        var name = _naming.StreamName(stream);
+        var filter = partition is { } p ? _naming.PartitionFilter(p) : _naming.StreamSubjects(stream);
+        return BrokerRetry.RunAsync(FindAsync, options, timeProvider, logger, ct);
+
+        async ValueTask<long?> FindAsync(CancellationToken token)
+        {
+            if (await broker.FindSequenceAsync(name, [filter], from, token).ConfigureAwait(false) is { } found)
+            {
+                return found;
+            }
+
+            // The server that answers may be one that has just come back (#419): there is nothing only when the leader has nothing either.
+            return await broker.GetLastTimeAsync(name, filter, token).ConfigureAwait(false) is { } last && last >= from
+                ? throw new BrokerUnavailableException($"The server that searched {name} is behind: it has nothing since {from:O}, the last record is of {last:O}.")
+                : null;
+        }
+    }
 
     private ValueTask<BrokerStreamState> StateAsync(LogStream stream, CancellationToken ct) =>
         BrokerRetry.RunAsync(token => broker.GetStateAsync(_naming.StreamName(stream), token), options, timeProvider, logger, ct);

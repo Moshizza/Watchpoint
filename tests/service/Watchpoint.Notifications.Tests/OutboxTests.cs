@@ -316,19 +316,19 @@ public sealed class OutboxTests : IDisposable
         var body = $$"""{"messageId":"{{message.Id}}","status":"delivered"}""";
         var signature = WebhookSignature.Sign(Encoding.UTF8.GetBytes("hook-secret"), body, _h.Clock.GetUtcNow());
 
-        (await _h.Admin.CallbackAsync("webhook", "signed-hook", body, "t=1,v1=00", Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
-        (await _h.Admin.CallbackAsync("webhook", "signed-hook", body.Replace("delivered", "delivered ", StringComparison.Ordinal), signature, Ct))
+        (await _h.Reports.TakeAsync("webhook", "signed-hook", Guid.Empty, body, "t=1,v1=00", Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
+        (await _h.Reports.TakeAsync("webhook", "signed-hook", Guid.Empty, body.Replace("delivered", "delivered ", StringComparison.Ordinal), signature, Ct))
             .Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
-        (await _h.Admin.CallbackAsync("twilio", "signed-hook", body, signature, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
+        (await _h.Reports.TakeAsync("twilio", "signed-hook", Guid.Empty, body, signature, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
         (await _h.MessagesAsync()).Single().Status.ShouldBe((short)MessageStatus.Sent);
 
-        (await _h.Admin.CallbackAsync("webhook", "signed-hook", body, signature, Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.Reports.TakeAsync("webhook", "signed-hook", Guid.Empty, body, signature, Ct)).IsSuccess.ShouldBeTrue();
         (await _h.MessagesAsync()).Single().Status.ShouldBe((short)MessageStatus.Delivered);
         _h.LogRegistry.DeserializeBody<AlarmNotificationStatusBody>(HistoryRecordKinds.AlarmNotificationStatus, _h.Log.Records[^1].Envelope.Body).Status.ShouldBe("delivered");
 
         // A signature older than the tolerance is refused (replay).
         _h.Clock.Advance(TimeSpan.FromMinutes(6));
-        (await _h.Admin.CallbackAsync("webhook", "signed-hook", body, signature, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
+        (await _h.Reports.TakeAsync("webhook", "signed-hook", Guid.Empty, body, signature, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.CallbackInvalidSignature);
     }
 
     private Task<Kernel.Results.Result<NotificationTicket>> SendAlarmAsync(IReadOnlyList<RecipientRef> recipients, AlarmId alarm, NotificationPriority priority = NotificationPriority.High, ChannelKind channel = ChannelKind.Email) =>

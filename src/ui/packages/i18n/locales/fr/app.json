@@ -123,6 +123,12 @@
         "approved": "Commande approuvée",
         "cancelled": "Commande annulée"
       },
+      "automations": {
+        "held": "Exécution d'automatisation mise en pause à la main",
+        "resumed": "Exécution d'automatisation reprise à la main",
+        "started": "Automatisation démarrée à la main",
+        "cancelled": "Exécution d'automatisation arrêtée à la main"
+      },
       "alarms": {
         "acknowledged": "Alarme acquittée",
         "closed": "Alarme clôturée",
@@ -746,6 +752,9 @@
       }
     },
     "automations": {
+      "runNotResumed": {
+        "title": "Une exécution d'automatisation a été arrêtée au lieu de reprendre"
+      },
       "runsInterrupted": {
         "title": "Des exécutions d'automatisations ont été interrompues"
       }
@@ -788,6 +797,9 @@
     "notifications": {
       "nobodyReached": {
         "title": "Un message d’alarme n’a atteint personne"
+      },
+      "quotaReached": {
+        "title": "Un quota d’envoi est atteint"
       }
     }
   },
@@ -840,7 +852,14 @@
       "reconnecting": "Reconnexion…",
       "disconnected": "Déconnecté"
     },
-    "noSelection": "Sélectionnez un équipement pour voir son résumé"
+    "noSelection": "Sélectionnez un équipement pour voir son résumé",
+    "licence": {
+      "trial": "Licence d’essai.",
+      "trialEnding": "L’essai se termine bientôt. Importez une licence.",
+      "grace": "La licence demande votre attention. Le site continue de fonctionner.",
+      "restricted": "Le site est restreint : la supervision continue, la nouvelle configuration est refusée.",
+      "unlicensed": "Le site n’a pas de licence : la supervision continue, la nouvelle configuration est refusée."
+    }
   },
   "search": {
     "label": "Recherche globale",
@@ -873,7 +892,8 @@
     "noFavourites": "Aucun favori",
     "journals": "Journaux",
     "events": "Événements",
-    "commands": "Commandes"
+    "commands": "Commandes",
+    "synoptics": "Synoptiques"
   },
   "deviceList": {
     "title": "Équipements",
@@ -1231,11 +1251,13 @@
         "delivered": "Message reçu",
         "failed": "Message non remis",
         "nobodyReached": "Le message n'a atteint personne",
+        "held": "Message en attente",
         "reasons": {
           "noRecipient": "Aucun destinataire n'est désigné",
           "noAddress": "Aucun destinataire n'a d'adresse utilisable",
           "noChannel": "Aucun canal d'envoi n'est configuré",
-          "notDelivered": "Toutes les tentatives d'envoi ont échoué"
+          "notDelivered": "Toutes les tentatives d'envoi ont échoué",
+          "quota": "Le quota du canal est épuisé"
         },
         "channels": {
           "email": "E-mail",
@@ -1326,7 +1348,8 @@
       "versions": "Versions",
       "workstations": "Postes de travail",
       "health": "État du système",
-      "reportTemplates": "Modèles de rapport"
+      "reportTemplates": "Modèles de rapport",
+      "licence": "Licence"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -2188,7 +2211,8 @@
         "privacy": "Confidentialité",
         "audit": "Audit",
         "reports": "Rapports",
-        "licence": "Licence"
+        "licence": "Licence",
+        "automations": "Automatisations"
       },
       "columns": {
         "occurredAt": "Date",
@@ -2476,6 +2500,21 @@
           "function": "Fonction",
           "targetSource": "L'équipement de l'alarme",
           "targetDevice": "Un autre équipement"
+        },
+        "channelNames": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "ownChannels": "Aucun choisi : chaque destinataire le reçoit par les canaux qu’il préfère.",
+        "noRecipients": "Personne n’est choisi : seules les personnes abonnées à ces alarmes le reçoivent.",
+        "recipientKinds": {
+          "user": "Utilisateur",
+          "group": "Groupe d’utilisateurs",
+          "contact": "Contact externe",
+          "roster": "Tableau d’astreinte",
+          "address": "Adresse e-mail",
+          "invalid": "Illisible : choisissez de nouveau"
         }
       },
       "audience": {
@@ -2603,6 +2642,9 @@
       "reasons": {
         "restart": "Redémarrage demandé",
         "settingsChanged": "Les paramètres ont changé",
+        "packageFetching": "En attente de la réception du paquet par ce nœud",
+        "packageRefused": "Le paquet est refusé sur ce nœud ({code})",
+        "packagePlatform": "Le paquet ne fonctionne pas sur le système de ce nœud",
         "packageDisabled": "La version du paquet est désactivée",
         "packageUnavailable": "La version du paquet n'est pas disponible",
         "notOwned": "Un autre serveur exécute cette connexion",
@@ -2710,6 +2752,10 @@
         "disable": "Désactiver",
         "enableVersion": "Activer la version {version}",
         "disableVersion": "Désactiver la version {version}",
+        "remove": "Retirer",
+        "removeVersion": "Retirer la version {version}",
+        "removeTitle": "Retirer cette version ?",
+        "removeText": "La version {version} est retirée de tous les nœuds. Pour l’utiliser de nouveau, importez-la à nouveau.",
         "disableTitle": "Désactiver cette version ?",
         "disableText": "{count, plural, one {# connexion s'arrête} other {# connexions s'arrêtent}} jusqu'à ce que la version soit réactivée."
       },
@@ -3135,6 +3181,121 @@
       "making": "Création de l’aperçu…",
       "people": "Choisir des personnes en fait un rapport sur leur travail : il faut le droit correspondant, et chaque rapport est inscrit dans le journal d’audit.",
       "noProperty": "Choisissez d’abord les équipements. Seules les propriétés numériques sont proposées."
+    },
+    "licence": {
+      "id": "Licence",
+      "idVersion": "{id}, version {version}",
+      "edition": "Édition",
+      "model": "Modèle",
+      "validUntil": "Valable jusqu’au",
+      "daysLeft": "{count, plural, one {# jour restant} other {# jours restants}}",
+      "usage": "Utilisation et quotas",
+      "of": "{used} sur {limit}",
+      "unlimited": "sans limite",
+      "forecast": "Publier le brouillon actif ajoute {added} unités → {projected} sur {limit}.",
+      "nodes": "Nœuds",
+      "match": "{matched} composants matériels sur 5 correspondent",
+      "features": "Fonctionnalités",
+      "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "states": {
+        "trial": "Essai",
+        "licensed": "Sous licence",
+        "grace": "Période de grâce",
+        "restricted": "Restreint",
+        "unlicensed": "Sans licence",
+        "unknown": "Pas encore évalué"
+      },
+      "issues": {
+        "quotaExceeded": "Un quota est dépassé",
+        "temporaryOveruse": "L’utilisation dépasse un quota",
+        "supportExpired": "Le support est terminé",
+        "termExpired": "La durée de la licence est terminée",
+        "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
+        "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
+        "nodeNotLicensed": "Un nœud n’est pas sous licence",
+        "missing": "Il n’y a pas de licence",
+        "tampered": "Des données de licence ont été modifiées",
+        "clockRollback": "L’horloge a reculé",
+        "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
+        "trialEnding": "L’essai se termine bientôt",
+        "unverifiable": "Cette version ne peut pas vérifier la licence"
+      },
+      "models": {
+        "perpetual": "Perpétuelle",
+        "subscription": "Abonnement",
+        "trial": "Essai",
+        "demo": "Démonstration"
+      },
+      "quota": {
+        "deviceUnits": "Unités d’appareils",
+        "desktopSeats": "Postes de bureau",
+        "webSeats": "Postes web",
+        "mobileUsers": "Utilisateurs mobiles",
+        "nodes": "Nœuds",
+        "remoteHosts": "Hôtes distants"
+      },
+      "request": {
+        "title": "Demander une licence",
+        "kind": "Demande",
+        "code": "Code d’activation",
+        "country": "Pays (deux lettres)",
+        "message": "Message à l’équipe des licences",
+        "preview": "Aperçu",
+        "leaves": "Voici tout ce qui quitte le site.",
+        "fingerprint": "Empreinte : {hash}",
+        "save": "Enregistrer le fichier de demande",
+        "send": "Envoyer en ligne",
+        "stepUp": "Confirmez votre identité pour envoyer la demande."
+      },
+      "kinds": {
+        "activation": "Activation",
+        "modification": "Modification",
+        "rehost": "Transfert de matériel",
+        "renewal": "Renouvellement"
+      },
+      "history": {
+        "date": "Date",
+        "status": "État",
+        "actions": "Actions",
+        "open": "Ouvrir",
+        "stop": "Ne plus attendre",
+        "stopConfirm": "Le portail ne sera plus interrogé sur cette demande, et cela ne peut pas être annulé. Si la licence arrive plus tard, importez son fichier ici."
+      },
+      "statuses": {
+        "prepared": "Préparée, non envoyée",
+        "saved": "Enregistrée ou envoi non confirmé",
+        "submitted": "Envoyée, en attente de réponse",
+        "issued": "Licence reçue",
+        "rejected": "Refusée",
+        "needsCorrection": "À corriger",
+        "importRefused": "La licence reçue n’a pas été acceptée",
+        "abandoned": "Attente abandonnée"
+      },
+      "import": {
+        "title": "Importer une licence",
+        "drop": "Déposez un fichier de licence (.wplic) ici, ou choisissez-le",
+        "tooLarge": "Le fichier de licence est trop volumineux.",
+        "stepUp": "Confirmez votre identité pour importer {file}.",
+        "done": "La licence a été importée."
+      },
+      "integration": "Intégration : {name}",
+      "inUse": "sous licence, utilisée",
+      "included": "sous licence",
+      "notLicensed": "Utilisée sans licence",
+      "featureNames": {
+        "opt": {
+          "scripting": "Scripts",
+          "reports": {
+            "scheduled": "Rapports planifiés"
+          }
+        }
+      },
+      "graceOver": "période de grâce terminée",
+      "editions": {
+        "essential": "Essential",
+        "professional": "Professional",
+        "enterprise": "Enterprise"
+      }
     }
   },
   "jobs": {
@@ -3226,7 +3387,9 @@
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
-      "notificationsAlarms": "Lecture des alarmes à notifier"
+      "notificationsAlarms": "Lecture des alarmes à notifier",
+      "notificationsRosters": "Secours des plannings d’astreinte",
+      "notificationsQuotas": "Quotas d’envoi"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -3278,7 +3441,11 @@
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
-      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées."
+      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées.",
+      "rosterWithoutFallback": "Aucun message d’alarme ne peut être remis quand personne n’est d’astreinte : le secours de {rosters} n’a pas d’adresse utilisable.",
+      "notificationsQuotaRefused": "{count, plural, one {# message critique n’a pas été envoyé} other {# messages critiques n’ont pas été envoyés}} ces dernières 24 heures : le quota du jour était épuisé. Augmentez le quota ou autorisez les messages critiques à le dépasser.",
+      "notificationsQuotaExceeded": "Le quota du jour a été dépassé sur {channels}, car les messages critiques peuvent le dépasser.",
+      "notificationsQuotaWaiting": "{count, plural, one {# message attend} other {# messages attendent}} de la place dans un quota d’envoi."
     },
     "recommendations": {
       "pipeline": {
@@ -3770,5 +3937,28 @@
     },
     "noPeople": "Il faut le droit sur les rapports du travail des personnes pour les choisir.",
     "everybody": "Tout le monde"
+  },
+  "synoptics": {
+    "title": "Plans",
+    "none": "Aucun plan à afficher",
+    "loading": "Chargement du plan…",
+    "closed": "Ce plan n’est pas disponible",
+    "unreadable": "Cette version ne sait pas lire ce plan",
+    "elements": "Sur ce plan",
+    "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
+    "device": "Équipement",
+    "deleted": "Supprimé",
+    "unavailable": "Pas encore disponible",
+    "broken": "Élément impossible à afficher",
+    "backgroundMissing": "Le fond de plan est absent",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "fit": "Plan entier",
+    "plan": "Plan",
+    "zoomForDevices": "Zoomez pour voir les équipements",
+    "noReading": "pas de valeur actuelle",
+    "notInView": "hors de la vue",
+    "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
+    "faults": "{count, plural, one {# défaut} other {# défauts}}"
   }
 }

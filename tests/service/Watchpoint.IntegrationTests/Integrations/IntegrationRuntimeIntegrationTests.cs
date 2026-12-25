@@ -23,6 +23,7 @@ using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Model.Documents;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
@@ -260,17 +261,116 @@ public sealed class IntegrationRuntimeIntegrationTests(PostgresContainerFixture 
     }
 
     /// <summary>A node with Storage (PostgreSQL), Model and the integration runtime in Development, on temporary folders, serving the package endpoints.</summary>
-    private async Task<Node> NodeAsync(string test, Node? previous = null)
+    [Fact]
+    public async Task IRT_I_018_Two_nodes_share_what_is_uploaded_disabled_and_removed()
+    {
+        var name = nameof(IRT_I_018_Two_nodes_share_what_is_uploaded_disabled_and_removed);
+        await using var first = await NodeAsync(name);
+        await using var second = await NodeAsync(name, peer: first);
+        await first.Start();
+        await second.Start();
+        using var http = new HttpClient { BaseAddress = first.BaseAddress }.WithAdminToken();
+        var id = PackageId.FromTrusted("vendor.large");
+        var version = new SemVersion(1, 0, 0);
+
+        // Larger than one stored piece, and not compressible.
+        var noise = new byte[9 * 1024 * 1024];
+        new Random(7).NextBytes(noise);
+        using var upload = Multipart(new TestPackage("vendor.large").WithConnector().WithFile("data/noise.bin", noise).ToWpkg(first.DevKey), "vendor.large.wpkg");
+        using var created = await http.PostAsync("api/v1/packages", upload, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        (await ScalarAsync<long>(first.ConnectionString, "SELECT count(*) FROM wp_integrations.package_chunks")).ShouldBe(3);
+
+        await Eventually.UntilAsync(() => second.Catalog.GetLoadable(id, version).IsSuccess, because: "the second node fetches and verifies it", ct: Ct);
+        second.Types.GetLatest(TypeId.FromTrusted("vendor.large.server"), 1).IsSuccess.ShouldBeTrue();
+
+        using var disabled = await http.PostAsync("api/v1/packages/vendor.large/versions/1.0.0/disable", null, Ct);
+        disabled.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Eventually.UntilAsync(() => second.Catalog.Get(id, version).Value.State == PackageState.Disabled, because: "disabling follows", ct: Ct);
+
+        using var removed = await http.DeleteAsync("api/v1/packages/vendor.large/versions/1.0.0", Ct);
+        removed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await removed.Content.ReadAsStringAsync(Ct));
+        await Eventually.UntilAsync(() => second.Catalog.List().Count == 0, because: "removal follows", ct: Ct);
+        first.Catalog.List().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IRT_I_019_The_same_version_installed_on_two_nodes_at_once_has_one_content()
+    {
+        var name = nameof(IRT_I_019_The_same_version_installed_on_two_nodes_at_once_has_one_content);
+        await using var first = await NodeAsync(name);
+        await using var second = await NodeAsync(name, peer: first);
+        var id = PackageId.FromTrusted("vendor.race");
+        var version = new SemVersion(1, 0, 0);
+        byte[] Build(string note) => new TestPackage("vendor.race").WithConnector().WithFile("docs/en.md", note).ToWpkg(first.DevKey);
+
+        async Task<PackageInfo> InstallAsync(Node node, byte[] content)
+        {
+            using var stream = new MemoryStream(content);
+            return (await node.Catalog.InstallAsync(stream, "vendor.race.wpkg", UserId.New(), Ct)).Value;
+        }
+
+        var results = await Task.WhenAll(InstallAsync(first, Build("one")), InstallAsync(second, Build("two")));
+
+        var winner = results.Count(r => r.State == PackageState.Active);
+        winner.ShouldBe(1, string.Join("; ", results.SelectMany(r => r.Problems)));
+        await first.Catalog.SyncAsync(Ct);
+        await second.Catalog.SyncAsync(Ct);
+        File.ReadAllText(Path.Combine(first.Catalog.GetLoadable(id, version).Value.PackageDir, "docs", "en.md"))
+            .ShouldBe(File.ReadAllText(Path.Combine(second.Catalog.GetLoadable(id, version).Value.PackageDir, "docs", "en.md")));
+    }
+
+    [Fact]
+    public async Task IRT_I_020_A_removed_version_brought_back_twice_at_once_keeps_the_first_content()
+    {
+        await using var node = await NodeAsync(nameof(IRT_I_020_A_removed_version_brought_back_twice_at_once_keeps_the_first_content));
+        var store = node.App.Services.GetRequiredService<IPackageStore>();
+        using var original = new MemoryStream([1]);
+        await store.ShareAsync("vendor.back", "1.0.0", "original", original, enabled: true, revive: false, Ct);
+        await store.RemoveAsync("vendor.back", "1.0.0", Ct);
+
+        // The first one is held in the middle of its write while the second one starts.
+        using var firstContent = new HeldStream([2]);
+        using var secondContent = new MemoryStream([3]);
+        var first = Task.Run(() => store.ShareAsync("vendor.back", "1.0.0", "first", firstContent, true, revive: true, Ct), Ct);
+        await firstContent.Reading.Task.WaitAsync(Ct);
+        var second = Task.Run(() => store.ShareAsync("vendor.back", "1.0.0", "second", secondContent, true, revive: true, Ct), Ct);
+        await Eventually.UntilAsync(
+            async () => await ScalarAsync<long>(node.ConnectionString,
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0,
+            because: "the second write waits for the first", ct: Ct);
+        firstContent.Release.SetResult();
+
+        (await first).ManifestSha256.ShouldBe("first");
+        (await second).ManifestSha256.ShouldBe("first");
+    }
+
+    /// <summary>Content whose first read waits until the test lets it go on.</summary>
+    private sealed class HeldStream(byte[] content) : MemoryStream(content)
+    {
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Reading.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<Node> NodeAsync(string test, Node? previous = null, Node? peer = null)
     {
         PostgresDatabase db;
-        if (previous is null)
+        if (previous is null && peer is null)
         {
             db = await postgres.CreateDatabaseAsync(nameof(IntegrationRuntimeIntegrationTests) + "." + test, Ct);
             _owned.Add(db);
         }
         else
         {
-            db = previous.Database;
+            db = (previous ?? peer)!.Database;
         }
 
         var cs = new NpgsqlConnectionStringBuilder(db.ConnectionString);
@@ -284,7 +384,7 @@ public sealed class IntegrationRuntimeIntegrationTests(PostgresContainerFixture 
             ["Database:Databases:default:Tls"] = "Disable",
             ["Database:AllowInsecureRemote"] = "true",
         };
-        var node = new Node(db, previous);
+        var node = new Node(db, previous, peer);
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.AddInMemoryCollection(settings);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -309,12 +409,12 @@ public sealed class IntegrationRuntimeIntegrationTests(PostgresContainerFixture 
 
     private sealed class Node : IAsyncDisposable
     {
-        public Node(PostgresDatabase database, Node? previous)
+        public Node(PostgresDatabase database, Node? previous, Node? peer)
         {
             Database = database;
             Root = previous?.Root ?? Directory.CreateTempSubdirectory("wp-irt-i-").FullName;
-            DevKey = previous?.DevKey ?? new TestKey("dev-test");
-            _ownsKey = previous is null;
+            DevKey = (previous ?? peer)?.DevKey ?? new TestKey("dev-test");
+            _ownsKey = previous is null && peer is null;
             Options = new IntegrationsOptions
             {
                 BuiltinPath = Path.Combine(Root, "builtin"),

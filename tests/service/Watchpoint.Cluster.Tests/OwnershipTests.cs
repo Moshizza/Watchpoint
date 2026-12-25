@@ -1,6 +1,5 @@
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
-using Watchpoint.Cluster.Internal.Ownership;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
@@ -62,12 +61,11 @@ public sealed class OwnershipTests
         var owned = nodes.Select(n => n.Ownership.OwnedPartitions).ToList();
         owned.Sum(o => o.Count).ShouldBe(64);
         owned.SelectMany(o => o).Distinct().Count().ShouldBe(64);
-        owned.ShouldAllBe(o => o.Count >= 10); // rendezvous spreads them
+        owned.Select(o => o.Count).Order().ShouldBe([21, 21, 22]);
         foreach (var node in nodes)
         {
             foreach (var p in node.Ownership.OwnedPartitions)
             {
-                Rendezvous.Preferred(LeaseKey.Partition(p).Value, nodes.Select(n => n.Id)).ShouldBe(node.Id);
                 ((IWorkOwnership)node.Ownership).PartitionFence(p).ShouldNotBeNull();
             }
         }

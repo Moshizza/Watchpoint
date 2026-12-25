@@ -64,6 +64,13 @@ export type Shape =
   | { readonly draw: 'symbol'; readonly device: string; readonly symbol: string | undefined; readonly size: number }
   | { readonly draw: 'picture'; readonly file: string; readonly w: number; readonly h: number };
 
+export interface ValueBinding {
+  readonly property: string;
+  readonly decimals: number | undefined;
+  readonly prefix: string;
+  readonly suffix: string;
+}
+
 export interface DrawItem {
   /** The element's id; of an element inside a group or smart symbol, with the ids above it. */
   readonly id: string;
@@ -78,6 +85,19 @@ export interface DrawItem {
   /** Drawn only from the zoom at which labels show. */
   readonly labelShape: Shape | undefined;
   readonly device: string | undefined;
+  /** Of a zone: the location it stands for, or the devices. */
+  readonly location: string | undefined;
+  readonly members: readonly string[];
+  /** Of a device element: the symbol it names, when it names one. */
+  readonly symbol: string | undefined;
+  /** Of a value element: what it reads. */
+  readonly value: ValueBinding | undefined;
+  /** Of a sparkline: the window of its line, in minutes, and its limits. */
+  readonly trend:
+    { readonly minutes: number; readonly min: number | undefined; readonly max: number | undefined } | undefined;
+  /** The element's appearance rules (§4.2), as written. */
+  readonly appearance: unknown;
+  readonly visibleWhen: unknown;
 }
 
 export interface DrawOptions {
@@ -203,10 +223,14 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
         pick(textOf(e.text), options.culture) || pick(textOf(e.label), options.culture) || (str(e.command) ?? '');
       return box(w, h, text);
     }
+    case 'sparkline': {
+      // The reading above, the line below it.
+      const { w, h } = size(e, 120, 40);
+      return box(w, h, '—').map((shape) => (shape.draw === 'text' ? { ...shape, y: 3 } : shape));
+    }
     case 'value':
     case 'gauge':
-    case 'bar':
-    case 'sparkline': {
+    case 'bar': {
       // Without a reading there is no number to show: a dash, never a zero.
       const { w, h } = size(e, 120, 40);
       return box(w, h, '—');
@@ -247,6 +271,29 @@ function within(outer: Placement, inner: Placement): Placement {
   };
 }
 
+function valueOf(e: Fields): ValueBinding | undefined {
+  const property = str(e.property);
+  const format = isRecord(e.format) ? (e.format as Readonly<Record<string, unknown>>) : {};
+  const decimals = format['decimals'];
+  return property === undefined
+    ? undefined
+    : {
+        property,
+        decimals: typeof decimals === 'number' ? decimals : undefined,
+        prefix: str(e.prefix) ?? '',
+        suffix: str(e.suffix) ?? '',
+      };
+}
+
+const optional = (value: unknown) => (typeof value === 'number' ? value : undefined);
+
+/** A day when the element names no window, and never more (spec SYN §4). */
+const trendBinding = (e: Fields) => ({
+  minutes: Math.min(1_440, Math.max(1, num(e.window, 1_440))),
+  min: optional(e.min),
+  max: optional(e.max),
+});
+
 /** What stands for an element that cannot be read, on the drawing and in the list beside it. */
 function placeholder(id: string, placement: Placement, options: DrawOptions): DrawItem {
   return {
@@ -259,8 +306,20 @@ function placeholder(id: string, placement: Placement, options: DrawOptions): Dr
     label: options.words.broken,
     labelShape: undefined,
     device: undefined,
+    ...plain,
   };
 }
+
+/** What an item that nothing drives holds. */
+const plain = {
+  location: undefined,
+  members: [],
+  symbol: undefined,
+  value: undefined,
+  trend: undefined,
+  appearance: undefined,
+  visibleWhen: undefined,
+} as const;
 
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
@@ -360,6 +419,16 @@ export function drawList(
         label,
         labelShape,
         device: str(e.device),
+        location: type === 'zone' ? str(e.location) : undefined,
+        members:
+          type === 'zone' && Array.isArray(e.devices)
+            ? e.devices.filter((d): d is string => typeof d === 'string')
+            : [],
+        symbol: type === 'device' ? str(e.symbol) : undefined,
+        value: type === 'value' || type === 'sparkline' ? valueOf(e) : undefined,
+        trend: type === 'sparkline' ? trendBinding(e) : undefined,
+        appearance: e.appearance,
+        visibleWhen: e.visibleWhen,
       },
     });
   };

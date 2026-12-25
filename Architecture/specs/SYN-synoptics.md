@@ -28,7 +28,7 @@ Rule from the design: a document can never crash a client, run code, or show com
 | Uses | Used by |
 |---|---|
 | Service: K, CFG (object type `synoptics.document`, publish/rollback), FIL (backgrounds, images, symbols), REG (devices, locations, geometry), MOD (types, default symbols), RGT (`config.synoptics.*`, visibility), EXP (expression check), SkiaSharp (MIT, tiling), netDxf (DXF → SVG, task T6.01b) | UIO (synoptic panels, alarm "show on plan"), WEB, VID (camera cones open video), DSK (multi-monitor) |
-| UI: `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `cel` (TS evaluator), Konva 9 + react-konva (MIT), MapLibre GL JS 4 (BSD-3), pmtiles (BSD-3), rbush (MIT), pdf.js (Apache-2.0, editor import), zundo/immer (MIT, undo) | |
+| UI: `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `cel` (TS evaluator), Konva 10 (MIT), MapLibre GL JS 4 (BSD-3), pmtiles (BSD-3), pdf.js (Apache-2.0, editor import), zundo/immer (MIT, undo) | |
 
 ## 3. Layout
 
@@ -105,7 +105,7 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 "appearance": [
   { "when": { "state": ["alarm"] }, "fill": "state", "blink": true },
   { "when": { "property": "doorPosition.position", "in": ["open"] }, "icon": "door-open" },
-  { "when": { "expression": "device.prop('measurement.value') > 30" }, "badge": "hot" }
+  { "when": { "expression": "device.measurement.value > 30" }, "badge": "hot" }
 ]
 ```
 
@@ -229,8 +229,10 @@ the sender or an editor of the whole site.
 - **Level of detail**: below `lod.symbolsFrom` zoom only zones, links and aggregated counters
   (per zone: alarm/fault counts) are drawn; symbols appear above it; labels above
   `labelsFrom`. Layer `minZoom/maxZoom` respected.
-- State updates coalesced per animation frame (`requestAnimationFrame`): only changed
-  symbols re-drawn (Konva node attribute updates + `batchDraw`).
+- State updates are applied in an animation frame, at most every 100 ms: the first change after a quiet moment at once, so
+  that a new alarm is seen immediately, the following ones gathered. Only changed symbols are changed (Konva node attribute
+  updates + `batchDraw`), and the frames between stay free, since redrawing thousands of symbols costs tens of
+  milliseconds.
 - Blink via a single shared animation (opacity 1 ↔ 0.3 at 1 Hz, disabled with
   `prefers-reduced-motion`: replaced by a thick outline).
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed
@@ -238,13 +240,21 @@ the sender or an editor of the whole site.
 
 ### 7.2 Viewport subscriptions
 
-- `rbush` spatial index of element bounds; visible set = elements intersecting the viewport ⊕
-  10 % margin, filtered by LOD.
-- Devices of the visible set → live `devices` topic subscription `{ ids }` (≤ 2,000; above,
-  LOD forces zone-only mode with a hint "zoom in to see devices"); zones → `aggregates` topic
-  (≤ 500 scopes). Subscription updated on pan/zoom, debounced 200 ms, diffed (subscribe new,
-  unsubscribe gone) using the live client's multiple-subscription API.
-- Sparklines/charts fetch HIS series when visible, refreshed every 60 s.
+- A plan with at most 2,000 bound devices (and 500 zones) is followed as a whole, so that the list beside the drawing is
+  right about every device and nothing is asked again while moving. Above that, the visible set is followed: elements
+  intersecting the viewport ⊕ 10 % margin, filtered by LOD (a scan of the elements' boxes); a device that is not
+  followed is listed as "not in view", without a state.
+- Devices → live `devices` topic `{ ids }`; when more than 2,000 are in view, only zones are shown with the hint "zoom in
+  to see devices". Zones → `aggregates` topic (≤ 500 scopes). The subscription changes on pan/zoom, debounced 200 ms,
+  diffed (subscribe new, unsubscribe gone).
+- Each count of a zone is written with its word (alarms, faults).
+- A sparkline asks for its history (`POST /history/series`, its window, about 100 buckets, up to 100 lines a request) when it
+  is first on the screen; current values of the live states are appended afterwards. It is asked again after a lost
+  connection. Points not more than 1 h and one bucket apart are joined as steps (history records a value at
+  the latest about an hour after the last while readings come in, HIS §6); a longer pause is a gap, never a zero, and the
+  line ends where a live reading stops being current. A line whose device was not followed for longer than a bucket is asked
+  for again; a line the server does not give has no trend. Charts (widget,
+  later) follow the same rule.
 
 ### 7.3 Interaction
 
@@ -431,9 +441,9 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-050 | Web page widget sandboxed iframe only for allow-listed URLs |
 | SYN-U-051 | Video tile widget placeholder when VID unavailable |
 | SYN-U-052 | Touch: pinch zoom and long-press |
-| SYN-U-053 | Performance: 1,000 symbols open < 1 s (benchmark in Playwright) |
-| SYN-U-054 | Performance: 200 updates/s smooth (frame time budget) |
-| SYN-U-055 | Memory: 5,000 symbols < 200 MB (desktop benchmark) |
+| SYN-U-053 | Performance: 1,000 symbols open < 1 s (benchmark in Playwright); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
+| SYN-U-054 | Performance: 200 updates/s smooth (frame time budget); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
+| SYN-U-055 | Memory: 5,000 symbols < 200 MB (desktop benchmark); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
 | SYN-U-056…065 | Editor tools: select/marquee, shapes, zone polygon, text, image, link, widget placement; transforms; snapping and guides; align/distribute; z-order; group/lock |
 | SYN-U-066…070 | Copy/paste across documents keeps bindings; duplicate; undo/redo; autosave to draft; soft lock read-only mode |
 | SYN-U-071…078 | Layers panel; devices panel placed ticks and unplaced filter; drag-and-drop creates bound device elements; multi-drag row; auto-place grid; CSV positions import; place from geo |

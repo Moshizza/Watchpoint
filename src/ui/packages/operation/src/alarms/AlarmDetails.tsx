@@ -9,7 +9,7 @@ import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { CloseDialog, CommentBox, ShelveDialog, TransferDialog, type TransferTarget } from './dialogs.tsx';
-import { entriesOfKind, historyHolds, useFollowHistory, type AwaitedEntry } from './history.ts';
+import { entriesOfKind, historyHolds, useFollowHistory, useFollowMessages, type AwaitedEntry } from './history.ts';
 import { useAlarmAction, useAlarmDetail, useAnswerStep, useInvalidateAlarm } from './hooks.ts';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
 import { missingMandatory, type ProcedureAnswers } from './procedure.ts';
@@ -173,6 +173,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
     (pending.length > 0 || !historyHolds(alarm, entries));
   const reread = useCallback(() => invalidate(id), [id, invalidate]);
   const history = useFollowHistory(behind, `${id}|${stamp}|${alarm?.priority}|${awaited.length}`, reread);
+  useFollowMessages(!detail.past && entries !== undefined && !behind, reread);
   const awaitEntry = (kind: AwaitedEntry['kind']) =>
     setAwaited((previous) => {
       const earlier = previous.findLast((a) => a.alarmId === id && a.kind === kind);

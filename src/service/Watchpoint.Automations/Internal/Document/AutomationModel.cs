@@ -21,12 +21,12 @@ namespace Watchpoint.Automations.Internal.Document;
 /// <param name="Trigger">What starts it.</param>
 /// <param name="Concurrency">What happens when it is started while it runs.</param>
 /// <param name="Variables">Its variables.</param>
-/// <param name="Steps">Its steps.</param>
-/// <param name="Edges">What follows what.</param>
+/// <param name="Steps">Its steps, those inside of others included.</param>
+/// <param name="Flow">The flow it starts with.</param>
 /// <param name="FailurePolicy">What happens when a step fails.</param>
 /// <param name="Limits">Its limits.</param>
 internal sealed record Automation(AutomationId Id, string Key, LocalizedName Name, bool Enabled, bool Safety, UserId Identity, LocationId? Location, Trigger Trigger,
-    ConcurrencyRule Concurrency, IReadOnlyList<Variable> Variables, IReadOnlyList<Step> Steps, IReadOnlyList<Edge> Edges, FailurePolicy FailurePolicy, Limits Limits);
+    ConcurrencyRule Concurrency, IReadOnlyList<Variable> Variables, IReadOnlyList<Step> Steps, Flow Flow, FailurePolicy FailurePolicy, Limits Limits);
 
 /// <summary>What happens after a failed step.</summary>
 internal enum FailurePolicy
@@ -75,6 +75,13 @@ internal sealed record Limits(TimeSpan MaxDuration, int MaxSteps, TimeSpan MaxSt
 /// <param name="Type">The type.</param>
 /// <param name="Initial">The value at the start of a run.</param>
 internal sealed record Variable(string Name, ExprType Type, WpValue Initial);
+
+/// <summary>Steps that follow each other: those of the automation, or those a step holds itself.</summary>
+/// <param name="Key">Its name in a run: empty for the automation, else the step that holds it, with <c>/branch</c> when it holds several.</param>
+/// <param name="Path">Where it stands in the document.</param>
+/// <param name="Steps">Its own steps, without those they hold.</param>
+/// <param name="Edges">What follows what.</param>
+internal sealed record Flow(string Key, string Path, IReadOnlyList<Step> Steps, IReadOnlyList<Edge> Edges);
 
 /// <summary>Leads from a step to the next one.</summary>
 /// <param name="From">The step.</param>
@@ -192,6 +199,9 @@ internal abstract record Step(string Id, string Path)
     /// <summary>Gets the outcomes the flow can go on with; empty: it goes on in one way.</summary>
     public virtual IReadOnlyList<string> Branches => [];
 
+    /// <summary>Gets the flows it holds.</summary>
+    public virtual IReadOnlyList<Flow> Flows => [];
+
     /// <summary>Gets a value indicating whether the run ends here.</summary>
     public virtual bool Ends => false;
 
@@ -241,6 +251,58 @@ internal abstract record Step(string Id, string Path)
     /// <param name="Name">The variable.</param>
     /// <param name="Expression">The value.</param>
     internal sealed record SetVariable(string Id, string Path, string Name, string Expression) : Step(Id, Path);
+
+    /// <summary>Waits for a time.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Duration">How long.</param>
+    internal sealed record Wait(string Id, string Path, TimeSpan Duration) : Step(Id, Path);
+
+    /// <summary>Waits until a condition holds (<c>met</c>) or its time is over (<c>timeout</c>).</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Expression">The condition.</param>
+    /// <param name="Timeout">The longest wait.</param>
+    internal sealed record WaitUntil(string Id, string Path, string Expression, TimeSpan Timeout) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<string> Branches => ["met", "timeout"];
+    }
+
+    /// <summary>Goes through a flow several times.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Count">How often.</param>
+    /// <param name="Body">The flow.</param>
+    internal sealed record Repeat(string Id, string Path, int Count, Flow Body) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<Flow> Flows => [Body];
+    }
+
+    /// <summary>Goes through several flows at the same time.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Any">Whether the first one that comes to its end is enough; else all must.</param>
+    /// <param name="Ways">The flows.</param>
+    internal sealed record Parallel(string Id, string Path, bool Any, IReadOnlyList<Flow> Ways) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<Flow> Flows => Ways;
+    }
+
+    /// <summary>Goes through a flow; a failure in it that would end the run leads to <c>failed</c> instead, its end to <c>done</c>.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Body">The flow.</param>
+    internal sealed record Try(string Id, string Path, Flow Body) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<string> Branches => ["done", "failed"];
+
+        /// <inheritdoc />
+        public override IReadOnlyList<Flow> Flows => [Body];
+    }
 
     /// <summary>Ends the run.</summary>
     /// <param name="Id">The step.</param>

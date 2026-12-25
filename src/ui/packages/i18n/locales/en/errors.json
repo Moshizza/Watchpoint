@@ -110,6 +110,10 @@
       "connector_invalid": "The connector class {class} is invalid ({reason}).",
       "not_active": "Package {package} {version} is not active.",
       "shared_assembly_shadowed": "The package ships its own copy of the shared assembly {assembly}; the host's copy is used.",
+      "not_stored": "Package {package} {version} could not be stored for all nodes. Try again.",
+      "in_use": "Package {package} {version} is used by {count, plural, one {# connection} other {# connections}} and cannot be removed.",
+      "builtin": "Package {package} {version} is part of the product and cannot be removed.",
+      "removed": "This package version was removed. Upload it again to use it.",
       "version_conflict": "Package {package} {version} is already provided by {other}.",
       "unreadable": "The package could not be read ({reason}).",
       "file_missing": "The package file {file} is missing; connections still use this version.",
@@ -339,6 +343,9 @@
     }
   },
   "history": {
+    "series": {
+      "not_found": "Nothing recorded to show for this value."
+    },
     "query": {
       "invalid": "The history query is not valid ({field}: {reason}).",
       "range_too_large": "The period is too long (at most {maxDays} days).",
@@ -347,7 +354,7 @@
     },
     "retention": {
       "invalid": "The retention setting for {category} is not valid ({reason}).",
-      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back."
+      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back. Journals and reports about that time become empty."
     }
   },
   "host": {
@@ -874,7 +881,13 @@
     },
     "contact": {
       "not_found": "Contact {id} was not found.",
-      "invalid": "The contact is invalid ({reason})."
+      "invalid": "The contact is invalid ({reason}).",
+      "in_use": "Contact {id} is named in an on-call roster. Take it out of the roster first."
+    },
+    "roster": {
+      "not_found": "On-call roster {id} was not found.",
+      "invalid": "The on-call roster is invalid ({reason}).",
+      "in_use": "Alarm rules send to this on-call roster: {reason}. Change them first."
     },
     "subscription": {
       "not_found": "Subscription {id} was not found.",
@@ -1047,8 +1060,8 @@
     "block": {
       "not_available": "“{type}” is not available in this version yet. Remove it to publish the automation."
     },
-    "engine": {
-      "not_available": "This version cannot start an automation by hand yet."
+    "automation": {
+      "not_found": "This automation does not exist, or you may not see it."
     },
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
@@ -1056,6 +1069,7 @@
       "no_property": "Name at least one property of the device: only a change of a property can start the automation."
     },
     "flow": {
+      "too_deep": "Steps can hold others at most {max} levels deep.",
       "empty": "The automation has no step.",
       "start_unclear": "It is not clear which step comes first: {steps}. Connect all steps to one beginning.",
       "cycle": "These steps lead back to themselves: {steps}.",
@@ -1098,6 +1112,7 @@
       "exceeded": "The automation reached its limit for steps or time."
     },
     "step": {
+      "stopped": "This step ended because the step around it did.",
       "target_invalid": "The value for the target names no device, place, server or tag.",
       "value_unknown": "The value for the variable is unknown or of another type.",
       "timed_out": "Not every device answered in time.",
@@ -1105,6 +1120,11 @@
       "outcome_unknown": "The service stopped while this step was under way. Whether the command was sent is not known, so it was not sent again."
     },
     "run": {
+      "maintenance": "Maintenance held this run too long, so it was ended instead of resumed. What it had begun is not finished.",
+      "held_too_long": "Nobody resumed this run for a week, so it was ended.",
+      "cancelled": "Somebody ended this run.",
+      "not_found": "This run does not exist, or you may not see it.",
+      "not_running": "This run has ended already.",
       "automation_deleted": "The automation was deleted.",
       "replaced": "A newer run took the place of this one.",
       "interrupted": "The log of the automations lost records. What this run did last is not known, so it was ended.",
@@ -1112,6 +1132,9 @@
       "version_gone": "The version of the automation this run was on is no longer there or cannot run."
     },
     "start": {
+      "maintenance": "Maintenance pauses the automations at this place.",
+      "not_manual": "This automation is started by an event, not by a person.",
+      "cannot_run": "This automation cannot run at the moment: something it needs has changed since it was published.",
       "too_old": "The reason for this start was too long ago.",
       "disabled": "The automation was switched off meanwhile.",
       "running": "The automation was running already.",

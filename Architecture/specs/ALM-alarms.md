@@ -620,7 +620,7 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
 |---|---|---|
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
-| Notify | `{ channels, recipients, template }` | Not run here: the transition's record asks for it and it is sent from the log (§14.1) |
+| Notify | `{ channels, recipients, template }` | Not run here: the transition's record asks for it and it is sent from the log (§14.1). `IAlarmNotifyActions` gives the actions of the rules to NOT, which keeps a roster that one of them names (NOT §10) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
 | Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |
@@ -638,7 +638,9 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
   registering an `IAlarmActionHandler`.
 - Parameters are checked when the rule compiles (§4.2): `alarms.rule.action_invalid` at
-  `/actions/<i>/parameters/<field>`; other kinds need an object.
+  `/actions/<i>/parameters/<field>`; other kinds need an object. Each recipient of `Notify` has exactly one of `user`, `group`, `contact`, `roster`
+  (an id) or `address` (`channel`, `value`), because NOT leaves out what it cannot read. A **stored** rule with such a recipient goes on raising alarms.
+  No `channels`, or none in the list: each recipient gets the message by the channels they prefer.
 - **Never re-executed on replay**: the subscriber knows it is in recovery (PIP handshake) and skips
   action execution; actions whose `alarm.actionExecuted` record is missing after recovery are
   **not** retried (at-most-once, documented). This holds for commands, popups and the other kinds; not for notifications.

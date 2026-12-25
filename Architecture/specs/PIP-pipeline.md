@@ -939,7 +939,9 @@ again.
   have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
 - **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
   records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
-  last 11 min of it once before the first operation. `IsRecorded` tells the handler that it is done. A worker never runs the same operation twice, also
+  last 11 min of it once before the first operation. Where they begin is a search by time (`FindSequenceAsync`) on whichever server JetStream chooses; that it
+  finds nothing counts only when the leader of the stream has no record of that time either (§5.4), otherwise it is asked again. `IsRecorded` tells the
+  handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.
 
 ## 9. Side-effect queue

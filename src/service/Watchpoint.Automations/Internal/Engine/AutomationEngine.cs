@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
+using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
@@ -32,16 +33,23 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="zone">The time zone of the site.</param>
 /// <param name="devices">The devices that started the runs.</param>
 /// <param name="options">The limits of the site.</param>
+/// <param name="maintenance">Whether maintenance pauses automations.</param>
 /// <param name="metrics">The metrics.</param>
 /// <param name="reports">Tells the operators.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class AutomationEngine(RunStore store, RunJournal journal, AutomationCatalog catalog, IAutomationStore automations, IdentityCheck identities, Func<ICommandService> commands,
     ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, IEventLogIdentity log, IActiveCalendars calendars, SiteZone zone, TriggerDevice devices, AutomationsOptions options,
-    AutomationMetrics metrics, IAutomationReports reports, TimeProvider time, ILogger<AutomationEngine> logger)
+    IAutomationMaintenance maintenance, AutomationMetrics metrics, IAutomationReports reports, TimeProvider time, ILogger<AutomationEngine> logger)
 {
     /// <summary>How many starts of an automation that do not run for the same reason are recorded one by one within a minute; the others are counted.</summary>
     public const int SkipsInFull = 10;
+
+    /// <summary>How long a run can be held in all: its values are kept no longer than that and its longest duration together.</summary>
+    public static readonly TimeSpan LongestHold = TimeSpan.FromDays(7);
+
+    /// <summary>How often a condition is looked at that a step waits for.</summary>
+    private static readonly TimeSpan _look = TimeSpan.FromSeconds(1);
 
     private static readonly TimeSpan _poll = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
@@ -66,6 +74,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     private readonly SiteZone _zone = zone;
     private readonly TriggerDevice _devices = devices;
     private readonly AutomationsOptions _options = options;
+    private readonly IAutomationMaintenance _maintenance = maintenance;
     private readonly AutomationMetrics _metrics = metrics;
     private readonly IAutomationReports _reports = reports;
     private readonly TimeProvider _time = time;
@@ -82,6 +91,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var session = new Session(this, new CommandResults(), generations, stop.Token);
         _store.Changed += session.Results.Pulse;
+        _store.Changed += session.Look;
         try
         {
             await session.RunAsync().ConfigureAwait(false);
@@ -91,11 +101,15 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             await stop.CancelAsync().ConfigureAwait(false);
             await session.DrainAsync().ConfigureAwait(false);
             _store.Changed -= session.Results.Pulse;
+            _store.Changed -= session.Look;
         }
     }
 
     private static string? Text(IReadOnlyDictionary<string, WpValue> values, string name) =>
         values.TryGetValue(name, out var value) && value.Kind == WpValueKind.String ? value.AsString() : null;
+
+    /// <summary>Whether maintenance pauses an automation at its place of today; what protects life goes on.</summary>
+    private bool IsPaused(Automation automation, LiveAutomation? live) => !automation.Safety && _maintenance.Pauses(live?.Automation is { } now ? now.Location : automation.Location);
 
     private string KeyOf(AutomationId id) => _catalog.All.GetValueOrDefault(id)?.Compiled?.Automation.Key ?? id.Value.ToString("D");
 
@@ -107,6 +121,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
         /// <summary>A run ended.</summary>
         internal sealed record Ended(AutomationId Automation, string? Key) : Work;
+
+        /// <summary>Somebody starts an automation by hand, or ends a start that waits.</summary>
+        internal sealed record Asked(AutomationRunId Run) : Work;
 
         /// <summary>A second went by.</summary>
         internal sealed record Tick : Work;
@@ -141,7 +158,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             await EndUncertainAsync().ConfigureAwait(false);
             var replaced = Store.Request.Generation is { } known && known != generations.Log;
             var end = await engine._reader.GetLastSequenceAsync(ct).ConfigureAwait(false);
-            var from = replaced ? 0 : Store.Open().Select(r => r.Current?.Log).OfType<long>().Append(Store.Request.Sequence).Min();
+            var from = replaced ? 0 : Store.Open().SelectMany(r => r.Strands.Values).Select(x => x.Current?.Log).OfType<long>().Append(Store.Request.Sequence).Min();
             if (replaced || Store.Request.Generation is null)
             {
                 await AppendAsync(AutomationRecords.RequestsRead, new RequestsReadBody(from, generations.Log), null, null).ConfigureAwait(false);
@@ -160,12 +177,24 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     case Work.Ended ended:
                         await StartWaitingAsync(ended.Automation, ended.Key).ConfigureAwait(false);
                         break;
+                    case Work.Asked asked when _started:
+                        await AskedAsync(asked.Run).ConfigureAwait(false);
+                        break;
                     case Work.Tick:
                         await TickedAsync().ConfigureAwait(false);
                         break;
                     case Work.Failed failed:
                         throw new InvalidOperationException("The engine of the automations cannot go on.", failed.Error);
                 }
+            }
+        }
+
+        /// <summary>A run changed: when somebody asks for something, the engine's own loop answers.</summary>
+        public void Look(AutomationRunId run)
+        {
+            if (Store.Find(run) is null && Store.Unfinished(run) is not null)
+            {
+                _work.Writer.TryWrite(new Work.Asked(run));
             }
         }
 
@@ -227,6 +256,11 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     Drive(run.Id);
                 }
 
+                foreach (var asked in Store.Asked().Concat(Store.Queued()).Select(a => a.Run))
+                {
+                    await AskedAsync(asked).ConfigureAwait(false);
+                }
+
                 foreach (var (automation, key) in Store.Queued().Select(q => (q.Automation, q.Key)).Distinct())
                 {
                     await StartWaitingAsync(automation, key).ConfigureAwait(false);
@@ -255,24 +289,45 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return;
             }
 
-            var start = new RunStart(run, body.Automation, body.Version, body.At, Store.ChainAfter(body.Cause), null, body.Trigger);
+            await DecideAsync(new RunStart(run, body.Automation, body.Version, body.At, Store.ChainAfter(body.Cause), null, body.Trigger), record.Sequence).ConfigureAwait(false);
+        }
+
+        /// <summary>Decides about a start by hand, and lets go of a start that somebody ended while it waited.</summary>
+        private async Task AskedAsync(AutomationRunId run)
+        {
+            var asked = Store.Asked().FirstOrDefault(a => a.Run == run);
+            if (Store.IsCancelled(run) && (asked ?? Store.Queued().FirstOrDefault(q => q.Run == run)) is { } cancelled)
+            {
+                await SkipAsync(cancelled, AutomationErrors.RunCancelled, 0).ConfigureAwait(false);
+            }
+            else if (asked is not null)
+            {
+                await DecideAsync(asked, 0).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Lets a start run, wait or not run, by the same rules whoever asked for it.</summary>
+        /// <param name="start">The start.</param>
+        /// <param name="request">The sequence of the request in <c>WP_LOG</c>; 0 for a start by hand.</param>
+        private async Task DecideAsync(RunStart start, long request)
+        {
             var compiled = await FindAsync(start).ConfigureAwait(false);
             if (RefusalOf(start, compiled) is { } refusal)
             {
-                await SkipAsync(start, refusal, record.Sequence).ConfigureAwait(false);
+                await SkipAsync(start, refusal, request).ConfigureAwait(false);
                 return;
             }
 
             var automation = compiled!.Automation;
             if (automation.Concurrency.Key is { } key)
             {
-                start = start with { Key = FlowContext.TextOf(Context(new Dictionary<string, Expressions.Contracts.IExprObject> { ["trigger"] = new ValueBag(body.Trigger) }).Fill(key)) };
+                start = start with { Key = FlowContext.TextOf(Context(new Dictionary<string, Expressions.Contracts.IExprObject> { ["trigger"] = new ValueBag(start.Trigger) }).Fill(key)) };
             }
 
             switch (StartRules.Decide(automation, start, Store, engine._options, Now))
             {
                 case StartVerdict.Skipped skipped:
-                    await SkipAsync(start, skipped.Reason, record.Sequence).ConfigureAwait(false);
+                    await SkipAsync(start, skipped.Reason, request).ConfigureAwait(false);
                     break;
                 case StartVerdict.Waits waits:
                     if (waits.Drops is { } dropped)
@@ -280,15 +335,15 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                         await SkipAsync(dropped, AutomationErrors.StartQueueFull, 0).ConfigureAwait(false);
                     }
 
-                    await AppendAsync(AutomationRecords.RunQueued, new RunQueuedBody(start, record.Sequence), start.Automation, run).ConfigureAwait(false);
+                    await AppendAsync(AutomationRecords.RunQueued, new RunQueuedBody(start, request), start.Automation, start.Run).ConfigureAwait(false);
                     break;
                 case StartVerdict.Runs runs:
                     foreach (var old in runs.Replaces)
                     {
-                        await FinishAsync(old, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.RunReplaced, null, old.Next)).ConfigureAwait(false);
+                        await FinishAsync(old, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.RunReplaced, null, PlaceOf(old))).ConfigureAwait(false);
                     }
 
-                    await StartAsync(compiled, start, record.Sequence).ConfigureAwait(false);
+                    await StartAsync(compiled, start, request).ConfigureAwait(false);
                     break;
             }
         }
@@ -320,6 +375,11 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return AutomationErrors.StartDisabled;
             }
 
+            if (compiled is not null && engine.IsPaused(compiled.Automation, live))
+            {
+                return AutomationErrors.StartMaintenance;
+            }
+
             return compiled is null ? AutomationErrors.RunVersionGone
                 : engine._identities.RefusalToStart(compiled.Automation, Guid.TryParse(Text(start.Trigger, "device"), out var device) ? DeviceId.From(device) : null);
         }
@@ -339,7 +399,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 && !Store.Open().Any(r => r.Automation == automation && r.Key == key))
             {
                 var compiled = await FindAsync(next).ConfigureAwait(false);
-                if (RefusalOf(next, compiled) is { } refusal)
+                if ((Store.IsCancelled(next.Run) ? AutomationErrors.RunCancelled : RefusalOf(next, compiled)) is { } refusal)
                 {
                     await SkipAsync(next, refusal, 0).ConfigureAwait(false);
                 }
@@ -425,10 +485,10 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
 
             var runs = Store.Open().Where(r => r.StartedAt < before).ToList();
-            var starts = Store.Queued().Where(q => q.RequestedAt < before).ToList();
+            var starts = Store.Queued().Concat(Store.Asked()).Where(q => q.RequestedAt < before).ToList();
             foreach (var run in runs)
             {
-                await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunInterrupted, null, run.Next)).ConfigureAwait(false);
+                await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunInterrupted, null, PlaceOf(run))).ConfigureAwait(false);
             }
 
             foreach (var start in starts)
@@ -450,8 +510,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         /// <summary>Goes through the steps of a run until it ends.</summary>
         private async Task DriveAsync(AutomationRunId id)
         {
-            // A step that is under way now was started by an engine before this one.
-            var inherited = Store.Find(id)?.Current?.Record;
+            // Steps that are under way now were started by an engine before this one.
+            var inherited = Store.Find(id)?.Strands.Values.Select(x => x.Current?.Record).OfType<Guid>().ToHashSet() ?? [];
+            List<Sending> sending = [];
             (AutomationId Automation, string? Key)? of = null;
             try
             {
@@ -461,7 +522,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     ct.ThrowIfCancellationRequested();
                     try
                     {
-                        await StepAsync(run, inherited).ConfigureAwait(false);
+                        await StepAsync(id, inherited, sending).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is StorageException or DbException)
                     {
@@ -472,7 +533,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     catch (Exception ex) when (ex is not (OperationCanceledException or JournalReplacedException))
                     {
                         AutomationsLog.RunFailed(engine._logger, engine.KeyOf(run.Automation), id.Value, ex);
-                        await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunFailed, null, run.Next)).ConfigureAwait(false);
+                        await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunFailed, null, PlaceOf(run))).ConfigureAwait(false);
                     }
                 }
             }
@@ -488,6 +549,12 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 _work.Writer.TryWrite(new Work.Failed(ex));
                 return;
             }
+            finally
+            {
+                // The run ended or this engine did: nothing is sent for it any more.
+                results.Pulse(id);
+                await ((Task)Task.WhenAll(sending.Select(x => x.Result))).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
 
             results.Forget(id);
             _driven.TryRemove(id, out _);
@@ -497,24 +564,43 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
         }
 
-        /// <summary>One step, or the end of the run.</summary>
-        private async Task StepAsync(RunState run, Guid? inherited)
+        /// <summary>One thing that happens in a run, or the wait for it.</summary>
+        /// <param name="id">The run.</param>
+        /// <param name="inherited">The steps that an engine before this one started.</param>
+        /// <param name="sending">The steps that wait for their commands.</param>
+        private async Task StepAsync(AutomationRunId id, HashSet<Guid> inherited, List<Sending> sending)
         {
-            if (!engine._catalog.All.ContainsKey(run.Automation))
+            // Asked for before looking, so that no change is missed.
+            var change = results.NextChange(id);
+            if (Store.Find(id) is not { } run)
             {
-                await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.AutomationDeleted, null, run.Next)).ConfigureAwait(false);
                 return;
             }
 
+            if (Store.IsCancelled(id))
+            {
+                await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.RunCancelled, null, PlaceOf(run))).ConfigureAwait(false);
+                return;
+            }
+
+            engine._catalog.All.TryGetValue(run.Automation, out var live);
             if (await engine._catalog.FindAsync(run.Automation, run.Version, ct).ConfigureAwait(false) is not { } compiled)
             {
-                await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunVersionGone, null, run.Next)).ConfigureAwait(false);
+                await FinishAsync(run, live is null ? new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.AutomationDeleted, null, PlaceOf(run))
+                    : new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunVersionGone, null, PlaceOf(run))).ConfigureAwait(false);
                 return;
             }
 
-            if (run.Next is not null && engine._identities.Unusable(compiled.Automation.Identity, Now) is not null)
+            if (sending.Find(x => x.Result.IsCompleted) is { } answered)
             {
-                await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.IdentityUnusable, null, run.Next)).ConfigureAwait(false);
+                sending.Remove(answered);
+                await AnsweredAsync(compiled, answered).ConfigureAwait(false);
+                return;
+            }
+
+            var maintenance = engine.IsPaused(compiled.Automation, live);
+            if (run.IsHeld && await ReleasedAsync(compiled, run, live, maintenance).ConfigureAwait(false))
+            {
                 return;
             }
 
@@ -524,89 +610,183 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 objects["device"] = device;
             }
 
-            switch (RunLogic.Next(compiled, run, Context(objects)))
+            var moves = RunLogic.Next(compiled, run, Context(objects), mayBegin: !run.IsHeld && !maintenance);
+            if (moves is [RunMove.Happens happens])
             {
-                case RunMove.Happens { Event: RunEvent.Finished finished }:
-                    await FinishAsync(run, finished).ConfigureAwait(false);
-                    break;
-                case RunMove.Happens { Event: RunEvent.StepCompleted completed }:
-                    await CompleteAsync(run, completed).ConfigureAwait(false);
-                    break;
-                case RunMove.Sends sends:
-                    await CommandAsync(compiled, run, sends, inherited).ConfigureAwait(false);
-                    break;
-            }
-        }
-
-        private async Task CommandAsync(CompiledAutomation compiled, RunState run, RunMove.Sends sends, Guid? inherited)
-        {
-            if (!run.UnderWay)
-            {
-                var system = sends.Request.Target is CommandTargetSpec.Device ? 0 : (await engine._reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
-                var record = await AppendAsync(AutomationRecords.StepStarted, new StepStartedBody(run.Id, run.Steps + 1, sends.Step.Id, Volatile.Read(ref _observed), system), run.Automation, run.Id)
-                    .ConfigureAwait(false);
-                if (Store.Find(run.Id) is not { Current: { } current } started || current.Record != record)
+                if (!happens.Begins || !await RefusedAsync(compiled, run, live).ConfigureAwait(false))
                 {
-                    // Somebody else's record was first: look again at what the run is now.
-                    return;
+                    await WriteAsync(run, happens.Event).ConfigureAwait(false);
                 }
 
-                run = started;
+                return;
             }
 
-            var began = engine._time.GetTimestamp();
-            var result = await ResultAsync(compiled, run, sends, unsure: run.Current!.Record == inherited).ConfigureAwait(false);
-            if (result is null || At(run) is not { } now)
+            if (moves.OfType<RunMove.Sends>().FirstOrDefault(m => run.Strands[m.Strand].Current is null) is { } begins)
+            {
+                if (!await RefusedAsync(compiled, run, live).ConfigureAwait(false))
+                {
+                    var system = begins.Request!.Target is CommandTargetSpec.Device ? 0 : (await engine._reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
+                    await WriteAsync(run, new RunEvent.StepStarted(begins.Strand, run.Steps + 1, begins.Step.Id, Volatile.Read(ref _observed), system)).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
+            // The run stands from the moment a step would begin, not from the beginning of the maintenance: a step that goes on through it is no pause.
+            if (maintenance && moves.Any(m => m is RunMove.Stands) && run.Holds?.Any(h => h.By is null) != true)
+            {
+                AutomationsLog.RunHeld(engine._logger, compiled.Automation.Key, id.Value);
+                await AppendAsync(AutomationRecords.RunHeld, new RunHeldBody(id, null), run.Automation, id).ConfigureAwait(false);
+                return;
+            }
+
+            // The refusal of a single command does not say which step asked for it.
+            var unsure = run.Strands.Values.Count(x => x.Current is { } c && x.Sent is null && inherited.Contains(c.Record));
+            foreach (var sends in moves.OfType<RunMove.Sends>())
+            {
+                var step = new StepAt(id, sends.Strand, run.Strands[sends.Strand].Current!);
+                if (!sending.Exists(x => x.Step.Current.Record == step.Current.Record))
+                {
+                    sending.Add(new Sending(step, sends.Step, engine._time.GetTimestamp(),
+                        ResultAsync(compiled, run, step, sends, unsure: inherited.Contains(step.Current.Record), alone: unsure == 1)));
+                }
+            }
+
+            var left = run.IsHeld ? TimeSpan.FromMinutes(1) : compiled.Automation.Limits.MaxDuration - run.RanFor(Now);
+            foreach (var waits in moves.OfType<RunMove.Waits>())
+            {
+                left = Shorter(left, Shorter(waits.Until - Now, waits.Looks ? _look : TimeSpan.MaxValue));
+            }
+
+            left = Shorter(left, maintenance || run.Holds?.Any(h => h.By is null) == true ? _look : TimeSpan.FromHours(1));
+            await WaitAsync(Task.WhenAny([change, .. sending.Select(x => x.Result)]), left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)).ConfigureAwait(false);
+        }
+
+        private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a < b ? a : b;
+
+        private static string? PlaceOf(RunState run) => run.Places.Count > 0 ? run.Places[0] : null;
+
+        /// <summary>A step does not begin when its automation was deleted or its identity can no longer be used: the run ends.</summary>
+        private async Task<bool> RefusedAsync(CompiledAutomation compiled, RunState run, LiveAutomation? live)
+        {
+            var refusal = live is null ? new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.AutomationDeleted, null, PlaceOf(run))
+                : engine._identities.Unusable(compiled.Automation.Identity, Now) is not null ? new RunEvent.Finished(RunStatus.Failed, AutomationErrors.IdentityUnusable, null, PlaceOf(run))
+                : null;
+            if (refusal is not null)
+            {
+                await FinishAsync(run, refusal).ConfigureAwait(false);
+            }
+
+            return refusal is not null;
+        }
+
+        /// <summary>Looks at a run that is held: whether it goes on, or ends because it stood too long (spec AUT §7.5).</summary>
+        /// <returns>Whether something happened.</returns>
+        private async Task<bool> ReleasedAsync(CompiledAutomation compiled, RunState run, LiveAutomation? live, bool maintenance)
+        {
+            var stood = Now - run.HeldSince!.Value;
+            if (live is null)
+            {
+                await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.AutomationDeleted, null, PlaceOf(run))).ConfigureAwait(false);
+                return true;
+            }
+
+            if (run.HeldFor + stood >= LongestHold)
+            {
+                await NotResumedAsync(compiled, run, AutomationErrors.RunHeldTooLong, stood).ConfigureAwait(false);
+                return true;
+            }
+
+            if (maintenance || run.Holds!.FirstOrDefault(h => h.By is null) is not { } hold)
+            {
+                return false;
+            }
+
+            // What the run was started for is long gone: a door must not open hours later. When somebody holds it as well, they decide.
+            if (run.Holds!.Count == 1 && Now - hold.Since > compiled.Automation.Limits.MaxStartAge)
+            {
+                await NotResumedAsync(compiled, run, AutomationErrors.RunMaintenance, stood).ConfigureAwait(false);
+                return true;
+            }
+
+            await AppendAsync(AutomationRecords.RunResumed, new RunResumedBody(run.Id, null), run.Automation, run.Id).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>Ends a run that stood too long, and tells the operators: what it began is not finished, whatever ended it.</summary>
+        private async Task NotResumedAsync(CompiledAutomation compiled, RunState run, string reason, TimeSpan stood)
+        {
+            await FinishAsync(run, new RunEvent.Finished(RunStatus.Cancelled, reason, null, PlaceOf(run))).ConfigureAwait(false);
+            await engine._reports.RunNotResumedAsync(compiled.Automation.Name.Default, run.Id, run.Steps, string.Join(", ", run.Places), stood, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>A command has its result: the step is done, unless the run went on without it.</summary>
+        private async Task AnsweredAsync(CompiledAutomation compiled, Sending answered)
+        {
+            if (await answered.Result.ConfigureAwait(false) is not { } result || At(answered.Step) is null || Store.Find(answered.Step.Run) is not { } run)
             {
                 return;
             }
 
-            engine._metrics.StepTook(engine._time.GetElapsedTime(began));
+            engine._metrics.StepTook(engine._time.GetElapsedTime(answered.Began));
             if (result.Error is { } error)
             {
-                AutomationsLog.StepFailed(engine._logger, compiled.Automation.Key, sends.Step.Id, error);
+                AutomationsLog.StepFailed(engine._logger, compiled.Automation.Key, answered.Command.Id, error);
             }
 
-            switch (RunLogic.Done(compiled, now, sends.Step, result))
-            {
-                case RunEvent.Finished finished:
-                    await FinishAsync(now, finished).ConfigureAwait(false);
-                    break;
-                case RunEvent.StepCompleted completed:
-                    await CompleteAsync(now, completed).ConfigureAwait(false);
-                    break;
-            }
+            await WriteAsync(run, RunLogic.Done(compiled, run, answered.Step.Strand, answered.Command, result)).ConfigureAwait(false);
         }
 
-        /// <summary>Sends the command of the step under way, unless it was sent, and waits for its result.</summary>
-        /// <returns>The result; <see langword="null"/>: the run ended meanwhile.</returns>
-        private async Task<StepResult?> ResultAsync(CompiledAutomation compiled, RunState run, RunMove.Sends sends, bool unsure)
+        /// <summary>Writes what happens in a run.</summary>
+        private Task WriteAsync(RunState run, RunEvent happens) => happens switch
         {
-            var deadline = run.Current!.At + sends.Step.Timeout;
-            var last = run.StartedAt + compiled.Automation.Limits.MaxDuration;
-            deadline = deadline < last ? deadline : last;
-            var sent = run.Sent;
+            RunEvent.Finished e => FinishAsync(run, e),
+            RunEvent.StepStarted e => AppendAsync(AutomationRecords.StepStarted,
+                new StepStartedBody(run.Id, e.Number, e.Step, e.Log, e.System, StrandOf(e.Strand), e.Until, e.Opens.Count == 0 ? null : e.Opens), run.Automation, run.Id),
+            RunEvent.RoundStarted e => AppendAsync(AutomationRecords.RoundStarted, new RoundStartedBody(run.Id, e.Strand, e.Round, e.First), run.Automation, run.Id),
+            RunEvent.StepCompleted e => AppendAsync(AutomationRecords.StepCompleted,
+                new StepCompletedBody(run.Id, e.Number, e.Step, e.Next, e.Branch, e.Error, e.Vars, e.Results, StrandOf(e.Strand), e.Stopped.Count == 0 ? null : e.Stopped, e.Cause), run.Automation, run.Id),
+            _ => throw new InvalidOperationException($"{happens.GetType().Name} has no record."),
+        };
+
+        private static string? StrandOf(string strand) => strand.Length == 0 ? null : strand;
+
+        /// <summary>Sends the command of the step under way, unless it was sent, and waits for its result.</summary>
+        /// <returns>The result; <see langword="null"/>: the run ended or went on without it.</returns>
+        private async Task<StepResult?> ResultAsync(CompiledAutomation compiled, RunState run, StepAt step, RunMove.Sends sends, bool unsure, bool alone)
+        {
+            // Steps of a run wait at the same time: none keeps the others from beginning.
+            await Task.Yield();
+            var deadline = step.Current.At + sends.Step.Timeout;
+            var sent = run.Strands[step.Strand].Sent;
+            var recorded = sent is not null;
             if (sent is null && unsure)
             {
                 // Never recorded: the node may have stopped before it sent it. Only what protects life is sent now, and not when it is too late for it. If it was
                 // sent after all, the key keeps it from being carried out twice.
                 var sendsAgain = compiled.Automation.Safety && Now - run.RequestedAt <= compiled.Automation.Limits.MaxStartAge;
-                (sent, var refused) = await RecordedAsync(run, sends, patient: !sendsAgain).ConfigureAwait(false);
+                (sent, var refused) = await RecordedAsync(step, sends, patient: !sendsAgain, alone).ConfigureAwait(false);
                 if (refused is not null)
                 {
                     return new StepResult(0, 1, refused);
                 }
 
-                if (At(run) is null)
+                if (At(step) is null)
                 {
                     return null;
                 }
 
-                if (sent is null && !sendsAgain)
+                if (sent is null && (!sendsAgain || sends.Request is null))
                 {
                     AutomationsLog.OutcomeUnknown(engine._logger, compiled.Automation.Key, run.Id.Value, sends.Step.Id);
                     return new StepResult(0, 0, AutomationErrors.StepOutcomeUnknown);
                 }
+            }
+
+            if (sent is null && sends.Request is null)
+            {
+                // Begun by this engine, which has sent nothing yet.
+                return new StepResult(0, 0, AutomationErrors.StepTargetInvalid);
             }
 
             if (sent is null)
@@ -617,8 +797,8 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     AutomationsLog.PriorityLost(engine._logger, compiled.Automation.Key);
                 }
 
-                var request = sends.Request with { Issuer = new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, first) };
-                (sent, var failure) = await SendAsync(run, request, deadline).ConfigureAwait(false);
+                var request = sends.Request! with { Issuer = new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, first) };
+                (sent, var failure) = await SendAsync(step, request, deadline).ConfigureAwait(false);
                 if (failure is not null)
                 {
                     return failure;
@@ -630,15 +810,15 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return null;
             }
 
-            if (run.Sent is null)
+            if (!recorded)
             {
-                await AppendAsync(AutomationRecords.CommandSent, new CommandSentBody(run.Id, run.Steps, sent), run.Automation, run.Id).ConfigureAwait(false);
+                await AppendAsync(AutomationRecords.CommandSent, new CommandSentBody(run.Id, step.Current.Number, sent), run.Automation, run.Id).ConfigureAwait(false);
             }
 
             while (true)
             {
                 var change = results.NextChange(run.Id);
-                if (At(run) is null)
+                if (At(step) is null)
                 {
                     return null;
                 }
@@ -654,7 +834,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         }
 
         /// <summary>Asks the command service until it answers. The key is always the same, so a request that arrived after all is not carried out twice.</summary>
-        private async Task<(SentCommand? Sent, StepResult? Failure)> SendAsync(RunState run, CommandRequest request, DateTimeOffset deadline)
+        private async Task<(SentCommand? Sent, StepResult? Failure)> SendAsync(StepAt step, CommandRequest request, DateTimeOffset deadline)
         {
             var several = request.Target is not CommandTargetSpec.Device;
             while (true)
@@ -680,7 +860,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     code = ex.Error.Code.Value;
                 }
 
-                if (At(run) is null)
+                if (At(step) is null)
                 {
                     return (null, null);
                 }
@@ -694,37 +874,40 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
         }
 
-        /// <summary>The run as it is now, while it is still at the same step; <see langword="null"/>: it ended or went on, by this engine or another one.</summary>
-        private RunState? At(RunState run) => Store.Find(run.Id) is { } now && now.Current?.Record == run.Current?.Record ? now : null;
+        /// <summary>
+        /// Where the run is now, while it is still at the same step; <see langword="null"/>: it ended or went on, by this engine or another one, or somebody ends it.
+        /// </summary>
+        private Strand? At(StepAt step) =>
+            Store.Find(step.Run)?.Strands.GetValueOrDefault(step.Strand) is { } now && now.Current?.Record == step.Current.Record && !Store.IsCancelled(step.Run) ? now : null;
 
         /// <summary>
         /// What the step under way sent, or why it was refused, as the log says it. An engine that lost the lease this moment may still be sending: with
         /// <paramref name="patient"/>, what it sends in the next two seconds is waited for, and a step that it goes on with is not touched.
         /// </summary>
-        private async Task<(SentCommand? Sent, string? Refused)> RecordedAsync(RunState run, RunMove.Sends sends, bool patient)
+        private async Task<(SentCommand? Sent, string? Refused)> RecordedAsync(StepAt step, RunMove.Sends sends, bool patient, bool alone)
         {
-            var key = RunLogic.KeyOf(run);
+            var (run, key) = (step.Run, RunLogic.KeyOf(step.Run, step.Current.Number));
             for (var until = Now + _lastWords; ;)
             {
-                var change = results.NextChange(run.Id);
-                if (At(run) is not { Sent: null } now)
+                var change = results.NextChange(run);
+                if (At(step) is not { Sent: null })
                 {
-                    return (At(run)?.Sent, null);
+                    return (At(step)?.Sent, null);
                 }
 
-                if (sends.Request.Target is CommandTargetSpec.Device)
+                if (sends.Step.Target is CommandTarget.Device)
                 {
-                    if (results.Find(run.Id, key) is { } command)
+                    if (results.Find(run, key) is { } command)
                     {
                         return (new SentCommand(command, false, 1), null);
                     }
 
-                    if (results.RefusalAfter(run.Id, now.Current!.Log) is { } refused)
+                    if (alone && results.RefusalAfter(run, step.Current.Log) is { } refused)
                     {
                         return (null, refused);
                     }
                 }
-                else if (await GroupAsync(now, key).ConfigureAwait(false) is { } group)
+                else if (await GroupAsync(step, key).ConfigureAwait(false) is { } group)
                 {
                     return (group, null);
                 }
@@ -738,12 +921,12 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
         }
 
-        private async Task<SentCommand?> GroupAsync(RunState run, string key)
+        private async Task<SentCommand?> GroupAsync(StepAt step, string key)
         {
-            await foreach (var record in engine._reader.ReadGlobalAsync(LogStream.Sys, run.Current!.System + 1, ct).ConfigureAwait(false))
+            await foreach (var record in engine._reader.ReadGlobalAsync(LogStream.Sys, step.Current.System + 1, ct).ConfigureAwait(false))
             {
                 if (record.Envelope.Kind == CommandGroupRecordKinds.Requested && engine._registry.CanRead(record)
-                    && record.BodyAs<CommandGroupRequestedBody>(engine._registry) is { Issuer: CommandIssuer.Automation issuer } body && issuer.RunId == run.Id && body.ClientKey == key)
+                    && record.BodyAs<CommandGroupRequestedBody>(engine._registry) is { Issuer: CommandIssuer.Automation issuer } body && issuer.RunId == step.Run && body.ClientKey == key)
                 {
                     return new SentCommand(body.GroupId, true, body.Count);
                 }
@@ -752,12 +935,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             return null;
         }
 
-        private Task<Guid> CompleteAsync(RunState run, RunEvent.StepCompleted e) => AppendAsync(AutomationRecords.StepCompleted,
-            new StepCompletedBody(run.Id, run.UnderWay ? run.Steps : run.Steps + 1, e.Step, e.Next, e.Branch, e.Error, e.Vars, e.Results), run.Automation, run.Id);
-
         private async Task FinishAsync(RunState run, RunEvent.Finished e)
         {
-            await AppendAsync(AutomationRecords.RunFinished, new RunFinishedBody(run.Id, e.Status, e.Error, e.Message, e.Step), run.Automation, run.Id).ConfigureAwait(false);
+            await AppendAsync(AutomationRecords.RunFinished, new RunFinishedBody(run.Id, e.Status, e.Error, e.Message, e.Step, e.Personal), run.Automation, run.Id).ConfigureAwait(false);
             AutomationsLog.RunFinished(engine._logger, engine.KeyOf(run.Automation), run.Id.Value, e.Status.ToString(), (long)(Now - run.StartedAt).TotalMilliseconds);
             engine._metrics.Ended(char.ToLowerInvariant(e.Status.ToString()[0]) + e.Status.ToString()[1..], 1);
         }
@@ -775,6 +955,12 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 // The time is over: the caller looks once more.
             }
         }
+
+        /// <summary>A step of a run that is under way.</summary>
+        private sealed record StepAt(AutomationRunId Run, string Strand, StepUnderWay Current);
+
+        /// <summary>A step that waits for its command.</summary>
+        private sealed record Sending(StepAt Step, Step.Command Command, long Began, Task<StepResult?> Result);
 
         private sealed class Skips(DateTimeOffset since)
         {

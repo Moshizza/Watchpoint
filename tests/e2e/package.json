@@ -8,15 +8,28 @@
   "scripts": {
     "e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "prettier --check ."
+    "lint": "prettier --check .",
+    "bench:plan": "node bench/plan/run.ts"
   },
   "devDependencies": {
     "@nats-io/jetstream": "3.5.0",
     "@nats-io/transport-node": "3.5.0",
     "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "@watchpoint/api-client": "workspace:*",
+    "@watchpoint/i18n": "workspace:*",
+    "@watchpoint/live": "workspace:*",
+    "@watchpoint/model": "workspace:*",
+    "@watchpoint/operation": "workspace:*",
+    "@watchpoint/ui": "workspace:*",
     "prettier": "3.9.10",
-    "typescript": "6.0.3"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3",
+    "vite": "8.3.7"
   }
 }

@@ -18,7 +18,8 @@
           "type": "string"
         },
         "text": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         },
         "at": {
           "type": "string",
@@ -49,7 +50,8 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "personal": true
         }
       }
     }

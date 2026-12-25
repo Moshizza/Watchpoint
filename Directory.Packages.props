@@ -137,4 +137,18 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
   </ItemGroup>
+
+  <!--
+    Licensing portal (spec LPT §2), a product of its own: ASP.NET Core Identity before 10.0.16 has a known hole
+    (GHSA-47j5-f64q-w7xc) and the patched version needs this EF Core. The service keeps the version above.
+  -->
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Watchpoint.Portal'))">
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Update="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <!-- Transitive pins: the parts of IdentityModel must have one version, that of Microsoft.IdentityModel.JsonWebTokens above -->
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
+  </ItemGroup>
 </Project>

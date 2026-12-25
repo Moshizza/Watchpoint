@@ -226,7 +226,10 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         Clock.AdvanceTo(utc);
     }
 
-    /// <summary>Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time); each step waits for the work of the one before.</summary>
+    /// <summary>
+    /// Advances the clock by <paramref name="step"/> until <paramref name="condition"/> holds (bounded, real time); each step waits for the work of the
+    /// one before, and the end for what the condition was only a part of (an upgrade is stored as rolled back before its connection runs the old version).
+    /// </summary>
     public async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan step, string because)
     {
         await Eventually.UntilAsync(async () =>
@@ -245,6 +248,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
             Clock.Advance(step);
             return condition();
         }, TestTimeouts.Default, because, TimeSpan.FromMilliseconds(5), TestContext.Current.CancellationToken);
+        await SettledAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -590,11 +594,17 @@ internal sealed class FakePackages : IPackageCatalog
     public Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType) =>
         Result.Success<IReadOnlyList<SettingsMigrationDoc>>(Others.TryGetValue(version, out var other) ? other.Migrations : []);
 
+    /// <summary>Why the package is not usable, when its state is not Active.</summary>
+    public PackageAbsence? Absence { get; set; }
+
+    public PackageAbsence? WhyNotActive(PackageId id, SemVersion version) =>
+        version == ConnectionHarness.Version ? Absence : Others.TryGetValue(version, out var other) ? other.Absence : new PackageAbsence(PackageAbsence.Missing);
+
     public void RaiseChanged(PackageState? previous) => Changed?.Invoke(this, new PackageChangedEventArgs(Info, previous));
 }
 
 /// <summary>Another version of the fake package.</summary>
-internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed")
+internal sealed record OtherVersion(ConnectionSettingsSchema? Schema = null, PackageState State = PackageState.Active, string Isolation = "inProcessAllowed", PackageAbsence? Absence = null)
 {
     public IReadOnlyList<SettingsMigrationDoc> Migrations { get; init; } = [];
 }
