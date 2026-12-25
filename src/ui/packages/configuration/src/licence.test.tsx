@@ -223,7 +223,12 @@ describe('licence panel', () => {
       'alert',
       expect.stringContaining('lucide-shield-alert'),
     ]);
-    act(() => h.live.emitDelta('system', state(null)[0] as never, 2));
+    // A trial takes no line of its own: the alarms keep their room.
+    act(() => h.live.emitDelta('system', state('trial')[0] as never, 2));
+    await waitFor(() => expect(screen.getByTestId('licence-banner').getAttribute('role')).toBe('status'));
+    expect(screen.getAllByTestId('licence-banner')).toHaveLength(1);
+    expect(screen.getByTestId('licence-banner').closest('header')).not.toBeNull();
+    act(() => h.live.emitDelta('system', state(null)[0] as never, 3));
     await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
   });
 });
