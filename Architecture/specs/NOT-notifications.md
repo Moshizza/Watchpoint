@@ -50,7 +50,7 @@ Watchpoint.Notifications/
 │   ├── Flood/FloodSummariser.cs, Quotas/QuotaLimiter.cs
 │   ├── Channels/Email/SmtpChannel.cs (MailKit), OAuthTokenProvider.cs
 │   ├── Channels/Webhook/WebhookChannel.cs
-│   ├── Channels/Sms/SmsChannel.cs, SmsText.cs, SmsProviders.cs, GenericSmsProvider.cs, TwilioSmsProvider.cs, VonageSmsProvider.cs, Modem/GsmModemProvider.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
+│   ├── Channels/Sms/SmsChannel.cs, SmsText.cs, SmsProviders.cs, GenericSmsProvider.cs, TwilioSmsProvider.cs, VonageSmsProvider.cs, Modem/GsmModemChannel.cs, Modem/ModemDesk.cs (whose turn it is), Modem/ModemLine.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
 │   ├── Adapters/AlarmNotificationHook.cs, MaintenanceNotifier.cs, SystemEventNotifier.cs
 │   └── Storage/NotificationsDbContext.cs
 ├── NotificationsModule.cs
@@ -276,7 +276,7 @@ Channel instances are configured as CFG object type `notifications.channel`. The
 `{ "document": {…}, "secrets": { "/sms/secret": "…" } }`, for `/email/password`, `/email/oAuth/clientSecret`, `/email/oAuth/refreshToken`,
 `/webhook/signingSecret`, `/sms/secret` and `/sms/signingSecret`. They go to the vault (owner = the channel) and are in no answer, document or draft. A new value is
 a new secret: the old one is used until the channel is saved, then deleted. A channel that is refused or deleted leaves none.
-A stored secret goes only to the address it was entered for: a change of host, port, scheme, provider, address of the token or "without encryption allowed"
+A stored secret goes only to the address it was entered for: a change of host, port, scheme, provider, address of the token, port of a modem or "without encryption allowed"
 (`allowHttp`, `allowInsecure`) of any kind of channel needs the secret again, else it is refused (`enter_again`); a test sends through the stored channel only.
 
 ## 8. E-mail and webhook channels (T5.04)
@@ -325,18 +325,34 @@ for `generic` also `url`, `allowHttp`, `method`, `format`, `bodyTemplate`, `auth
 
 ### 9.2 GSM modem
 
-- Transports: serial (`System.IO.Ports`: port, baud, parity, flow control) or TCP (serial-over-IP
-  gateways: host, port).
-- `AtCommandSession`: init `AT`, `ATE0`, `AT+CMEE=2`, SIM PIN (`AT+CPIN`, PIN in SEC), network
-  registration `AT+CREG?`, signal `AT+CSQ`, PDU mode `AT+CMGF=0`; send `AT+CMGS=<len>` with PDU
-  (`PduEncoder`: GSM-7 packing, UCS-2 for non-GSM text such as Arabic, concatenated SMS with UDH
-  for long messages, ≤ 6 segments); response timeouts 30 s; serialised one command at a time.
-- Health: signal, registration, SIM status every 60 s → HLT health of the channel; failures →
-  system event `notifications.modemFault`.
-- Not now: **inbound SMS acknowledgement** (disabled by default): messages `ACK <code>` from a
+> **Not tried with a real modem** (none was at hand). Written from 3GPP TS 23.038, 23.040, 27.005 and 27.007, tested against a stand-in over TCP and over a
+> pseudo-terminal of Linux. Try it with the modem of the site before you rely on it.
+
+Settings (`sms`): `provider: "modem"`, `secret` = the PIN of the SIM, `short` as in §9.1, and `modem`: either `node` (name or id), `port` (`/dev/…`, `COM3`), `baud`
+(115200), `parity`, `flowControl` for a serial port, or `host` and `tcpPort` for a serial gateway (raw TCP). A connection to a gateway is not encrypted: keep
+it in the network of the site.
+
+- **One node uses a modem at a time**, in the whole site: a row (`modems`) says who, for 2 min, renewed every 30 s. A serial port belongs to the node that is named. A
+  gateway goes to any node, to the next one at once when that node stops, after 2 min when it dies.
+- **The node is away** (2 min without a sign of life): Critical goes to another channel of the person at once, somebody on duty to the next call; the others are tried
+  again as after any failure (`notifications.modem.not_ready`). No quota is used up. Every node watches and says it, so nothing depends on the one that is gone.
+  A test from another node than the one with the modem answers `notifications.modem.not_ready`.
+- **Start** of a line: `AT` (after an ESC that ends a message left half written), `ATE0`, `AT+CMEE=1`. **Before each message and every 30 s**: `AT+CPIN?`, `AT+CREG?`
+  (else `AT+CEREG?`, `AT+CGREG?`), `AT+CSQ`, `AT+CMGF=0`. The line stays open.
+- **The PIN is tried once.** Three wrong ones block the SIM, so it is noted in the database before it is sent and forgotten when the SIM opens: a refused PIN is not tried
+  again by any node or after a restart, until somebody enters one anew. A modem that loses power in that very moment needs it entered again, too. What is not 4 to 8
+  digits is never sent.
+- **Messages**: PDU mode, GSM-7 or UCS-2 (Arabic, emoji), up to 6 parts with a header (UDH), never divided within a character; validity one day. One command at a time;
+  30 s for an answer, 60 s for the network.
+- **Failed for good**: only what the network says of the number (`+CMS ERROR` 1, 28) or of a wrong message (304, 305). Everything else is tried again, also an answer
+  that did not come: rather twice than never, and then all parts again. Any error of a line closes it. The timeline has the code (`modem 38`, `modem noNetwork`).
+- "Sent" means taken by the network; delivery reports are not asked for.
+- **Health** (HLT §5): `ready`, `unreachable`, `silent`, `noSim`, `pinMissing`, `pinRefused`, `blocked` (PUK), `noNetwork`, `nodeAway`, and the signal. A fault that is
+  still there at the second look: `notifications.modemFault { channel, status }`, once an hour for a channel.
+- Not now: **inbound SMS acknowledgement**: messages `ACK <code>` from a
   phone number belonging to a user with `alarms.acknowledge` on that alarm acknowledge it (code =
   6-character per-message token included in the SMS); audited; replies "Acknowledged" /
-  "Not allowed".
+  "Not allowed". NOT-U-051 and NOT-U-052 belong to it.
 
 ## 10. On-call rosters (T5.05)
 
@@ -418,7 +434,7 @@ Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `ti
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
 `roster_calls` (id, request_id, after_id, alarm_id, due_at, settled, step_seconds, channels, people, turns),
-`quota_counters` (scope, window_start, count; kept for two days), `inbound_sms` (T5.05).
+`quota_counters` (scope, window_start, count; kept for two days), `modems` (instance, holder, held_until, status, signal, tried_pin) (T5.05).
 
 | Method and path | Permission | Description |
 |---|---|---|

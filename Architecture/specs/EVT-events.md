@@ -145,6 +145,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `automations.runsInterrupted` | AUT (T8.01) | fault |
 | `notifications.nobodyReached` | NOT (T5.05) | fault |
 | `notifications.quotaReached` | NOT (T5.05) | warning |
+| `notifications.modemFault` | NOT (T5.05) | warning |
 | `rights.changed` | RGT | info |
 | `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.*` | LIC (M7) | various |

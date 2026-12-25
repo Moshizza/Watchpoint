@@ -795,6 +795,9 @@
       },
       "quotaReached": {
         "title": "Un quota d’envoi est atteint"
+      },
+      "modemFault": {
+        "title": "Un modem GSM ne peut pas envoyer"
       }
     }
   },
@@ -3259,7 +3262,8 @@
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
       "notificationsAlarms": "Lecture des alarmes à notifier",
       "notificationsRosters": "Secours des plannings d’astreinte",
-      "notificationsQuotas": "Quotas d’envoi"
+      "notificationsQuotas": "Quotas d’envoi",
+      "notificationsModem": "Modem SMS"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -3311,7 +3315,9 @@
       "rosterWithoutFallback": "Aucun message d’alarme ne peut être remis quand personne n’est d’astreinte : le secours de {rosters} n’a pas d’adresse utilisable.",
       "notificationsQuotaRefused": "{count, plural, one {# message critique n’a pas été envoyé} other {# messages critiques n’ont pas été envoyés}} ces dernières 24 heures : le quota du jour était épuisé. Augmentez le quota ou autorisez les messages critiques à le dépasser.",
       "notificationsQuotaExceeded": "Le quota du jour a été dépassé sur {channels}, car les messages critiques peuvent le dépasser.",
-      "notificationsQuotaWaiting": "{count, plural, one {# message attend} other {# messages attendent}} de la place dans un quota d’envoi."
+      "notificationsQuotaWaiting": "{count, plural, one {# message attend} other {# messages attendent}} de la place dans un quota d’envoi.",
+      "notificationsModem": "Le modem SMS {channel} ne peut pas envoyer : {status, select, unreachable {son port ou son adresse ne s’ouvre pas} silent {il ne répond pas} noSim {il n’a pas de carte SIM} pinMissing {la carte SIM demande son code PIN} pinRefused {le code PIN a été refusé ; il n’est plus essayé avant la saisie d’un nouveau} blocked {la carte SIM est bloquée} noNetwork {il ne trouve pas de réseau mobile} nodeAway {le serveur auquel il est relié est absent} other {{status}}}. Les messages critiques passent par un autre canal de la personne.",
+      "notificationsModemWeak": "Le modem SMS {channel} capte mal ({signal} %)."
     },
     "recommendations": {
       "pipeline": {

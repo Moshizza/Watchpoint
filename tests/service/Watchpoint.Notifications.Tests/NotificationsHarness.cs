@@ -18,6 +18,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Rosters;
@@ -77,12 +78,20 @@ internal sealed class NotificationsHarness : IDisposable
         Summaries = new FloodSummaries(Factory, Config, Messages, Gate, Timeline, Clock, NullLogger<FloodSummaries>.Instance);
         var failures = new FinalFailures(Outbox, Timeline, Unreached);
         Reports = new DeliveryReports(Outbox, Config, Timeline, Fallback, failures, Options, Clock, NullLogger<DeliveryReports>.Instance, Vault);
+        Modems = Desk("server-1");
         Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Gate, Summaries, Timeline, failures, Metrics, Options, Clock,
-            NullLogger<DeliveryWorker>.Instance);
-        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock);
+            NullLogger<DeliveryWorker>.Instance, Modems);
+        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock, Modems);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
         Contacts = new ContactService(Config, Outbox, Audit, Clock);
     }
+
+    /// <summary>Gets who looks after the modems on this node, <c>server-1</c>.</summary>
+    public ModemDesk Modems { get; }
+
+    /// <summary>Another node, or this one after a restart.</summary>
+    public ModemDesk Desk(string node, ChannelRegistry? channels = null) =>
+        new(Factory, Config, channels ?? Channels, Gate, Clock, NullLogger<ModemDesk>.Instance, new ModemNode(node, null), Events);
 
     public TestClock Clock { get; }
 
@@ -266,7 +275,8 @@ internal sealed class NotificationsHarness : IDisposable
     {
         public ChannelKind Kind => kind;
 
-        public INotificationChannel Create(StoredChannel channel) => new FakeChannel(harness, kind, channel.Document.InstanceId);
+        public INotificationChannel Create(StoredChannel channel) =>
+            ModemDesk.IsModem(channel.Document) ? new GsmModemChannel(channel, harness.Modems, harness.Clock, harness.Vault) : new FakeChannel(harness, kind, channel.Document.InstanceId);
     }
 
     private sealed class FakeChannel(NotificationsHarness harness, ChannelKind kind, string instance) : INotificationChannel
