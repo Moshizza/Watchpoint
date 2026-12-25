@@ -28,6 +28,22 @@ public sealed class LiveOrderTests : AlarmRig
     private static LiveClientModel Client() => new(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
 
     [Fact]
+    public async Task API_U_100_A_list_of_alarms_is_dropped_on_a_change_of_rights_before_the_new_rights_are_read()
+    {
+        Raise(Load(), Ids.D1);
+        var client = Client();
+        var user = new User();
+        await using var subscription = (await _topic.CreateAsync(user, JsonDocument.Parse("{}").RootElement, null, client, Ct)).Value;
+        await subscription.StartAsync(Ct);
+        client.View.ShouldNotBeEmpty();
+
+        user.RightsUnread = true;
+        await Should.ThrowAsync<TimeoutException>(async () => await subscription.ResyncAsync("rightsChanged", Ct));
+
+        client.View.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task API_U_069_Alarms_raised_together_all_reach_the_client()
     {
         const int Workers = 8;
@@ -145,6 +161,9 @@ public sealed class LiveOrderTests : AlarmRig
 
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
+        public bool RightsUnread { get; set; }
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
+            RightsUnread ? throw new TimeoutException("rights") : ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
     }
 }

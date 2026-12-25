@@ -19,6 +19,23 @@ public sealed class LiveSubscriptionTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("rightsChanged", 0)]
+    [InlineData("overflow", 1)]
+    public async Task API_U_099_After_a_change_of_rights_nothing_stays_while_the_data_cannot_be_read(string reason, int stays)
+    {
+        var data = new Data();
+        data.Values["a"] = 1;
+        await using var subscription = new Subscription(data);
+        await subscription.StartAsync(Ct);
+
+        subscription.FailSnapshots = 1;
+        await Should.ThrowAsync<InvalidOperationException>(async () => await subscription.ResyncAsync(reason, Ct));
+
+        // A right that went takes the content with it; for any other reason the client keeps it until the new one is there.
+        subscription.Client.View.Count.ShouldBe(stays);
+    }
+
     [Fact]
     public async Task API_U_067_A_change_that_cannot_be_delivered_gives_a_fresh_snapshot()
     {
