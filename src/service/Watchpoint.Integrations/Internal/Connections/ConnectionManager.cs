@@ -61,6 +61,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private readonly IAuditSink? _audit;
     private readonly Lock _ownershipGate = new();
     private readonly Dictionary<ConnectionId, long> _ownershipChanges = [];
+
+    // The stop that the last loss of a connection began: a handover waits for it.
+    private readonly ConcurrentDictionary<ConnectionId, Task> _givenUp = new();
     private readonly Lock _declareGate = new();
     private readonly CancellationTokenSource _following = new();
     private readonly ConcurrentDictionary<Task, byte> _takeovers = new();
@@ -119,6 +122,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         if (_ownership.IsClustered)
         {
             _ownership.Changed += OnOwnershipChanged;
+            _ownership.OnHandover((work, ct) => !work.IsPartition && _givenUp.TryGetValue(work.Connection, out var stopped) ? stopped.WaitAsync(ct) : Task.CompletedTask);
         }
     }
 
@@ -1254,7 +1258,13 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             {
                 if (_runtimes.TryGetValue(id, out var runtime))
                 {
-                    Observe(runtime.SetOwnedAsync(change.Gained), id, change.Gained ? "gain" : "loss");
+                    var set = runtime.SetOwnedAsync(change.Gained);
+                    if (!change.Gained)
+                    {
+                        _givenUp[id] = set;
+                    }
+
+                    Observe(set, id, change.Gained ? "gain" : "loss");
                 }
 
                 return;

@@ -201,6 +201,9 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         }
     }
 
+    /// <summary>Raised when the watch shows that a lease was released.</summary>
+    public event Action<LeaseKey>? Released;
+
     /// <summary>Applies a watched change to the cache.</summary>
     /// <param name="change">The change.</param>
     public void Apply(LeaseChange change)
@@ -209,6 +212,7 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         if (change.Current is null)
         {
             _cache.TryRemove(change.Key.Value, out _);
+            Released?.Invoke(change.Key);
             return;
         }
 

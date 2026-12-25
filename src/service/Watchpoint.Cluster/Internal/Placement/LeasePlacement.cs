@@ -27,16 +27,7 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
         ArgumentNullException.ThrowIfNull(ownerOf);
         var context = new PlacementContext(members.Where(m => m.State is NodeState.Active or NodeState.Joining));
 
-        // A connection without devices is work too.
-        var known = connections.Select(c => (Key: LeaseKey.Connection(c), Facts: source?.Find(c))).ToList();
-        double total = known.Sum(c => 1.0 + (c.Facts?.Devices ?? 0));
-        var work = Enumerable.Range(0, Partitioning.PartitionCount).Select(p => (Constraint: new PlacementConstraint(LeaseKey.Partition(p), NodeRole.Pipeline), Weight: PartitionWeight))
-            .Concat(known.Select(c => (
-                    Constraint: new PlacementConstraint(c.Key, NodeRole.Integration, Platforms: c.Facts?.Platforms, RemoteHost: c.Facts?.RemoteHost),
-                    Weight: (1.0 + (c.Facts?.Devices ?? 0)) / total))
-                .OrderByDescending(c => c.Weight).ThenBy(c => c.Constraint.Key.Value, StringComparer.Ordinal))
-            .ToList();
-
+        var work = Describe(connections);
         var free = new List<(PlacementConstraint Constraint, double Weight)>();
         foreach (var item in work)
         {
@@ -61,5 +52,25 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
         }
 
         return proposed;
+    }
+
+    /// <summary>All the work of the cluster, with what it needs and its share of the work of its kind: the partitions, then the connections, the heaviest first.</summary>
+    /// <param name="connections">The connections to run.</param>
+    /// <returns>The work.</returns>
+    public IReadOnlyList<(PlacementConstraint Constraint, double Weight)> Describe(IReadOnlyCollection<ConnectionId> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+
+        // A connection without devices is work too.
+        var known = connections.Select(c => (Key: LeaseKey.Connection(c), Facts: source?.Find(c))).ToList();
+        double total = known.Sum(c => 1.0 + (c.Facts?.Devices ?? 0));
+        return
+        [
+            .. Enumerable.Range(0, Partitioning.PartitionCount).Select(p => (new PlacementConstraint(LeaseKey.Partition(p), NodeRole.Pipeline), PartitionWeight)),
+            .. known.Select(c => (
+                    Constraint: new PlacementConstraint(c.Key, NodeRole.Integration, Platforms: c.Facts?.Platforms, RemoteHost: c.Facts?.RemoteHost),
+                    Weight: (1.0 + (c.Facts?.Devices ?? 0)) / total))
+                .OrderByDescending(c => c.Weight).ThenBy(c => c.Constraint.Key.Value, StringComparer.Ordinal),
+        ];
     }
 }
