@@ -15,7 +15,11 @@ namespace Watchpoint.Cluster.Internal.Membership;
 /// <param name="Os">The operating system.</param>
 /// <param name="SiteId">The configured <c>Site:Id</c>.</param>
 internal sealed record ClusterNodeIdentity(
-    NodeId Id, string Name, IReadOnlySet<NodeRole> Roles, string Version, IReadOnlyList<Uri> Endpoints, string Os, Guid SiteId);
+    NodeId Id, string Name, IReadOnlySet<NodeRole> Roles, string Version, IReadOnlyList<Uri> Endpoints, string Os, Guid SiteId)
+{
+    /// <summary>Gets the runtime identifier (<see cref="NodeInfo.Runtime"/>).</summary>
+    public string Runtime { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// Membership (spec CLU §4): writes this node's heartbeat to <c>wp_members.&lt;nodeId&gt;</c> every
@@ -35,6 +39,7 @@ internal sealed class MembershipService : IClusterMembership
     private readonly ILogger _logger;
     private readonly Func<string?> _joinBlocked;
     private readonly Func<NodeLoad> _load;
+    private readonly Func<IReadOnlyList<Guid>> _hosts;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Member> _members = [];
     private NodeState _state = NodeState.Joining;
@@ -52,7 +57,8 @@ internal sealed class MembershipService : IClusterMembership
         TimeProvider time,
         ILogger logger,
         Func<string?>? joinBlocked = null,
-        Func<NodeLoad>? load = null)
+        Func<NodeLoad>? load = null,
+        Func<IReadOnlyList<Guid>>? hosts = null)
     {
         _kv = kv;
         _self = self;
@@ -62,6 +68,7 @@ internal sealed class MembershipService : IClusterMembership
         _logger = logger;
         _joinBlocked = joinBlocked ?? (() => null);
         _load = load ?? (() => NodeLoad.Empty);
+        _hosts = hosts ?? (() => []);
         quorum.Changed += OnQuorumChanged;
     }
 
@@ -340,8 +347,10 @@ internal sealed class MembershipService : IClusterMembership
             [.. info.Endpoints.Select(e => e.ToString())],
             info.Os,
             info.LastHeartbeat,
-            new MemberLoad(info.Load.Cpu, info.Load.MemoryBytes, info.Load.Partitions, info.Load.Connections, info.Load.Devices, info.Load.EventRate),
-            info.SiteId),
+            new MemberLoad(info.Load.Cpu, info.Load.MemoryBytes, info.Load.Partitions, info.Load.Connections, info.Load.Devices, info.Load.EventRate, info.Load.Backlog),
+            info.SiteId,
+            info.Runtime,
+            info.Hosts),
         ClusterJsonContext.Default.MemberValue);
 
     internal static NodeInfo? Decode(KvEntry entry)
@@ -356,10 +365,12 @@ internal sealed class MembershipService : IClusterMembership
 
             var roles = value.Roles.Select(r => Enum.TryParse<NodeRole>(r, out var role) ? role : (NodeRole?)null).OfType<NodeRole>().ToHashSet();
             var endpoints = value.Endpoints.Select(e => Uri.TryCreate(e, UriKind.Absolute, out var uri) ? uri : null).OfType<Uri>().ToList();
-            var load = value.Load is { } l ? new NodeLoad(l.Cpu, l.MemoryBytes, l.Partitions, l.Connections, l.Devices, l.EventRate) : NodeLoad.Empty;
+            var load = value.Load is { } l ? new NodeLoad(l.Cpu, l.MemoryBytes, l.Partitions, l.Connections, l.Devices, l.EventRate) { Backlog = l.Backlog } : NodeLoad.Empty;
             return new NodeInfo(NodeId.From(value.Id), value.Name, roles, state, value.Version, endpoints, value.Os, value.Heartbeat, load)
             {
                 SiteId = value.SiteId,
+                Runtime = value.Runtime ?? string.Empty,
+                Hosts = value.Hosts ?? [],
             };
         }
         catch (JsonException)
@@ -378,7 +389,12 @@ internal sealed class MembershipService : IClusterMembership
     }
 
     private NodeInfo Describe(NodeState state, DateTimeOffset now) =>
-        new(_self.Id, _self.Name, _self.Roles, state, _self.Version, _self.Endpoints, _self.Os, now, _load()) { SiteId = _self.SiteId };
+        new(_self.Id, _self.Name, _self.Roles, state, _self.Version, _self.Endpoints, _self.Os, now, _load())
+        {
+            SiteId = _self.SiteId,
+            Runtime = _self.Runtime,
+            Hosts = _hosts(),
+        };
 
     private void Observe(NodeInfo info, DateTimeOffset now)
     {

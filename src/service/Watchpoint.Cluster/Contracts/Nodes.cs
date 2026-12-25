@@ -47,16 +47,19 @@ public enum NodeState
 }
 
 /// <summary>The load a node reports with its heartbeat.</summary>
-/// <param name="Cpu">The CPU use, 0 to 1.</param>
+/// <param name="Cpu">The CPU use of the process over all processors, 0 to 1, averaged.</param>
 /// <param name="MemoryBytes">The working set in bytes.</param>
 /// <param name="Partitions">The partitions owned.</param>
 /// <param name="Connections">The connections owned.</param>
 /// <param name="Devices">The devices of the owned connections.</param>
-/// <param name="EventRate">The records per second appended by the owned partitions.</param>
+/// <param name="EventRate">The observations per second of the owned partitions, averaged.</param>
 public sealed record NodeLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate)
 {
     /// <summary>Gets an empty load.</summary>
     public static NodeLoad Empty { get; } = new(0, 0, 0, 0, 0, 0);
+
+    /// <summary>Gets the observations waiting in the most loaded partition.</summary>
+    public long Backlog { get; init; }
 }
 
 /// <summary>A member of the cluster as its last heartbeat describes it (spec CLU §4).</summary>
@@ -82,6 +85,12 @@ public sealed record NodeInfo(
 {
     /// <summary>Gets the site the node belongs to (REG §4); a node of another site never joins.</summary>
     public Guid SiteId { get; init; }
+
+    /// <summary>Gets the runtime identifier (<c>linux-x64</c>, <c>win-x64</c>), which the platforms of a package name; empty when a node does not say.</summary>
+    public string Runtime { get; init; } = string.Empty;
+
+    /// <summary>Gets the remote integration hosts linked to the node.</summary>
+    public IReadOnlyList<Guid> Hosts { get; init; } = [];
 
     /// <summary>Gets a value indicating whether the node can take work of <paramref name="role"/>.</summary>
     /// <param name="role">The role.</param>
