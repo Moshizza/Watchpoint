@@ -9,7 +9,7 @@ public static class AutomationErrors
     /// <summary>A kind of trigger or step this version cannot run (argument <c>type</c>).</summary>
     public const string BlockNotAvailable = "aut.block.not_available";
 
-    /// <summary>The automations engine does not run yet: a warning on an enabled automation.</summary>
+    /// <summary>Nobody can start an automation by hand yet: a warning on an enabled one that waits for that.</summary>
     public const string EngineNotAvailable = "aut.engine.not_available";
 
     /// <summary>The trigger names an event no device type of its scope has (argument <c>kind</c>).</summary>

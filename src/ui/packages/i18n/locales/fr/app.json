@@ -701,6 +701,11 @@
         "title": "Le journal d'événements a été remplacé"
       }
     },
+    "automations": {
+      "runsInterrupted": {
+        "title": "Des exécutions d'automatisations ont été interrompues"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "Retard d’écriture de l’historique"
@@ -2890,7 +2895,8 @@
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
-      "calendars": "Calendriers utilisés"
+      "calendars": "Calendriers utilisés",
+      "automations": "Automatisations"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2924,6 +2930,8 @@
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
+      "automationsCannotRun": "{count, plural, one {# automatisation activée ne peut pas} other {# automatisations activées ne peuvent pas}} s''exécuter : l''utilisateur de script est désactivé ou absent, ou l''automatisation ne correspond plus à ses équipements. Le journal du service les nomme.",
+      "automationsNotFirst": "{count, plural, one {# automatisation de sécurité envoie} other {# automatisations de sécurité envoient}} ses commandes en priorité normale seulement : l''utilisateur de script a perdu le droit « commands.priority.critical ».",
       "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",

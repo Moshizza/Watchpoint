@@ -701,6 +701,11 @@
         "title": "The event log was replaced"
       }
     },
+    "automations": {
+      "runsInterrupted": {
+        "title": "Automation runs were interrupted"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "History writing is behind"
@@ -2890,7 +2895,8 @@
       "pipelineSideEffects": "Side-effect queues on {node}",
       "runtime": "Runtime of {node}",
       "scriptHost": "Script host",
-      "calendars": "Calendars in use"
+      "calendars": "Calendars in use",
+      "automations": "Automations"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2924,6 +2930,8 @@
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "scriptHostDown": "The script host is down.",
+      "automationsCannotRun": "{count, plural, one {# automation that is switched on cannot} other {# automations that are switched on cannot}} run: the script user is disabled or missing, or the automation no longer fits its devices. The log of the service names them.",
+      "automationsNotFirst": "{count, plural, one {# safety automation sends} other {# safety automations send}} commands with normal priority only: the script user has lost the right “commands.priority.critical”.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",

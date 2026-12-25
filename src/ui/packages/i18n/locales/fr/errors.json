@@ -955,7 +955,7 @@
       "not_available": "« {type} » n'est pas encore disponible dans cette version. Retirez-le pour publier l'automatisation."
     },
     "engine": {
-      "not_available": "Cette version enregistre les automatisations mais ne les exécute pas encore."
+      "not_available": "Cette version ne peut pas encore démarrer une automatisation à la main."
     },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
@@ -1006,7 +1006,27 @@
     },
     "step": {
       "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
-      "value_unknown": "La valeur de la variable est inconnue ou d'un autre type."
+      "value_unknown": "La valeur de la variable est inconnue ou d'un autre type.",
+      "timed_out": "Tous les équipements n'ont pas répondu à temps.",
+      "command_failed": "Au moins un équipement n'a pas exécuté la commande.",
+      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
+    },
+    "run": {
+      "automation_deleted": "L'automatisation a été supprimée.",
+      "replaced": "Une exécution plus récente a pris la place de celle-ci.",
+      "interrupted": "Le journal des automatisations a perdu des enregistrements. On ne sait pas ce que cette exécution a fait en dernier ; elle a donc été arrêtée.",
+      "internal": "L'exécution a rencontré une erreur interne. Le journal du service contient les détails.",
+      "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
+    },
+    "start": {
+      "too_old": "La raison de ce démarrage était trop ancienne.",
+      "disabled": "L'automatisation a été désactivée entre-temps.",
+      "running": "L'automatisation était déjà en cours.",
+      "parallel_limit": "Le nombre d'exécutions simultanées autorisé était déjà atteint.",
+      "queue_full": "Trop de démarrages attendaient ; le plus ancien a été abandonné.",
+      "rate_limit": "L'automatisation a démarré plus souvent en une minute que sa limite ne le permet.",
+      "site_limit": "Toutes les automatisations ensemble ont atteint la limite du site.",
+      "loop": "Cette automatisation avait elle-même provoqué ce démarrage, directement ou par d'autres."
     }
   },
   "synoptics": {

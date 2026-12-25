@@ -11,6 +11,7 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Logging;
@@ -150,6 +151,9 @@ internal sealed class FakeSnapshots : IEngineSnapshotStore
     }
 }
 
+/// <summary>The log and the clock of one node.</summary>
+internal sealed record NodeLog(IEventLogWriter Writer, IEventLogReader Reader, ILogConsumerFactory Consumers, IEventLogIdentity Identity, ILogRecordTypeRegistry Records, TimeProvider Time);
+
 /// <summary>A node that can run the automations of a <see cref="Harness"/>.</summary>
 internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
 {
@@ -162,26 +166,30 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     private Task _running = Task.CompletedTask;
     private Task _following = Task.CompletedTask;
 
-    private EngineNode(EngineSite site, AutomationsOptions? options = null)
+    private EngineNode(EngineSite site, AutomationsOptions? options, NodeLog? own = null)
     {
         var h = site.Harness;
-        _time = h.Time;
+        var log = own ?? new NodeLog(site.Log, site.Log, site.Log, site.Log, h.Records, h.Time);
+        _time = log.Time;
         _loggers = new LoggerFactory([Logs]);
         _metrics = new AutomationMetrics(Store);
 
         // Its own, as on another machine: what the first node had in memory is not there.
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
-        Journal = new RunJournal(Store, site.Log, site.Log, h.Records, site.Log, site.Snapshots, h.Time, _loggers.CreateLogger<RunJournal>());
-        _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, site.Log, site.Log, h.Records, site.Log, h.Calendars, new SiteZone(h.Registry),
-            options ?? new AutomationsOptions(), _metrics, this, h.Time, _loggers.CreateLogger<AutomationEngine>());
+        Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
+        _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry),
+            options ?? new AutomationsOptions(), _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
     }
 
-    public static async Task<EngineNode> CreateAsync(EngineSite site, AutomationsOptions? options = null)
+    public static async Task<EngineNode> CreateAsync(EngineSite site, AutomationsOptions? options = null, NodeLog? log = null)
     {
-        var node = new EngineNode(site, options);
+        var node = new EngineNode(site, options, log);
         await node.ReloadAsync();
         return node;
     }
+
+    /// <summary>The service of this node, for a lease of a real cluster.</summary>
+    public AutomationService Service(ILeaseGate gate) => new(Journal, _engine, gate, _time, _loggers.CreateLogger<AutomationService>());
 
     public LogCollector Logs { get; } = new();
 

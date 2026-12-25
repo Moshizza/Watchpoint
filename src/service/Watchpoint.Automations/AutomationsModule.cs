@@ -57,7 +57,8 @@ public static class AutomationsModule
         services.AddSingleton<RunJournal>();
         services.AddSingleton<AutomationEngine>();
         services.AddSingleton<IAutomationFaults, AutomationFaultFinder>();
-        services.AddHostedService<AutomationService>();
+        services.AddSingleton<AutomationService>();
+        services.AddHostedService(sp => sp.GetRequiredService<AutomationService>());
         return services;
     }
 
@@ -72,5 +73,13 @@ public static class AutomationsModule
         ArgumentNullException.ThrowIfNull(services);
         AutomationRecords.Register(services.GetRequiredService<ILogRecordTypeRegistry>());
         return services.GetRequiredService<AutomationCatalog>().LoadAsync(cancellationToken);
+    }
+
+    /// <summary>Lets the engine begin; the host calls it when the partitions run.</summary>
+    /// <param name="services">The service provider.</param>
+    public static void Start(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<AutomationService>().Begin();
     }
 }

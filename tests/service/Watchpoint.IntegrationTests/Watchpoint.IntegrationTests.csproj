@@ -65,6 +65,9 @@
     <!-- The registry, calendars and users of the rights unit tests, for the live lists that follow schedules. -->
     <Compile Include="../Watchpoint.Rights.Tests/Harness.cs" Link="Api/RightsHarness.cs" />
 
+    <!-- The small site and the engine nodes of the automation unit tests, for the automations of a real cluster. -->
+    <Compile Include="../Watchpoint.Automations.Tests/*Harness.cs" Link="Automations/%(Filename)%(Extension)" />
+
     <!-- The registry and types of the state unit tests, for the state on several nodes. -->
     <Compile Include="../Watchpoint.State.Tests/Fakes/*.cs" Link="State/Fakes/%(Filename)%(Extension)" />
     <Compile Include="../Watchpoint.State.Tests/Support/Test*.cs" Link="State/Support/%(Filename)%(Extension)" />

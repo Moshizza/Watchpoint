@@ -22,8 +22,19 @@ internal sealed class AutomationService(RunJournal journal, AutomationEngine eng
     private static readonly TimeSpan _follow = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan _retry = TimeSpan.FromSeconds(2);
 
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The database, the published automations and the partitions are ready: background services start before them.</summary>
+    public void Begin() => _ready.TrySetResult();
+
     /// <inheritdoc />
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await _ready.Task.WaitAsync(stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await RunAsync(stoppingToken).ConfigureAwait(false);
+    }
+
+    private Task RunAsync(CancellationToken stoppingToken) => Task.WhenAll(
         RepeatAsync(async ct =>
         {
             await journal.CatchUpAsync(ct).ConfigureAwait(false);

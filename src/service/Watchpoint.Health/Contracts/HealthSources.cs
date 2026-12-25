@@ -351,6 +351,19 @@ public interface ICalendarHealthSource
     ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct);
 }
 
+/// <summary>The published automations that do not do what they should (AUT §11).</summary>
+/// <param name="CannotRun">Those that are on and cannot run.</param>
+/// <param name="NotFirst">Those for safety whose commands no longer go before all others.</param>
+public sealed record AutomationFaultsSample(int CannotRun, int NotFirst);
+
+/// <summary>Finds automations that do not do what they should.</summary>
+public interface IAutomationHealthSource
+{
+    /// <summary>Checks now.</summary>
+    /// <returns>The sample.</returns>
+    AutomationFaultsSample Sample();
+}
+
 /// <summary>This node, as the health snapshots name it.</summary>
 /// <param name="Id">The node id.</param>
 /// <param name="Name">The node name.</param>

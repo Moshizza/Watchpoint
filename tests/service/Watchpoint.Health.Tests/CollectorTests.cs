@@ -289,6 +289,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_095_Automations_that_do_not_do_what_they_should()
+    {
+        var source = new FakeAutomations();
+        async Task<(HealthStatus?, string?)> ItemAsync() => (await RunAsync(new AutomationsCollector(source)))["configuration.automations"] is var i ? (i.Status, i.Message?.Key) : default;
+        (await ItemAsync()).ShouldBe((HealthStatus.Ok, null));
+        source.Now = new AutomationFaultsSample(0, 2);
+        (await ItemAsync()).ShouldBe((HealthStatus.Warning, "health.messages.automationsNotFirst"));
+        source.Now = new AutomationFaultsSample(1, 2);
+        (await ItemAsync()).ShouldBe((HealthStatus.Error, "health.messages.automationsCannotRun"));
+        (await new AutomationsCollector(null).CollectAsync(DateTimeOffset.UnixEpoch, Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void HLT_U_031_Effective_log_retention_is_reserved_bytes_over_ingest_rate()
     {
         EventLogSample Sample(double bytesPerSecond, bool floor = false) =>
@@ -378,6 +391,13 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeAutomations : IAutomationHealthSource
+    {
+        public AutomationFaultsSample Now { get; set; } = new(0, 0);
+
+        public AutomationFaultsSample Sample() => Now;
     }
 
     private sealed class FakeCalendarFaults(CalendarFaultsSample sample) : ICalendarHealthSource
