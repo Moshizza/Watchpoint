@@ -1749,6 +1749,7 @@
       "rights": {
         "title": "الصلاحيات",
         "add": "إضافة صلاحية",
+        "conflict": "قام شخص آخر بتغيير حقوق هذا المستخدم في هذه الأثناء. لم يُحفظ تغييرك: راجع الحقوق المعروضة الآن ثم أعد التغيير.",
         "discard": "تجاهل التغييرات",
         "none": "لم تُمنح أي صلاحية.",
         "otherFamily": "أخرى",
@@ -2955,6 +2956,7 @@
       "databaseLatency": "زمن استجابة قاعدة البيانات",
       "databaseReplication": "نسخ قاعدة البيانات المتماثل",
       "disk": "القرص {volume} في {node}",
+      "configurationNode": "إعدادات {node}",
       "eventLogCluster": "عنقود سجل الأحداث",
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogPositions": "مواضع سجل الأحداث",
@@ -2995,6 +2997,7 @@
       "auditWaiting": "{count, plural, zero {لا سجلات تدقيق تنتظر} one {سجل تدقيق واحد ينتظر} two {سجلا تدقيق ينتظران} few {# سجلات تدقيق تنتظر} many {# سجل تدقيق ينتظر} other {# سجل تدقيق ينتظر}} الكتابة منذ {since}. تحقق من قاعدة البيانات.",
       "backupNever": "لا توجد نسخة احتياطية ناجحة بعد.",
       "clockPeer": "فارق {offset} ث مقارنةً بـ {peer}.",
+      "configurationBehind": "تعذّرت مقارنة أجزاء من الإعدادات مع العقد الأخرى منذ أكثر من دقيقة (العدد: {parts}): قد تعمل هذه العقدة بحالة أقدم. يذكر السجل ما ينقص.",
       "connectionFlooding": "الاتصال يُغرق خط المعالجة.",
       "connectionSilent": "لم يُرسل الاتصال شيئًا منذ مدة طويلة.",
       "connectionState": "حالة الاتصال: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",

@@ -13,41 +13,43 @@ namespace Watchpoint.Alarms.Internal.Rules;
 internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller installer, IAlarmRuleStore store, Service.PriorityBands bands, ILogger<AlarmRuleLoader> logger,
     Procedures.ProcedureService? procedures = null)
 {
-    /// <summary>Loads the rules.</summary>
+    /// <summary>Loads the rules and installs the default rules of the device types.</summary>
     /// <param name="cancellationToken">Cancellation.</param>
     /// <returns>A task.</returns>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (await store.GetSettingAsync(Service.PriorityBands.SettingKey, cancellationToken).ConfigureAwait(false) is { } json)
-        {
-            bands.TryLoad(json);
-        }
+        await ReadAsync(cancellationToken).ConfigureAwait(false);
+        await installer.InstallAsync(cancellationToken).ConfigureAwait(false);
+    }
 
-        if (await store.GetSettingAsync(Service.PriorityBands.VersionKey, cancellationToken).ConfigureAwait(false) is { } version
-            && long.TryParse(version, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
-        {
-            bands.SetVersion(number);
-        }
+    /// <summary>Reads everything stored and puts it in force: at start, and when another node changed it (STO §7.4).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public async Task ReadAsync(CancellationToken ct)
+    {
+        await bands.LoadAsync(store, ct).ConfigureAwait(false);
 
         // Procedures first: rules that name one compile only when it exists.
         if (procedures is not null)
         {
-            await procedures.LoadAsync(cancellationToken).ConfigureAwait(false);
+            await procedures.LoadAsync(ct).ConfigureAwait(false);
         }
 
-        foreach (var (rule, problems) in await rules.LoadAsync(cancellationToken).ConfigureAwait(false))
+        foreach (var (rule, problems) in await rules.LoadAsync(ct).ConfigureAwait(false))
         {
             var codes = string.Join(',', problems.Select(p => p.Code));
             if (problems.All(p => p.Code == Contracts.AlarmErrors.RuleTypesLeftOut))
             {
                 AlarmsLog.RuleHasProblem(logger, rule.Value, codes);
             }
+            else if (rules.GoesOnAsBefore(rule))
+            {
+                AlarmsLog.RuleGoesOn(logger, rule.Value, codes);
+            }
             else
             {
                 AlarmsLog.RuleNotCompiled(logger, rule.Value, codes);
             }
         }
-
-        await installer.InstallAsync(cancellationToken).ConfigureAwait(false);
     }
 }

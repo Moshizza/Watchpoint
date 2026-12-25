@@ -16,6 +16,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Adapters;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Testing.Http;
 using Watchpoint.Testing.Scheduling;
 using Xunit;
 
@@ -46,14 +47,14 @@ public sealed class EscalationCallSiteTests : IDisposable
         using var client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
 
-        using var denied = await client.PutAsJsonAsync($"/api/v1/users/{target.Value}/grants", Document(NotHeld), Ct);
+        using var denied = await client.PutVersionedAsync($"/api/v1/users/{target.Value}/grants", 0, Document(NotHeld), Ct);
         denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await denied.Content.ReadAsStringAsync(Ct));
         var problem = JsonDocument.Parse(await denied.Content.ReadAsStringAsync(Ct)).RootElement;
         problem.GetProperty("code").GetString().ShouldBe(RightsErrors.EscalationDeniedCode);
         _h.GrantsOf(target).ShouldBeEmpty("nothing was stored");
 
         // A permission the actor holds, within the actor's own scope, is given.
-        using var given = await client.PutAsJsonAsync($"/api/v1/users/{target.Value}/grants", Document(Held), Ct);
+        using var given = await client.PutVersionedAsync($"/api/v1/users/{target.Value}/grants", 0, Document(Held), Ct);
         given.StatusCode.ShouldBe(HttpStatusCode.OK, await given.Content.ReadAsStringAsync(Ct));
         _h.GrantsOf(target).Select(g => g.Permission.Value).ShouldBe([Held]);
     }
@@ -99,17 +100,50 @@ public sealed class EscalationCallSiteTests : IDisposable
         using var client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
 
-        using var refused = await client.PutAsJsonAsync($"/api/v1/users/{target.Value}/grants", Document(Held, "gone"), Ct);
+        using var refused = await client.PutVersionedAsync($"/api/v1/users/{target.Value}/grants", 0, Document(Held, "gone"), Ct);
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct)).RootElement;
         problem.GetProperty("code").GetString().ShouldBe(RightsErrors.CalendarUnknownCode);
         problem.GetProperty("args").GetProperty("calendar").GetString().ShouldBe("gone");
         _h.GrantsOf(target).ShouldBeEmpty();
 
-        using var given = await client.PutAsJsonAsync($"/api/v1/users/{target.Value}/grants", Document(Held, "office"), Ct);
+        using var given = await client.PutVersionedAsync($"/api/v1/users/{target.Value}/grants", 0, Document(Held, "office"), Ct);
         given.StatusCode.ShouldBe(HttpStatusCode.OK, await given.Content.ReadAsStringAsync(Ct));
         _usage.Open.ShouldBe(0, "the calendar may be deleted again once the grant is stored");
         _usage.Begun.ShouldBe(["office"]);
+    }
+
+    [Fact]
+    public async Task RGT_U_133_Put_grants_replaces_only_the_version_the_caller_saw()
+    {
+        var target = _h.NewUser("target");
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
+        var path = $"/api/v1/users/{target.Value}/grants";
+
+        using var without = await client.PutAsJsonAsync(path, Document(Held), Ct);
+        without.StatusCode.ShouldBe(HttpStatusCode.PreconditionRequired);
+
+        // Two administrators opened the user: the first one saves.
+        using var first = await client.PutVersionedAsync(path, 0, Document(Held), Ct);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK, await first.Content.ReadAsStringAsync(Ct));
+        var version = JsonDocument.Parse(await first.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("version").GetInt64();
+        first.Headers.ETag!.Tag.ShouldBe($"\"{version}\"");
+
+        using var second = await client.PutVersionedAsync(path, 0, new { grants = Array.Empty<object>() }, Ct);
+        second.StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+        _h.GrantsOf(target).Select(g => g.Permission.Value).ShouldBe([Held], "the grant of the first is not lost");
+
+        using var read = await client.GetAsync($"/api/v1/users/{target.Value}/grants", Ct);
+        if (read.StatusCode == HttpStatusCode.OK)
+        {
+            JsonDocument.Parse(await read.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("version").GetInt64().ShouldBe(version);
+        }
+
+        using var again = await client.PutVersionedAsync(path, version, new { grants = Array.Empty<object>() }, Ct);
+        again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(Ct));
+        _h.GrantsOf(target).ShouldBeEmpty();
     }
 
     private static object Document(string permission, string? schedule = null) => new { grants = new[] { new { permission, scope = new { everything = true }, schedule } } };

@@ -385,8 +385,11 @@ export class ApiDriver {
   /** Replaces a user's grants (RGT §5) with the given permissions on the whole site. */
   async grant(login: string, permissions: readonly string[]): Promise<void> {
     const user = await this.user(login);
-    await this.put(`/api/v1/users/${user.id}/grants`, {
-      grants: permissions.map((permission) => ({ permission, scope: { everything: true } })),
+    const path = `/api/v1/users/${user.id}/grants`;
+    const { version } = await this.get<{ version: number }>(path);
+    await this.raw('PUT', path, {
+      body: { grants: permissions.map((permission) => ({ permission, scope: { everything: true } })) },
+      headers: { 'if-match': `"${version}"` },
     });
   }
 

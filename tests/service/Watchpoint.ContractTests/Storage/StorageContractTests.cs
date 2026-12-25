@@ -33,6 +33,12 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
 
     private static readonly string[] _storeSchemas = ["wp_state", "wp_history", "wp_audit"];
 
+    /// <summary>
+    /// The one table of a store in the schema of a module: the revisions of what the nodes keep in memory (STO §7.4). The database itself writes it, with
+    /// the triggers the store creates, so it is in no module's model.
+    /// </summary>
+    private static readonly (string Schema, string Table) _revisions = ("wp_config", "module_revisions");
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
@@ -156,6 +162,7 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
         var moduleSchemas = registrations.ToDictionary(r => naming.SchemaFor(r.Module), r => r.Module, StringComparer.Ordinal);
 
         var tables = await TablesAsync(node);
+        tables.ShouldContain(_revisions);
         var stray = tables
             .Where(t => !moduleSchemas.ContainsKey(t.Schema) && !_storeSchemas.Contains(t.Schema))
             .Select(t => $"{t.Schema}.{t.Table}")
@@ -179,7 +186,7 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
             history.ShouldNotBeNull();
 
             var expected = mapped.Select(m => m.Table).Append("__ef_migrations").ToHashSet(StringComparer.Ordinal);
-            var actual = tables.Where(t => t.Schema == schema).Select(t => t.Table).ToHashSet(StringComparer.Ordinal);
+            var actual = tables.Where(t => t.Schema == schema && t != _revisions).Select(t => t.Table).ToHashSet(StringComparer.Ordinal);
             actual.Except(expected).ShouldBeEmpty($"{schema} holds tables {registration.Module}'s model does not map");
         }
     }
