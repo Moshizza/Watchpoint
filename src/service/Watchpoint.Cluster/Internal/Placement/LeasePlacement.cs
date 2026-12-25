@@ -1,0 +1,65 @@
+using Watchpoint.Cluster.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Pipeline.Contracts;
+
+namespace Watchpoint.Cluster.Internal.Placement;
+
+/// <summary>
+/// Proposes the owner of each free lease (spec CLU §7 step 2, §9): the leases that are held count for their owners, then the free ones are given out one
+/// after the other, the heaviest connection first. Every node does the same with what it sees; where two see something else for a moment, the grace of the
+/// others and the compare-and-set of the lease decide.
+/// </summary>
+/// <param name="engine">The engine.</param>
+/// <param name="source">What the modules know about the connections, or <see langword="null"/>.</param>
+internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? source = null)
+{
+    private const double PartitionWeight = 1.0 / Partitioning.PartitionCount;
+
+    /// <summary>Proposes the owners.</summary>
+    /// <param name="members">The members.</param>
+    /// <param name="connections">The connections to run.</param>
+    /// <param name="ownerOf">Who holds a lease now; <see langword="null"/> for a free one.</param>
+    /// <returns>The proposed owner of each free lease that some node can take.</returns>
+    public IReadOnlyDictionary<LeaseKey, NodeId> Propose(IEnumerable<NodeInfo> members, IReadOnlyCollection<ConnectionId> connections, Func<LeaseKey, NodeId?> ownerOf)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(connections);
+        ArgumentNullException.ThrowIfNull(ownerOf);
+        var context = new PlacementContext(members.Where(m => m.State is NodeState.Active or NodeState.Joining));
+
+        // A connection without devices is work too.
+        var known = connections.Select(c => (Key: LeaseKey.Connection(c), Facts: source?.Find(c))).ToList();
+        double total = known.Sum(c => 1.0 + (c.Facts?.Devices ?? 0));
+        var work = Enumerable.Range(0, Partitioning.PartitionCount).Select(p => (Constraint: new PlacementConstraint(LeaseKey.Partition(p), NodeRole.Pipeline), Weight: PartitionWeight))
+            .Concat(known.Select(c => (
+                    Constraint: new PlacementConstraint(c.Key, NodeRole.Integration, Platforms: c.Facts?.Platforms, RemoteHost: c.Facts?.RemoteHost),
+                    Weight: (1.0 + (c.Facts?.Devices ?? 0)) / total))
+                .OrderByDescending(c => c.Weight).ThenBy(c => c.Constraint.Key.Value, StringComparer.Ordinal))
+            .ToList();
+
+        var free = new List<(PlacementConstraint Constraint, double Weight)>();
+        foreach (var item in work)
+        {
+            if (ownerOf(item.Constraint.Key) is { } owner)
+            {
+                context.Add(owner, item.Weight);
+            }
+            else
+            {
+                free.Add(item);
+            }
+        }
+
+        var proposed = new Dictionary<LeaseKey, NodeId>(free.Count);
+        foreach (var (constraint, weight) in free)
+        {
+            if (engine.ChooseOwner(constraint, context) is { } node)
+            {
+                proposed[constraint.Key] = node;
+                context.Add(node, weight);
+            }
+        }
+
+        return proposed;
+    }
+}

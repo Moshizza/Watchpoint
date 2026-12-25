@@ -19,7 +19,7 @@ public sealed class AccountsTests(PortalDatabase database)
     [InlineData("customer.user", "ReadSites ReadLicences ReadRequests CreateRequests")]
     [InlineData("partner.admin", "ReadOrganisations ReadOrders ReadSites ReadLicences ReadRequests CreateRequests ReadUsers WriteUsers")]
     [InlineData("partner.user", "ReadOrganisations ReadOrders ReadSites ReadLicences ReadRequests CreateRequests")]
-    [InlineData("staff.sales", "ReadOrganisations WriteOrganisations ReadUsers WriteUsers ReadOrders WriteOrders ReadSites ReadLicences ReadRequests ReadReports")]
+    [InlineData("staff.sales", "ReadOrganisations WriteOrganisations ReadUsers WriteUsers ReadOrders WriteOrders ImportOrders ReadSites ReadLicences ReadRequests ReadReports")]
     [InlineData("staff.licensing", "ReadOrganisations ReadOrders ReadSites ReadLicences ReadRequests ReviewRequests IssueLicences ReadReports")]
     [InlineData("staff.admin", "ReadOrganisations ReadUsers WriteStaff ReadOrders ReadSites ReadLicences ReadRequests ReadReports WriteSettings ReadAudit")]
     [InlineData("staff.viewer", "ReadOrganisations ReadOrders ReadSites ReadLicences ReadRequests ReadReports")]
