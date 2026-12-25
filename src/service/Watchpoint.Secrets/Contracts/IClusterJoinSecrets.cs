@@ -21,7 +21,7 @@ public interface IClusterJoinSecrets
     Result<SecretValue> Open(string name, ReadOnlySpan<byte> sealedValue);
 
     /// <summary>
-    /// The secrets every node of the cluster shares: the master key, the key of the site CA and the token of the event log server, with the given
+    /// The secrets every node of the cluster shares: the master key and the key of the site CA, with the given
     /// bootstrap secrets (database passwords). As JSON <c>{ masterKey, bootstrap: { name: value } }</c>, base64. The caller encrypts it for the new
     /// node and disposes it.
     /// </summary>

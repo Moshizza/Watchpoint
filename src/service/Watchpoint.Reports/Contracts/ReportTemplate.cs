@@ -51,6 +51,12 @@ public enum ParameterKind
 
     /// <summary>One of the options.</summary>
     Enum,
+
+    /// <summary>One to eight devices.</summary>
+    Devices,
+
+    /// <summary>The path of a property. Only an argument of a data source is one: which properties there are depends on the devices.</summary>
+    Property,
 }
 
 /// <summary>A block of a report.</summary>

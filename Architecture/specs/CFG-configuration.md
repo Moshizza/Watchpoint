@@ -230,6 +230,19 @@ whole of it: a value or member left out is removed, `{}` clears, a document with
 a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `address` (T3.12)
 and `customFields`, like the device's (T3.12e).
 
+**A draft creates a device only from a discovered one** (T3.02i). The document of a device names `connectionId` and `nativeId`; neither ever changes, and
+documents from before that lack them stay valid for updates and rollbacks. For a device to create, the document decides `locationId`, `name`, `tags`,
+`enabled`, `maintenance`, `customFields` and `geometry`; type, vendor name, attributes and parent are those of the discovered device (REG §8). The
+document says `type` and `serverId`, and `parentId` when the parent is known, so that an approver sees them; when they are not (or no longer) those of the
+discovered device the entry is refused (`registry.discovered.changed`; another minor version of the type is the same type). Also refused, at validation and
+again in the publish's transaction, where the discovered device is locked and set to `imported`:
+
+- none with that native id on that connection, or not any more, or whoever edits or publishes may not see connections (`config.integrations.view`): always
+  the same `registry.discovered.not_found`;
+- one that is ignored (`registry.discovered.ignored`) or registered (`registry.device.duplicate_native_id`);
+- a child whose parent is neither in the registry nor in the draft (`registry.discovered.parent_missing`);
+- a document with `attributes` or without connection and native id, and a rollback that would bring a deleted device back: `config.publish.not_supported`.
+
 A `registry.customField` document has `key`, `name`, `target`, `valueType` (`string`, `integer`, `decimal`, `boolean`, `date`, `enum`), `options` (`enum`
 only) and `required`. The draft checks what REG §4 and §6 step 9 demand, against the definitions as the draft leaves them (T3.12c):
 
@@ -326,6 +339,7 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
 | `DELETE /api/v1/drafts/{id}/entries/{entryId}` | Revert one object |
 | `GET /api/v1/drafts/{id}/objects/{type}/{objectId}` | The object as seen in the draft (draft content or live) — editors read through this so they show draft state |
 | `GET /api/v1/drafts/{id}/diff` | Per-entry diff vs live (§7.4 format) |
+| `POST /api/v1/drafts/{id}/discovered` `{ connectionId, nativeIds, overrides, defaultLocation }` | Import 1 to 500 discovered devices with the draft (§4; `If-Match`), body as for the direct import (REG §11): `{ draft, added, refused: [{ nativeId, code, args }] }`. One change of the draft; a device that cannot go in holds up only its own children |
 | `POST /api/v1/drafts/{id}/validate` | Force full validation (job for large drafts) |
 | `POST /api/v1/drafts/{id}/publish` `{ comment, publishAt? }` | Publish now / schedule / request approval (depending on settings) |
 | `POST /api/v1/drafts/{id}/approve` / `reject` `{ reason }` | Approvers |
@@ -396,7 +410,7 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 (T3.02g; they went to the registry directly before, and the configuration pages always send them); the endpoint checks them against the type first (`400`, `/attributes/<key>`).
 **`POST /registry/batch`** makes no version, so the router lets a person's batch pass only with the publish permission of every type in it (`common.forbidden`) and when none of them needs
 approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). The import of discovered
-devices is asked for by a person and follows the same rule; a device document has no native id, so a draft cannot import yet (T3.02i) and the import is refused where devices need approval. Later endpoints (ALM rules…) follow the same pattern.
+devices is asked for by a person and follows the same rule; where devices need approval they are imported with a draft (§4, `POST /drafts/{id}/discovered`). Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 
@@ -411,7 +425,8 @@ devices is asked for by a person and follows the same rule; a device document ha
    `config.publish.conflict` with the list of conflicting objects (UI offers merge §8).
 4. Open one connection + transaction on the configuration database; for each module in
    module-catalogue order, call `PrepareApplyAsync` with its entries; build the **inverse change
-   set** (from `Before` documents) and the diff.
+   set** (from `Before` documents) and the diff. The registry writes a location after the one it is in and deletes locations and devices after what is under
+   them, whatever their ids (T3.02i).
 5. Insert `wp_config.versions` row (next version number, author, comment, draft id, summary,
    inverse JSON, diff JSON) and `wp_config.version_entries` rows; commit.
 6. After commit: `CompleteApplyAsync` per module (in-memory swaps), append `config.published`

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -17,11 +19,24 @@ internal sealed class InstallationKey(IDbContextFactory<LicensingDbContext> dbFa
 {
     private static readonly SecretOwner _owner = new("Licensing", null);
 
-    /// <summary>
-    /// Signs <paramref name="document"/> into a request file. A key the vault no longer has (restored or replaced) is
-    /// made again, audited; any other failure of the vault keeps it and refuses.
-    /// </summary>
-    public async Task<Result<string>> SignFileAsync(string document, UserId user, CancellationToken ct)
+    /// <summary>Signs <paramref name="document"/> into a request file.</summary>
+    public Task<Result<string>> SignFileAsync(string document, UserId? user, CancellationToken ct) =>
+        UseAsync((publicKey, privateKey) => LicenceRequestFile.Write(document, publicKey, privateKey), user, ct);
+
+    /// <summary>The signed body of a check-in; <see langword="null"/> when the key cannot be had.</summary>
+    public async Task<string?> SignCheckInAsync(JsonObject fields, CancellationToken ct)
+    {
+        var element = JsonSerializer.SerializeToElement(fields);
+        var signed = await UseAsync((publicKey, privateKey) => LicenceRequestFile.SignCheckIn(element, publicKey, privateKey), null, ct)
+            .ConfigureAwait(false);
+        return signed.IsSuccess ? signed.Value : null;
+    }
+
+    private delegate string Signing(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> privateKey);
+
+    // A key the vault no longer has (restored or replaced) is made again, audited; any other failure of the vault keeps it
+    // and refuses.
+    private async Task<Result<string>> UseAsync(Signing sign, UserId? user, CancellationToken ct)
     {
         var row = await CurrentAsync(ct).ConfigureAwait(false) ?? await CreateAsync(null, user, ct).ConfigureAwait(false);
         if (row is null)
@@ -47,7 +62,7 @@ internal sealed class InstallationKey(IDbContextFactory<LicensingDbContext> dbFa
         }
 
         using var secret = read.Value;
-        return secret.Use(key => LicenceRequestFile.Write(document, Convert.FromBase64String(row.PublicKey), key));
+        return secret.Use(key => sign(Convert.FromBase64String(row.PublicKey), key));
     }
 
     private Task<Result<SecretValue>> ReadAsync(InstallationKeyRecord row, CancellationToken ct) =>
@@ -65,7 +80,7 @@ internal sealed class InstallationKey(IDbContextFactory<LicensingDbContext> dbFa
     /// Makes a key: the first one, or the replacement of <paramref name="lost"/>. When another node did so at the same
     /// moment, that one is the installation's and ours is thrown away; <see langword="null"/> when the vault stores none.
     /// </summary>
-    private async Task<InstallationKeyRecord?> CreateAsync(InstallationKeyRecord? lost, UserId user, CancellationToken ct)
+    private async Task<InstallationKeyRecord?> CreateAsync(InstallationKeyRecord? lost, UserId? user, CancellationToken ct)
     {
         var (publicKey, privateKey) = Signatures.NewKeyPair();
         var created = await vault.CreateAsync("Licensing installation key", SecretKind.PrivateKey, _owner, privateKey, null, ct)
@@ -112,9 +127,9 @@ internal sealed class InstallationKey(IDbContextFactory<LicensingDbContext> dbFa
 
         if (lost is not null)
         {
-            using var details = System.Text.Json.JsonDocument.Parse($$"""{"publicKey":"{{row.PublicKey}}"}""");
+            using var details = JsonDocument.Parse($$"""{"publicKey":"{{row.PublicKey}}"}""");
             await audit.WriteAsync(new AuditRecord(new AuditAction("licence.installationKeyReplaced"), AuditOutcome.Success,
-                AuditActor.User(user.Value, user.ToString()), [], null, details.RootElement.Clone(), AuditSeverity.Sensitive),
+                user is { } by ? AuditActor.User(by.Value, by.ToString()) : AuditActor.System("licensing"), [], null, details.RootElement.Clone(), AuditSeverity.Sensitive),
                 CancellationToken.None).ConfigureAwait(false);
         }
 

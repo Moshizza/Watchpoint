@@ -21,7 +21,7 @@ public static class NatsClientCheck
         {
             Url = endpoint.Url,
             Name = "watchpoint-host-readiness",
-            AuthOpts = endpoint.Token is null ? NatsAuthOpts.Default : new NatsAuthOpts { Token = endpoint.Token },
+            AuthOpts = AuthOf(endpoint),
             ConnectTimeout = TimeSpan.FromSeconds(2),
         };
         await using var connection = new NatsConnection(options);
@@ -29,6 +29,14 @@ public static class NatsClientCheck
         await connection.PingAsync(ct).ConfigureAwait(false);
         await new NatsJSContext(connection).GetAccountInfoAsync(ct).ConfigureAwait(false);
     }
+
+    /// <summary>How a client of the server authenticates.</summary>
+    internal static NatsAuthOpts AuthOf(NatsEndpoint endpoint) => endpoint switch
+    {
+        { Token: null } => NatsAuthOpts.Default,
+        { User: { } user } => new NatsAuthOpts { Username = user, Password = endpoint.Token },
+        _ => new NatsAuthOpts { Token = endpoint.Token },
+    };
 
     /// <summary>Retries <see cref="ConnectOnceAsync"/> until it succeeds or <paramref name="timeout"/> elapsed.</summary>
     /// <param name="endpoint">The server.</param>

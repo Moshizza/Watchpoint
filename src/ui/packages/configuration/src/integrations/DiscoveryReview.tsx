@@ -1,11 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useT } from '@watchpoint/i18n';
+import { ApiError } from '@watchpoint/api-client';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { draftRoute } from '../drafts/DraftBar.tsx';
+import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { LocationSelect } from '../registry/fields.tsx';
 import { registryKeys, useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
+import { nameText as draftName, type Draft } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { useCodeText } from '../shared/problems.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { proposedLocation, reviewItems, subtree, type ReviewItem } from './discovery.ts';
 import type { ImportOverride, Inventory, Reconciliation } from './integrationsApi.ts';
@@ -19,6 +25,17 @@ export interface ImportSummary {
   imported: number;
   /** Names of the devices the server did not import. */
   left: string[];
+}
+
+/** Most devices one request puts into a draft (CFG §6.1). */
+const draftLimit = 500;
+
+/** What went into the draft, and why the others did not. */
+interface DraftSummaryText {
+  draft: Draft;
+  requested: number;
+  added: number;
+  refused: { name: string; code: string; args: Record<string, unknown> }[];
 }
 
 function RowCheck(props: {
@@ -49,7 +66,8 @@ function RowCheck(props: {
 
 /**
  * Review and import of discovered devices (UIF §7.2, step 6): the tree of servers and devices, selection of all, none
- * or a subtree, location and tags for the selection, unknown types flagged, then the import of exactly the selection.
+ * or a subtree, location and tags for the selection, unknown types flagged, then the import of exactly the selection:
+ * at once, or with a draft, which is the only way where devices need approval.
  */
 export function DiscoveryReview(props: {
   connectionId: string;
@@ -79,6 +97,14 @@ export function DiscoveryReview(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const [summary, setSummary] = useState<ImportSummary | undefined>(undefined);
+  const [drafted, setDrafted] = useState<DraftSummaryText | undefined>(undefined);
+  const [refusedForApproval, setRefusedForApproval] = useState(false);
+  const { culture } = useCulture();
+  const codeText = useCodeText();
+  const drafts = useDrafts();
+  const settings = useQuery({ queryKey: ['config', 'settings'], queryFn: () => drafts.api.settings() });
+  // The settings say it beforehand; a refused import says it too, when they changed since.
+  const needsApproval = refusedForApproval || settings.data?.approvalRequiredFor.includes('registry.device') === true;
 
   // No rows before the list answers: from the inventory alone, every device would show as registered.
   const items = useMemo(
@@ -205,17 +231,43 @@ export function DiscoveryReview(props: {
       return next;
     });
   };
+  const request = () => ({
+    nativeIds: chosen,
+    overrides: Object.fromEntries(chosen.flatMap((id) => (overrides[id] === undefined ? [] : [[id, overrides[id]]]))),
+    defaultLocation,
+  });
+  const addToDraft = async () => {
+    setBusy(true);
+    setError(undefined);
+    setSummary(undefined);
+    setDrafted(undefined);
+    try {
+      const target = drafts.draft ?? (await drafts.create(t('config.integrations.review.draftName')));
+      const done = await drafts.api.addDiscovered(target, { connectionId, ...request() });
+      drafts.update(done.draft);
+      // What did not go in stays selected, to be corrected.
+      const refused = new Set(done.refused.map((item) => item.nativeId));
+      setSelected(new Set(chosen.filter((id) => refused.has(id))));
+      setDrafted({
+        draft: done.draft,
+        requested: chosen.length,
+        added: done.added,
+        refused: done.refused.map((item) => ({ ...item, name: devices.get(item.nativeId)?.name ?? item.nativeId })),
+      });
+    } catch (failure) {
+      setError(failure);
+      // Somebody else changed the draft: the next click sends its new version.
+      await drafts.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
   const run = async () => {
     setBusy(true);
     setError(undefined);
+    setDrafted(undefined);
     try {
-      await integrations.importDiscovered(connectionId, {
-        nativeIds: chosen,
-        overrides: Object.fromEntries(
-          chosen.flatMap((id) => (overrides[id] === undefined ? [] : [[id, overrides[id]]])),
-        ),
-        defaultLocation,
-      });
+      await integrations.importDiscovered(connectionId, request());
       const after = new Map((await integrations.discovered(connectionId)).map((record) => [record.nativeId, record]));
       const left = chosen.filter((id) => {
         const record = after.get(id);
@@ -237,10 +289,13 @@ export function DiscoveryReview(props: {
       props.onImported?.(done);
     } catch (failure) {
       setError(failure);
+      setRefusedForApproval(failure instanceof ApiError && failure.code === 'config.approval.required');
     } finally {
       setBusy(false);
     }
   };
+
+  const withDraft = needsApproval || drafts.draftId !== undefined;
 
   if (discovered.error !== null) {
     return <PageError error={discovered.error} />;
@@ -347,18 +402,72 @@ export function DiscoveryReview(props: {
           )}
         </div>
       )}
-      <div className="flex items-center justify-end gap-2">
+      {drafted === undefined ? null : (
+        <div role="status" className="text-sm" data-testid="draft-summary">
+          <p className="font-medium">
+            {t('config.integrations.review.inDraft', {
+              count: drafted.added,
+              requested: drafted.requested,
+              draft: draftName(drafted.draft.name, culture),
+            })}{' '}
+            <Link to={draftRoute(drafted.draft.id)} className="underline">
+              {t('config.integrations.review.openDraft')}
+            </Link>
+          </p>
+          {drafted.refused.length === 0 ? null : (
+            <>
+              <p className="text-wp-state-alarm-fg">
+                {t('config.integrations.review.notInDraft', { count: drafted.refused.length })}
+              </p>
+              <ul className="max-h-40 list-disc overflow-auto ps-5">
+                {drafted.refused.map((item) => (
+                  <li key={item.name + item.code}>
+                    {item.name}: {codeText(item.code, item.args)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {edit.ready && !edit.allowed ? (
           <span className="text-sm text-wp-text-muted">{t('config.integrations.review.needsRegistry')}</span>
+        ) : needsApproval ? (
+          <span className="text-sm text-wp-text-muted">{t('config.integrations.review.needsApproval')}</span>
         ) : null}
-        <button
-          type="button"
-          className={primaryButtonClass}
-          disabled={chosen.length === 0 || busy || !edit.allowed}
-          onClick={() => void run()}
-        >
-          {t('config.integrations.review.import', { count: chosen.length })}
-        </button>
+        {withDraft && chosen.length > draftLimit ? (
+          <span className="text-sm text-wp-state-alarm-fg">
+            {t('config.integrations.review.tooMany', { max: draftLimit })}
+          </span>
+        ) : null}
+        {withDraft ? (
+          <button
+            type="button"
+            className={needsApproval ? primaryButtonClass : buttonClass}
+            disabled={
+              chosen.length === 0 ||
+              chosen.length > draftLimit ||
+              busy ||
+              !edit.allowed ||
+              // The active draft is not there yet: without it a second one would be made.
+              (drafts.draftId !== undefined && drafts.draft === undefined)
+            }
+            onClick={() => void addToDraft()}
+          >
+            {t('config.integrations.review.addToDraft', { count: chosen.length })}
+          </button>
+        ) : null}
+        {needsApproval ? null : (
+          <button
+            type="button"
+            className={primaryButtonClass}
+            disabled={chosen.length === 0 || busy || !edit.allowed}
+            onClick={() => void run()}
+          >
+            {t('config.integrations.review.import', { count: chosen.length })}
+          </button>
+        )}
       </div>
     </section>
   );

@@ -139,6 +139,24 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_101_Two_servers_without_a_witness_and_removed_nodes()
+    {
+        (await RunAsync(new ClusterNodesCollector(null))).ShouldBeEmpty();
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(null)))).ShouldBeEmpty("a node on its own");
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.witness"].Status.ShouldBe(HealthStatus.Ok);
+
+        var gone = Guid.CreateVersion7();
+        var items = await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(2, [new RemovedNodeSample(gone, "node-3", At(0))]))));
+        (items["cluster.witness"].Status, items["cluster.witness"].Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterNoWitness"));
+        (items[$"cluster.removed.{gone:N}"].Status, items[$"cluster.removed.{gone:N}"].Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterRemoved"));
+    }
+
+    private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
+    {
+        public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
+    }
+
+    [Fact]
     public async Task HLT_U_006_Integrations()
     {
         Guid Id(int n) => new($"00000000-0000-0000-0000-00000000000{n}");
