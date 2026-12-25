@@ -44,6 +44,7 @@ public sealed class ClusterModule : IWatchpointModule
         }
 
         services.AddSingleton(JoinSettings(context.Configuration, node));
+        services.AddSingleton<IPlacementSource, PlacementSource>();
         services.AddStartupTask<ClusterStartupTask>();
         services.AddShutdownTask<ClusterShutdownTask>();
     }
