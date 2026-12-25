@@ -174,6 +174,152 @@ public sealed class RemoteSimulatorTests
     }
 
     [Fact]
+    public async Task SIM_I_011_An_event_during_the_catch_up_hides_no_earlier_one()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        for (var i = 0; i < 20; i++)
+        {
+            await InjectAsync(client, $"test.missed{i}", ct);
+        }
+
+        // The server is slow to answer: events come between the request of the catch-up and its answer.
+        await client.PostAsJsonAsync("/control/latency", new { ms = 400 }, ct);
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" }), new FakeTimeProvider());
+        var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await AskedAsync(client, "snapshot", ct);
+        for (var i = 0; i < 5; i++)
+        {
+            await InjectAsync(client, $"test.live{i}", ct);
+        }
+
+        string[] expected = [.. Enumerable.Range(0, 20).Select(i => $"test.missed{i}"), .. Enumerable.Range(0, 5).Select(i => $"test.live{i}")];
+        for (var i = 0; i < 100 && Reported().Length < expected.Length; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+        }
+
+        Reported().ShouldBe(expected);
+        await connector.StopAsync(ct);
+        await connector.DisposeAsync();
+        await app.StopAsync(ct);
+
+        string[] Reported() => [.. context.Sink.Events.ToArray().Select(e => e.EventPath).Where(e => e.StartsWith("test.", StringComparison.Ordinal))];
+    }
+
+    [Fact]
+    public async Task SIM_I_012_A_catch_up_without_an_answer_ends_the_session()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        await InjectAsync(client, "test.missed", ct);
+        await client.PostAsJsonAsync("/control/latency", new { ms = 400 }, ct);
+        var limit = Remote.RemoteTransport.CatchUpTimeout;
+        Remote.RemoteTransport.CatchUpTimeout = TimeSpan.FromSeconds(2);
+
+        try
+        {
+            var time = new FakeTimeProvider();
+            var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" }), time);
+            var connector = new SimulatorConnector();
+            await connector.InitializeAsync(context, ct);
+            await connector.StartAsync(ct);
+
+            // The server does not take the request of the catch-up, and goes on afterwards.
+            await AskedAsync(client, "inventory", ct);
+            await client.PostAsync("/control/pause", null, ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(800), _clock, ct);
+            await client.PostAsync("/control/resume", null, ct);
+            await InjectAsync(client, "test.live", ct);
+
+            for (var i = 0; i < 200 && Reported().Length < 2; i++)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(500));
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+            }
+
+            Reported().ShouldBe(["test.missed", "test.live"]);
+            await connector.StopAsync(ct);
+            await connector.DisposeAsync();
+
+            string[] Reported() => [.. context.Sink.Events.ToArray().Select(e => e.EventPath).Where(e => e.StartsWith("test.", StringComparison.Ordinal))];
+        }
+        finally
+        {
+            Remote.RemoteTransport.CatchUpTimeout = limit;
+            await app.StopAsync(ct);
+        }
+    }
+
+    [Fact]
+    public async Task SIM_I_013_A_slow_store_does_not_slow_the_events()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" }), new FakeTimeProvider());
+        context.Store.WriteTime = TimeSpan.FromMilliseconds(100);
+        var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await InjectAsync(client, "test.first", ct);
+        for (var i = 0; i < 100 && context.Store.Writes == 0; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+        }
+
+        var before = context.Store.Writes;
+        before.ShouldBeGreaterThan(0);
+        for (var i = 0; i < 300; i++)
+        {
+            await InjectAsync(client, $"test.ev{i}", ct);
+        }
+
+        for (var i = 0; i < 100 && Count() < 300; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+        }
+
+        // Each write covers what came during the one before it: far fewer writes than events, however slow the store is.
+        Count().ShouldBe(300);
+        (context.Store.Writes - before).ShouldBeLessThan(150);
+        await connector.StopAsync(ct);
+        await connector.DisposeAsync();
+        await app.StopAsync(ct);
+
+        int Count() => context.Sink.Events.ToArray().Count(e => e.EventPath.StartsWith("test.ev", StringComparison.Ordinal));
+    }
+
+    private static Task<HttpResponseMessage> InjectAsync(HttpClient client, string path, CancellationToken ct) =>
+        client.PostAsJsonAsync("/control/inject", new { device = "door-0001", @event = path }, ct);
+
+    /// <summary>Waits until the server answered a request; after connecting they are <c>hello</c>, <c>inventory</c>, <c>snapshot</c>, <c>catchUp</c>.</summary>
+    private static async Task AskedAsync(HttpClient client, string request, CancellationToken ct)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            if (JsonDocument.Parse(await client.GetStringAsync(new Uri("/control/stats", UriKind.Relative), ct)).RootElement.TryGetProperty(request, out _))
+            {
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(10), _clock, ct);
+        }
+
+        throw new TimeoutException($"The connector did not ask: {request}");
+    }
+
+    [Fact]
     public async Task SIM_I_003_Remote_disconnect_and_catch_up()
     {
         var ct = TestContext.Current.CancellationToken;
