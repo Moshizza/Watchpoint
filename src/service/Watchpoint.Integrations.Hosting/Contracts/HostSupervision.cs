@@ -109,6 +109,13 @@ public interface IHostedInstance
     /// <summary>Starts, prolongs or stops the protocol trace of the instance, running or not yet initialized (IRT §8). Never blocks.</summary>
     /// <param name="until">Until when the trace is on (the node's clock); <see langword="null"/> stops it.</param>
     void SetProtocolTrace(DateTimeOffset? until);
+
+    /// <summary>
+    /// Ends an instance that did not stop, initialize or start in time. Nothing is asked of its connector's cooperation and the
+    /// instance is never used again. An isolated host's process is killed, and the task completes when it has ended.
+    /// </summary>
+    /// <returns>Whether the instance is certainly gone; <see langword="false"/> when it may still run (a remote host).</returns>
+    Task<bool> AbandonAsync();
 }
 
 /// <summary>Why a host cannot run an instance.</summary>

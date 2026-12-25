@@ -176,6 +176,18 @@ public sealed class ServiceTests : IDisposable
         (await executor.ForbiddenSourceAsync(byPerson, new Reader("alarms.view"), R.Ct)).ShouldBe("reports.operators");
         (await executor.ForbiddenSourceAsync(byPerson, new Reader("alarms.view", "reports.operators"), R.Ct)).ShouldBeNull();
         (await executor.ForbiddenSourceAsync(R.Template(new TableBlock("t", data)), new Reader("alarms.view"), R.Ct)).ShouldBeNull();
+        // Numbers per user of the commands are the same, also when a parameter chooses the groups.
+        var commands = new CommandStatsSource(new FakeCommands(), new FakeUserNames());
+        catalogue = new DataSourceCatalogue([commands]);
+        type = new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue, _rights);
+        DataBinding By(string group) => R.Data("commands.stats", "{\"range\":\"{{param.range}}\"," + group + "}");
+        var perUser = R.Template(new TableBlock("t", By("\"groupBy\":\"user\"")), new ChartBlock("c", By("\"groupBy\":\"command\",\"thenBy\":\"user\""), ChartKind.StackedBar, "command", ["count"], "user"),
+            new KpiBlock("k", [new KpiItem(R.Text("Commands"), By("\"groupBy\":\"user\""), "count")]), new TableBlock("u", By("\"groupBy\":\"{{param.group}}\"")));
+        catalogue.ByPerson(perUser.Blocks).ShouldBe(["/blocks/0/data/arguments/groupBy", "/blocks/1/data/arguments/thenBy", "/blocks/1/splitBy", "/blocks/2/items/0/data/arguments/groupBy", "/blocks/3/data/arguments/groupBy"]);
+        (await Paths(perUser, null)).Count().ShouldBe(5);
+        catalogue.ByPerson(R.Template(new TableBlock("t", By("\"groupBy\":\"command\""))).Blocks).ShouldBeEmpty();
+        (await R.Executor([commands]).ForbiddenSourceAsync(perUser, new Reader("commands.viewAll"), R.Ct)).ShouldBe("reports.operators");
+
         executor.SensitiveSources(byPerson).ShouldBe(["alarms.list"]);
         executor.SensitiveSources(R.Template(new TableBlock("t", data))).ShouldBeEmpty();
     }

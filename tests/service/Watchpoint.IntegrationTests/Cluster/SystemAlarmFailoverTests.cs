@@ -39,7 +39,7 @@ public sealed class SystemAlarmFailoverTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ALM_I_023_System_rules_in_partitions_of_different_nodes_all_raise_their_alarm()
+    public async Task ALM_I_023_System_rules_in_partitions_of_different_nodes_all_raise_their_alarm_and_every_node_shows_it()
     {
         await using var nats = await NatsTestCluster.StartAsync(3, Ct);
         var (settings, pipeline) = Setup();
@@ -53,9 +53,10 @@ public sealed class SystemAlarmFailoverTests
 
         await a.RaiseEventAsync(Ct);
 
-        await Eventually.UntilAsync(() => a.Count("onA") == 1 && b.Count("onB") == 1, timeout: TimeSpan.FromSeconds(30),
-            because: "each node raises the alarm of the rule in its partition", ct: Ct);
-        (a.Count("onB"), b.Count("onA")).ShouldBe((0, 0));
+        Node[] both = [a, b];
+        await Eventually.UntilAsync(() => both.All(n => n.Count("onA") == 1 && n.Count("onB") == 1), timeout: TimeSpan.FromSeconds(30),
+            because: "each node raises the alarm of the rule in its partition, and shows the other one", ct: Ct);
+        both.ShouldAllBe(n => string.Join(" ", n.Announced.Order()) == "onA:alarm.raised onB:alarm.raised", "each alarm is announced once on every node");
     }
 
     [Fact]
@@ -157,6 +158,7 @@ public sealed class SystemAlarmFailoverTests
             codec.Register();
             _log = new GlobalSystemAlarmLog(services.GetRequiredService<IEventLogWriter>(), cluster.Ownership);
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
+            _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
             var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
             _worker = new SystemAlarmWorker(services.GetRequiredService<ILogConsumerFactory>(), services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<SystemAlarmWorker>(), cluster.Ownership);
@@ -170,6 +172,9 @@ public sealed class SystemAlarmFailoverTests
             await node._worker.StartAsync(ct);
             return node;
         }
+
+        /// <summary>What the live lists of this node got.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<string> Announced { get; } = [];
 
         /// <summary>The occurrences of the alarm of a rule on this node; 0 without one.</summary>
         public int Count(string rule) => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault(a => a.RuleKey == rule)?.Count ?? 0;

@@ -210,6 +210,15 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         return Partitions.DeliverAsync(Partitioning.Of(command.Target), Codec.Envelope(kind, command, body, Time.GetUtcNow()));
     }
 
+    /// <summary>The records another node wrote for one of its partitions, as the follower of this node hands them on (PIP §7.5).</summary>
+    public void Follow(IEnumerable<LogRecord> records)
+    {
+        foreach (var partition in records.GroupBy(r => r.Envelope.P))
+        {
+            Processor.OnRecords(partition.Key, [.. partition], recovering: true, followed: true);
+        }
+    }
+
     public Task TickAsync(DeviceId? device = null) => Partitions.TickAsync(Partitioning.Of(device ?? Door));
 
     /// <summary>Stops the dispatch (if any), then disposes the rest.</summary>
@@ -434,6 +443,10 @@ internal sealed class FakeSys : ICommandSysRecords
 
 internal sealed class FakeConnections : ICommandConnections
 {
+    public HashSet<ConnectionId> UpgradingNow { get; } = [];
+
+    public bool Upgrading(ConnectionId connection) => UpgradingNow.Contains(connection);
+
     private readonly Dictionary<ConnectionId, ConnectionState> _states = [];
 
     public event EventHandler<ConnectionId>? StateChanged;

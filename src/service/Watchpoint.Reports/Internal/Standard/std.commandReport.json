@@ -131,44 +131,6 @@
     },
     {
       "type": "table",
-      "id": "perUser",
-      "title": {
-        "default": "Users",
-        "translations": {
-          "fr": "Utilisateurs",
-          "ar": "المستخدمون"
-        }
-      },
-      "columns": [
-        {
-          "name": "user"
-        },
-        {
-          "name": "count"
-        },
-        {
-          "name": "failed"
-        },
-        {
-          "name": "unverified"
-        }
-      ],
-      "totals": [
-        "count",
-        "failed",
-        "unverified"
-      ],
-      "data": {
-        "source": "commands.stats",
-        "arguments": {
-          "range": "{{param.range}}",
-          "locations": "{{param.locations}}",
-          "groupBy": "user"
-        }
-      }
-    },
-    {
-      "type": "table",
       "id": "list",
       "title": {
         "default": "Commands",

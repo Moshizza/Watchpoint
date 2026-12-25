@@ -124,4 +124,6 @@
     <Project Path="../../tools/wpsim/Watchpoint.Wpsim.csproj" />
     <Project Path="../../tools/wphostid/Watchpoint.Wphostid.csproj" />
   </Folder>
+  <Project Path="../../tests/service/Watchpoint.Synoptics.Tests/Watchpoint.Synoptics.Tests.csproj" />
+  <Project Path="Watchpoint.Synoptics/Watchpoint.Synoptics.csproj" />
 </Solution>

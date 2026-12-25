@@ -82,6 +82,86 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
 
     public void AddStream(StreamSettings settings) => _settings[settings.Name] = settings;
 
+    /// <summary>The server lost the stream: it says so until the stream is created again.</summary>
+    public void Lose(string stream)
+    {
+        lock (_gate)
+        {
+            _streams.Remove(stream);
+            _settings.Remove(stream);
+            _lost.Add(stream);
+            foreach (var key in _ackFloors.Keys.Where(k => k.Stream == stream).ToList())
+            {
+                _ackFloors.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>A copy of a stream and its consumers, as a backup of the server's files holds it.</summary>
+    public Backup Take(string stream)
+    {
+        lock (_gate)
+        {
+            var s = _streams[stream];
+            return new Backup(stream, [.. s.Messages], s.LastSequence, s.Created, _ackFloors.Where(a => a.Key.Stream == stream).ToDictionary(a => a.Key, a => a.Value),
+                _generations.Where(a => a.Key.Stream == stream).ToDictionary(a => a.Key, a => a.Value));
+        }
+    }
+
+    /// <summary>The server's files are put back: the stream keeps its creation time and ends where it did then.</summary>
+    public void Restore(Backup backup)
+    {
+        lock (_gate)
+        {
+            var s = _streams[backup.Stream] = new Stream { LastSequence = backup.LastSequence, Created = backup.Created };
+            s.Messages.AddRange(backup.Messages);
+            foreach (var message in backup.Messages)
+            {
+                s.Dedup[message.Headers[LogMessageCodec.MessageIdHeader]] = message.Sequence;
+            }
+
+            foreach (var (key, floor) in backup.Floors)
+            {
+                _ackFloors[key] = floor;
+            }
+
+            _restarts++;
+            foreach (var key in _generations.Keys.Where(k => k.Stream == backup.Stream).ToList())
+            {
+                _generations.Remove(key);
+            }
+
+            foreach (var (key, generation) in backup.Generations)
+            {
+                _generations[key] = generation;
+            }
+        }
+    }
+
+    internal sealed record Backup(
+        string Stream, List<StoredMessage> Messages, long LastSequence, DateTimeOffset Created,
+        Dictionary<(string Stream, string Name), long> Floors, Dictionary<(string Stream, string Name), int> Generations);
+
+    private int _restarts;
+    private readonly HashSet<string> _lost = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Stream, string Name), int> _generations = [];
+
+    public ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct)
+    {
+        if (StateUnavailable)
+        {
+            throw new BrokerUnavailableException("injected: no answer");
+        }
+
+        lock (_gate)
+        {
+            var message = _streams.TryGetValue(stream, out var s) ? s.Messages.FirstOrDefault(m => m.Sequence == sequence) : null;
+            return ValueTask.FromResult(message is null
+                ? null
+                : new BrokerStoredMessage(message.Headers.GetValueOrDefault(LogMessageCodec.MessageIdHeader), message.Time));
+        }
+    }
+
     public async ValueTask<BrokerAck> PublishAsync(BrokerMessage message, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -102,9 +182,14 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
                 throw new BrokerRejectedException("injected: rejected");
             }
 
+            if (_lost.Contains(message.Stream))
+            {
+                throw new BrokerUnavailableException("no response from stream");
+            }
+
             if (!_streams.TryGetValue(message.Stream, out var stream))
             {
-                _streams[message.Stream] = stream = new Stream();
+                _streams[message.Stream] = stream = new Stream { Created = timeProvider.GetUtcNow() };
             }
 
             if (stream.Dedup.TryGetValue(message.MessageId, out var existing))
@@ -120,7 +205,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
             {
                 var sequence = ++stream.LastSequence;
                 var headers = message.Headers.ToDictionary(h => h.Key, h => h.Value, StringComparer.OrdinalIgnoreCase);
-                stream.Messages.Add(new StoredMessage(sequence, message.Subject, headers, message.Payload));
+                stream.Messages.Add(new StoredMessage(sequence, message.Subject, headers, message.Payload) { Time = timeProvider.GetUtcNow() });
                 stream.Dedup[message.MessageId] = sequence;
                 ack = new BrokerAck(sequence, Duplicate: false);
             }
@@ -159,13 +244,18 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
 
         lock (_gate)
         {
+            if (_lost.Contains(stream))
+            {
+                throw new BrokerStreamNotFoundException("stream not found (10059)");
+            }
+
             if (!_streams.TryGetValue(stream, out var s))
             {
                 return ValueTask.FromResult(new BrokerStreamState(0, 0, 0));
             }
 
             var first = s.Messages.Count > 0 ? s.Messages[0].Sequence : s.LastSequence + 1;
-            return ValueTask.FromResult(new BrokerStreamState(first, s.LastSequence, s.Messages.Count));
+            return ValueTask.FromResult(new BrokerStreamState(first, s.LastSequence, s.Messages.Count, s.Created));
         }
     }
 
@@ -198,6 +288,12 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         Opens++;
         lock (_gate)
         {
+            if (_generations.GetValueOrDefault((stream, settings.Name)) < settings.Generation)
+            {
+                _ackFloors.Remove((stream, settings.Name));
+            }
+
+            _generations[(stream, settings.Name)] = Math.Max(_generations.GetValueOrDefault((stream, settings.Name)), settings.Generation);
             _ackFloors.TryAdd((stream, settings.Name), 0);
         }
 
@@ -240,6 +336,11 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
 
         _settings[settings.Name] = settings;
+        if (_lost.Remove(settings.Name))
+        {
+            _streams[settings.Name] = new Stream { Created = timeProvider.GetUtcNow() };
+        }
+
         _reservedAt[settings.Name] = timeProvider.GetUtcNow();
     }
 
@@ -259,7 +360,10 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
-    internal sealed record StoredMessage(long Sequence, string Subject, IReadOnlyDictionary<string, string> Headers, byte[] Payload);
+    internal sealed record StoredMessage(long Sequence, string Subject, IReadOnlyDictionary<string, string> Headers, byte[] Payload)
+    {
+        public DateTimeOffset Time { get; init; }
+    }
 
     private sealed class Stream
     {
@@ -268,14 +372,24 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         public Dictionary<string, long> Dedup { get; } = new(StringComparer.Ordinal);
 
         public long LastSequence { get; set; }
+
+        public DateTimeOffset Created { get; init; }
     }
 
     private sealed class Consumer(InMemoryLogBroker broker, string stream, BrokerConsumerSettings settings) : IBrokerConsumer
     {
         private long _cursor = broker._ackFloors[(stream, settings.Name)];
+        private int _restarts = broker._restarts;
 
         public async ValueTask<BrokerFetch> FetchAsync(int maxMessages, TimeSpan maxWait, CancellationToken ct)
         {
+            // After the server was restarted on other files, the consumer goes on from the position those hold.
+            if (_restarts != broker._restarts)
+            {
+                _restarts = broker._restarts;
+                _cursor = broker._ackFloors[(stream, settings.Name)];
+            }
+
             var messages = broker.Matching(stream, settings.Filters, _cursor, maxMessages);
             if (messages.Count == 0)
             {

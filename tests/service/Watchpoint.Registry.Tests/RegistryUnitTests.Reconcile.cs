@@ -28,6 +28,23 @@ public partial class RegistryUnitTests
             authorizer);
     }
 
+    private sealed class Publish : IRegistryQuickEditRouter
+    {
+        public Error? Refusal { get; set; }
+
+        public List<UserId> Recorded { get; } = [];
+
+        public Task<RegistryQuickEditResult> PatchDeviceAsync(DeviceId id, DevicePatch patch, long? expectedVersion, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Error?> RefuseBatchAsync(RegistryChangeBatch batch, UserId actor, CancellationToken ct) => Task.FromResult(Refusal);
+
+        public Task BatchAppliedAsync(RegistryChangeBatch batch, UserId actor, string? comment)
+        {
+            Recorded.Add(actor);
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>Allows writes in one location only.</summary>
     private sealed class OnlyAt(LocationId location) : IRegistryWriteAuthorizer
     {
@@ -53,12 +70,19 @@ public partial class RegistryUnitTests
         var user = _context with { Actor = UserId.New() };
 
         // Without a location it would go where the server is.
-        var refused = await reconciler.ImportAsync(connection, new ImportRequest(["door"]), user, ct);
+        var refused = await reconciler.ImportAsync(connection, new ImportRequest(["door"]), user, null, ct);
         refused.Error.Code.Value.ShouldBe("common.forbidden");
         (await reconciler.GetDiscoveredAsync(connection, null, ct)).Single().Status.ShouldBe(DiscoveredStatus.New);
         _reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.ShouldNotContain(d => d.NativeId == "door");
 
-        (await reconciler.ImportAsync(connection, new ImportRequest(["door"], DefaultLocation: room), user, ct)).IsSuccess.ShouldBeTrue();
+        // It is a publish of the person who asks: refused as one, and recorded when it is done.
+        var publish = new Publish { Refusal = Error.Create(ErrorKind.Forbidden, "config.approval.required") };
+        (await reconciler.ImportAsync(connection, new ImportRequest(["door"], DefaultLocation: room), user, publish, ct)).Error.Code.Value.ShouldBe("config.approval.required");
+        (await reconciler.GetDiscoveredAsync(connection, null, ct)).Single().Status.ShouldBe(DiscoveredStatus.New);
+        publish.Recorded.ShouldBeEmpty();
+        publish.Refusal = null;
+        (await reconciler.ImportAsync(connection, new ImportRequest(["door"], DefaultLocation: room), user, publish, ct)).IsSuccess.ShouldBeTrue();
+        publish.Recorded.ShouldBe([user.Actor!.Value]);
         _reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.Single(d => d.NativeId == "door").LocationId.ShouldBe(room);
     }
 
@@ -500,7 +524,7 @@ public partial class RegistryUnitTests
                 ["parent-door"] = new ImportOverrides(DisplayName: overrideName, LocationId: customLocId)
             });
 
-        var importRes = await reconciler.ImportAsync(connId, importRequest, _context, TestContext.Current.CancellationToken);
+        var importRes = await reconciler.ImportAsync(connId, importRequest, _context, null, TestContext.Current.CancellationToken);
         importRes.IsSuccess.ShouldBeTrue();
 
         var importedParent = _reader.FindDeviceByNativeId(srvId, "parent-door").Value;

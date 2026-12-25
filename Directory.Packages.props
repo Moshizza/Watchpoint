@@ -17,6 +17,8 @@
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <!-- Notifications: SMTP channel (spec NOT §8.1) -->
     <PackageVersion Include="MailKit" Version="5.1.1" />
+    <!-- History: archive files (spec HIS §11) -->
+    <PackageVersion Include="Parquet.Net" Version="6.1.0" />
   </ItemGroup>
 
   <ItemGroup>

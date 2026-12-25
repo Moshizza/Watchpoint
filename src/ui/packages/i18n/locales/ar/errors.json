@@ -102,7 +102,8 @@
       "unreadable": "تعذّرت قراءة الحزمة ({reason}).",
       "file_missing": "ملف الحزمة {file} مفقود؛ لا تزال بعض الاتصالات تستخدم هذه النسخة.",
       "reserved_id": "معرّف الحزمة {package} محجوز لحزم Watchpoint.",
-      "file_name_invalid": "اسم الملف {fileName} غير مسموح؛ استخدم name.wpkg."
+      "file_name_invalid": "اسم الملف {fileName} غير مسموح؛ استخدم name.wpkg.",
+      "in_upgrade": "لا يمكن تعطيل الحزمة {package} {version} ما دامت ترقية قد تعود إليها."
     },
     "connection": {
       "action_unknown": "لا يوفّر هذا الموصّل الإجراء {action}.",
@@ -130,7 +131,10 @@
     },
     "upgrade": {
       "migration_failed": "تعذّر تحويل الإعدادات إلى الإصدار {to} (العملية {operation}، {op}).",
-      "same_version": "الاتصال يستخدم الإصدار {version} بالفعل."
+      "same_version": "الاتصال يستخدم الإصدار {version} بالفعل.",
+      "in_progress": "تجري ترقية هذا الاتصال؛ أعد المحاولة بعد انتهائها.",
+      "not_in_progress": "لا توجد ترقية جارية لهذا الاتصال.",
+      "approval_required": "تتطلب تغييرات الاتصالات موافقة: لا يُسمح بالترقية المباشرة."
     }
   },
   "commands": {
@@ -148,7 +152,8 @@
     },
     "connection": {
       "missing": "لا يوجد اتصال للجهاز {deviceId} لتنفيذ الأوامر.",
-      "down": "اتصال هذا الجهاز غير نشط ({state})."
+      "down": "اتصال هذا الجهاز غير نشط ({state}).",
+      "upgrading": "تجري ترقية اتصال هذا الجهاز."
     },
     "not_before": {
       "too_far": "يمكن جدولة الأمر قبل {maxHours} ساعة كحد أقصى."
@@ -862,7 +867,11 @@
       "format_unsupported": "تنسيق ملف الترخيص هذا غير مدعوم ({format}).",
       "footprint_mismatch": "لا يتطابق عتاد هذه العقدة بشكل كافٍ مع أي عقدة في الترخيص.",
       "installation_mismatch": "معرّف هذا التثبيت لا يطابق الترخيص.",
-      "expired": "انتهت صلاحية الترخيص."
+      "expired": "انتهت صلاحية الترخيص.",
+      "too_large": "ملف الترخيص كبير جدًا.",
+      "no_release_key": "لا يحتوي هذا الإصدار على مفتاح نشر، لذا لا يمكن استيراد أي ترخيص.",
+      "superseded": "سبق قبول الإصدار {version} من هذا الترخيص؛ لا يمكن لإصدار أقدم أن يحل محله.",
+      "import_conflict": "تم استيراد ترخيص آخر في اللحظة نفسها. أعد المحاولة."
     },
     "quota": {
       "exceeded": "تم تجاوز حصة الترخيص."
@@ -872,6 +881,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "لا يوجد استبدال لـ {stream} بانتظار الإقرار."
+    },
     "item": {
       "not_found": "عنصر الحالة {id} غير موجود."
     },
@@ -1005,6 +1017,35 @@
     },
     "safety": {
       "not_allowed": "تحتاج إلى الحق {permission} لتحديد الأتمتة كأتمتة سلامة."
+    }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "المخطط غير صالح ({reason}).",
+      "too_large": "المخطط كبير جدا ({limit}: {actual}، الحد الأقصى {max}).",
+      "version_unsupported": "حُفظ المخطط بإصدار أحدث (الإصدار {version}، الحد الأقصى {max})."
+    },
+    "binding": {
+      "device_missing": "جهاز يستخدمه المخطط غير موجود.",
+      "location_missing": "موقع يستخدمه المخطط غير موجود.",
+      "file_missing": "ملف يستخدمه المخطط غير موجود أو لا يمكن استخدامه هنا.",
+      "synoptic_missing": "مخطط مرتبط غير موجود.",
+      "symbol_missing": "رمز ذكي يستخدمه المخطط غير موجود.",
+      "automation_missing": "أتمتة يستخدمها المخطط غير موجودة.",
+      "property_unknown": "ليس للجهاز خاصية {property}.",
+      "command_invalid": "لا يمكن استخدام الأمر {command} هنا ({reason})."
+    },
+    "expression": {
+      "invalid": "تعبير غير صالح ({diagnostic}، الموضع {start})."
+    },
+    "url": {
+      "not_allowed": "هذا العنوان غير مسموح به."
+    },
+    "warning": {
+      "outside_location": "جهاز خارج موقع المخطط.",
+      "symbols_overlap": "رمزان لجهازين يغطي أحدهما الآخر.",
+      "translation_missing": "نص بلا ترجمة ({language}).",
+      "symbol_too_small": "رمز أصغر من أن يُرى عند التكبير الافتراضي."
     }
   }
 }

@@ -15,6 +15,8 @@ internal sealed class LazyPackageConnections(IServiceProvider services) : IPacka
 
     public Task StopForPackageAsync(PackageId id, SemVersion version, string reason, CancellationToken ct) =>
         _manager.Value.StopForPackageAsync(id, version, reason, ct);
+
+    public bool IsRollbackTarget(PackageId id, SemVersion version) => _manager.Value.IsRollbackTarget(id, version);
 }
 
 /// <summary>The ingest's flooding listener, resolved on first signal (the manager depends on the ingest).</summary>

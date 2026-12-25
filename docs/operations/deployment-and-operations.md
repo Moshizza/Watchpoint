@@ -58,8 +58,11 @@ automatically.
 |---|---|---|
 | Configuration snapshot | Before every publish | 30 days |
 | Full backup (database + files + encrypted secrets) | Scheduled (pg_dump/pgBackRest + files) to local folder and/or network share/S3 | Daily, keep 14 |
-| History archive | Optional chunk export (Parquet) before retention drop | Off |
+| History archive | Optional: old days as Parquet files in a folder before retention drops them; set it the same on every node | Off |
 | Point-in-time recovery | WAL archiving (pgBackRest) | Off (recommended for Enterprise) |
+
+Watchpoint watches the disks of its nodes. A database server of its own needs a watch of its own disks: the history grows
+while an archive cannot be written.
 
 Restore: `wpctl restore <file>` or the client's restore wizard; restoring into a new machine
 triggers a licence re-host request.

@@ -86,7 +86,8 @@ internal sealed class ConnectionNode : IAsyncDisposable
             RelayPackage.Package().WriteFolder(Path.Combine(data, "builtin", "relay"), key);
             foreach (var package in options.Packages)
             {
-                package.WriteFolder(Path.Combine(data, "builtin", package.Id), key);
+                // Two versions of one package sit side by side.
+                package.WriteFolder(Path.Combine(data, "builtin", package.Version == "1.0.0" ? package.Id : package.Id + "-" + package.Version), key);
             }
         }
 

@@ -102,7 +102,8 @@
       "unreadable": "The package could not be read ({reason}).",
       "file_missing": "The package file {file} is missing; connections still use this version.",
       "reserved_id": "The package id {package} is reserved for Watchpoint packages.",
-      "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg."
+      "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg.",
+      "in_upgrade": "Package {package} {version} cannot be disabled while an upgrade may go back to it."
     },
     "connection": {
       "action_unknown": "This connector offers no action {action}.",
@@ -130,7 +131,10 @@
     },
     "upgrade": {
       "migration_failed": "The settings cannot be converted to version {to} (operation {operation}, {op}).",
-      "same_version": "The connection already runs version {version}."
+      "same_version": "The connection already runs version {version}.",
+      "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
+      "not_in_progress": "No upgrade of this connection is under way.",
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
     }
   },
   "commands": {
@@ -148,7 +152,8 @@
     },
     "connection": {
       "missing": "Device {deviceId} has no connection to run commands.",
-      "down": "The connection of this device is not running ({state})."
+      "down": "The connection of this device is not running ({state}).",
+      "upgrading": "The connection of this device is being upgraded."
     },
     "not_before": {
       "too_far": "A command can be scheduled at most {maxHours} hours ahead."
@@ -862,7 +867,11 @@
       "format_unsupported": "This licence file's format is not supported ({format}).",
       "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
       "installation_mismatch": "This installation's id does not match the licence.",
-      "expired": "The licence has expired."
+      "expired": "The licence has expired.",
+      "too_large": "The licence file is too large.",
+      "no_release_key": "This build has no release key, so no licence can be imported.",
+      "superseded": "Version {version} of this licence was already accepted; an earlier one cannot replace it.",
+      "import_conflict": "Another licence was imported at the same moment. Try again."
     },
     "quota": {
       "exceeded": "A licence quota is exceeded."
@@ -872,6 +881,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "No replacement of {stream} is waiting to be acknowledged."
+    },
     "item": {
       "not_found": "Health item {id} was not found."
     },
@@ -1005,6 +1017,35 @@
     },
     "safety": {
       "not_allowed": "You need the right {permission} to mark an automation as safety."
+    }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "The plan is not valid ({reason}).",
+      "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max})."
+    },
+    "binding": {
+      "device_missing": "A device used by the plan does not exist.",
+      "location_missing": "A location used by the plan does not exist.",
+      "file_missing": "A file used by the plan does not exist or cannot be used here.",
+      "synoptic_missing": "A linked plan does not exist.",
+      "symbol_missing": "A smart symbol used by the plan does not exist.",
+      "automation_missing": "An automation used by the plan does not exist.",
+      "property_unknown": "The device has no property {property}.",
+      "command_invalid": "The command {command} cannot be used here ({reason})."
+    },
+    "expression": {
+      "invalid": "An expression is not valid ({diagnostic}, position {start})."
+    },
+    "url": {
+      "not_allowed": "This address is not allowed."
+    },
+    "warning": {
+      "outside_location": "A device is outside the location of the plan.",
+      "symbols_overlap": "Two device symbols cover each other.",
+      "translation_missing": "A text has no translation ({language}).",
+      "symbol_too_small": "A symbol is too small to be seen at the default zoom."
     }
   }
 }
