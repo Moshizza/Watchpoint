@@ -324,6 +324,49 @@ internal sealed class IsolatedHost(string key, HostEnvironment env) : IConnector
         }
     }
 
+    /// <summary>
+    /// Kills the process of an instance that does not end by itself, and completes when it has ended. Not a failure of the host:
+    /// nothing counts towards the crash loop, and the other instances run again in a new process at once.
+    /// </summary>
+    public async Task<bool> AbandonAsync(RemoteConnector instance, NodeHostSession? session)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        Task exited;
+        NodeHostSession? ended = null;
+        lock (_lock)
+        {
+            _instances.Remove(instance);
+            if (session is null)
+            {
+                return true;
+            }
+
+            if (_state == HostState.Ready && ReferenceEquals(session, _session) && _process is { } process)
+            {
+                var reason = $"connection {instance.Spec.ConnectionId}: the instance did not stop";
+                HostingLog.HostHung(env.Logger, Id, reason);
+                Record("abandoned", reason);
+                _state = HostState.Stopping;
+                _startAfterStop = _instances.Count > 0;
+                (ended, _session) = (_session, null);
+                exited = _watching;
+                process.Kill();
+            }
+            else if (_state == HostState.Stopping)
+            {
+                exited = _watching;
+            }
+            else
+            {
+                return true; // Its process has ended already.
+            }
+        }
+
+        ended?.Close();
+        await exited.ConfigureAwait(false);
+        return true;
+    }
+
     /// <summary>Restarts the host by hand (also from a crash loop): failures are forgotten. Returns whether it is enabled.</summary>
     public bool Restart()
     {
