@@ -11,7 +11,7 @@ namespace Watchpoint.Notifications.Internal.Outbox;
 /// expires when its worker dies (the message is claimed again after a restart).
 /// </summary>
 /// <param name="factory">The context factory.</param>
-internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> factory)
+internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> factory) : INotificationStatistics
 {
     /// <summary>Stores a request and its messages atomically.</summary>
     public async Task EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct)
@@ -51,10 +51,10 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     public async Task<IReadOnlyList<MessageRecord>> ClaimAsync(string instance, DateTimeOffset now, int batch, TimeSpan lease, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var until = now + lease;
+        var until = Until(now, lease);
         if (db.IsPostgres)
         {
-            return await db.Messages.FromSqlInterpolated($"""
+            var rows = await db.Messages.FromSqlInterpolated($"""
                 UPDATE wp_notifications.messages SET status = {(short)MessageStatus.Sending}, claimed_until = {until}, updated_at = {now}
                 WHERE id IN (
                   SELECT id FROM wp_notifications.messages
@@ -65,6 +65,9 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
                   FOR UPDATE SKIP LOCKED)
                 RETURNING *
                 """).AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+
+            // UPDATE … RETURNING gives the rows in any order.
+            return [.. rows.OrderByDescending(m => m.Priority).ThenBy(m => m.NextAttemptAt).ThenBy(m => m.CreatedAt)];
         }
 
         // Other providers (unit tests): the same selection, claimed one by one with a conditional update.
@@ -94,19 +97,74 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         return claimed;
     }
 
-    /// <summary>Records the outcome of an attempt.</summary>
-    public async Task CompleteAsync(Guid id, MessageStatus status, int attempts, DateTimeOffset? nextAttemptAt, string? providerMessageId, string? error,
+    /// <summary>
+    /// Renews the claim of a message right before it is sent: the messages of a batch are sent one after the other, and the claim of the
+    /// last ones may have ended by then.
+    /// </summary>
+    /// <param name="id">The message.</param>
+    /// <param name="claim">The end of the claim held so far.</param>
+    /// <param name="now">The instant.</param>
+    /// <param name="lease">How long the new claim lasts.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The end of the new claim, or <see langword="null"/> when another worker has the message.</returns>
+    public async Task<DateTimeOffset?> RenewAsync(Guid id, DateTimeOffset? claim, DateTimeOffset now, TimeSpan lease, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var until = Until(now, lease);
+        var sending = (short)MessageStatus.Sending;
+        var updated = await db.Messages.Where(m => m.Id == id && m.Status == sending && m.ClaimedUntil == claim)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClaimedUntil, until).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+        return updated == 1 ? until : null;
+    }
+
+    /// <summary>The end of a claim, in the microseconds the database keeps: the claim is compared with it later.</summary>
+    private static DateTimeOffset Until(DateTimeOffset now, TimeSpan lease)
+    {
+        var until = now + lease;
+        return until.AddTicks(-(until.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
+    /// <summary>
+    /// Records the outcome of an attempt. When the claim ended during the attempt and another worker took the message, only a success is
+    /// recorded, and only while that worker has not finished: a late failure must not put a sent message back in the queue.
+    /// </summary>
+    /// <returns>Whether the outcome was recorded.</returns>
+    public async Task<bool> CompleteAsync(Guid id, DateTimeOffset? claim, MessageStatus status, int attempts, DateTimeOffset? nextAttemptAt, string? providerMessageId, string? error,
         DateTimeOffset now, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await db.Messages.Where(m => m.Id == id).ExecuteUpdateAsync(s => s
+        var (sending, queued, sent) = ((short)MessageStatus.Sending, (short)MessageStatus.Queued, status == MessageStatus.Sent);
+        return await db.Messages
+            .Where(m => m.Id == id && ((m.Status == sending && m.ClaimedUntil == claim) || (sent && (m.Status == sending || m.Status == queued))))
+            .ExecuteUpdateAsync(s => s
             .SetProperty(m => m.Status, (short)status)
             .SetProperty(m => m.Attempts, attempts)
             .SetProperty(m => m.NextAttemptAt, nextAttemptAt)
             .SetProperty(m => m.ClaimedUntil, (DateTimeOffset?)null)
             .SetProperty(m => m.ProviderMessageId, providerMessageId)
             .SetProperty(m => m.Error, error)
-            .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+            .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) == 1;
+    }
+
+    /// <summary>Notes that a request reached nobody, when no message of it was sent or can still be sent.</summary>
+    /// <returns>Whether it was noted now: <see langword="false"/> when a message was sent or is waiting, or when it was noted before.</returns>
+    public async Task<bool> MarkUnreachedAsync(Guid requestId, string reason, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        short[] reached = [(short)MessageStatus.Queued, (short)MessageStatus.Sending, (short)MessageStatus.Sent, (short)MessageStatus.Delivered];
+        return await db.Requests
+            .Where(r => r.Id == requestId && r.Unreached == null && !db.Messages.Any(m => m.RequestId == requestId && reached.Contains(m.Status)))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Unreached, reason), ct).ConfigureAwait(false) == 1;
+    }
+
+    /// <summary>The requests created since the instant that reached nobody.</summary>
+    public async Task<UnreachedNotifications> UnreachedAsync(DateTimeOffset since, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var found = db.Requests.AsNoTracking().Where(r => r.Unreached != null && r.CreatedAt >= since);
+        var count = await found.CountAsync(ct).ConfigureAwait(false);
+        return new UnreachedNotifications(count,
+            count == 0 ? null : await found.OrderByDescending(r => r.CreatedAt).Select(r => (DateTimeOffset?)r.CreatedAt).FirstOrDefaultAsync(ct).ConfigureAwait(false));
     }
 
     /// <summary>Gets a message.</summary>
@@ -121,12 +179,20 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var dead = (short)MessageStatus.DeadLetter;
-        return await db.Messages.Where(m => m.Id == id && m.Status == dead).ExecuteUpdateAsync(s => s
+        if (await db.Messages.Where(m => m.Id == id && m.Status == dead).ExecuteUpdateAsync(s => s
             .SetProperty(m => m.Status, (short)MessageStatus.Queued)
             .SetProperty(m => m.Attempts, 0)
             .SetProperty(m => m.NextAttemptAt, now)
             .SetProperty(m => m.Error, (string?)null)
-            .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) == 1;
+            .SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) != 1)
+        {
+            return false;
+        }
+
+        // It may reach somebody now; if it fails again, it is noted again.
+        await db.Requests.Where(r => r.Unreached != null && db.Messages.Any(m => m.Id == id && m.RequestId == r.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Unreached, (string?)null), ct).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>Deletes a dead letter.</summary>
@@ -135,6 +201,13 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var dead = (short)MessageStatus.DeadLetter;
         return await db.Messages.Where(m => m.Id == id && m.Status == dead).ExecuteDeleteAsync(ct).ConfigureAwait(false) == 1;
+    }
+
+    /// <summary>Notes the provider's id of a message.</summary>
+    public async Task SetProviderIdAsync(Guid id, string providerMessageId, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Messages.Where(m => m.Id == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.ProviderMessageId, providerMessageId), ct).ConfigureAwait(false);
     }
 
     /// <summary>Marks the message of a provider id delivered (provider callback).</summary>

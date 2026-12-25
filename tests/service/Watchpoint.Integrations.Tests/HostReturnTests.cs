@@ -86,6 +86,9 @@ public sealed class HostReturnTests
         {
             h.Host.RaiseHostReady(_host);
             await h.RecordedAsync(id);
+
+            // A start fails on a thread of its own: the clock waits for it, or a busy machine would see fewer starts in the minute.
+            await Eventually.UntilAsync(() => h.Manager.GetStatus(id).State == ConnectionState.Faulted, because: "the start has failed", ct: Ct);
             h.Clock.Advance(TimeSpan.FromMilliseconds(100));
         }
 
