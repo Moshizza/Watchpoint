@@ -68,6 +68,22 @@ public static class RegistryErrors
     /// <summary><c>registry.device.duplicate_native_id</c> (R5).</summary>
     public static Error DeviceDuplicateNativeId(string nativeId) => Error.Create(ErrorKind.Validation, "registry.device.duplicate_native_id", ("nativeId", nativeId));
 
+    /// <summary><c>registry.discovered.not_found</c> (REG §8): nothing with this native id is on the list of the connection, or not any more. Also the answer for a connection the user may not see.</summary>
+    public static Error DiscoveredNotFound(string nativeId) => Error.NotFound("registry.discovered.not_found", ("nativeId", nativeId));
+
+    /// <summary><c>registry.discovered.ignored</c> (REG §8): somebody chose to ignore the discovered device.</summary>
+    public static Error DiscoveredIgnored(string nativeId) => Error.Create(ErrorKind.Conflict, "registry.discovered.ignored", ("nativeId", nativeId));
+
+    /// <summary><c>registry.discovered.changed</c> (REG §8): the discovered device has another <paramref name="field"/> (<c>type</c>, <c>serverId</c>, <c>parentId</c>) than the document says.</summary>
+    public static Error DiscoveredChanged(string nativeId, string field) => Error.Create(ErrorKind.Conflict, "registry.discovered.changed", ("nativeId", nativeId), ("field", field));
+
+    /// <summary><c>registry.discovered.parent_missing</c> (REG §8): the parent of the discovered device is neither in the registry nor imported with it.</summary>
+    public static Error DiscoveredParentMissing(string nativeId, string parentNativeId) =>
+        Error.Create(ErrorKind.Unprocessable, "registry.discovered.parent_missing", ("nativeId", nativeId), ("parentNativeId", parentNativeId));
+
+    /// <summary><c>registry.discovered.in_draft</c> (CFG §4): the draft imports the discovered device already.</summary>
+    public static Error DiscoveredInDraft(string nativeId) => Error.Create(ErrorKind.Conflict, "registry.discovered.in_draft", ("nativeId", nativeId));
+
     /// <summary><c>registry.server.duplicate_native_id</c> (R5).</summary>
     public static Error ServerDuplicateNativeId(string nativeId) => Error.Create(ErrorKind.Validation, "registry.server.duplicate_native_id", ("nativeId", nativeId));
 

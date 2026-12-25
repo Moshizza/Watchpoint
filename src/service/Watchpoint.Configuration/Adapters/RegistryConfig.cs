@@ -71,8 +71,8 @@ public static class RegistryDocuments
     }
 
     /// <summary>
-    /// The registry change of a draft entry against the live registry, or the reason it cannot be applied (devices and
-    /// servers are created by their integration: only updated or deleted here).
+    /// The registry change of a draft entry against the live registry, or the reason it cannot be applied (servers are created by
+    /// their integration: only updated or deleted here; a device is created from a discovered one, see <see cref="DiscoveredImport"/>).
     /// </summary>
     /// <param name="registry">The live registry.</param>
     /// <param name="entry">The entry.</param>
@@ -187,6 +187,18 @@ public static class RegistryDocuments
         Same(device.Type.ToString(), Text(c, "type"), "type");
         Same(device.ServerId.Value.ToString("D"), Text(c, "serverId"), "serverId");
         Same(device.ParentId?.Value.ToString("D"), Text(c, "parentId"), "parentId");
+
+        // Documents from before T3.02i do not name them.
+        if (c["nativeId"] is not null)
+        {
+            Same(device.NativeId, Text(c, "nativeId"), "nativeId");
+        }
+
+        if (c["connectionId"] is not null)
+        {
+            Same(registry.GetServer(device.ServerId).Value.ConnectionId.Value.ToString("D"), Text(c, "connectionId"), "connectionId");
+        }
+
         var patch = new DevicePatch(
             Name: new Optional<LocalizedName?>(Name(c)),
             Location: new Optional<LocationId>(LocationId.From(Guid.Parse(Text(c, "locationId")!))),
@@ -199,6 +211,32 @@ public static class RegistryDocuments
                 ? new Optional<DeviceGeometryPatch?>(new DeviceGeometryPatch(new(g.Latitude), new(g.Longitude), new(g.Azimuth), new(g.FieldOfView), new(g.Range)))
                 : default);
         return new RegistryChange.PatchDevice(device.Id, patch, expected);
+    }
+
+    /// <summary>The device a draft creates from a discovered one (<see cref="DiscoveredImport"/>): the document's fields, and the rest from the discovered device.</summary>
+    internal static Result<Device> NewDevice(IRegistryReader registry, DraftEntry entry, DiscoveredItem item, ServerId server, DeviceId? parent,
+        IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition>? published)
+    {
+        try
+        {
+            var c = JsonNode.Parse(entry.Content!.Value.GetRawText())!.AsObject();
+            var fields = new Dictionary<CustomFieldId, WpValue>();
+            foreach (var (key, value) in (c["customFields"] as JsonObject ?? []).Where(f => f.Value is not null))
+            {
+                if ((published?.Values ?? CustomFields(registry)).FirstOrDefault(f => f.Target == CustomFieldTarget.Device && f.Key == key) is { } definition)
+                {
+                    fields[definition.Id] = value.Deserialize<WpValue>();
+                }
+            }
+
+            return new Device(DeviceId.From(entry.Ref.Id), item.Type, server, parent, item.NativeId, Name(c), item.VendorName, LocationId.From(Guid.Parse(Text(c, "locationId")!)),
+                Ids(c, "tags", TagId.From), item.VendorAttributes, fields, new HashSet<CapabilityId>(), GeometryOf(c), c["enabled"]?.GetValue<bool>() ?? true,
+                c["maintenance"]?.GetValue<bool>() ?? false, Orphaned: false, CreatedAt: default, Version: 0);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or JsonException)
+        {
+            return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "content_invalid"), ("type", entry.Ref.Type), ("id", entry.Ref.Id));
+        }
     }
 
     /// <summary>
@@ -336,6 +374,7 @@ public static class RegistryDocuments
         {
             ["type"] = d.Type.ToString(),
             ["serverId"] = d.ServerId.Value.ToString("D"),
+            ["nativeId"] = d.NativeId,
             ["locationId"] = d.LocationId.Value.ToString("D"),
             ["tags"] = new JsonArray([.. d.Tags.Select(t => (JsonNode)t.Value.ToString("D"))]),
             ["enabled"] = d.Enabled,
@@ -349,12 +388,43 @@ public static class RegistryDocuments
                 .Select(f => KeyValuePair.Create(f.Key, JsonSerializer.SerializeToNode(d.CustomFields[f.Id])))]),
             ["geometry"] = GeometryJson(d.Geometry),
         };
+        if (registry.GetServer(d.ServerId).TryGetValue(out var server, out _))
+        {
+            o["connectionId"] = server.ConnectionId.Value.ToString("D");
+        }
+
         if (d.ParentId is { } parent)
         {
             o["parentId"] = parent.Value.ToString("D");
         }
 
         if (d.DisplayName is { } name)
+        {
+            o["name"] = NameJson(name);
+        }
+
+        return o;
+    }
+
+    /// <summary>The document of a device to import: what names the discovered device, and what whoever imports it decides.</summary>
+    internal static JsonObject ImportDocument(DiscoveredItem item, ServerId server, Guid? parent, Guid location, ImportOverrides? overrides)
+    {
+        var o = new JsonObject
+        {
+            ["type"] = item.Type.ToString(),
+            ["serverId"] = server.Value.ToString("D"),
+            ["connectionId"] = item.ConnectionId.Value.ToString("D"),
+            ["nativeId"] = item.NativeId,
+            ["locationId"] = location.ToString("D"),
+            ["tags"] = new JsonArray([.. (overrides?.Tags ?? []).Select(t => (JsonNode)t.Value.ToString("D"))]),
+            ["enabled"] = true,
+        };
+        if (parent is { } p)
+        {
+            o["parentId"] = p.ToString("D");
+        }
+
+        if (overrides?.DisplayName is { } name)
         {
             o["name"] = NameJson(name);
         }
@@ -504,7 +574,8 @@ public sealed class RegistryConfigSource(IRegistryReader registry) : IConfigDocu
 /// </summary>
 /// <param name="registry">The live registry.</param>
 /// <param name="writer">The registry's transactional writer.</param>
-public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTransactionalWriter writer) : IConfigApplier
+/// <param name="discovered">The discovered devices a draft can import.</param>
+public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTransactionalWriter writer, IDiscoveredDevices discovered) : IConfigApplier
 {
     private readonly Dictionary<ChangeSetId, IPreparedRegistryBatch> _prepared = [];
 
@@ -519,9 +590,17 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
         ArgumentNullException.ThrowIfNull(context);
         var changes = new List<RegistryChange>(entries.Count);
         var definitions = RegistryDocuments.Definitions(registry, entries);
+
+        // Looked at again in this transaction, and marked as imported with it: what the draft was checked against may be gone.
+        var creates = DiscoveredImport.Creates(entries).ToList();
+        var import = creates.Count == 0 ? null : new DiscoveredImport(registry,
+            await discovered.TakeAsync([.. creates.Select(DiscoveredDeviceRules.KeyOf).OfType<DiscoveredKey>()], connection, transaction, ct).ConfigureAwait(false), entries);
         foreach (var entry in entries)
         {
-            if (!RegistryDocuments.ToChange(registry, entry, definitions).TryGetValue(out var change, out var error))
+            var made = import is not null && entry is { Ref.Type: DiscoveredDeviceRules.DeviceType, Operation: EntryOperation.Create }
+                ? import.DeviceOf(entry, definitions).Map(RegistryChange (device) => new RegistryChange.UpsertDevice(device))
+                : RegistryDocuments.ToChange(registry, entry, definitions);
+            if (!made.TryGetValue(out var change, out var error))
             {
                 return error;
             }

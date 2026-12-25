@@ -305,6 +305,57 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         imported[1].Objects.Single().Id.ShouldBe(registry.FindDeviceByNativeId(server.Id, "new-1").Value.Id.Value);
     }
 
+    [Fact]
+    [Trait("spec", "CFG")]
+    public async Task CFG_I_026_Discovered_devices_go_into_a_draft_only_where_the_user_may_edit_and_from_a_connection_they_may_see()
+    {
+        var users = new TestDirectory();
+        await using var node = await StartAsync("i026", users);
+        var site = await SeedAsync(node);
+        UserId editor = users.Add("editor"), blind = users.Add("blind");
+        GrantScope inB = new(LocationsSubtree: [site.BuildingB]);
+        await Store(node).ReplaceAsync(editor, [Grant(editor, "config.registry.edit", inB), Grant(editor, "config.registry.view", inB), Grant(editor, "config.integrations.view")], Ct);
+        await Store(node).ReplaceAsync(blind, [Grant(blind, "config.registry.edit")], Ct);
+        var registry = node.Services.GetRequiredService<IRegistryReader>();
+        var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
+        string[] asked = ["new-1", "new-2", "invented"];
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId, new InventoryReport([], [.. asked.Take(2).Select(n => new InventoryDevice(n, server.NativeId,
+            null, door, n, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []))], IsComplete: false), new ReconcileOptions(false, site.BuildingA), Ct)).IsSuccess.ShouldBeTrue();
+
+        async Task<JsonElement> SendAsync(UserId user, string path, object body, long? version = null)
+        {
+            using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(user, administrator: false));
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/drafts" + path) { Content = new StringContent(JsonSerializer.Serialize(body, ApiJson.Options), System.Text.Encoding.UTF8, "application/json") };
+            if (version is { } expected)
+            {
+                request.Headers.IfMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue("\"" + expected + "\""));
+            }
+
+            using var response = await http.SendAsync(request, Ct);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.ShouldBeTrue(text);
+            return JsonDocument.Parse(text).RootElement;
+        }
+
+        // new-1 goes to building B, new-2 to its server in building A.
+        async Task<string> AddAsync(UserId user)
+        {
+            var draft = await SendAsync(user, string.Empty, new { name = "Import" });
+            var added = await SendAsync(user, $"/{draft.GetProperty("id").GetGuid()}/discovered", new
+            {
+                connectionId = server.ConnectionId.Value,
+                nativeIds = asked,
+                overrides = new Dictionary<string, object> { ["new-1"] = new { locationId = site.BuildingB.Value, name = new { @default = "Side door" } } },
+            }, draft.GetProperty("version").GetInt64());
+            added.GetProperty("draft").GetProperty("entries").GetArrayLength().ShouldBe(added.GetProperty("added").GetInt32());
+            return added.GetProperty("added").GetInt32() + " " + string.Join(" ", added.GetProperty("refused").EnumerateArray().Select(r => r.GetProperty("nativeId").GetString() + ":" + r.GetProperty("code").GetString()));
+        }
+
+        (await AddAsync(editor)).ShouldBe("1 new-2:common.forbidden invented:registry.discovered.not_found");
+        (await AddAsync(blind)).ShouldBe("0 new-1:registry.discovered.not_found new-2:registry.discovered.not_found invented:registry.discovered.not_found");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Api;
 using Watchpoint.Configuration.Internal.Versions;
@@ -84,6 +85,19 @@ public static class ConfigurationEndpoints
             return HttpResults.Versioned(
                 new EntryResultDto(DraftDto.Of(await VisibleAsync(http, set.Draft).ConfigureAwait(false)), set.Entry is { } e ? EntryDto.Of(e) : null, [.. problems.Select(ProblemDto.Of)]), set.Draft.Version);
         }).Config("Drafts_SetEntry", "Add or replace the entry of an object (If-Match: draft version)").Versioned();
+
+        drafts.MapPost("/{id:guid}/discovered", async (Guid id, AddDiscoveredBody body, HttpContext http, [FromServices] DiscoveredToDraft s) =>
+        {
+            var overrides = body.Overrides?.ToDictionary(o => o.Key, o => new Registry.Contracts.ImportOverrides(o.Value.Name,
+                o.Value.LocationId is { } l ? LocationId.From(l) : null, o.Value.Tags?.Select(TagId.From).ToList()), StringComparer.Ordinal);
+            var request = new Registry.Contracts.ImportRequest(body.NativeIds ?? [], overrides, body.DefaultLocation is { } d ? LocationId.From(d) : null);
+            var result = await s.AddAsync(DraftId.From(id), http.CurrentUser().UserId, http.ExpectedVersion()!.Value, ConnectionId.From(body.ConnectionId), request, http.RequestAborted)
+                .ConfigureAwait(false);
+            return result.TryGetValue(out var added, out var refused)
+                ? HttpResults.Versioned(new DiscoveredAddedDto(DraftDto.Of(await VisibleAsync(http, added.Draft).ConfigureAwait(false)), added.Added,
+                    [.. added.Refused.Select(r => new DiscoveredRefusalDto(r.NativeId, r.Reason.Code.Value, r.Reason.Args))]), added.Draft.Version)
+                : HttpResults.Problem(refused);
+        }).Config("Drafts_AddDiscovered", "Import discovered devices with the draft: one entry per device, up to 500 (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, HttpContext http, [FromServices] IDraftService s) =>
         {

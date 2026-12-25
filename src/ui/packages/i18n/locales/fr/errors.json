@@ -1,5 +1,12 @@
 {
   "registry": {
+    "discovered": {
+      "not_found": "{nativeId} ne fait pas (ou plus) partie des appareils découverts de cette connexion.",
+      "ignored": "{nativeId} est marqué comme ignoré.",
+      "changed": "L’appareil découvert {nativeId} a changé depuis ({field}). Ajoutez-le de nouveau au brouillon.",
+      "parent_missing": "{nativeId} dépend de {parentNativeId}, qui n’est pas enregistré. Importez cet appareil avec lui.",
+      "in_draft": "{nativeId} est déjà dans ce brouillon."
+    },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
       "duplicate_native_id": "Un autre équipement utilise déjà l'identifiant {nativeId}.",

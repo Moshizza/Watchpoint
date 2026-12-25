@@ -1,5 +1,12 @@
 {
   "registry": {
+    "discovered": {
+      "not_found": "{nativeId} is not among the discovered devices of this connection, or not any more.",
+      "ignored": "{nativeId} is marked to be ignored.",
+      "changed": "The discovered device {nativeId} has changed since ({field}). Add it to the draft again.",
+      "parent_missing": "{nativeId} belongs to {parentNativeId}, which is not registered. Import that device with it.",
+      "in_draft": "{nativeId} is in this draft already."
+    },
     "device": {
       "not_found": "Device {id} was not found.",
       "duplicate_native_id": "Another device already uses the identifier {nativeId}.",

@@ -1,5 +1,12 @@
 {
   "registry": {
+    "discovered": {
+      "not_found": "{nativeId} ليس ضمن الأجهزة المكتشفة لهذا الاتصال، أو لم يعد كذلك.",
+      "ignored": "تم تعيين {nativeId} ليتم تجاهله.",
+      "changed": "تغيّر الجهاز المكتشف {nativeId} منذ ذلك الحين ({field}). أضفه إلى المسودة من جديد.",
+      "parent_missing": "يتبع {nativeId} الجهاز {parentNativeId} غير المسجّل. استورد ذلك الجهاز معه.",
+      "in_draft": "{nativeId} موجود بالفعل في هذه المسودة."
+    },
     "device": {
       "not_found": "تعذر العثور على الجهاز {id}.",
       "duplicate_native_id": "يستخدم جهاز آخر المعرّف {nativeId} بالفعل.",

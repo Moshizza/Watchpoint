@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Configuration;
@@ -534,6 +535,87 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         approved.ShouldBe(new PublishOutcome(DraftStatus.Published, 1));
         node.Registry.GetLocation(LocationId.From(lobby)).IsSuccess.ShouldBeTrue();
         (await node.ScalarAsync<string>("SELECT comment FROM wp_config.versions WHERE version = 1", Ct)).ShouldBe("please check");
+    }
+
+    [Fact]
+    public async Task CFG_I_025_Discovered_devices_are_imported_with_a_draft_after_an_approval()
+    {
+        await using var node = await StartAsync("i025", settings: new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "registry.device" });
+        var (serverId, _) = await SeedAsync(node);
+        var server = node.Registry.GetServer(serverId).Value;
+        var reconciler = node.Services.GetRequiredService<IInventoryReconciler>();
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), reader = new(TypeId.FromTrusted("ac.reader"), SemVersion.Parse("1.0.0").Value);
+        async Task ReportAsync(params string[] natives) => (await reconciler.ReconcileAsync(server.ConnectionId, new InventoryReport([],
+            [.. natives.Select(n => new InventoryDevice(n, server.NativeId, n.StartsWith("reader", StringComparison.Ordinal) ? "door-2" : null, n.StartsWith("reader", StringComparison.Ordinal) ? reader : door,
+                "Vendor " + n, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []))], IsComplete: true), new ReconcileOptions(false, node.Root), Ct)).IsSuccess.ShouldBeTrue();
+        async Task<string> ListAsync() => string.Join(" ", (await reconciler.GetDiscoveredAsync(server.ConnectionId, null, Ct)).OrderBy(d => d.NativeId).Select(d => $"{d.NativeId}:{d.Status}"));
+        async Task<Draft> AddAsync(Draft draft, params string[] natives)
+        {
+            var added = await node.Services.GetRequiredService<DiscoveredToDraft>().AddAsync(draft.Id, draft.Owner, draft.Version, server.ConnectionId, new Watchpoint.Registry.Contracts.ImportRequest(natives), Ct);
+            added.IsSuccess.ShouldBeTrue(added.IsSuccess ? null : added.Error.Code.Value);
+            (added.Value.Added, added.Value.Draft.Problems.Count).ShouldBe((natives.Length, 0));
+            return added.Value.Draft;
+        }
+
+        var publisher = node.Services.GetRequiredService<IDraftPublisher>();
+        async Task<Result<PublishOutcome>> ApprovedAsync(Draft draft)
+        {
+            (await publisher.PublishDraftAsync(draft.Id, _alice, draft.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+            return await publisher.ApproveAsync(draft.Id, _bob, Ct);
+        }
+
+        // A child with its parent.
+        await ReportAsync("door-1", "door-2", "door-3", "door-4", "reader-1");
+        var first = await AddAsync(await NewDraftAsync(node), "reader-1", "door-2");
+        node.Registry.FindDeviceByNativeId(serverId, "door-2").IsSuccess.ShouldBeFalse();
+        var ids = first.Entries.ToDictionary(e => e.Content!.Value.GetProperty("nativeId").GetString()!, e => e.Ref.Id);
+        (await ApprovedAsync(first)).Value.ShouldBe(new PublishOutcome(DraftStatus.Published, 1));
+        var parent = node.Registry.FindDeviceByNativeId(serverId, "door-2").Value;
+        var child = node.Registry.FindDeviceByNativeId(serverId, "reader-1").Value;
+        (parent.Id.Value, child.Id.Value, child.ParentId, child.Type, child.VendorName, child.LocationId).ShouldBe((ids["door-2"], ids["reader-1"], parent.Id, reader, "Vendor reader-1", node.Root));
+        (await ListAsync()).ShouldBe("door-2:Imported door-3:New door-4:New reader-1:Imported");
+        (await node.ScalarAsync<string>("SELECT after->>'nativeId' FROM wp_config.version_entries WHERE object_id = @id", Ct, ("id", child.Id.Value))).ShouldBe("reader-1");
+
+        // Gone from discovery between the draft and its publish, and imported by somebody else meanwhile: a problem, and nothing is written.
+        var second = await AddAsync(await NewDraftAsync(node), "door-3", "door-4");
+        await ReportAsync("door-1", "door-2", "door-4", "reader-1");
+        var refused = (await publisher.PublishDraftAsync(second.Id, _alice, second.Version, null, null, Ct)).Error;
+        refused.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
+        (await Drafts(node).GetAsync(second.Id, _alice, Ct)).Value.Problems.Select(p => p.Code).ShouldBe(["registry.discovered.not_found"]);
+        (await ListAsync()).ShouldBe("door-2:Imported door-4:New reader-1:Imported");
+
+        // The same after the check, in the transaction itself: the applier looks again, and a refusal leaves the list as it was.
+        var applier = node.Services.GetServices<IConfigApplier>().Single(a => a.Module == "Registry");
+        await using (var connection = new NpgsqlConnection(node.Database.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var transaction = await connection.BeginTransactionAsync(Ct);
+            var applied = await applier.PrepareApplyAsync([.. second.Entries], connection, transaction, new ConfigApplyContext(_alice, ChangeSetId.New(), 1, null), Ct);
+            applied.Error.Code.Value.ShouldBe("registry.discovered.not_found");
+            await transaction.RollbackAsync(Ct);
+        }
+
+        (await ListAsync()).ShouldBe("door-2:Imported door-4:New reader-1:Imported");
+
+        // Undoing the import deletes the devices; they can be imported again, but no rollback invents them.
+        var undo = (await Versions(node).CreateRollbackDraftAsync(1, _alice, restore: false, Ct)).Value;
+        (await ApprovedAsync((await Drafts(node).GetAsync(undo, _alice, Ct)).Value)).Value.Version.ShouldBe(2);
+        node.Registry.FindDeviceByNativeId(serverId, "door-2").IsSuccess.ShouldBeFalse();
+        var redo = (await Drafts(node).GetAsync((await Versions(node).CreateRollbackDraftAsync(2, _alice, restore: false, Ct)).Value, _alice, Ct)).Value;
+        (await publisher.PublishDraftAsync(redo.Id, _alice, redo.Version, null, null, Ct)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
+        await ReportAsync("door-1", "door-2", "door-4", "reader-1");
+        (await ListAsync()).ShouldBe("door-2:New door-4:New reader-1:New");
+
+        // Written by hand, the child with the smaller id: it is applied before its parent.
+        Guid childId = Guid.CreateVersion7(), parentId = Guid.CreateVersion7();
+        string Document(string native, TypeRef type) =>
+            $$"""{"type":"{{type}}","serverId":"{{serverId.Value}}","connectionId":"{{server.ConnectionId.Value}}","nativeId":"{{native}}","locationId":"{{node.Root.Value}}"}""";
+        var byHand = await SetAsync(node, await NewDraftAsync(node), "registry.device", childId, EntryOperation.Create, Document("reader-1", reader));
+        byHand.Problems.Select(p => p.Code).ShouldBe(["registry.discovered.parent_missing"]);
+        byHand = await SetAsync(node, byHand, "registry.device", parentId, EntryOperation.Create, Document("door-2", door));
+        (await ApprovedAsync(byHand)).Value.Version.ShouldBe(3);
+        node.Registry.GetDevice(DeviceId.From(childId)).Value.ParentId!.Value.Value.ShouldBe(parentId);
+        node.Registry.FindDeviceByNativeId(serverId, "reader-1").IsSuccess.ShouldBeTrue();
     }
 
     private Task<ConnectionNode> StartAsync(string name, bool crashAfterCommit = false, Dictionary<string, string?>? settings = null, bool alarms = false) =>

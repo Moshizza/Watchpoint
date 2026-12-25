@@ -345,6 +345,35 @@ public partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_083_The_discovered_list_follows_the_registry_and_the_last_complete_report()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connection = ConnectionId.New();
+        TypeRef server = new(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        var reconciler = CreateReconciler();
+        async Task<string> ReportAsync(bool complete, params string[] doors)
+        {
+            (await reconciler.ReconcileAsync(connection, new InventoryReport([new InventoryServer("srv-1", null, server, "Server", new Dictionary<string, WpValue>())],
+                [.. doors.Select(d => new InventoryDevice(d, "srv-1", null, door, d, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []))], complete),
+                new ReconcileOptions(false, Root.Id), ct)).IsSuccess.ShouldBeTrue();
+            return string.Join(" ", (await reconciler.GetDiscoveredAsync(connection, null, ct)).OrderBy(d => d.NativeId).Select(d => $"{d.NativeId}:{d.Status}"));
+        }
+
+        await ReportAsync(true, "a", "b", "c", "d");
+        await reconciler.SetIgnoredAsync(connection, ["b"], ignored: true, ct);
+        (await reconciler.ImportAsync(connection, new ImportRequest(["a", "c"]), _context, null, ct)).IsSuccess.ShouldBeTrue();
+
+        // A part of the inventory says nothing about the rest; the whole of it does. What is ignored stays so for the day it comes back.
+        (await ReportAsync(false)).ShouldBe("a:Imported b:Ignored c:Imported d:New");
+        (await ReportAsync(true, "a", "c")).ShouldBe("a:Imported b:Ignored c:Imported");
+
+        // Deleted from the registry, a device can be imported again as long as it is reported.
+        var devices = _reader.QueryDevices(new DeviceQuery(), new PageRequest(100)).Items.Where(d => d.NativeId is "a" or "c");
+        (await _writer.ApplyAsync(new RegistryChangeBatch([.. devices.Select(d => new RegistryChange.DeleteDevice(d.Id, false))]), _context, ct)).IsSuccess.ShouldBeTrue();
+        (await ReportAsync(true, "a")).ShouldBe("a:New b:Ignored");
+    }
+
+    [Fact]
     public async Task REG_U_039_Reconcile_auto_import_places_devices_at_parents_location()
     {
         var connId = ConnectionId.New();
