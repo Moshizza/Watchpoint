@@ -15,6 +15,13 @@ public interface ISiteCertificateService
     /// <returns>The certificate.</returns>
     X509Certificate2 GetCaCertificate();
 
+    /// <summary>
+    /// The certificate of this node for the connections between nodes (CLU §4.2), with its private key, as the event log server reads them; made at the first
+    /// call. <c>CN</c> is the node id. A renewal keeps the key: the other nodes know the node by it.
+    /// </summary>
+    /// <returns>The certificate.</returns>
+    NodeLinkCertificate GetNodeLink() => throw new NotSupportedException();
+
     /// <summary>SHA-256 fingerprint of the CA certificate (uppercase hex), shown in clients' trust prompt.</summary>
     /// <returns>The fingerprint.</returns>
     string GetCaFingerprintSha256();
@@ -35,6 +42,17 @@ public interface ISiteCertificateService
     /// <param name="ct">Cancellation.</param>
     /// <returns>The certificate (public part only), or <c>secrets.certificate.request_invalid</c>.</returns>
     Task<Result<X509Certificate2>> IssueFromCsrAsync(string csrPem, CertificateRequestSpec spec, CancellationToken ct);
+}
+
+/// <summary>The certificate of a node for the connections between nodes, as PEM.</summary>
+/// <param name="Certificate">The certificate.</param>
+/// <param name="Key">Its private key: only for a file nobody else can read.</param>
+/// <param name="Ca">The site CA.</param>
+public sealed record NodeLinkCertificate(string Certificate, string Key, string Ca)
+{
+    /// <summary>Without the key: it must never reach a log.</summary>
+    /// <returns>The type name.</returns>
+    public override string ToString() => nameof(NodeLinkCertificate);
 }
 
 /// <summary>A certificate to issue.</summary>

@@ -12,8 +12,8 @@ internal sealed class ClusterJoinSecrets(MasterKeyAccessor keys, IBootstrapSecre
 {
     private const int KeyIdLength = 8;
 
-    /// <summary>The bootstrap secrets of every node; the key of its own certificate each node has for itself.</summary>
-    private static readonly string[] _shared = [SiteCertificateService.CaKeyName, "nats.token"];
+    /// <summary>Each node has these for itself: the keys of its certificates and the token of its own event log server.</summary>
+    private static readonly string[] _own = [SiteCertificateService.NodeKeyName, SiteCertificateService.LinkKeyName, "nats.token"];
 
     public byte[] Seal(string name, ReadOnlySpan<byte> value)
     {
@@ -41,7 +41,7 @@ internal sealed class ClusterJoinSecrets(MasterKeyAccessor keys, IBootstrapSecre
         var values = new Dictionary<string, SecretValue>(StringComparer.Ordinal);
         try
         {
-            foreach (var name in _shared.Concat(bootstrapNames).Where(n => n != SiteCertificateService.NodeKeyName).Distinct(StringComparer.Ordinal).Where(bootstrap.Exists))
+            foreach (var name in bootstrapNames.Prepend(SiteCertificateService.CaKeyName).Except(_own, StringComparer.Ordinal).Where(bootstrap.Exists))
             {
                 if (!bootstrap.Read(name).TryGetValue(out var value, out var error))
                 {
