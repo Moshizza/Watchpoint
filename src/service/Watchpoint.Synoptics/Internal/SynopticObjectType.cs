@@ -89,9 +89,14 @@ internal sealed class SynopticObjectType(SynopticDocuments documents, DocumentVa
     public static IReadOnlyList<ConfigFileUse> FilesOf(JsonElement document) =>
     [
         .. Bindings.Of(document).Where(b => b.Kind == BindingKind.File)
-            .Select(b => new ConfigFileUse(b.Id, SynopticTypes.PlanCategory, b.Path.StartsWith("/canvas/", StringComparison.Ordinal) ? "background" : "image"))
+            .Select(b => b.Path.StartsWith("/canvas/", StringComparison.Ordinal)
+                ? new ConfigFileUse(b.Id, SynopticTypes.BackgroundCategory(BackgroundKind(document)), "background")
+                : new ConfigFileUse(b.Id, SynopticTypes.PlanCategory, "image"))
             .Distinct(),
     ];
+
+    private static string? BackgroundKind(JsonElement document) =>
+        Bindings.Object(document, "canvas") is { } canvas && Bindings.Object(canvas, "background") is { } background ? Bindings.Text(background, "kind") : null;
 
     private JsonElement Current(JsonElement content) => migrator.Migrate(content).TryGetValue(out var migrated, out _) ? migrated : content;
 

@@ -1043,6 +1043,10 @@
       "symbols_overlap": "Deux symboles d'équipement se recouvrent.",
       "translation_missing": "Un texte n'a pas de traduction ({language}).",
       "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
+    },
+    "background": {
+      "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
+      "too_large": "{limit, select, pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
     }
   }
 }

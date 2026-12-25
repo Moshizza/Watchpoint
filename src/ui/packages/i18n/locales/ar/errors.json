@@ -1043,6 +1043,10 @@
       "symbols_overlap": "رمزان لجهازين يغطي أحدهما الآخر.",
       "translation_missing": "نص بلا ترجمة ({language}).",
       "symbol_too_small": "رمز أصغر من أن يُرى عند التكبير الافتراضي."
+    },
+    "background": {
+      "unsupported": "لا يمكن استخدام هذا الملف خلفية للمخطط ({reason}، {type}).",
+      "too_large": "{limit, select, pixels {الصورة كبيرة جدا: {width} × {height} بكسل، الحد الأقصى {maxPixels, number} بكسل إجمالا.} other {رسم SVG كبير جدا: بحد أقصى {maxBytes, number} بايت و{maxNodes, number} عنصرا.}}"
     }
   }
 }
