@@ -106,4 +106,8 @@ public sealed record StreamCredentials(string User, string Password)
 /// <param name="Image">The file.</param>
 /// <param name="ContentType"><c>image/jpeg</c> or <c>image/png</c>.</param>
 /// <param name="At">When it was taken.</param>
-public sealed record VideoSnapshot(ReadOnlyMemory<byte> Image, string ContentType, DateTimeOffset At);
+public sealed record VideoSnapshot(ReadOnlyMemory<byte> Image, string ContentType, DateTimeOffset At)
+{
+    /// <summary>The largest picture, in bytes. A larger one is refused with <see cref="VideoProviderErrors.PictureTooLarge"/>: a connector asks the camera for a smaller one.</summary>
+    public const int MaxBytes = 5 * 1024 * 1024;
+}

@@ -23,6 +23,9 @@ public static class VideoProviderErrors
     /// <summary>There is no recording at that time.</summary>
     public const string NoRecording = "video.recording.none";
 
+    /// <summary>The picture is larger than <see cref="VideoSnapshot.MaxBytes"/>.</summary>
+    public const string PictureTooLarge = "video.snapshot.too_large";
+
     /// <summary>The preset does not exist.</summary>
     public const string PresetNotFound = "video.preset.not_found";
 
@@ -46,6 +49,10 @@ public static class VideoProviderErrors
     /// <summary>There is no recording at that time.</summary>
     /// <returns>The error.</returns>
     public static Error NoRecordingError() => Error.NotFound(NoRecording);
+
+    /// <summary>The picture is larger than <see cref="VideoSnapshot.MaxBytes"/>.</summary>
+    /// <returns>The error.</returns>
+    public static Error PictureTooLargeError() => Error.Unprocessable(PictureTooLarge, ("max", VideoSnapshot.MaxBytes));
 
     /// <summary>The preset does not exist.</summary>
     /// <param name="preset">The preset.</param>

@@ -64,6 +64,27 @@ public sealed class VideoBridgeTests
     }
 
     [Fact]
+    public async Task VID_U_064_The_largest_picture_passes_the_host_and_a_larger_one_is_refused_there()
+    {
+        var connector = new VideoProbeConnector { Picture = new byte[VideoSnapshot.MaxBytes] };
+        connector.Picture[^1] = 7;
+        await using var harness = await HostHarness.StartAsync(_ => connector);
+        await using var remote = harness.Connector();
+        var context = HostHarness.Context();
+        context.Devices.Add(_camera);
+        await remote.InitializeAsync(context, Ct);
+        IVideoProvider video = remote;
+
+        (await video.GetSnapshotAsync(_camera, null, Ct)).Value.Image.Span.SequenceEqual(connector.Picture).ShouldBeTrue();
+        connector.Picture = new byte[VideoSnapshot.MaxBytes + 1];
+        var refused = (await video.GetSnapshotAsync(_camera, null, Ct)).Error;
+        (refused.Code.Value, refused.Args["max"]).ShouldBe((VideoProviderErrors.PictureTooLarge, "5242880"));
+
+        connector.ReadsTooMuch = true;
+        (await video.ReadExportAsync(new("e-1"), 0, 3, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    [Fact]
     public async Task VID_U_028_A_connector_without_video_does_not_report_it()
     {
         await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());

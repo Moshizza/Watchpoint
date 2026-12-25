@@ -363,3 +363,6 @@ virtual Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.Equals(W
 virtual Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.PrintMembers(System.Text.StringBuilder! builder) -> bool
 const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoProvider = "video.camera.no_provider" -> string!
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoProviderError() -> Watchpoint.Kernel.Results.Error!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PictureTooLarge = "video.snapshot.too_large" -> string!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.MaxBytes = 5242880 -> int
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PictureTooLargeError() -> Watchpoint.Kernel.Results.Error!

@@ -14,8 +14,9 @@ public abstract record PtzOperation
     /// <param name="Tilt">The speed upwards, −1 to 1.</param>
     /// <param name="Zoom">The speed of zooming in, −1 to 1.</param>
     /// <param name="Limit">
-    /// After this time without another operation the camera must not move any more. The node sends a <see cref="Stop"/> then; a connector also gives the
-    /// limit to the camera where the protocol has it, so that the camera stops when the node cannot tell it to.
+    /// The camera must stand still after this time without another operation, also when nobody can tell it to stop any more: a connector gives the limit to the
+    /// camera (e.g. the time-out of an ONVIF continuous move). Where the protocol has no such limit, it stops the camera itself. The node sends a
+    /// <see cref="Stop"/> as well.
     /// </param>
     public sealed record ContinuousMove(double Pan, double Tilt, double Zoom, TimeSpan Limit) : PtzOperation;
 

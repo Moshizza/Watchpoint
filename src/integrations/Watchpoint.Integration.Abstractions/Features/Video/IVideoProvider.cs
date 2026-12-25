@@ -56,7 +56,7 @@ public interface IVideoProvider
     /// <param name="camera">The camera.</param>
     /// <param name="at">The time in the recording; <see langword="null"/> for now.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>The picture, at most 5 MB.</returns>
+    /// <returns>The picture, at most <see cref="VideoSnapshot.MaxBytes"/>.</returns>
     ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct);
 
     /// <summary>Starts an export in the system.</summary>
