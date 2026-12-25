@@ -138,6 +138,26 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
+    public ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            var message = _streams.TryGetValue(stream, out var s) ? s.Messages.FirstOrDefault(m => m.Sequence >= sequence) : null;
+            return ValueTask.FromResult<(long, BrokerStoredMessage)?>(message is null
+                ? null
+                : (message.Sequence, new BrokerStoredMessage(message.Headers.GetValueOrDefault(LogMessageCodec.MessageIdHeader), message.Time)));
+        }
+    }
+
+    /// <summary>A message deleted out of the middle: a purge of a deleted target, or retention.</summary>
+    public void Remove(string stream, long sequence)
+    {
+        lock (_gate)
+        {
+            _streams[stream].Messages.RemoveAll(m => m.Sequence == sequence);
+        }
+    }
+
     internal sealed record Backup(
         string Stream, List<StoredMessage> Messages, long LastSequence, DateTimeOffset Created,
         Dictionary<(string Stream, string Name), long> Floors, Dictionary<(string Stream, string Name), int> Generations);

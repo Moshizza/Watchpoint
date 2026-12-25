@@ -354,7 +354,8 @@ CREATE TABLE IF NOT EXISTS wp_state.log_streams (
   newest_now           timestamptz,
   acknowledged_at      timestamptz,
   acknowledged_by      text,
-  recreate_claim_until timestamptz             -- one node creates a missing stream again
+  recreate_claim_until timestamptz,            -- one node creates a missing stream again
+  resume_from          bigint                  -- where followers go on in the new stream (PIP §5.6)
 );
 ```
 

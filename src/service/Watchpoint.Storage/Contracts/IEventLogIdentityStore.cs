@@ -57,5 +57,9 @@ public sealed record EventLogIdentity(
 /// <param name="NewestNow">The time of the newest record of the new stream, if it has one.</param>
 /// <param name="AcknowledgedAt">When an operator acknowledged it.</param>
 /// <param name="AcknowledgedBy">Who did.</param>
+/// <param name="ResumeFrom">
+/// The sequence of the new stream from which followers go on: the first record that is newer than what was known before the replacement.
+/// </param>
 public sealed record EventLogReplacement(
-    DateTimeOffset At, DateTimeOffset? NewestHad, DateTimeOffset? NewestNow, DateTimeOffset? AcknowledgedAt = null, string? AcknowledgedBy = null);
+    DateTimeOffset At, DateTimeOffset? NewestHad, DateTimeOffset? NewestNow, DateTimeOffset? AcknowledgedAt = null, string? AcknowledgedBy = null,
+    long ResumeFrom = 1);
