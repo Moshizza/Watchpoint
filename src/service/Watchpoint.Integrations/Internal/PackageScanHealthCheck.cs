@@ -9,7 +9,8 @@ internal sealed class PackageScanHealthCheck(PackageCatalog catalog) : IHealthCh
     public const string Name = "integrations.packages";
 
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
-        Task.FromResult(catalog.ScanCompleted
-            ? HealthCheckResult.Healthy()
-            : HealthCheckResult.Unhealthy("Package catalogue scan not completed."));
+        Task.FromResult(!catalog.ScanCompleted ? HealthCheckResult.Unhealthy("Package catalogue scan not completed.")
+            : catalog.RecentlyRestored is { Count: > 0 } restored
+                ? HealthCheckResult.Degraded($"Package files were missing and have been put back: {string.Join(", ", restored)}.")
+                : HealthCheckResult.Healthy());
 }

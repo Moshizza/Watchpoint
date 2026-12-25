@@ -2624,6 +2624,9 @@
       "reasons": {
         "restart": "Restart requested",
         "settingsChanged": "The settings changed",
+        "packageFetching": "Waiting for this node to receive the package",
+        "packageRefused": "The package is refused on this node ({code})",
+        "packagePlatform": "The package does not run on this node’s operating system",
         "packageDisabled": "The package version is disabled",
         "packageUnavailable": "The package version is not available",
         "notOwned": "Another server runs this connection",
@@ -2731,6 +2734,10 @@
         "disable": "Disable",
         "enableVersion": "Enable version {version}",
         "disableVersion": "Disable version {version}",
+        "remove": "Remove",
+        "removeVersion": "Remove version {version}",
+        "removeTitle": "Remove this version?",
+        "removeText": "Version {version} is removed from every node. To use it again, upload it again.",
         "disableTitle": "Disable this version?",
         "disableText": "{count, plural, one {# connection stops} other {# connections stop}} until the version is enabled again."
       },

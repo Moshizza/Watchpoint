@@ -276,6 +276,9 @@ Integration points (implemented in the owning modules by T9.01/T9.02):
 | ALM/AUT timers | In partition state → restored by replay on gain |
 | Singletons | `scheduler` (SCH triggers), `automations` (AUT §7: the engine), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance-timers`, `licensing.checkin`, `alarm-notifications` (reads the alarm records for messages, ALM §14.1), `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
 
+A node that holds a connection but cannot run its package version (platform, refused, not yet fetched) shows why and keeps
+the lease (IRT §4.6). Handing the lease to a node that can run it is part of placement (T9.03).
+
 ## 7. Failover (T9.02)
 
 Sequence on node loss (A owns partitions P and connections C):

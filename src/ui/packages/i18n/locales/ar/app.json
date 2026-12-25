@@ -2624,6 +2624,9 @@
       "reasons": {
         "restart": "طُلبت إعادة التشغيل",
         "settingsChanged": "تغيّرت الإعدادات",
+        "packageFetching": "في انتظار وصول الحزمة إلى هذه العقدة",
+        "packageRefused": "الحزمة مرفوضة على هذه العقدة ({code})",
+        "packagePlatform": "الحزمة لا تعمل على نظام تشغيل هذه العقدة",
         "packageDisabled": "إصدار الحزمة معطّل",
         "packageUnavailable": "إصدار الحزمة غير متوفر",
         "notOwned": "خادم آخر يشغّل هذا الاتصال",
@@ -2731,6 +2734,10 @@
         "disable": "تعطيل",
         "enableVersion": "تفعيل الإصدار {version}",
         "disableVersion": "تعطيل الإصدار {version}",
+        "remove": "إزالة",
+        "removeVersion": "إزالة الإصدار {version}",
+        "removeTitle": "إزالة هذا الإصدار؟",
+        "removeText": "يُزال الإصدار {version} من كل العُقد. لاستخدامه من جديد، ارفعه مرة أخرى.",
         "disableTitle": "تعطيل هذا الإصدار؟",
         "disableText": "{count, plural, one {سيتوقف اتصال واحد} two {سيتوقف اتصالان} few {ستتوقف # اتصالات} other {سيتوقف # اتصالًا}} حتى يُفعَّل الإصدار من جديد."
       },
