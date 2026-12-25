@@ -24,4 +24,17 @@ internal interface IConnectorHost
     /// <param name="session">The session of the process it runs in, if it ran in one.</param>
     /// <returns>Whether the instance is certainly gone.</returns>
     Task<bool> AbandonAsync(RemoteConnector instance, NodeHostSession? session);
+
+    /// <summary>Gets whether the host ends abandoned instances on request (<c>Request.end_instance</c>).</summary>
+    bool EndsInstances => false;
+
+    /// <summary>Asks for the ends the host still owes an answer to, before <paramref name="instance"/> is initialized.</summary>
+    /// <returns>Whether an earlier instance of the connection, said to maybe run, is now known to be gone.</returns>
+    /// <exception cref="HostLinkException">The host is restarting or cannot be reached.</exception>
+    Task<bool> SettleAsync(RemoteConnector instance, NodeHostSession session) => Task.FromResult(false);
+
+    /// <summary>The host would not initialize <paramref name="instance"/> beside an earlier one that did not end: asks it to end that one.</summary>
+    /// <returns>Whether it is gone.</returns>
+    /// <exception cref="HostLinkException">The host is restarting or cannot be reached.</exception>
+    Task<bool> EndPredecessorAsync(RemoteConnector instance, string predecessorId, NodeHostSession session) => Task.FromResult(false);
 }

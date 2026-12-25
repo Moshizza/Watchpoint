@@ -38,7 +38,7 @@ export const locationsData: LocationRecord[] = [
   location('campus', 'Campus', null, { kind: 'Site' }),
   location('bldg', 'Building A', 'campus', { kind: 'Building' }),
   location('lobby', 'Lobby', 'bldg'),
-  location('store', 'Store', 'campus'),
+  location('store', 'Store', 'campus', { customFields: { area: { k: 'dec', v: '12.5' } } }),
 ];
 
 export const tagsData: TagRecord[] = [
@@ -46,7 +46,12 @@ export const tagsData: TagRecord[] = [
   { id: 't-out', familyId: 'f1', key: 'outdoor', name: n('Outdoor'), color: null, version: 4 },
 ];
 
-const field = (key: string, name: string, kind: CustomFieldRecord['kind'], more: Partial<CustomFieldRecord> = {}) => ({
+const field = (
+  key: string,
+  name: string,
+  kind: CustomFieldRecord['kind'],
+  more: Partial<CustomFieldRecord> = {},
+): CustomFieldRecord => ({
   id: `cf-${key}`,
   target: 'device',
   key,
@@ -59,6 +64,7 @@ const field = (key: string, name: string, kind: CustomFieldRecord['kind'], more:
 });
 
 export const customFieldsData: CustomFieldRecord[] = [
+  field('area', 'Area', 'decimal', { target: 'location' }),
   field('floor', 'Floor', 'int'),
   field('height', 'Height', 'decimal', { required: true }),
   field('installed', 'Installed on', 'date'),
@@ -154,7 +160,10 @@ export async function renderRegistry(options: RegistryOptions = {}) {
   const stored: StoredEntry[] = [];
   const routes: Record<string, Handler> = {
     'GET /api/v1/locations': () => page(locationsData),
-    'GET /api/v1/locations/{id}': ({ params }) => locationsData.find((l) => l.id === params['id']) ?? {},
+    'GET /api/v1/locations/{id}': ({ params }) => ({
+      location: locationsData.find((l) => l.id === params['id']),
+      ancestors: [],
+    }),
     'GET /api/v1/tags': () => page(tagsData),
     'GET /api/v1/tag-families': () =>
       page([{ id: 'f1', key: 'kind', name: n('Kind'), color: null, cardinality: 'ZeroOrMore', version: 1 }]),
@@ -246,6 +255,7 @@ function documentOf(type: string, record: DeviceRecord | LocationRecord): Record
     ...(l.parentId === null ? {} : { parentId: l.parentId }),
     ...(l.tz === null ? {} : { timeZone: l.tz }),
     ...(l.address === null ? {} : { address: l.address }),
+    customFields: l.customFields ?? {},
   };
 }
 

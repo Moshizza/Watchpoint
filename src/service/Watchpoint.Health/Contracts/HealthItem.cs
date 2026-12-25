@@ -40,6 +40,9 @@ public static class HealthCategories
 
     /// <summary>Configured objects that cannot work as they are.</summary>
     public const string Configuration = "configuration";
+
+    /// <summary>Messages to people (e-mail, SMS, webhooks).</summary>
+    public const string Notifications = "notifications";
 }
 
 /// <summary>One measured value of a health item, with the thresholds in force (spec HLT §4).</summary>

@@ -61,7 +61,7 @@ packages/configuration/src/
 |---|---|---|
 | Integrations | `/config/integrations` | `config.integrations.view` |
 | Devices | `/config/devices` | `config.registry.view` |
-| Custom fields of devices (T3.12d) | `/config/custom-fields` | `config.registry.view` |
+| Custom fields (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
@@ -70,7 +70,7 @@ packages/configuration/src/
 | Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
-| Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit` |
+| Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit`; Drafts also `config.approve` |
 
 - `usePermission(code, target?)` hook: uses `/me/permissions` for "anywhere" checks; editors
   that depend on scope ask the API (`/users/{myId}/effective`, RGT §12) lazily, and server errors remain the
@@ -249,6 +249,21 @@ type `integrations.connection`), with the same settings form and test. A connect
 there: the document does not name the host. **Secrets** are never part of a draft: they are replaced one by one
 and saved on their own (`PATCH /connections/{id}`), at once; the form says so before they are saved.
 
+### 7.4 Package upgrades (T4.09, IRT §11)
+
+- The connections list marks `update x.y.z` and `upgrading`; with `config.integrations.edit` and `config.publish`,
+  connections of one package are chosen with check boxes (Space) and upgraded together.
+- The dialog shows what the server's check answers for each connection (settings before and after for one, refusals for
+  each), asks the secrets a single one needs, lets the first of several be chosen among the connected ones, says when a
+  second person must approve, and warns, with a box to tick, before a single upgrade while a batch of the same package
+  runs or waits.
+- Every configuration dialog keeps Tab and Shift+Tab inside it; on closing, focus returns to what opened it, or to the
+  page title when that is gone or disabled.
+- The connection page shows the upgrade under way or the last one and gives it up.
+- `/config/integrations/upgrades` lists bulk and requested upgrades; `…/{id}` shows one. A waiting request is also listed
+  on the drafts page for holders of `config.approve`; its page shows who asked, until when, and per connection what would
+  change as the server checks it now (saying when that differs from the request); the requester sees no approve button.
+
 ## 8. Registry editors (T3.12)
 
 - **DevicesGrid** (`DataGrid` server-side): columns name, type, location, server, tags,
@@ -268,14 +283,14 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
 - **LocationsEditor**: tree with drag-and-drop move (never under itself; confirm when moving subtrees containing
   devices: sub-location and device counts shown), create/rename/delete (delete blocked if not empty → problem with fix
   "move contents to parent": children and the location's own devices move to its parent, then the delete entry), kind,
-  time zone (IANA list), address. Moves and deletes are entries of the active draft (locations have no quick edit).
+  time zone (IANA list), address, custom fields (as the device's, T3.12e). Moves and deletes are entries of the active draft (locations have no quick edit).
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
   the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
   Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`
   (REG pages carry no total; 1,000 per page, "more than N" past 20 pages).
-- **CustomFieldsEditor** (T3.12d): list of the custom fields of devices (name, key, kind, required); create, change and delete as
+- **CustomFieldsEditor** (T3.12d): list of the custom fields of devices and locations (name, what it is for, key, kind, required); create, change and delete as
   entries of the active draft (no quick edit), choices one per line in the order they are offered. The page says that the fields are no
-  place for personal data. How many devices a change or deletion concerns is the server's problem in the draft (CFG §4).
+  place for personal data. How many devices or locations a change or deletion concerns is the server's problem in the draft (CFG §4).
 - **LinksEditor**: links of a device: kind (the REG link kinds: cameraViews, memberOf, controls, powers, partOf),
   target picker (device search), bidirectional display (outgoing →, incoming ←) with the active draft's creations and
   deletions; `registry.link` entries, so editing needs an active draft.

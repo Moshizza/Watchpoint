@@ -22,7 +22,7 @@ internal sealed class SynchronousPartitionWork : IPartitionWork
 /// <summary>Wires the state engine with fakes, for unit tests (spec STA §13).</summary>
 internal sealed class StateFixture
 {
-    public StateFixture(int ringCapacity = 10_000, StateFixture? previous = null, IReadOnlyList<ISnapshotParticipant>? participants = null, IWorkOwnership? ownership = null)
+    public StateFixture(int ringCapacity = 10_000, StateFixture? previous = null, IReadOnlyList<ISnapshotParticipant>? participants = null, IWorkOwnership? ownership = null, IRecordsAside? aside = null)
     {
         Time = previous?.Time ?? TestTime.CreateProvider();
         Registry = previous?.Registry ?? new FakeRegistryReader();
@@ -41,7 +41,7 @@ internal sealed class StateFixture
         Store = new StateStore(Types, Evaluator, Registry, RecordTypes, Aggregates, Ring, Fanout);
         Work = new SynchronousPartitionWork();
         Cascade = new ServerAvailabilityCascade(Registry, Work, Store, Time);
-        Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance, ownership);
+        Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance, ownership, aside);
         Recovery = new StateRecovery(Store, Snapshotter, Persistence, Registry, Time, NullLogger<StateRecovery>.Instance, Retention);
         Subscriber = new StateSubscriber(Store, Cascade, Recovery);
         Tracker = new MembershipTracker(Registry, Store, Work, Time);

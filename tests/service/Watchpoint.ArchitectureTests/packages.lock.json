@@ -518,8 +518,8 @@
       },
       "Microsoft.IO.RecyclableMemoryStream": {
         "type": "Transitive",
-        "resolved": "3.0.1",
-        "contentHash": "s/s20YTVY9r9TPfTrN5g8zPF1YhwxyqO6PxUkrYTGI2B+OGPe9AdajWZrLhFqXIvqIW23fnUE4+ztrUWNU1+9g=="
+        "resolved": "4.0.1",
+        "contentHash": "+AgZ8B7QIcy2MZyqp1eeJlSgt03h0oyPeEhNWb1aAdgV9C0l8HdboJ1yt/DMu9qv7HTOA18WJUzKWB3j/WlTqg=="
       },
       "Microsoft.NET.StringTools": {
         "type": "Transitive",
@@ -692,6 +692,11 @@
         "resolved": "4.0.0",
         "contentHash": "aP5KQxL5RnFNGW1f0euYVBfCatkLw5iEzMRJcXKq8LWWP4Cp3+qoSq1tDDL2vvJ2rM0ychmVMa2VaEKLS6uX4w=="
       },
+      "ReactiveExtensionsSharp": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "7rF0x9AnfwuDl20ojNmGBK53Cqqr9aaxiCQ5MMnZHlhAiXZr8STN1IjTZJoA75GZVxv1ugz++UNphEy/bcSMMg=="
+      },
       "Serilog.Extensions.Hosting": {
         "type": "Transitive",
         "resolved": "10.0.0",
@@ -744,6 +749,16 @@
         "resolved": "1.0.0",
         "contentHash": "LFQsCZlV0xlUyXAOMUo5kkSl+8zAQXXbbdwWchtk0B4o7zotZhQsQOcJUELGHdfPfm/xDAsz6hONAuV25bJaAg=="
       },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "4.159.0",
+        "contentHash": "s3n/xJPxbEFISW9bd+MJFtzpMxuKkF5LLEeFPQndhaC3m2FmAAJ9mvmpPBecCdzQc/r9GOv1eYgwSkd41vimVw=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "4.159.0",
+        "contentHash": "CaXGpYyLv7z3NDnZXmT2p+NeDJXFhjmcunNH9Q0rYS98iRYF2cNNK44YoF63oVYarFSNJzIPE+IyobGHG3TzsA=="
+      },
       "Snappier": {
         "type": "Transitive",
         "resolved": "1.3.1",
@@ -795,6 +810,11 @@
         "type": "Transitive",
         "resolved": "6.0.1",
         "contentHash": "IQ4NXP/B3Ayzvw0rDQzVTYsCKyy0Jp9KI6aYcK7UnGVlR9+Awz++TIPCQtPYfLJfOpm8ajowMR09V7quD3sEHw=="
+      },
+      "WebDriverBiDi": {
+        "type": "Transitive",
+        "resolved": "0.0.61",
+        "contentHash": "UJGHt0DqU2nNHf8l12QvJZvj47dFb0VUcKsY6KTn+Cm6tlwXfcmkftfsED9ce+KJCmx4ZgvcaBZjWlae3GKunw=="
       },
       "xunit.analyzers": {
         "type": "Transitive",
@@ -1268,7 +1288,9 @@
           "System.Management": "[10.0.16, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Integrations": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Licensing.Format": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
@@ -1369,19 +1391,24 @@
       "watchpoint.reports": {
         "type": "Project",
         "dependencies": {
+          "ClosedXML": "[0.105.1, )",
+          "Cronos": "[0.13.0, )",
           "Markdig": "[1.8.0, )",
           "NodaTime": "[3.3.7, )",
+          "PuppeteerSharp": "[26.3.0, )",
           "Watchpoint.Alarms": "[1.0.0, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Notifications": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
@@ -1490,12 +1517,16 @@
         "dependencies": {
           "JsonSchema.Net": "[8.0.5, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "SkiaSharp": "[4.159.0, )",
+          "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.159.0, )",
+          "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Expressions": "[1.0.0, )",
           "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
@@ -1994,6 +2025,18 @@
         "resolved": "8.9.1",
         "contentHash": "L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw=="
       },
+      "PuppeteerSharp": {
+        "type": "CentralTransitive",
+        "requested": "[26.3.0, )",
+        "resolved": "26.3.0",
+        "contentHash": "KxuESUSDucLFE5KPsXUczzBPDgwl3HQWCn5QKe5uAU5M8xmeGA94AN1QxvDoaj+fIpeonq9MBrHXc/W1V8TrrQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging": "8.0.0",
+          "Microsoft.IO.RecyclableMemoryStream": "4.0.1",
+          "ReactiveExtensionsSharp": "0.3.0",
+          "WebDriverBiDi": "0.0.61"
+        }
+      },
       "Serilog": {
         "type": "CentralTransitive",
         "requested": "[4.4.0, )",
@@ -2041,6 +2084,22 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "SkiaSharp": {
+        "type": "CentralTransitive",
+        "requested": "[4.159.0, )",
+        "resolved": "4.159.0",
+        "contentHash": "8vtRQYuOVdK9PzZ4R9bdyc9JCDclakO1JmMMSR90ODDaLnPRd1+7R3nAjCNWMIBJfsmPZ9hJNK356o3TETE6RQ==",
+        "dependencies": {
+          "SkiaSharp.NativeAssets.Win32": "4.159.0",
+          "SkiaSharp.NativeAssets.macOS": "4.159.0"
+        }
+      },
+      "SkiaSharp.NativeAssets.Linux.NoDependencies": {
+        "type": "CentralTransitive",
+        "requested": "[4.159.0, )",
+        "resolved": "4.159.0",
+        "contentHash": "TNJ8884ReQvhX9AYsCOLcxRfxBBLjKvHeCZk45yyudADP4yNZ3eEyAktjcDc4jZU2inb8YLxfXRqInm3bCNo7g=="
       },
       "System.Formats.Cbor": {
         "type": "CentralTransitive",

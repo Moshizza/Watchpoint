@@ -172,7 +172,12 @@
         "exported": "Journal d’audit exporté"
       },
       "reports": {
-        "run": "Rapport créé"
+        "run": "Rapport créé",
+        "scheduleCreated": "Planification de rapport créée",
+        "scheduleChanged": "Planification de rapport modifiée",
+        "scheduleDeleted": "Planification de rapport supprimée",
+        "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits",
+        "sentExternal": "Rapport envoyé à un contact externe"
       },
       "licence": {
         "activated": "Licence importée",
@@ -498,6 +503,14 @@
         "operators": {
           "label": "Voir le travail des opérateurs",
           "description": "Voir combien d'alarmes chaque personne a traitées et en combien de temps. Chaque rapport qui le montre est audité."
+        },
+        "schedule": {
+          "label": "Planifier des rapports",
+          "description": "Faire créer des rapports pour soi-même à des moments définis.",
+          "manage": {
+            "label": "Gérer toutes les planifications de rapports",
+            "description": "Voir et modifier les planifications de tous, et faire créer des rapports pour d’autres personnes. Chacun reçoit un rapport créé avec ses propres droits."
+          }
         }
       },
       "automations": {
@@ -766,6 +779,11 @@
       },
       "recovered": {
         "title": "Santé du système rétablie"
+      }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "Un message d’alarme n’a atteint personne"
       }
     }
   },
@@ -1047,7 +1065,8 @@
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
       "closed": "Fermée",
-      "loadMore": "Charger plus"
+      "loadMore": "Charger plus",
+      "limited": "Le site est restreint : seules les alarmes depuis le {date} sont affichées. Les plus anciennes sont conservées."
     },
     "console": "Console d'alarmes",
     "tab": "Alarmes",
@@ -1199,7 +1218,27 @@
         "closed": "Close",
         "escalated": "Escaladée",
         "actionExecuted": "Action",
-        "notified": "Notification envoyée"
+        "notified": "Notification envoyée",
+        "priorityChanged": "Priorité modifiée",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message envoyé",
+        "delivered": "Message reçu",
+        "failed": "Message non remis",
+        "nobodyReached": "Le message n'a atteint personne",
+        "reasons": {
+          "noRecipient": "Aucun destinataire n'est désigné",
+          "noAddress": "Aucun destinataire n'a d'adresse utilisable",
+          "noChannel": "Aucun canal d'envoi n'est configuré",
+          "notDelivered": "Toutes les tentatives d'envoi ont échoué"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Notification mobile"
+        }
       },
       "escalatedTo": "Escaladée au niveau {level}",
       "answer": "{step} : {value}"
@@ -1646,8 +1685,8 @@
       "customFields": {
         "new": "Nouveau champ personnalisé",
         "none": "Il n'y a pas encore de champ personnalisé.",
-        "intro": "Vos propres informations sur chaque équipement, par exemple un numéro d'inventaire ou une date d'installation.",
-        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement en voit les valeurs.",
+        "intro": "Vos propres informations sur les équipements et les emplacements, par exemple un numéro d'inventaire ou une date d'installation.",
+        "noPersonalData": "N'utilisez pas de champ personnalisé pour des données personnelles : toute personne qui voit l'équipement ou modifie l'emplacement en voit les valeurs.",
         "key": "Clé",
         "kind": "Type",
         "required": "Obligatoire",
@@ -1659,7 +1698,8 @@
           "boolean": "Oui ou non",
           "date": "Date",
           "enum": "Choix dans une liste"
-        }
+        },
+        "target": "Pour"
       }
     },
     "workstations": {
@@ -1715,6 +1755,7 @@
       "rights": {
         "title": "Droits",
         "add": "Ajouter une permission",
+        "conflict": "Quelqu'un a modifié les droits de cet utilisateur entre-temps. Votre modification n'a pas été enregistrée : vérifiez les droits affichés maintenant et recommencez.",
         "discard": "Annuler les modifications",
         "none": "Aucune permission n'est accordée.",
         "otherFamily": "Autres",
@@ -2868,6 +2909,83 @@
         "segment": "{state} : {from} – {to}",
         "changes": "{count, plural, =0 {Aucun changement} one {# changement} other {# changements}}",
         "at": "Heure"
+      },
+      "upgrades": {
+        "dialogTitle": "Mettre à niveau {count, plural, one {# connexion} other {# connexions}}",
+        "title": "Mises à niveau",
+        "choose": "Mise à niveau",
+        "chooseOne": "Choisir {name} pour une mise à niveau",
+        "upgrading": "Mise à niveau en cours",
+        "available": "Version {version} disponible",
+        "upgradeChosen": "Mettre à niveau la sélection ({count})",
+        "upgradeTo": "Passer à la version {version}",
+        "version": "Nouvelle version",
+        "first": "Essayer d’abord sur",
+        "noneConnected": "Aucune des connexions choisies n’est connectée : aucune ne peut être essayée en premier.",
+        "start": "Mettre à niveau",
+        "request": "Demander l’approbation",
+        "needsApproval": "Une deuxième personne doit approuver avant tout changement.",
+        "batchRuns": "Une mise à niveau groupée de ce paquet est en cours ou en attente. Mettre quand même cette connexion à niveau.",
+        "setting": "Paramètre",
+        "before": "Actuel",
+        "after": "Après la mise à niveau",
+        "noSettingsChange": "Les paramètres restent inchangés.",
+        "section": "Version du paquet",
+        "versions": "Versions",
+        "phase": "Mise à niveau",
+        "eventsMissing": "Des événements peuvent manquer depuis",
+        "instance": "Instance du connecteur",
+        "abandoned": "La nouvelle version ne s’est pas arrêtée d’elle-même.",
+        "cancel": "Abandonner la mise à niveau",
+        "none": "Aucune mise à niveau groupée ou demandée pour l’instant.",
+        "summary": "Version {version}, {count, plural, one {# connexion} other {# connexions}}",
+        "stoppedAt": "Arrêtée à {name}.",
+        "stopped": "Arrêtée à",
+        "requestedBy": "Demandée par",
+        "requestedAt": "Demandée le",
+        "expiresAt": "Peut être approuvée jusqu’au",
+        "nextAt": "Prochaine connexion à",
+        "changedSinceRequest": "Cela diffère de ce qui était demandé : les paramètres ont changé depuis.",
+        "newSecret": "Une nouvelle valeur est fournie pour {field}.",
+        "cancelBatch": "Ne démarrer aucune autre connexion",
+        "rejectTitle": "Refuser la mise à niveau ?",
+        "rejectText": "Rien n’est modifié ; les secrets fournis avec la demande sont supprimés.",
+        "waiting": "Mises à niveau en attente d’approbation",
+        "phases": {
+          "requested": "Demandée",
+          "switching": "Arrêt de l’ancienne version",
+          "canary": "Essai de la nouvelle version",
+          "rollingBack": "Retour en arrière",
+          "upgraded": "Terminée",
+          "rolledBack": "Revenue à l’ancienne version",
+          "refused": "Refusée, rien n’a changé"
+        },
+        "statuses": {
+          "awaitingApproval": "En attente d’approbation",
+          "running": "En cours",
+          "completed": "Terminée",
+          "stopped": "Arrêtée d’elle-même",
+          "cancelled": "Annulée",
+          "rejected": "Refusée",
+          "expired": "Expirée"
+        },
+        "items": {
+          "pending": "En attente",
+          "running": "En cours",
+          "upgraded": "Mise à niveau",
+          "failed": "Non mise à niveau"
+        },
+        "reasons": {
+          "notConnected": "La nouvelle version ne s’est pas connectée à temps",
+          "faulted": "La nouvelle version a échoué",
+          "connectionLost": "Une connexion a été perdue",
+          "cancelled": "Abandonnée par une personne",
+          "startedTooOften": "La nouvelle version a fait redémarrer le serveur à répétition",
+          "oldVersionHung": "L’ancienne version ne s’est pas arrêtée",
+          "rightLost": "La personne qui a demandé n’a plus le droit",
+          "rejected": "Refusée : {reason}"
+        },
+        "secretAlone": "{field} doit être saisi : mettez cette connexion à niveau seule."
       }
     }
   },
@@ -2905,7 +3023,8 @@
       "security": "Sécurité",
       "licence": "Licence",
       "backups": "Sauvegardes",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Enregistrements d’audit de {node}",
@@ -2920,6 +3039,7 @@
       "databaseLatency": "Latence de la base",
       "databaseReplication": "Réplication de la base",
       "disk": "Disque {volume} de {node}",
+      "configurationNode": "Configuration de {node}",
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
@@ -2941,16 +3061,19 @@
       "licence": "Licence",
       "load": "Charge de {node}",
       "memory": "Mémoire de {node}",
+      "pdf": "Documents PDF sur {node}",
       "pipelineBacklog": "File du pipeline sur {node}",
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
+      "recordsAside": "Enregistrements d’appareils inconnus sur {node}",
       "runtime": "Environnement d’exécution de {node}",
       "scriptHost": "Hôte de scripts",
       "calendars": "Calendriers utilisés",
       "automations": "Automatisations",
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
-      "historyArchiveNode": "Archivage de l’ancien historique sur {node}"
+      "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
+      "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2959,6 +3082,7 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
       "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",
@@ -2978,6 +3102,10 @@
       "licenceRestricted": "La licence restreint le produit.",
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
+      "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
+      "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
+      "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
+      "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
       "automationsCannotRun": "{count, plural, one {# automatisation activée ne peut pas} other {# automatisations activées ne peuvent pas}} s''exécuter : l''utilisateur de script est désactivé ou absent, ou l''automatisation ne correspond plus à ses équipements. Le journal du service les nomme.",
       "automationsNotFirst": "{count, plural, one {# automatisation de sécurité envoie} other {# automatisations de sécurité envoient}} ses commandes en priorité normale seulement : l''utilisateur de script a perdu le droit « commands.priority.critical ».",
@@ -2989,7 +3117,8 @@
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
-      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}."
+      "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
+      "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi."
     },
     "recommendations": {
       "pipeline": {
@@ -3050,6 +3179,7 @@
       "pipeline": {
         "ingestRate": "Débit d’ingestion",
         "latencyP95": "Latence du pipeline (p95)",
+        "aside": "Enregistrements d’appareils inconnus",
         "backlog": "File en attente",
         "coalesced": "Fusionnés",
         "quotaDropped": "Abandonnés (quota)",
@@ -3328,8 +3458,144 @@
       "late": "En retard",
       "missed": "Non armé"
     },
+    "parameters": "Paramètres",
+    "report": "Rapport",
+    "figures": "Chiffres clés",
+    "figure": "Chiffre",
+    "value": "Valeur",
+    "valueBefore": "Période précédente",
     "notes": {
       "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
+    }
+  },
+  "reportPages": {
+    "title": "Rapports",
+    "loading": "Chargement…",
+    "choose": "Choisir…",
+    "search": "Rechercher par nom",
+    "nothingFound": "Aucun résultat.",
+    "remove": "Retirer {name}",
+    "unknown": "Inconnu ou supprimé",
+    "more": "Afficher plus",
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "calendar": "Calendrier",
+    "allLocations": "Tous les emplacements que vous pouvez voir",
+    "missing": "Il manque encore : {names}.",
+    "notChoosable": "{name} ne peut pas encore être choisi ici ; le rapport utilise sa valeur par défaut.",
+    "formats": "Formats",
+    "format": {
+      "html": "HTML",
+      "xlsx": "Excel (XLSX)",
+      "csv": "CSV",
+      "pdf": "PDF"
+    },
+    "download": "Télécharger {name}",
+    "make": "Créer le rapport",
+    "making": "Création du rapport en cours ({progress} %).",
+    "made": "Le rapport est prêt :",
+    "preview": {
+      "show": "Aperçu",
+      "title": "Aperçu du rapport",
+      "note": "L’aperçu montre au plus 200 lignes de chaque tableau."
+    },
+    "status": {
+      "queued": "En attente",
+      "running": "En cours de création",
+      "succeeded": "Créé ; ses fichiers sont réservés à son destinataire"
+    },
+    "range": {
+      "none": "Non défini",
+      "today": "Aujourd’hui",
+      "yesterday": "Hier",
+      "previousWeek": "La semaine dernière",
+      "previousMonth": "Le mois dernier",
+      "previousQuarter": "Le trimestre dernier",
+      "previousYear": "L’année dernière",
+      "monthToDate": "Ce mois-ci jusqu’à maintenant",
+      "previousDays": "Les derniers jours",
+      "previousHours": "Les dernières heures",
+      "calendar": "La dernière période d’un calendrier, par exemple une équipe",
+      "dates": "Du … au …",
+      "previousDaysCount": "Nombre de jours",
+      "previousHoursCount": "Nombre d’heures",
+      "from": "Du",
+      "to": "Au"
+    },
+    "templates": {
+      "title": "Créer un rapport",
+      "none": "Aucun rapport ne correspond aux données que vous pouvez voir."
+    },
+    "runs": {
+      "title": "Mes rapports",
+      "none": "Aucun rapport pour l’instant.",
+      "kept": "Les rapports sont conservés 90 jours.",
+      "time": "Heure",
+      "report": "Rapport",
+      "reader": "Pour",
+      "result": "Résultat"
+    },
+    "schedules": {
+      "title": "Planifications",
+      "add": "Planifier ce rapport",
+      "none": "Aucune planification pour l’instant.",
+      "hint": "Une planification crée un rapport à des moments définis. Ouvrez un rapport pour le planifier.",
+      "all": "Planifications de tout le monde",
+      "name": "Nom",
+      "when": "Quand",
+      "next": "Prochain",
+      "owner": "Propriétaire",
+      "off": "Désactivée",
+      "me": "Vous",
+      "nextAt": "Prochain rapport : {time}.",
+      "ownedBy": "Propriétaire : {name}.",
+      "enabled": "Activée",
+      "runNow": "Créer maintenant",
+      "delete": "Supprimer",
+      "deleteTitle": "Supprimer {name} ?",
+      "deleteText": "Les rapports déjà créés restent chez leurs destinataires.",
+      "made": "Rapports créés",
+      "timeZone": "Fuseau horaire",
+      "myTimeZone": "Mon fuseau horaire",
+      "recipients": "Pour qui (20 au plus)",
+      "nobody": "Personne n’est encore choisi.",
+      "contact": "Contact externe",
+      "noEmail": "Pas d’adresse e-mail",
+      "contactNote": "Les contacts externes reçoivent par e-mail les fichiers de votre rapport, créé avec vos droits. Chaque envoi est inscrit au journal d’audit.",
+      "attach": "Envoyer aussi les fichiers par e-mail",
+      "attachNote": "Chacun reçoit un message avec un lien. Les fichiers joints à un e-mail restent dans la boîte de réception, même si la personne perd le droit de les voir.",
+      "takeOver": "Si vous la modifiez, vous en devenez propriétaire et répondez de ses rapports. L’activer ou la désactiver ne change pas le propriétaire.",
+      "readAgain": "Afficher la version enregistrée"
+    },
+    "when": {
+      "kindLabel": "Fréquence",
+      "daysLabel": "Les",
+      "dayLabel": "Jour du mois",
+      "timeLabel": "À",
+      "calendarLabel": "Calendrier",
+      "edgeLabel": "Moment",
+      "cronLabel": "Expression (minute, heure, jour, mois, jour de la semaine)",
+      "edgeEnd": "Une période se termine",
+      "edgeStart": "Une période commence",
+      "kind": {
+        "daily": "Tous les jours",
+        "weekly": "Certains jours de la semaine",
+        "monthly": "Tous les mois",
+        "calendar": "Selon un calendrier",
+        "cron": "Selon une expression"
+      },
+      "daily": "Tous les jours à {time}",
+      "weekly": "{days} à {time}",
+      "monthly": "Chaque mois, le {day} à {time}",
+      "end": "À la fin d’une période de {calendar}",
+      "start": "Au début d’une période de {calendar}"
+    },
+    "problem": {
+      "forbidden": "Pas de rapport : le destinataire ne peut pas voir toutes ses données.",
+      "parameter": "Pas de rapport : un réglage ne convient plus, ou aucune période du calendrier n’est encore terminée.",
+      "template": "Pas de rapport : son modèle n’existe plus.",
+      "timeout": "Pas de rapport : la création a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.",
+      "busy": "Omis : les rapports de la fois précédente n’étaient pas encore tous créés."
     }
   }
 }

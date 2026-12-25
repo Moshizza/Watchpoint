@@ -63,15 +63,19 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211), the removal of personal data (HIS §12, event 3231) and the archive (HIS §11, event 3221; it says how many days wait and shows the size of the history, and it is a warning on a node without an archive while another has one): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
 | Event log | NATS cluster members up, JetStream storage used, stream lag per consumer, R3 health; `log.effectiveRetention` = bytes the stream may hold (`MaxBytes` actually reserved, PIP §5.1) / ingest bytes per second, shown as a duration next to `Log:Retention` | storage 80/90 %; consumer lag 10,000/100,000 records; effective retention < `Log:Retention` → Warning, < 2 × `State:SnapshotInterval` → Error, and `ready` degraded (reason `logRetention`) while the stream is sized at its 64 MB floor |
 | Pipeline | Ingest rate, latency p95 (received → subscribers done), partition backlog, coalesced and quota-dropped counts, side-effect queues depth | latency 300 ms / 1 s; backlog 5,000/50,000 |
+| Records aside (T9.02n) | `pipeline.<node>.aside`, only in a cluster: records of devices this node does not know yet (PIP §7.6) | the oldest waits > 60 s → Warning; values given up, until nothing waits any more → Error |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
 | Video | Gateways up, streams, WebRTC failures rate | gateway down → Error |
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
+| PDF | Per node with the browser of PDF reports (RPT §6.3): whether it starts | does not start, or not in its sandbox → Warning |
 | Files | Disk usage per category, quota usage, integrity issues, replication backlog | quota 80/95 %; integrity → Error |
 | Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, audit records not written yet, failed sign-ins rate | cert 30/7 days; chain failure → Error; audit records waiting for 1 min or in a fallback file → Warning, lost → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 | Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
 | Automations (T8.01) | `configuration.automations`: automations that are on and cannot run, and those for safety that lost their priority; how many, not which (AUT §11, log 2912, 2930) | cannot run → Error; priority lost → Warning |
+| Configuration of a node (T9.02m) | `configuration.current.<node>`, only in a cluster: parts of the configuration that this node could not bring up to date for 60 s after another node changed them (STO §7.4; which ones: log 1223, the registry 1507) | any → Error |
+| Notifications (T5.05) | `notifications.unreached`: messages about alarms that reached nobody in the last 24 h, and when the latest was (NOT §7; site-wide, from the database) | any → Warning |
 
 History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
 refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since

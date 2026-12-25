@@ -129,6 +129,10 @@ internal sealed class FakeLog(TimeProvider time) : IEventLogWriter, IEventLogRea
 
     public int Generation(LogStream stream) => _replaced.GetValueOrDefault(stream).Generation;
 
+    public long? Stream(LogStream stream) => Generation(stream);
+
+    public long ResumeFrom(LogStream stream) => 1;
+
     public DateTimeOffset? ReplacedAt(LogStream stream) => _replaced.GetValueOrDefault(stream).At;
 
     public ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct) => new(Generation(stream));

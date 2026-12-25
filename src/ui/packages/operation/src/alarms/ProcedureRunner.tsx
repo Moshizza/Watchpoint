@@ -1,7 +1,7 @@
 import { useCulture } from '@watchpoint/i18n';
 import { localize, type LocalizedName } from '@watchpoint/model';
 import { useEffect, useEffectEvent, useState } from 'react';
-import { useAvailableCommands, useSendCommand } from '../commands/hooks.ts';
+import { commandRequest, useAvailableCommands, useSendCommand } from '../commands/hooks.ts';
 import {
   procedureProgress,
   reachableSteps,
@@ -221,12 +221,11 @@ function Action({ step, answered, alarmDevice, onAnswer, testMode }: StepProps) 
         onClick={() => {
           send.mutate(
             {
-              body: {
+              body: commandRequest({
                 target: { deviceId: device },
                 command: command.path,
                 arguments: command.arguments ?? {},
-                clientCommandId: crypto.randomUUID(),
-              },
+              }),
             },
             { onSuccess: (accepted) => onAnswer(accepted.id) },
           );

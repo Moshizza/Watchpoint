@@ -9,7 +9,8 @@ namespace Watchpoint.Pipeline.Internal.Log;
 /// broker breaks off, the replay resumes after the last record it yielded, so nothing is skipped or repeated.
 /// </summary>
 internal sealed class EventLogReader(
-    ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILogger<EventLogReader> logger) : IEventLogReader
+    ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILogger<EventLogReader> logger, IEventLogIdentity? identity = null)
+    : IEventLogReader
 {
     private readonly LogNaming _naming = new(options);
 
@@ -40,9 +41,17 @@ internal sealed class EventLogReader(
 
     public async ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct)
     {
+        // One rule with the running node (spec PIP §5.6, STA §8.4): the stream is looked at now, also for a restore of the server's files.
+        var generation = identity is null ? 0 : await identity.CheckAsync(stream, null, ct).ConfigureAwait(false);
         var state = await StateAsync(stream, ct).ConfigureAwait(false);
-        return new LogStreamEnd(state.Created.UtcTicks, state.LastSequence);
+        return new LogStreamEnd(state.Created.UtcTicks + generation, state.LastSequence) { ResumeFrom = identity?.ResumeFrom(stream) ?? 1 };
     }
+
+    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct) =>
+        BrokerRetry.RunAsync(
+            token => broker.FindSequenceAsync(
+                _naming.StreamName(stream), [partition is { } p ? _naming.PartitionFilter(p) : _naming.StreamSubjects(stream)], from, token),
+            options, timeProvider, logger, ct);
 
     private ValueTask<BrokerStreamState> StateAsync(LogStream stream, CancellationToken ct) =>
         BrokerRetry.RunAsync(token => broker.GetStateAsync(_naming.StreamName(stream), token), options, timeProvider, logger, ct);

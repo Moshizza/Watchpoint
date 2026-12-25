@@ -27,7 +27,7 @@ Rule from the design: a document can never crash a client, run code, or show com
 
 | Uses | Used by |
 |---|---|
-| Service: K, CFG (object type `synoptics.document`, publish/rollback), FIL (backgrounds, images, symbols), REG (devices, locations, geometry), MOD (types, default symbols), RGT (`config.synoptics.*`, visibility), EXP (expression check), SkiaSharp (MIT, tiling), netDxf (MIT, DXF → SVG) | UIO (synoptic panels, alarm "show on plan"), WEB, VID (camera cones open video), DSK (multi-monitor) |
+| Service: K, CFG (object type `synoptics.document`, publish/rollback), FIL (backgrounds, images, symbols), REG (devices, locations, geometry), MOD (types, default symbols), RGT (`config.synoptics.*`, visibility), EXP (expression check), SkiaSharp (MIT, tiling), netDxf (DXF → SVG, task T6.01b) | UIO (synoptic panels, alarm "show on plan"), WEB, VID (camera cones open video), DSK (multi-monitor) |
 | UI: `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `cel` (TS evaluator), Konva 9 + react-konva (MIT), MapLibre GL JS 4 (BSD-3), pmtiles (BSD-3), rbush (MIT), pdf.js (Apache-2.0, editor import), zundo/immer (MIT, undo) | |
 
 ## 3. Layout
@@ -40,8 +40,8 @@ Watchpoint.Synoptics/
 ├── Internal/
 │   ├── SynopticObjectType.cs, SmartSymbolObjectType.cs, SynopticConfigApplier.cs, DocumentValidator.cs, SynopticSchema.cs,
 │   │   Bindings.cs, DocumentMigrator.cs (v1→vN), UrlAllowList.cs
-│   ├── Backgrounds/TileBuilder.cs (SkiaSharp), DxfConverter.cs (netDxf → SVG), SvgRasteriser.cs
-│   ├── Symbols/SymbolLibrary.cs (standard + package + site symbols)
+│   ├── Backgrounds/BackgroundService.cs (the job), Pictures.cs (SkiaSharp), TileArchive.cs, TileReader.cs, ThumbnailBuilder.cs
+│   ├── Reading/SynopticReader.cs, PlanView.cs (what a user sees), PlanFileAccess.cs, SymbolLibrary.cs
 │   ├── Maps/PmTilesEndpoint.cs (range requests), MapStyles.cs
 │   └── Storage/ (SynopticStore: wp_synoptics.documents, written by the applier)
 ├── SynopticsModule.cs, SynopticsLog.cs
@@ -147,19 +147,40 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 - Export bundles carry no files yet: a plan with a background imported on another site is refused with the missing file
   named (issue #551).
 
-### 5.2 Reading (T6.01, part 2)
+### 5.2 Reading (T6.01)
 
-- `GET /api/v1/synoptics?location=&kind=&text=` (list with thumbnails), `GET /api/v1/synoptics/{id}` (document, **migrated**
-  to the current schema version), `GET /api/v1/synoptics/for-location/{id}` (best synoptic: document with that location, else
-  nearest ancestor's), `GET /api/v1/synoptics/for-device/{id}` (documents containing the device, for "show on plan").
-- **What a user sees.** The whole document is given only through the draft and configuration APIs
-  (`config.synoptics.view` over its place). On the read API a user opens a plan when they may see at least one device bound
-  on it, or hold `operate.devices.view` over the whole location of the document; else it is `not found`, also in lists. The
-  server removes every element that binds anything the user may not see, whole, with no placeholder, count or id; lists (zone
-  devices, group children) are filtered and an element with an emptied list goes; command buttons also go without the command
-  right. A deleted device is a bare "missing" box (geometry only) to a user who covers the whole location of the document,
-  else removed. Background, free text and shapes are seen by everybody who may open the plan. The plan decides no right:
-  commands are checked by CMD as everywhere.
+| Method and path | Answer |
+|---|---|
+| `GET /api/v1/synoptics?location=&kind=&text=&limit=&cursor=` | `{ items: [{ id, kind, name, location, version, thumbnail }], nextCursor }`: the plans the caller may open |
+| `GET /api/v1/synoptics/{id}` | `{ version, document }`, the document **migrated** and reduced to what the caller may see; no `ETag`, since the answer depends on rights |
+| `GET /api/v1/synoptics/for-location/{id}` | The plan placed at the location, else at the nearest one above |
+| `GET /api/v1/synoptics/for-device/{id}` | The plans that show the device, deepest location first (for "show on plan") |
+
+These need `operate.devices.view` (tiles and symbols of §6 need a signed-in user and answer by the file's own rule) and are operation reads (they go on while sessions cannot be confirmed, as the device reads
+do). Lists and resolution use a summary kept beside each published document. A node keeps the summaries it has read and asks
+the database at every list which publish of each plan is stored, so no node has to be told of a publish. `location` is in an
+answer only for a caller who sees that location.
+
+**What a user sees.** The whole document is given only through the draft and configuration APIs (`config.synoptics.view`
+over its place). On the read API a user opens a plan when they see at least one device bound on it, or hold
+`operate.devices.view` over the whole location of the document (the whole site for none); else it is
+`synoptics.document.not_found`, also in lists. The server removes every element that binds anything the user may not see,
+whole, with no placeholder, count or id. Lists (zone devices, group children, chart series, widget filters) are filtered,
+and an element with an emptied list goes. A command button also goes without the command right on everything it reaches;
+an automation button without `automations.run` and the whole location; a link to a plan the user may not open. Smart
+symbol definitions that no remaining element uses go. What is deleted (device, location, file, linked plan) leaves
+`{ "type": "missing", id, layer, geometry }` for a user who covers the whole location of the document, else nothing; a
+missing background sets `canvas.backgroundMissing` for them. Background, pictures (`image` elements), free text and shapes are
+seen by everybody who may open the plan, who may read their files. The plan decides no right: commands are checked by CMD as everywhere.
+
+**Editors.** A draft's problems give the same answer for a device or location that is not there and one that no editor of the
+draft (its owner and whoever saved one of its entries, CFG §4 `Editors`; an invitation alone adds nothing) knows of: seen with `operate.devices.view`, or covered by
+`config.synoptics.edit`. A plan file the published version does not use yet must be readable by one of them, else it is
+`synoptics.binding.file_missing`.
+
+**Files** (`synoptic.plan`, `synoptic.symbol`, `synoptic.tiles` which only the background job writes, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
+`config.synoptics.view` over the site, and by whoever may open or configure a published plan that shows the file; delete by
+the sender or an editor of the whole site.
 
 ## 6. Migrations and backgrounds (T6.01)
 
@@ -167,16 +188,32 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   with shared fixtures `tests/vectors/synoptics/v*/` (`{ "input", "expected" }`). A step is pure. Stored documents and drafts
   stay as written: they are migrated when read and when validated, and publishing writes the current version. A document of
   a newer version is refused.
-- Background processing endpoint `POST /api/v1/synoptics/backgrounds` (job):
-  - **image** (PNG/JPEG ≤ 30,000 px): tiles 512 px at zoom levels down to fit (SkiaSharp), stored
-    as one FIL file `synoptic.plan` (zip-like tile archive `*.wptiles`: index + tiles) served via
-    `GET /api/v1/synoptics/tiles/{fileId}/{z}/{x}/{y}.png` (cache headers immutable).
-  - **SVG**: sanitised by FIL; kept as vector when ≤ 5 MB and ≤ 50,000 nodes, else rasterised and
-    tiled.
-  - **DXF**: netDxf → SVG with selected layers (layers list returned by `…/backgrounds/inspect`),
-    units → `scaleMetersPerUnit`, then as SVG.
-  - **PDF**: converted **in the editor** with pdf.js (page, DPI chosen by the user) to PNG,
-    uploaded as image (no server-side PDF engine).
+- **Backgrounds.** `POST /api/v1/synoptics/backgrounds { fileId }` (`config.synoptics.edit`, configuration clients; the file
+  of category `synoptic.plan` readable by the caller) answers `202` with a job (`synoptics.background`) whose result is
+  `{ file, kind, width, height }`, to put in `canvas.background`. One file at a time per node; a node that stops cancels the
+  job and removes what was half done; asked again it starts over. What the header of a file already says is refused at the
+  request, with the size and the limit (the error of a job carries no arguments, API §5.6).
+  - **image** (PNG, JPEG): refused above 100 megapixels (`limit: pixels`) or above 30,000 pixels a side (`limit: side`;
+    a tile archive takes no longer side), both `synoptics.background.too_large`, before anything is decoded (400 MB
+    decoded); a picture that does not decode to its end is `synoptics.background.unsupported` (`broken`). The orientation
+    the file states (a photograph) is applied first: width and height are those a browser shows. Tiles of 512 px,
+    level 0 the whole picture in one tile, halved per level (SkiaSharp), in one generated `*.wptiles` file of category
+    `synoptic.tiles` (header, fixed-width index, PNG tiles).
+  - **SVG** (already sanitised by FIL): kept as vector (`kind: svg`) up to 5 MB and 50,000 elements, else refused; the same
+    holds when a document is validated. It is never rendered on the server, and a client shows it as a picture only, never
+    as part of its page.
+  - **DXF**: task T6.01b. **PDF**: converted in the editor with pdf.js to PNG and uploaded as a picture.
+- **Tiles.** `GET /api/v1/synoptics/tiles/{fileId}` → `{ width, height, tileSize, levels }`; `GET …/{fileId}/{z}/{x}/{y}.png`
+  with `Cache-Control: private, max-age=31536000, immutable`. Every request is checked against the file's rule (§5.2). Like
+  any file the archive lives on the node that stored it until T9.03 (`files.blob.elsewhere`). A node keeps the sizes of the
+  last 100 archives in memory (an archive never changes); the right is asked for every tile.
+- **Thumbnail.** Written with the document at publish: the raster background alone at most 320 px, nothing drawn on it; a
+  plan without one has none (`thumbnail: false` in lists). A background of `kind: image` above 16 megapixels gets none
+  either, and one that cannot be made is logged: a publish never fails for its small picture. `GET /api/v1/synoptics/{id}/thumbnail` under the rule that opens
+  the plan.
+- **Symbols.** `GET /api/v1/synoptics/symbols` → `{ types, site, smart }`: the symbol ids of the standard library and the
+  packages (MOD `ITypeResources.ListSymbols`), the site's `synoptic.symbol` files the caller may read (FIL
+  `IFileStore.ListAsync`), and the smart symbols. Readable by whoever views devices or plan configuration.
 
 ## 7. Viewer (T6.02)
 
@@ -218,6 +255,13 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | Focus cycles through interactive elements in reading order (logical, RTL-aware); Enter activates |
 | Search (Ctrl+F) | Device/label search within the document → centre and pulse |
+
+### 7.4 Plans that change while open
+
+A live topic `synoptics` (server and client, T6.02) carries `{ id, version }` of the plans the caller may open and no others:
+a delta when a plan is published, a removal when the caller may no longer open it (a right goes, or the plan is deleted).
+The viewer reads the plan again on a delta, closes it on a removal, and reads it again after a reconnect. Device states come
+from the `devices` topic, which the server filters.
 
 ## 8. Alarm focus and navigation (T6.02)
 
@@ -307,18 +351,19 @@ the server.
 | `Synoptics:MaxElements` / `MaxDocumentBytes` | 20,000 / 8 MB |
 | `Synoptics:Maps:PmTilesPath` | `<Data>/maps/basemap.pmtiles` |
 
-Errors (problems of a draft): `synoptics.document.invalid` (arg `reason`), `synoptics.document.too_large`,
+Errors: `synoptics.document.not_found` (reading). Problems of a draft: `synoptics.document.invalid` (arg `reason`), `synoptics.document.too_large`,
 `synoptics.document.version_unsupported`, `synoptics.binding.device_missing`, `synoptics.binding.location_missing`,
 `synoptics.binding.file_missing`, `synoptics.binding.synoptic_missing`, `synoptics.binding.symbol_missing`,
 `synoptics.binding.automation_missing`, `synoptics.binding.property_unknown`, `synoptics.binding.command_invalid`,
 `synoptics.expression.invalid`, `synoptics.url.not_allowed`. Warnings: `synoptics.warning.outside_location`,
 `synoptics.warning.symbols_overlap`, `synoptics.warning.translation_missing`, `synoptics.warning.symbol_too_small`. Later
-parts: `synoptics.background.unsupported`, `synoptics.background.too_large`, `synoptics.map.tiles_missing`.
+parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsupported`, `synoptics.background.too_large`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3360 | Information | Background {FileId} processed ({Kind}, {Tiles} tiles) in {ElapsedMs} ms |
 | 3361 | Warning | Background processing failed: {Error} |
+| 3362 | Warning | No thumbnail of background {FileId} |
 | 3370 | Debug | Synoptic {Id} migrated v{From} → v{To} on read |
 
 ## 14. Tests

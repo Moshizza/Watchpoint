@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 
@@ -164,6 +166,12 @@ public static class EventsEndpoints
             return HttpResults.Problem(EventErrors.NotFound(id));
         }
 
+        // Asked last, after every "not found": who may not see an event does not learn that an old one exists.
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(e.ReceivedTime) is { } old)
+        {
+            return HttpResults.Problem(old);
+        }
+
         var personal = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), http.RequestAborted).ConfigureAwait(false);
         return ApiResults.Ok(ToDto(PersonalDataMasker.Apply(e, personal)));
     }
@@ -195,6 +203,11 @@ public static class EventsEndpoints
             qb.Category?.Select(c => Enum.Parse<EventCategory>(c, ignoreCase: true)).ToList(), qb.Kind,
             qb.MinSeverity is { } m && Enum.TryParse<Severity>(m, ignoreCase: true, out var sev) ? sev : null,
             Text: qb.Text, IncludeAlarmActivity: qb.Alarms, IncludeCommandActivity: qb.Commands);
+        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(query.From) is { } old)
+        {
+            return HttpResults.Problem(old);
+        }
+
         query = await reader.WithinAsync(user, query, http.RequestAborted).ConfigureAwait(false);
         var job = exports.Start(user.UserId, query, format, user.Language);
         return ApiResults.Accepted(job);

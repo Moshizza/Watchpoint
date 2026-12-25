@@ -20,6 +20,7 @@ internal sealed class HealthThresholdsStore(IDbContextFactory<HealthDbContext> f
 {
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
+    private readonly Lock _applying = new();
     private VersionedThresholds _latest = new(HealthThresholds.Empty, 0);
     private ThresholdSet _current = ThresholdSet.Defaults;
 
@@ -100,7 +101,16 @@ internal sealed class HealthThresholdsStore(IDbContextFactory<HealthDbContext> f
 
     private void Apply(VersionedThresholds document)
     {
-        Volatile.Write(ref _latest, document);
-        Volatile.Write(ref _current, ThresholdSet.From(document.Document));
+        lock (_applying)
+        {
+            // A read that began before this node saved does not bring the older document back.
+            if (document.Version < _latest.Version)
+            {
+                return;
+            }
+
+            Volatile.Write(ref _latest, document);
+            Volatile.Write(ref _current, ThresholdSet.From(document.Document));
+        }
     }
 }

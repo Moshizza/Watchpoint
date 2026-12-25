@@ -350,17 +350,21 @@ export function useUsersApi(): UsersApi {
 
 /**
  * A user's grants as a configurable object (RGT `rights.grants`): read with `GET /users/{id}/grants`, quick edit as a
- * full replacement with `PUT` (the grants carry no version: the server checks escalation and validity).
+ * full replacement with `PUT` and `If-Match`: what somebody else changed meanwhile is not overwritten.
  */
 export const grantsObjectType: ConfigObjectType = {
   type: grantsType,
   labelKey: 'config.users.rights.title',
   route: (id) => `/config/users/${id}?tab=rights`,
-  read: async (api, id) => ({
-    content: {
-      grants: (await api.send<{ grants: GrantRecord[] }>('GET', `/api/v1/users/${enc(id)}/grants`)).body.grants,
-    },
-    version: 0,
-  }),
-  quickEdit: (api, id, content) => api.send('PUT', `/api/v1/users/${enc(id)}/grants`, { body: content }),
+  read: async (api, id) => {
+    const { grants, version } = (
+      await api.send<{ grants: GrantRecord[]; version: number }>('GET', `/api/v1/users/${enc(id)}/grants`)
+    ).body;
+    return { content: { grants }, version };
+  },
+  quickEdit: (api, id, content, version) =>
+    api.send('PUT', `/api/v1/users/${enc(id)}/grants`, {
+      body: content,
+      headers: { 'If-Match': `"${String(version)}"` },
+    }),
 };

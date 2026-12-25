@@ -62,7 +62,12 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         }
     }
 
-    public async ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct)
+    public ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct) => AppendAsync(records, null, ct);
+
+    /// <param name="records">The records.</param>
+    /// <param name="held">Receives the ids of the records the log says it already held: nothing was stored for them now.</param>
+    /// <param name="ct">The cancellation token.</param>
+    internal async ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, HashSet<Guid>? held, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(records);
         if (records.Count == 0)
@@ -92,14 +97,14 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         if (byLane.Count == 1)
         {
-            await AppendLaneAsync(records[0].P, byLane[records[0].P], messages, sequences, budget.Token, ct).ConfigureAwait(false);
+            await AppendLaneAsync(records[0].P, byLane[records[0].P], messages, sequences, held, budget.Token, ct).ConfigureAwait(false);
         }
         else
         {
             var lanes = new List<Task>(byLane.Count);
             foreach (var (lane, indexes) in byLane)
             {
-                lanes.Add(AppendLaneAsync(lane, indexes, messages, sequences, budget.Token, ct));
+                lanes.Add(AppendLaneAsync(lane, indexes, messages, sequences, held, budget.Token, ct));
             }
 
             try
@@ -137,7 +142,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         using var deadline = new CancellationTokenSource(_options.AppendTimeout, _timeProvider);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         var lane = Partitioning.PartitionCount + (int)stream - (int)LogStream.Cfg;
-        await AppendLaneAsync(lane, [0], messages, sequences, budget.Token, ct).ConfigureAwait(false);
+        await AppendLaneAsync(lane, [0], messages, sequences, null, budget.Token, ct).ConfigureAwait(false);
         _metrics.RecordAppended(record.Kind);
         _metrics.AppendCompleted(_timeProvider.GetElapsedTime(started));
         return sequences[0];
@@ -174,7 +179,8 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
     }
 
     private async Task AppendLaneAsync(
-        int lane, List<int> indexes, BrokerMessage[] messages, long[] sequences, CancellationToken budget, CancellationToken ct)
+        int lane, List<int> indexes, BrokerMessage[] messages, long[] sequences, HashSet<Guid>? held, CancellationToken budget,
+        CancellationToken ct)
     {
         var gate = _lanes[lane];
         try
@@ -191,9 +197,17 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
             var fenced = lane < Partitioning.PartitionCount && _ownership.IsClustered;
             foreach (var index in indexes)
             {
-                sequences[index] = fenced
+                var ack = fenced
                     ? await PublishFencedAsync(lane, messages[index], budget, ct).ConfigureAwait(false)
                     : await PublishUntilAckedAsync(messages[index], budget, ct).ConfigureAwait(false);
+                sequences[index] = ack.Sequence;
+                if (ack.Duplicate && held is not null)
+                {
+                    lock (held)
+                    {
+                        held.Add(Guid.Parse(messages[index].MessageId));
+                    }
+                }
             }
         }
         finally
@@ -203,7 +217,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
     }
 
     /// <summary>One fenced publish of a partition record (spec CLU §5). Runs inside the partition's lane.</summary>
-    private async ValueTask<long> PublishFencedAsync(int partition, BrokerMessage message, CancellationToken budget, CancellationToken ct)
+    private async ValueTask<BrokerAck> PublishFencedAsync(int partition, BrokerMessage message, CancellationToken budget, CancellationToken ct)
     {
         var fence = _ownership.PartitionFence(partition)
             ?? throw new PipelineException(PipelineErrors.PartitionNotOwned(partition));
@@ -229,9 +243,9 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
             };
             try
             {
-                var sequence = await PublishUntilAckedAsync(attempt, budget, ct).ConfigureAwait(false);
-                state.Last = Math.Max(state.Last, sequence);
-                return sequence;
+                var ack = await PublishUntilAckedAsync(attempt, budget, ct).ConfigureAwait(false);
+                state.Last = Math.Max(state.Last, ack.Sequence);
+                return ack;
             }
             catch (BrokerWrongLastSequenceException)
             {
@@ -239,7 +253,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
                 if (last is not null && string.Equals(last.MessageId, message.MessageId, StringComparison.Ordinal))
                 {
                     state.Last = last.Sequence; // stored by an attempt whose acknowledgement was lost
-                    return last.Sequence;
+                    return new BrokerAck(last.Sequence, Duplicate: true);
                 }
 
                 if ((last?.Sequence ?? 0) == state.Last)
@@ -307,7 +321,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         public long Last { get; set; } = last;
     }
 
-    private async ValueTask<long> PublishUntilAckedAsync(BrokerMessage message, CancellationToken budget, CancellationToken ct)
+    private async ValueTask<BrokerAck> PublishUntilAckedAsync(BrokerMessage message, CancellationToken budget, CancellationToken ct)
     {
         var delay = _options.RetryDelayMin;
         var reason = "no acknowledgement";
@@ -319,7 +333,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
             try
             {
                 var ack = await _broker.PublishAsync(message, linked.Token).ConfigureAwait(false);
-                return ack.Sequence;
+                return ack;
             }
             catch (BrokerRejectedException ex)
             {

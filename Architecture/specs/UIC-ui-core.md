@@ -79,7 +79,8 @@ export interface ApiClient {
 
 - Middleware: adds `Authorization`, `Accept-Language`; on 401 `identity.token.expired` → one
   refresh attempt then retry once; generates `Idempotency-Key` (UUID) for operations marked
-  idempotent in the OpenAPI document (`x-wp-idempotent`).
+  idempotent in the OpenAPI document (`x-wp-idempotent`). After `NetworkError` or `pipeline.operation.not_confirmed` the
+  same request again within 10 min has the same key, so an action the user repeats is done once.
 - Errors: non-2xx with problem details → thrown `ApiError` (`status`, `code`, `messageKey`,
   `args`, `fieldErrors`, `traceId`); network errors → `NetworkError`.
 - Query hooks: `@watchpoint/api-client/react` exports `useApiQuery(path, params, options)` and
@@ -176,7 +177,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 ### 7.1 Implementation notes (T1.21)
 
 - **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa` and `changePassword` to finish the `mfa` / `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web keeps it in memory. A refresh answered 5xx (e.g. the node cannot reach the database, IDN §6.2) keeps the session: the access token still opens the operation side until it ends, and the refresh token works again afterwards; any other failure signs out.
-- **Generated API types** come from `scripts/gen-api.mjs` (`pnpm gen:api`): `src/generated/schema.d.ts` (openapi-typescript) and `src/generated/idempotent.ts` (operations marked `x-wp-idempotent`). The server does not emit `x-wp-idempotent` yet, so the list is empty and no `Idempotency-Key` is sent until it does.
+- **Generated API types** come from `scripts/gen-api.mjs` (`pnpm gen:api`): `src/generated/schema.d.ts` (openapi-typescript) and `src/generated/idempotent.ts` (operations marked `x-wp-idempotent`). The server marks the endpoints with `.Idempotent()` or `.Repeatable()` (API §5.5).
 - The OpenAPI document describes request bodies only (responses are "OK" without a schema), so the entity DTOs of `@watchpoint/model` (`Location`, `Device`, `Server`, `Tag`, `DeviceState`…) are written by hand after the registry and state contracts; the type documents come from `pnpm gen:types` (`wptypes gen-ts`) into `packages/model/src/generated/`.
 - **Live wire format**: hub messages are MessagePack maps with PascalCase names (`SubscriptionId`, `Chunk`, `ItemsMsgPack`…); the items inside `ItemsMsgPack` are positional arrays (`[Key(n)]` records) decoded by `@watchpoint/live` (`decode.ts`). `onClosing` in `LiveClientOptions` receives the terminal reasons (`sessionRevoked`, `maintenance`).
 - `useDeviceStates` / `useAggregates` need a `DeviceStateProvider` (a manager created with `createDeviceStateManager`); `useApiQuery` needs an `ApiClientProvider`.
@@ -210,7 +211,7 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
 - Digits: Western digits by default for `ar` (`numberingSystem: "latn"`), user option `arab`.
 - Missing key → in development shows `⟦key⟧` and logs once; in production falls back to `en`.
 - Bidi: `bidiIsolate(text)` wraps interpolated user content in Unicode FSI/PDI; the ICU formatter is
-  configured to isolate all arguments by default.
+  configured to isolate all arguments by default. An argument that only chooses the wording (`{reason, select, …}`) arrives as it is.
 - **Pseudo-locales** (development and tests): `en-XA` (accented, +40 % length), `ar-XB` (RTL
   mirrored pseudo).
 

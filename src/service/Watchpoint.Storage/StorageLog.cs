@@ -29,4 +29,16 @@ internal static partial class StorageLog
 
     [LoggerMessage(EventId = 1212, Level = LogLevel.Information, Message = "Waiting for the migration lock of database {Key}")]
     public static partial void MigrationLockWaiting(ILogger logger, string key);
+
+    [LoggerMessage(EventId = 1221, Level = LogLevel.Warning, Message = "The revisions of the configuration could not be read: what other nodes change is not known until they can be")]
+    public static partial void RevisionsUnread(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1222, Level = LogLevel.Warning, Message = "The configuration of {Part} changed on another node and could not be read; its last state stays in force and it is read again")]
+    public static partial void PartUnread(ILogger logger, Exception exception, string part);
+
+    [LoggerMessage(EventId = 1223, Level = LogLevel.Error, Message = "The configuration of {Part} has not been compared with the other nodes for more than {Seconds} s: it may be out of date")]
+    public static partial void PartBehind(ILogger logger, string part, double seconds);
+
+    [LoggerMessage(EventId = 1224, Level = LogLevel.Information, Message = "The configuration of {Part} is up to date again")]
+    public static partial void PartCurrent(ILogger logger, string part);
 }

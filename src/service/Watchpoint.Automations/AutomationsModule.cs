@@ -42,6 +42,7 @@ public static class AutomationsModule
 
         // Triggers (AUT §6): the requests are written in the partitions of the devices.
         services.AddSingleton<AutomationCatalog>();
+        services.AddConfigurationPart(ConfigurationParts.Automations, (sp, ct) => sp.GetRequiredService<AutomationCatalog>().LoadAsync(ct));
         services.AddSingleton<SiteZone>();
         services.AddSingleton<TriggerPositions>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());

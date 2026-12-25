@@ -16,4 +16,7 @@ public interface ITypeResources
     /// <param name="state">The device state.</param>
     /// <returns>The SVG bytes, or <c>model.symbol.not_found</c> if symbol does not exist.</returns>
     Result<ReadOnlyMemory<byte>> GetSymbol(string symbolId, OverallState state);
+
+    /// <summary>Gets the ids of the symbols the standard library and the installed packages bring, sorted.</summary>
+    IReadOnlyList<string> ListSymbols() => [];
 }

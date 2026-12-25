@@ -19,6 +19,9 @@ internal sealed record RemoteCommand
 
     public string? User { get; init; }
 
+    /// <summary>Gets whether the service manager restarts the process (<see cref="ServiceRestart.Flag"/>, <c>run</c> only).</summary>
+    public bool RestartedByService { get; init; }
+
     /// <summary>Gets why the arguments are not usable, if they are not.</summary>
     public string? Error { get; init; }
 
@@ -58,6 +61,9 @@ internal sealed record RemoteCommand
                     break;
                 case "--user" when verb == "install" && i + 1 < rest.Count:
                     command = command with { User = rest[++i] };
+                    break;
+                case ServiceRestart.Flag when verb == "run":
+                    command = command with { RestartedByService = true };
                     break;
                 case var flag when flag.StartsWith("--", StringComparison.Ordinal):
                     return Fail($"Unknown or incomplete option '{flag}'.");

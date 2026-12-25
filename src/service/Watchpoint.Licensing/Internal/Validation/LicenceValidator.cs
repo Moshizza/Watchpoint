@@ -108,6 +108,9 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
+    /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
+    public bool LastRunFailed { get; private set; }
+
     /// <summary>Gets the row of the licence the cached status was computed from; another node may have imported a newer one.</summary>
     public Guid? EvaluatedLicence { get; private set; }
 
@@ -177,7 +180,14 @@ internal sealed class LicenceValidator : IDisposable
         await _runGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await ValidateCoreAsync(ct).ConfigureAwait(false);
+            var status = await ValidateCoreAsync(ct).ConfigureAwait(false);
+            LastRunFailed = false;
+            return status;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LastRunFailed = true;
+            throw;
         }
         finally
         {
@@ -246,8 +256,8 @@ internal sealed class LicenceValidator : IDisposable
             if (trial?.StartedAt is { } started && now < started + TrialService.Length)
             {
                 inTrial = true;
-                var quotas = Editions.ResolveQuotas(TrialEdition, new LicenceQuotas(DeviceUnits: TrialService.DeviceUnits));
-                CachedQuotas = new UsageQuotas(quotas.DeviceUnits, quotas.DesktopSeats, quotas.WebSeats, quotas.MobileUsers, quotas.Nodes, quotas.RemoteHosts);
+                // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
+                CachedQuotas = new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null);
                 CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal);
                 summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
                 if (started + TrialService.Length - now <= TrialService.EndingNotice)

@@ -59,14 +59,17 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ScriptsCollector(sp.GetService<IScriptHostHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new PdfCollector(Self(sp), sp.GetService<IPdfHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FilesCollector(sp.GetService<IFilesHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(Self(sp), sp.GetService<ISecurityHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new LicenceCollector(sp.GetService<ILicenceHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
-        services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(sp.GetService<ICalendarHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new AutomationsCollector(sp.GetService<IAutomationHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(Self(sp), sp.GetService<ICalendarHealthSource>(), sp.GetService<IConfigurationRevisions>()));
+        services.AddSingleton<IHealthCollector>(sp => new NotificationsCollector(sp.GetService<INotificationHealthSource>()));
 
         services.TryAddSingleton<HealthThresholdsStore>();
+        services.AddConfigurationPart(ConfigurationParts.Health, (sp, ct) => sp.GetRequiredService<HealthThresholdsStore>().LoadAsync(ct));
         services.TryAddSingleton(sp => new ThresholdEvaluator(() => sp.GetRequiredService<HealthThresholdsStore>().Current));
         services.TryAddSingleton<IHealthHistoryStore, HealthHistoryStore>();
         services.TryAddSingleton(sp => new HealthHistory(sp.GetRequiredService<IHealthHistoryStore>()));

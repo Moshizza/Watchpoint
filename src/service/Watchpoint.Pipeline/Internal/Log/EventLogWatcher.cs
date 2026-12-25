@@ -47,6 +47,8 @@ internal sealed class EventLogWatcher(
 
     public long ResumeFrom(LogStream stream) => Of(stream).ResumeFrom;
 
+    public long? Stream(LogStream stream) => Of(stream) is var watched && watched.Created != 0 ? watched.Created + watched.Generation : null;
+
     public async ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct)
     {
         var watched = Of(stream);
@@ -286,6 +288,7 @@ internal sealed class EventLogWatcher(
             PipelineLog.LogReplaced(logger, row.Stream, row.Generation, r.NewestHad, r.NewestNow);
         }
 
+        watched.Created = row.Created;
         watched.ReplacedAt = row.Replaced?.At.UtcTicks ?? 0;
         watched.ResumeFrom = row.Replaced?.ResumeFrom ?? 1;
         watched.Generation = row.Generation;
@@ -314,6 +317,14 @@ internal sealed class EventLogWatcher(
         private volatile LogReplacement? _unacknowledged;
 
         private long _replacedAt;
+        private long _created;
+
+        public long Created
+        {
+            get => Interlocked.Read(ref _created);
+            set => Interlocked.Exchange(ref _created, value);
+        }
+
         private long _resumeFrom = 1;
 
         public long ResumeFrom

@@ -68,11 +68,13 @@ internal sealed class CommandFolder(IHistoryEnrichment enrichment)
     /// <summary>Merges the row of a newer or older record into the row so far.</summary>
     public static HistoryCommandRow Merge(HistoryCommandRow current, HistoryCommandRow next)
     {
-        var newer = next.Seq > current.Seq;
+        // Numbers are compared within one generation of the log only: a replaced stream starts them again (PIP §5.6).
+        var newer = (next.Generation, next.Seq).CompareTo((current.Generation, current.Seq)) > 0;
         var requested = next.Path.Length > 0;
         return current with
         {
-            Seq = Math.Max(current.Seq, next.Seq),
+            Seq = newer ? next.Seq : current.Seq,
+            Generation = newer ? next.Generation : current.Generation,
             State = newer ? next.State : current.State,
             GroupId = current.GroupId ?? next.GroupId,
             DeviceName = current.DeviceName ?? next.DeviceName,
@@ -126,6 +128,9 @@ internal sealed class CommandFolder(IHistoryEnrichment enrichment)
             kind == "command.verified" ? ts : null,
             read.Attempt ?? 0,
             read.ApprovalJson,
-            HistoryJson.CorrelationJson(envelope.Corr));
+            HistoryJson.CorrelationJson(envelope.Corr))
+        {
+            Generation = record.Generation,
+        };
     }
 }

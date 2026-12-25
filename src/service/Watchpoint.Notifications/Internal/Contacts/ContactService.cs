@@ -13,7 +13,7 @@ namespace Watchpoint.Notifications.Internal.Contacts;
 /// External contacts (spec NOT §5): validated CRUD (quick edit) with optimistic versions; audit records name the contact but never carry its
 /// personal fields (name, e-mail, phone, notes); privacy erasure deletes the contact and blanks its addresses and bodies in the history.
 /// </summary>
-internal sealed class ContactService(NotificationConfigStore store, OutboxStore outbox, IAuditSink audit, TimeProvider time)
+internal sealed class ContactService(NotificationConfigStore store, OutboxStore outbox, IAuditSink audit, TimeProvider time) : IExternalContacts
 {
     public async Task<IReadOnlyList<ExternalContact>> ListAsync(CancellationToken ct) =>
         [.. (await store.GetAsync(ct).ConfigureAwait(false)).Contacts.Values.OrderBy(c => c.Name, StringComparer.CurrentCulture)];
