@@ -21,16 +21,26 @@ internal sealed class PriorityCommandQueue
     public void EnqueueFirst(Command command)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (_index.TryGetValue(command.Id, out var node) && node.Value.Attempt > command.Attempt)
+        {
+            command = node.Value;
+        }
+
         Remove(command.Id);
         _index[command.Id] = _lanes[(int)command.Priority].AddFirst(command);
     }
 
-    /// <summary>Adds a command at the end of its lane; <see langword="false"/> when it is already queued.</summary>
+    /// <summary>Adds a command at the end of its lane; <see langword="false"/> when it is already queued (a later attempt takes its place).</summary>
     public bool Enqueue(Command command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (_index.ContainsKey(command.Id))
+        if (_index.TryGetValue(command.Id, out var node))
         {
+            if (node.Value.Attempt < command.Attempt)
+            {
+                node.Value = command; // the earlier attempt was given up (CMD §8)
+            }
+
             return false;
         }
 

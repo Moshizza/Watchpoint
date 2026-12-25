@@ -392,7 +392,7 @@ the node with the connection queues the commands of all its devices. It asks the
 - **Before sending** it looks at the device and the rights (§7.1). The owner looks at the state, the expiry and that no other node has a newer lease of the
   connection, and writes `command.dispatched` with the token of that lease. Only then is the command sent, with the same token.
 - **No answer.** Nothing is sent. The same question is asked again after 1 s with the same id: when the first one was written, also by an owner that is gone,
-  the answer is yes and the command is sent once.
+  the answer is yes and the command is sent once, within 30 s of the first question, before its expiry and with the right (§7.1); else it ends as timed out or failed.
 - **A partition without an owner** holds up only its own commands. After 500 ms it holds no place among the commands in flight, and it is asked with one command
   at a time until it answers. The order of the commands of a device stays.
 - **The outcome** goes to the owner in the same way, repeated for up to 10 min; the next commands do not wait for that. An outcome of an attempt that was

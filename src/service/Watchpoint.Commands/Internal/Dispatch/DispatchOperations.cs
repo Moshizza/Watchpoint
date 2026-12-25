@@ -55,12 +55,14 @@ internal sealed class DispatchOperationHandler(CommandProcessor processor, Comma
     /// <summary>CMD §7 step 4: expires it, ends it, or writes that it is sent.</summary>
     private bool Begin(ICommandEmitter emitter, PartitionOperation operation, DispatchStep step)
     {
+        var known = processor.Find(emitter.Partition, step.Id);
         if (operation.IsRecorded(SentRecord(operation.Id, step.Id)))
         {
-            return true; // written before the owner changed: the asking node did not hear it and has not sent it
+            // Written before the owner changed: the asking node did not hear it and has not sent it. Unless it was settled since then.
+            return known is { State: CommandState.Dispatched } && known.Attempt == step.Attempt && known.Fence == step.Fence;
         }
 
-        if (processor.Find(emitter.Partition, step.Id) is not { State: CommandState.Queued } command || command.Attempt != step.Attempt
+        if (known is not { State: CommandState.Queued } command || command.Attempt != step.Attempt
             || (ownership is { IsClustered: true } && (step.Fence is null || ownership.ConnectionFence(step.Connection) > step.Fence)))
         {
             return false; // cancelled, expired or sent meanwhile, or another node runs the connection now and has the command in its queue

@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -216,6 +217,70 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         await alone.TickAsync();
         alone.Command(person).Failure!.MessageKey.ShouldBe("errors.commands.connection.down");
         alone.Command(automation).State.ShouldBe(CommandState.Queued);
+    }
+
+    [Fact]
+    public async Task CMD_U_118_A_command_that_ends_while_the_connection_is_down_does_not_free_the_device_of_another()
+    {
+        var sent = await QueueAsync();
+        await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
+        _a.Connections.Set(_a.Connection, ConnectionState.Faulted);
+        var refused = await QueueAsync();
+        await UntilAsync(refused, CommandState.Failed);
+        _a.Connections.Set(_a.Connection, ConnectionState.Connected);
+        var next = await QueueAsync();
+        var elsewhere = await QueueAsync(_other);
+        await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 1);
+        _a.Channel.Calls.Select(c => c.CommandId).ShouldBe([sent.Value, elsewhere.Value]);
+        _b.Command(next).State.ShouldBe(CommandState.Queued);
+
+        _a.Channel.Complete(sent.Value, ConnectorCommandResult.Succeeded());
+        await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 2);
+        _a.Channel.Calls[2].CommandId.ShouldBe(next.Value);
+    }
+
+    [Fact]
+    public async Task CMD_U_119_A_new_attempt_takes_the_place_of_the_one_whose_answer_never_came()
+    {
+        _a.Operations.LosesAnswer = _ => true;
+        var id = await QueueAsync();
+        await UntilAsync(id, CommandState.Dispatched);
+        await Eventually.UntilAsync(() => _a.Logs.WithEventId(2442).Any(), ct: Ct);
+
+        // The connection was given up and taken again by the same node.
+        _workOfA.Gain(_a.Connection, 9);
+        _workOfB.HeldElsewhere(_a.Connection, 9);
+        await _b.TickAsync();
+        _b.Command(id).Attempt.ShouldBe(2);
+        _a.Operations.LosesAnswer = _ => false;
+        await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
+        _a.Channel.Complete(id.Value, ConnectorCommandResult.Succeeded());
+        await UntilAsync(id, CommandState.Succeeded);
+        _a.Channel.Calls.ShouldHaveSingleItem().Attempt.ShouldBe(2);
+        _a.Channel.Fences.ShouldBe([9UL]);
+    }
+
+    [Theory]
+    [InlineData("late")]
+    [InlineData("right lost")]
+    public async Task CMD_U_120_A_command_written_down_as_sent_is_not_sent_too_late_or_without_the_right(string why)
+    {
+        _a.Operations.LosesAnswer = _ => true;
+        var id = await QueueAsync();
+        await UntilAsync(id, CommandState.Dispatched);
+        await Eventually.UntilAsync(() => _a.Logs.WithEventId(2442).Any(), ct: Ct);
+        if (why == "late")
+        {
+            _a.Time.Advance(ConnectionDispatcher.SendWithin);
+        }
+        else
+        {
+            _a.Authorizer.Allowed.Remove(_a.Operator);
+        }
+
+        _a.Operations.LosesAnswer = _ => false;
+        await UntilAsync(id, why == "late" ? CommandState.TimedOut : CommandState.Failed, advance: true);
+        _a.Channel.Calls.ShouldBeEmpty();
     }
 
     private async Task<CommandId> QueueAsync(DeviceId? door = null) => (await _b.AcceptAsync(_b.Request(target: door))).Id;
