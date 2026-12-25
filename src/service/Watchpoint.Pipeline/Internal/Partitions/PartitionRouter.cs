@@ -54,12 +54,13 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         PipelineMetrics metrics,
         ILogger<PartitionRouter> logger,
         IWorkOwnership? ownership = null,
-        ILogConsumerFactory? consumers = null)
+        ILogConsumerFactory? consumers = null,
+        IEventLogIdentity? identity = null)
     {
         _ownership = ownership ?? new SingleNodeWorkOwnership();
         // Ascending order; registration order among equals (OrderBy is stable).
         var ordered = subscribers.OrderBy(s => s.Order).ToList();
-        _services = new PartitionServices(options, logOptions, writer, reader, registry, ordered, sideEffects, timeProvider, metrics, logger);
+        _services = new PartitionServices(options, logOptions, writer, reader, registry, ordered, sideEffects, timeProvider, metrics, logger, identity);
         _lastValueSources = lastValueSources.ToList();
         _sideEffects = sideEffects;
         for (var p = 0; p < _workers.Length; p++)
@@ -71,7 +72,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         if (_ownership.IsClustered)
         {
             _ownership.Changed += OnOwnershipChanged;
-            _follower = consumers is null ? null : new PartitionFollower(_services, consumers);
+            _follower = consumers is null ? null : new PartitionFollower(_services, consumers, identity: identity);
         }
     }
 
@@ -384,6 +385,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         }
 
         var owned = new HashSet<int>(Enumerable.Range(0, _workers.Length).Where(_ownership.OwnsPartition));
+        TakeGenerations(owned);
         await RecoverPartitionsAsync(owned, ct).ConfigureAwait(false);
         _recoveredAtStart = owned;
         _recovered = true;
@@ -432,6 +434,15 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 PipelineLog.SubscriberFailed(_services.Logger, ex, subscriber.Name, Guid.Empty);
                 _services.Metrics.SubscriberFailed(subscriber.Name);
             }
+        }
+    }
+
+    /// <summary>Before any position of these partitions is read: what the log is replaced by from here on is told to them (spec PIP §5.6).</summary>
+    private void TakeGenerations(IReadOnlyCollection<int> partitions)
+    {
+        foreach (var p in partitions)
+        {
+            _workers[p].TakeGeneration();
         }
     }
 
@@ -617,6 +628,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
             try
             {
+                TakeGenerations(gaining);
                 await LoadGainedAsync(gaining).ConfigureAwait(false);
                 await RecoverPartitionsAsync(gaining, CancellationToken.None).ConfigureAwait(false);
             }

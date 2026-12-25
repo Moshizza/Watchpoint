@@ -38,3 +38,5 @@ CREATE TABLE IF NOT EXISTS wp_state.log_streams (
   acknowledged_by      text,
   recreate_claim_until timestamptz
 );
+-- From which sequence of the new stream followers go on after a replacement (PIP §5.6).
+ALTER TABLE wp_state.log_streams ADD COLUMN IF NOT EXISTS resume_from bigint;

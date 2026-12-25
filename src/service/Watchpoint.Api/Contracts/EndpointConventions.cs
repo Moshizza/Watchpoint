@@ -65,6 +65,17 @@ public static class EndpointConventions
         where TBuilder : IEndpointConventionBuilder =>
         builder.With(IdempotentMarker.Instance);
 
+    /// <summary>
+    /// A request with the same <c>Idempotency-Key</c> again does nothing twice, because the endpoint hands <see cref="ApiRequest.OperationId"/>
+    /// on to what runs it (API §5.5). Unlike <see cref="Idempotent{TBuilder}"/> no answer is stored, so it works without the database.
+    /// </summary>
+    /// <typeparam name="TBuilder">The builder type.</typeparam>
+    /// <param name="builder">The endpoint or group.</param>
+    /// <returns>The builder.</returns>
+    public static TBuilder Repeatable<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.With(RepeatableMarker.Instance);
+
     /// <summary>Binds <c>limit</c>, <c>cursor</c> and <c>sort</c> (read with <see cref="ApiRequest.Paging"/>).</summary>
     /// <typeparam name="TBuilder">The builder type.</typeparam>
     /// <param name="builder">The endpoint or group.</param>
@@ -155,6 +166,17 @@ public sealed class VersionedMarker
     public static VersionedMarker Instance { get; } = new();
 
     private VersionedMarker()
+    {
+    }
+}
+
+/// <summary>Marks an endpoint whose request can be repeated with the same <c>Idempotency-Key</c>; it handles the key itself.</summary>
+public sealed class RepeatableMarker
+{
+    /// <summary>The marker.</summary>
+    public static RepeatableMarker Instance { get; } = new();
+
+    private RepeatableMarker()
     {
     }
 }

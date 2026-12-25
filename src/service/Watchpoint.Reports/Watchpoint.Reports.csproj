@@ -8,8 +8,10 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ClosedXML" />
     <PackageReference Include="Markdig" />
     <PackageReference Include="NodaTime" />
+    <PackageReference Include="PuppeteerSharp" />
   </ItemGroup>
 
   <ItemGroup>
@@ -20,6 +22,7 @@
     <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
     <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
+    <ProjectReference Include="../Watchpoint.Files/Watchpoint.Files.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
@@ -33,6 +36,8 @@
     <EmbeddedResource Include="../../ui/packages/i18n/locales/fr/app.json" LogicalName="Watchpoint.Reports.i18n.fr.json" />
     <EmbeddedResource Include="../../ui/packages/i18n/locales/ar/app.json" LogicalName="Watchpoint.Reports.i18n.ar.json" />
     <EmbeddedResource Include="Internal/Rendering/report.css" LogicalName="Watchpoint.Reports.report.css" />
+    <EmbeddedResource Include="Internal/Rendering/fonts.css" LogicalName="Watchpoint.Reports.fonts.css" />
+    <EmbeddedResource Include="Internal/Rendering/Fonts/*.woff2" LogicalName="Watchpoint.Reports.fonts.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Internal/Standard/*.json" LogicalName="Watchpoint.Reports.Standard.%(Filename).json" />
   </ItemGroup>
 

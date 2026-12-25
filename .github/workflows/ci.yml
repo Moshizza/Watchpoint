@@ -152,15 +152,36 @@ jobs:
 
       - uses: ./.github/actions/dotnet-output
 
+      - name: Cache the browser of the PDF tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/chromium/*.zip
+          key: chromium-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      # The browser runs in its sandbox or not at all (RPT §6.3); the runner's system forbids it to ordinary programs.
+      - name: Pinned browser of the PDF tests
+        run: |
+          tools/ci/fetch-chromium.sh linux64 ci-output/chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Test
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
+          WATCHPOINT_PDF_BROWSER: ${{ github.workspace }}/ci-output/chromium/chrome-headless-shell-linux64/chrome-headless-shell
         # No common results folder: a report is named after its start time, and two of the 41 programs can start in the same
         # microsecond. Each writes to TestResults next to its assembly. Two assemblies at a time instead of four: the connector
         # tests exchange UDP and TCP messages and miss them on a full runner, and this job still ends long before the shards.
         run: |
           modules=$(grep -vE '/Watchpoint\.(Integration|Contract)Tests\.dll$' ci-output/test-assemblies | paste -sd ';')
           dotnet test --test-modules "$modules" --report-xunit-xml --max-parallel-test-modules 2
+
+      # A new error code without its texts is found by the draft, not by the full run. The full run has this test in a shard; without a
+      # report the check "every test ran exactly once" does not see it here.
+      - name: Texts of the error codes (API-I-014)
+        if: ${{ !cancelled() && needs.changes.outputs.quick == 'true' }}
+        run: |
+          dotnet test --test-modules tests/service/Watchpoint.IntegrationTests/bin/Release/net10.0/Watchpoint.IntegrationTests.dll \
+            --filter-class "*ErrorTranslationTests"
 
       # Standard type library (SCM §8); package folders are added here when the first package exists.
       - name: Validate type library
@@ -331,7 +352,7 @@ jobs:
   # Windows-only code paths: SEC §6.2 DPAPI master key (SEC-U-015); HST §7.3 supervisor on Windows (Job Object,
   # CTRL_BREAK, bundled nats-server: HST-I-005, HST-I-006) and the host unit tests.
   dotnet-windows:
-    name: Windows-only tests (secrets, supervisor)
+    name: Windows-only tests (secrets, supervisor, PDF)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
     runs-on: windows-latest
@@ -361,6 +382,22 @@ jobs:
 
       - name: Host unit tests
         run: dotnet test --project tests/service/Watchpoint.Hosting.Tests --configuration Release
+
+      - name: Cache the browser of the PDF tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/chromium/*.zip
+          key: chromium-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      - name: Pinned browser of the PDF tests
+        shell: bash
+        run: tools/ci/fetch-chromium.sh win64 ci-output/chromium
+
+      # The pipe to the browser and its sandbox are others on Windows (RPT §6.3).
+      - name: PDF tests
+        env:
+          WATCHPOINT_PDF_BROWSER: ${{ github.workspace }}\ci-output\chromium\chrome-headless-shell-win64\chrome-headless-shell.exe
+        run: dotnet test --project tests/service/Watchpoint.Reports.Tests --configuration Release -- --filter-class "*PdfTests"
 
       # Real processes, no container: the pinned nats-server release comes from the step above and is checked by the tests.
       - name: Supervisor integration tests

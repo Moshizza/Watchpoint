@@ -317,8 +317,8 @@
       },
       "Microsoft.IO.RecyclableMemoryStream": {
         "type": "Transitive",
-        "resolved": "3.0.1",
-        "contentHash": "s/s20YTVY9r9TPfTrN5g8zPF1YhwxyqO6PxUkrYTGI2B+OGPe9AdajWZrLhFqXIvqIW23fnUE4+ztrUWNU1+9g=="
+        "resolved": "4.0.1",
+        "contentHash": "+AgZ8B7QIcy2MZyqp1eeJlSgt03h0oyPeEhNWb1aAdgV9C0l8HdboJ1yt/DMu9qv7HTOA18WJUzKWB3j/WlTqg=="
       },
       "Microsoft.NET.StringTools": {
         "type": "Transitive",
@@ -437,6 +437,11 @@
         "resolved": "4.0.0",
         "contentHash": "aP5KQxL5RnFNGW1f0euYVBfCatkLw5iEzMRJcXKq8LWWP4Cp3+qoSq1tDDL2vvJ2rM0ychmVMa2VaEKLS6uX4w=="
       },
+      "ReactiveExtensionsSharp": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "7rF0x9AnfwuDl20ojNmGBK53Cqqr9aaxiCQ5MMnZHlhAiXZr8STN1IjTZJoA75GZVxv1ugz++UNphEy/bcSMMg=="
+      },
       "Serilog.Extensions.Hosting": {
         "type": "Transitive",
         "resolved": "10.0.0",
@@ -498,6 +503,11 @@
         "type": "Transitive",
         "resolved": "8.0.1",
         "contentHash": "KYkIOAvPexQOLDxPO2g0BVoWInnQhPpkFzRqvNrNrMhVT6kqhVr0zEb6KCHlptLFukxnZrjuMVAnxK7pOGUYrw=="
+      },
+      "WebDriverBiDi": {
+        "type": "Transitive",
+        "resolved": "0.0.61",
+        "contentHash": "UJGHt0DqU2nNHf8l12QvJZvj47dFb0VUcKsY6KTn+Cm6tlwXfcmkftfsED9ce+KJCmx4ZgvcaBZjWlae3GKunw=="
       },
       "ZstdSharp.Port": {
         "type": "Transitive",
@@ -563,13 +573,16 @@
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Expressions": "[1.0.0, )",
+          "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Model.Documents": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.Rights": "[1.0.0, )",
           "Watchpoint.Scheduling": "[1.0.0, )",
+          "Watchpoint.State": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
@@ -867,21 +880,23 @@
       "watchpoint.reports": {
         "type": "Project",
         "dependencies": {
+          "ClosedXML": "[0.105.1, )",
           "Markdig": "[1.8.0, )",
           "NodaTime": "[3.3.7, )",
+          "PuppeteerSharp": "[26.3.0, )",
           "Watchpoint.Alarms": "[1.0.0, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
-          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
@@ -953,12 +968,14 @@
         "dependencies": {
           "JsonSchema.Net": "[8.0.5, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Expressions": "[1.0.0, )",
           "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
@@ -1156,6 +1173,17 @@
         "requested": "[8.9.1, )",
         "resolved": "8.9.1",
         "contentHash": "L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw=="
+      },
+      "PuppeteerSharp": {
+        "type": "CentralTransitive",
+        "requested": "[26.3.0, )",
+        "resolved": "26.3.0",
+        "contentHash": "KxuESUSDucLFE5KPsXUczzBPDgwl3HQWCn5QKe5uAU5M8xmeGA94AN1QxvDoaj+fIpeonq9MBrHXc/W1V8TrrQ==",
+        "dependencies": {
+          "Microsoft.IO.RecyclableMemoryStream": "4.0.1",
+          "ReactiveExtensionsSharp": "0.3.0",
+          "WebDriverBiDi": "0.0.61"
+        }
       },
       "Serilog": {
         "type": "CentralTransitive",

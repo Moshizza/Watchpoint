@@ -272,6 +272,8 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       if (refTypes !== undefined) {
         return checkDeviceTypesPath(refTypes, path.slice(2), start, length, `refs.${refName}`);
       }
+      // A reference the environment does not declare is an error, however long the path after it.
+      unknownMember(refName, 'refs', Object.keys(refs), start, length);
       return ExprTypes.unknown;
     }
     if (path[0] === 'event') {

@@ -247,6 +247,8 @@ public sealed class ClusterConnectionChangesTests : IAsyncLifetime
 
         public Task<int> PurgeEventsAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeEventsAsync(before, ct);
 
+        public Task<ConnectionEvent?> GetLastEventAsync(ConnectionId id, CancellationToken ct) => inner.GetLastEventAsync(id, ct);
+
         private async Task<T> RunAsync<T>(Func<Task<T>> read, CancellationToken ct)
         {
             Interlocked.Increment(ref _reads);

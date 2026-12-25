@@ -32,6 +32,7 @@ internal sealed class AlarmModel(IRegistryReader? registry)
             ["priorityBand"] = PriorityMap.Band(alarm.Priority),
             ["state"] = JsonNamingPolicy.CamelCase.ConvertName(alarm.State.ToString()),
             ["raisedAt"] = alarm.RaisedAt.ToString("O", CultureInfo.InvariantCulture),
+            ["changedAt"] = (alarm.ClosedAt ?? alarm.ResolvedAt ?? alarm.AcknowledgedAt ?? alarm.RaisedAt).ToString("O", CultureInfo.InvariantCulture),
             ["count"] = alarm.Count,
             ["escalationLevel"] = alarm.EscalationLevel,
             ["report"] = alarm.Report,

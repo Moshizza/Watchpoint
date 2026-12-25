@@ -52,11 +52,22 @@ public sealed partial class HtmlTests
     /// <summary>One text for each kind that the pipeline reads; <c>§</c> is where a text of the author stands.</summary>
     private static readonly Dictionary<string, string> _kinds = new()
     {
-        ["ThematicBreakParser"] = "a\n\n---\n\n§", ["HeadingBlockParser"] = "# §\n\n§\n===\n", ["QuoteBlockParser"] = "> §", ["ListBlockParser"] = "- §\n- b\n\n3. §\n4. b",
-        ["HtmlBlockParser"] = "<div>§</div>", ["FencedCodeBlockParser"] = "```§\n§\n```", ["IndentedCodeBlockParser"] = "a\n\n    §", ["ParagraphBlockParser"] = "§",
-        ["HtmlEntityParser"] = "&lt;b&gt; &#60;b&#62; &#x3c;b&#x3e; &LT;b&GT; &quot;&amp;§", ["LinkInlineParser"] = "[§](https://a.example/§ \"§\") ![§](§) [§][r]\n\n[r]: https://a.example/§ '§'",
-        ["EscapeInlineParser"] = "\\<b\\> \\§ a\\\nb", ["EmphasisInlineParser"] = "*§* **§** ***§***", ["CodeInlineParser"] = "`§` ``a`§``", ["AutolinkInlineParser"] = "<https://a.example/?§> <a@a.example>",
-        ["LineBreakInlineParser"] = "§  \n§", ["LiteralInlineParser"] = "§",
+        ["ThematicBreakParser"] = "a\n\n---\n\n§",
+        ["HeadingBlockParser"] = "# §\n\n§\n===\n",
+        ["QuoteBlockParser"] = "> §",
+        ["ListBlockParser"] = "- §\n- b\n\n3. §\n4. b",
+        ["HtmlBlockParser"] = "<div>§</div>",
+        ["FencedCodeBlockParser"] = "```§\n§\n```",
+        ["IndentedCodeBlockParser"] = "a\n\n    §",
+        ["ParagraphBlockParser"] = "§",
+        ["HtmlEntityParser"] = "&lt;b&gt; &#60;b&#62; &#x3c;b&#x3e; &LT;b&GT; &quot;&amp;§",
+        ["LinkInlineParser"] = "[§](https://a.example/§ \"§\") ![§](§) [§][r]\n\n[r]: https://a.example/§ '§'",
+        ["EscapeInlineParser"] = "\\<b\\> \\§ a\\\nb",
+        ["EmphasisInlineParser"] = "*§* **§** ***§***",
+        ["CodeInlineParser"] = "`§` ``a`§``",
+        ["AutolinkInlineParser"] = "<https://a.example/?§> <a@a.example>",
+        ["LineBreakInlineParser"] = "§  \n§",
+        ["LiteralInlineParser"] = "§",
     };
 
     [Fact]

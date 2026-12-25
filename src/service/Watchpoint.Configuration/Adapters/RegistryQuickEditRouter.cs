@@ -5,6 +5,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Configuration.Adapters;
@@ -106,19 +107,11 @@ public sealed class RegistryQuickEditRouter(
 
     private static void Apply(JsonObject document, DevicePatch patch)
     {
-        if (patch.AttributesMerge.IsSpecified)
+        Merge(document, "attributes", patch.AttributesMerge);
+        Merge(document, "customFields", patch.CustomFieldsMerge);
+        if (patch.GeometryMerge.IsSpecified)
         {
-            var attributes = document["attributes"] as JsonObject ?? [];
-            foreach (var (key, value) in patch.AttributesMerge.Value!)
-            {
-                attributes.Remove(key);
-                if (!value.IsNull)
-                {
-                    attributes[key] = JsonSerializer.SerializeToNode(value);
-                }
-            }
-
-            document["attributes"] = attributes.Parent is null ? attributes : attributes.DeepClone();
+            document["geometry"] = RegistryDocuments.GeometryJson(patch.GeometryMerge.Value?.ApplyTo(RegistryDocuments.GeometryOf(document)));
         }
 
         if (patch.Name.IsSpecified)
@@ -167,6 +160,25 @@ public sealed class RegistryQuickEditRouter(
         if (patch.Maintenance.IsSpecified)
         {
             document["maintenance"] = patch.Maintenance.Value;
+        }
+    }
+
+    /// <summary>Sets the values of a merge in a member of the document; a null value removes its key.</summary>
+    private static void Merge(JsonObject document, string member, Optional<IReadOnlyDictionary<string, WpValue>> merge)
+    {
+        if (!merge.IsSpecified)
+        {
+            return;
+        }
+
+        var values = document[member]!.AsObject();
+        foreach (var (key, value) in merge.Value!)
+        {
+            values.Remove(key);
+            if (!value.IsNull)
+            {
+                values[key] = JsonSerializer.SerializeToNode(value);
+            }
         }
     }
 }

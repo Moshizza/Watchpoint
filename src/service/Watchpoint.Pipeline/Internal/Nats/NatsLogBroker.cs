@@ -188,6 +188,28 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
     }
 
+    public async ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout + options.OperationTimeout, timeProvider, ct);
+            var consumer = await connections.ReaderContext().CreateOrderedConsumerAsync(
+                stream,
+                new NatsJSOrderedConsumerOpts { FilterSubjects = [.. filters], DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartTime, OptStartTime = from },
+                timeout.Token).ConfigureAwait(false);
+            await foreach (var message in consumer.FetchNoWaitAsync<byte[]>(new NatsJSFetchOpts { MaxMsgs = 1 }, cancellationToken: timeout.Token).ConfigureAwait(false))
+            {
+                return ToDelivery(message).Sequence;
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
     public async ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct)
     {
         try
@@ -196,6 +218,26 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
             var message = (await handle.GetAsync(new StreamMsgGetRequest { Seq = checked((ulong)sequence) }, timeout.Token).ConfigureAwait(false)).Message;
             return new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time);
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
+    public async ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
+            var request = new StreamMsgGetRequest { Seq = checked((ulong)sequence), NextBySubj = ">" };
+            var message = (await handle.GetAsync(request, timeout.Token).ConfigureAwait(false)).Message;
+            return (checked((long)message.Seq), new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time));
         }
         catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
         {

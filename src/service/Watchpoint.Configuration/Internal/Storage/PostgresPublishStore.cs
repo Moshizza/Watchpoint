@@ -193,16 +193,18 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
         return command;
     }
 
-    private sealed class PublishTransaction(DbConnection connection, DbTransaction transaction, string versions, string entries) : IPublishTransaction
+    private sealed class PublishTransaction(DbConnection connection, DbTransaction first, string versions, string entries) : IPublishTransaction
     {
+        private DbTransaction _transaction = first;
+
         public DbConnection Connection => connection;
 
-        public DbTransaction Transaction => transaction;
+        public DbTransaction Transaction => _transaction;
 
         public async Task<long> NextVersionAsync(CancellationToken ct)
         {
             // {versions} is the EF model's table name, not request input.
-            await using var command = Command(connection, transaction, $"SELECT COALESCE(MAX(version), 0) + 1 FROM {versions}"); // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
+            await using var command = Command(connection, _transaction, $"SELECT COALESCE(MAX(version), 0) + 1 FROM {versions}"); // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
             return Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
         }
 
@@ -211,7 +213,7 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             ArgumentNullException.ThrowIfNull(record);
             var v = record.Version;
             // {versions} / {entries}: the EF model's table names, not request input.
-            await using (var command = Command(connection, transaction, // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
+            await using (var command = Command(connection, _transaction, // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
                 $"INSERT INTO {versions} (version, published_at, author, comment, draft_id, change_set_id, summary, inverse, diff) " +
                 "VALUES (@version, @at, @author, @comment, @draft, @changeSet, CAST(@summary AS jsonb), CAST(@inverse AS jsonb), CAST(@diff AS jsonb))",
                 ("version", v.Version), ("at", v.PublishedAt), ("author", v.Author.Value), ("comment", v.Comment), ("draft", v.Draft.Value),
@@ -224,7 +226,7 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             for (var i = 0; i < record.Entries.Count; i++)
             {
                 var e = record.Entries[i];
-                await using var command = Command(connection, transaction, // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
+                await using var command = Command(connection, _transaction, // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
                     $"INSERT INTO {entries} (version, position, type, object_id, operation, new_version, before, after) " +
                     "VALUES (@version, @position, @type, @id, @operation, @newVersion, CAST(@before AS jsonb), CAST(@after AS jsonb))",
                     ("version", v.Version), ("position", i), ("type", e.Ref.Type), ("id", e.Ref.Id), ("operation", e.Operation.ToString()),
@@ -233,13 +235,19 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             }
         }
 
-        public Task CommitAsync(CancellationToken ct) => transaction.CommitAsync(ct);
+        public Task CommitAsync(CancellationToken ct) => _transaction.CommitAsync(ct);
 
-        public async Task RollbackAsync() => await transaction.DisposeAsync().ConfigureAwait(false);
+        public async Task RollbackAsync() => await _transaction.DisposeAsync().ConfigureAwait(false);
+
+        public async Task BeginAgainAsync(CancellationToken ct)
+        {
+            await RollbackAsync().ConfigureAwait(false);
+            _transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+        }
 
         public async ValueTask DisposeAsync()
         {
-            await transaction.DisposeAsync().ConfigureAwait(false);
+            await _transaction.DisposeAsync().ConfigureAwait(false);
             await ReleaseAsync(connection).ConfigureAwait(false);
         }
     }
