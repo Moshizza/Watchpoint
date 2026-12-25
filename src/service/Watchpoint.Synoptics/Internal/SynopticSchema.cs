@@ -80,19 +80,51 @@ internal static class SynopticSchema
         var root = JsonNode.Parse(stream)!.AsObject();
         var definitions = root["$defs"]!.AsObject();
 
+        // Each with the definitions it reaches only: building them is most of the cost of the first validation.
         JsonSchema Definition(string name) => Schema(new JsonObject
         {
-            ["$defs"] = definitions.DeepClone(),
+            ["$defs"] = Reached(definitions, name),
             ["$ref"] = "#/$defs/" + name,
         });
 
         var shell = root.DeepClone().AsObject();
         shell.Remove("$id");
         shell["properties"]!["elements"] = new JsonObject { ["type"] = "array" };
+        var used = shell["$defs"]!.AsObject();
+        foreach (var unused in used.Select(d => d.Key).Where(k => k == "element" || k.StartsWith("element-", StringComparison.Ordinal)).ToList())
+        {
+            used.Remove(unused);
+        }
         var elements = definitions.Select(d => d.Key).Where(k => k.StartsWith("element-", StringComparison.Ordinal))
             .ToDictionary(k => k["element-".Length..], Definition, StringComparer.Ordinal);
         return new Schemas(Schema(shell), Definition("smartSymbol"), elements);
     }
+
+    private static JsonObject Reached(JsonObject definitions, string name)
+    {
+        JsonObject reached = [];
+        Queue<string> next = new([name]);
+        while (next.TryDequeue(out var current))
+        {
+            if (!reached.ContainsKey(current))
+            {
+                reached[current] = definitions[current]!.DeepClone();
+                foreach (var reference in References(definitions[current]!))
+                {
+                    next.Enqueue(reference);
+                }
+            }
+        }
+
+        return reached;
+    }
+
+    private static IEnumerable<string> References(JsonNode node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => p.Key == "$ref" ? [p.Value!.GetValue<string>()["#/$defs/".Length..]] : p.Value is null ? [] : References(p.Value)),
+        JsonArray a => a.OfType<JsonNode>().SelectMany(References),
+        _ => [],
+    };
 
     private static JsonSchema Schema(JsonObject schema) => JsonSchema.FromText(schema.ToJsonString(), new BuildOptions { SchemaRegistry = new SchemaRegistry() });
 

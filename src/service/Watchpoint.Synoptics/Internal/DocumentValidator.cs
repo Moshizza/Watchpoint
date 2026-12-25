@@ -393,10 +393,12 @@ internal sealed class DocumentValidator(
             result = compiled[key] = expressions.Compile(source, ExpressionEnvironment.ForSynoptic(type is null ? [] : [type]), ExpectedType.Bool);
         }
 
-        if (!result.Success)
+        // An element declares no refs; the compiler lets a property of an unknown one through (refs.x.capability.property).
+        var diagnostic = result.Diagnostics.FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+        if (!result.Success || result.Expression!.ReferencedRefs.Count > 0)
         {
-            var first = result.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error);
-            context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", ("diagnostic", first.Code), ("start", first.Start), ("length", first.Length)));
+            context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", ("diagnostic", diagnostic?.Code ?? ExpressionErrors.UnknownMember),
+                ("start", diagnostic?.Start ?? 0), ("length", diagnostic?.Length ?? source.Length)));
         }
     }
 

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Synoptics.Internal.Storage;
@@ -111,10 +110,12 @@ internal static class SynopticPermissions
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("config.synoptics.view");
     private static readonly PermissionCode _edit = PermissionCode.FromTrusted("config.synoptics.edit");
 
+    private static readonly PermissionCode _publish = PermissionCode.FromTrusted("config.publish");
+
     public static PermissionCode For(ConfigAccess access) => access switch
     {
         ConfigAccess.View => _view,
         ConfigAccess.Edit => _edit,
-        _ => ObjectTypePermissions.Publish,
+        _ => _publish,
     };
 }
