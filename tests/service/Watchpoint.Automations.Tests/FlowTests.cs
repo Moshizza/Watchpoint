@@ -69,8 +69,7 @@ public sealed class FlowTests : IDisposable
 
         foreach (var type in new[]
         {
-            "raiseAlarm", "updateAlarm", "closeAlarm", "comment", "notify", "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot", "wait",
-            "waitUntil", "repeat", "parallel", "try", "askOperator",
+            "raiseAlarm", "updateAlarm", "closeAlarm", "comment", "notify", "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot", "askOperator",
         })
         {
             Problems(d => d["nodes"]!.AsArray().Add(Json($$"""{"id":"extra","type":"{{type}}"}"""))).ShouldBe(["aut.block.not_available /nodes/4/type"], type);
@@ -78,6 +77,44 @@ public sealed class FlowTests : IDisposable
 
         Problems(d => d["trigger"]!["kind"] = "evnt").ShouldBe(["common.value.not_allowed /trigger/kind"]);
         Problems(d => Node(d, 0)["type"] = "comand").ShouldBe(["common.value.not_allowed /nodes/0/type"]);
+    }
+
+    [Fact]
+    public void AUT_U_127_Steps_that_hold_others_are_checked_as_the_flow_around_them()
+    {
+        // In place of the last step, after "note"; "unlock" and "check" come before it, "note" too.
+        IEnumerable<string> Holds(string step) => Problems(d => Node(d, 3).ReplaceWith(Json(step)));
+        const string End = """{"id":"done","type":"end"}""";
+        Holds($$$"""{"id":"failed","type":"repeat","count":2,"body":{"nodes":[{{{End}}}]}}""").ShouldBeEmpty();
+        Holds("""{"id":"failed","type":"repeat","count":101,"body":{"nodes":[]}}""").ShouldBe(["common.value.out_of_range /nodes/3/count"]);
+        Holds("""{"id":"failed","type":"repeat","count":1,"body":{"nodes":[]}}""").ShouldBe(["aut.flow.empty /nodes/3/body/nodes"]);
+        Holds("""{"id":"failed","type":"repeat"}""").ShouldBe(["common.value.required /nodes/3/body", "common.value.required /nodes/3/count"]);
+        Holds("""{"id":"failed","type":"parallel","join":"some","branches":[]}""").ShouldBe(["common.value.not_allowed /nodes/3/join", "common.value.required /nodes/3/branches"]);
+        Holds("""{"id":"failed","type":"wait","duration":"PT10M"}""").ShouldBe(["common.value.out_of_range /nodes/3/duration"], "a run of ten minutes cannot wait as long");
+        Holds("""{"id":"failed","type":"waitUntil","condition":"steps.nothing.total > 1"}""").ShouldBe(["common.value.required /nodes/3/timeout"]);
+
+        // Ids are unique in all of it, a way back or out of a flow does not exist, and a step sees what came before the one that holds it.
+        Holds("""{"id":"failed","type":"try","body":{"nodes":[{"id":"unlock","type":"end"}]}}""").ShouldBe(["common.value.duplicate /nodes/3/body/nodes/0/id"]);
+        Holds("""{"id":"failed","type":"try","body":{"nodes":[{"id":"a","type":"if","condition":"true"}],"edges":[{"from":"a","to":"unlock","branch":"then"}]}}""")
+            .ShouldBe(["aut.flow.step_unknown /nodes/3/body/edges/0/to"]);
+        Holds("""{"id":"failed","type":"try","body":{"nodes":[{"id":"a","type":"if","condition":"steps.unlock.failed > 0"}]}}""").ShouldBeEmpty();
+        const string Command = """{"id":"open","type":"command","target":{"deviceId":"{{trigger.device}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"}}""";
+        Holds($$$"""{"id":"failed","type":"parallel","join":"all","branches":[{"name":"a","nodes":[{{{Command}}}]},{"name":"b","nodes":[{"id":"x","type":"if","condition":"steps.open.failed > 0"}]}]}""")
+            .ShouldBe(["aut.expression.invalid /nodes/3/branches/1/nodes/0/condition"], "what runs at the same time is not known");
+        Problems(d =>
+        {
+            Node(d, 3).ReplaceWith(Json($$$"""{"id":"failed","type":"try","body":{"nodes":[{{{Command}}}]}}"""));
+            d["nodes"]!.AsArray().Add(Json("""{"id":"last","type":"end","message":"{{steps.open.failed}}"}"""));
+            d["edges"]!.AsArray().Add(Json("""{"from":"failed","to":"last","branch":"failed"}"""));
+        }).ShouldBeEmpty();
+
+        var deep = End;
+        for (var i = 1; i <= 6; i++)
+        {
+            deep = $$$"""{"id":"{{{(i == 6 ? "failed" : "t" + i)}}}","type":"try","body":{"nodes":[{{{deep}}}]}}""";
+        }
+
+        Holds(deep).ShouldBe(["aut.flow.too_deep /nodes/3/body/nodes/0/body/nodes/0/body/nodes/0/body/nodes/0/body/nodes/0/body"]);
     }
 
     [Fact]

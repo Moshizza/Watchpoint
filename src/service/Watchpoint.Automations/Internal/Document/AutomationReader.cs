@@ -27,7 +27,10 @@ internal static partial class AutomationReader
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
         ["raiseAlarm", "updateAlarm", "closeAlarm", "comment", "notify", "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot",
-            "wait", "waitUntil", "repeat", "parallel", "try", "askOperator"], StringComparer.Ordinal);
+            "askOperator"], StringComparer.Ordinal);
+
+    /// <summary>How deep steps can hold others.</summary>
+    private const int MaxDepth = 5;
 
     private static readonly CommandState[] _outcomes =
         [CommandState.Rejected, CommandState.Succeeded, CommandState.Failed, CommandState.TimedOut, CommandState.Expired, CommandState.Cancelled, CommandState.Verified, CommandState.Unverified];
@@ -59,15 +62,15 @@ internal static partial class AutomationReader
         var trigger = f.Object("trigger", required: true) is { } t ? ReadTrigger(t) : null;
         var concurrency = f.Object("concurrency", required: true) is { } c ? Concurrency(c) : null;
         var variables = Variables(f, problems);
-        var steps = Steps(f, problems);
-        var edges = Edges(f);
+        List<Step> steps = [];
+        var flow = ReadFlow(f, string.Empty, steps, problems, 0);
         var policy = f.Word("failurePolicy", (FailurePolicy?)FailurePolicy.Stop);
         var limits = f.Object("limits") is { } l ? ReadLimits(l) : _defaultLimits;
         f.Done();
         return problems.Count > 0 || key is null || name is null || identity is null || trigger is null || concurrency is null || policy is null
             ? (null, problems)
             : (new Automation(AutomationId.From(id), key, name, enabled, safety, UserId.From(identity.Value), location is { } at ? LocationId.From(at) : null, trigger, concurrency,
-                variables, steps, edges, policy.Value, limits), problems);
+                variables, steps, flow, policy.Value, limits), problems);
     }
 
     /// <summary>The key of a document, if it has one.</summary>
@@ -231,14 +234,22 @@ internal static partial class AutomationReader
         return parameters;
     }
 
-    private static List<Step> Steps(Fields parent, List<Problem> problems)
+    /// <summary>Reads steps and what follows what, and the flows the steps hold.</summary>
+    /// <param name="parent">Where they stand.</param>
+    /// <param name="key">The name of the flow in a run.</param>
+    /// <param name="all">Every step of the automation read so far: ids are unique in all of it.</param>
+    /// <param name="problems">Where problems go.</param>
+    /// <param name="depth">How many steps are around it.</param>
+    private static Flow ReadFlow(Fields parent, string key, List<Step> all, List<Problem> problems, int depth) =>
+        new(key, parent.Path, Steps(parent, all, problems, depth), Edges(parent));
+
+    private static List<Step> Steps(Fields parent, List<Step> all, List<Problem> problems, int depth)
     {
         List<Step> steps = [];
-        HashSet<string> ids = new(StringComparer.Ordinal);
         foreach (var f in parent.Objects("nodes", required: true))
         {
             var id = Identifier(f, "id");
-            if (id is not null && !ids.Add(id))
+            if (id is not null && all.Exists(s => s.Id == id))
             {
                 f.Refuse(CommonErrorCodes.ValueDuplicate.Value, "id", ("value", id));
             }
@@ -270,11 +281,34 @@ internal static partial class AutomationReader
                     var source = Expression(f, "value", required: true);
                     step = variable is null || source is null ? null : new Step.SetVariable(at, f.Path, variable, source);
                     break;
+                case "wait":
+                    f.Get("duration", required: true);
+                    step = new Step.Wait(at, f.Path, f.Duration("duration", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)));
+                    break;
+                case "waitUntil":
+                    var until = Expression(f, "condition", required: true);
+                    f.Get("timeout", required: true);
+                    var longest = f.Duration("timeout", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7));
+                    step = until is null ? null : new Step.WaitUntil(at, f.Path, until, longest);
+                    break;
+                case "repeat":
+                    f.Get("count", required: true);
+                    var count = f.Number("count", 1, 1, 100);
+                    step = Body(f, at, all, problems, depth) is { } round ? new Step.Repeat(at, f.Path, count, round) : null;
+                    break;
+                case "try":
+                    step = Body(f, at, all, problems, depth) is { } body ? new Step.Try(at, f.Path, body) : null;
+                    break;
+                case "parallel":
+                    var join = f.Word<Join>("join");
+                    var ways = Ways(f, at, all, problems, depth);
+                    step = join is null || ways is null ? null : new Step.Parallel(at, f.Path, join == Join.Any, ways);
+                    break;
                 case "end":
                     step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
                     break;
                 default:
-                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "end"]);
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
                     continue;
             }
 
@@ -282,10 +316,66 @@ internal static partial class AutomationReader
             if (step is not null && id is not null)
             {
                 steps.Add(step);
+                all.Add(step);
             }
         }
 
         return steps;
+    }
+
+    /// <summary>The flow a step holds in <c>body</c>.</summary>
+    private static Flow? Body(Fields f, string id, List<Step> all, List<Problem> problems, int depth)
+    {
+        if (f.Object("body", required: true) is not { } b || TooDeep(f, "body", depth))
+        {
+            return null;
+        }
+
+        var flow = ReadFlow(b, id, all, problems, depth + 1);
+        b.Done();
+        return flow;
+    }
+
+    /// <summary>The flows a step goes through at the same time.</summary>
+    private static List<Flow>? Ways(Fields f, string id, List<Step> all, List<Problem> problems, int depth)
+    {
+        var given = f.Objects("branches", required: true, max: 10);
+        if (given.Count == 0 && f.Get("branches") is { ValueKind: JsonValueKind.Array } none && none.GetArrayLength() == 0)
+        {
+            f.Refuse(CommonErrorCodes.ValueRequired.Value, "branches");
+        }
+
+        if (given.Count == 0 || TooDeep(f, "branches", depth))
+        {
+            return null;
+        }
+
+        List<Flow> ways = [];
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (var b in given)
+        {
+            var name = Identifier(b, "name");
+            if (name is not null && !names.Add(name))
+            {
+                b.Refuse(CommonErrorCodes.ValueDuplicate.Value, "name", ("value", name));
+            }
+
+            ways.Add(ReadFlow(b, $"{id}/{name}", all, problems, depth + 1));
+            b.Done();
+        }
+
+        return ways;
+    }
+
+    private static bool TooDeep(Fields f, string name, int depth)
+    {
+        if (depth < MaxDepth)
+        {
+            return false;
+        }
+
+        f.Refuse(AutomationErrors.FlowTooDeep, name, ("max", MaxDepth));
+        return true;
     }
 
     private static Step.Command? Command(Fields f, string id)
@@ -581,6 +671,12 @@ internal static partial class AutomationReader
     {
         Succeeded,
         Failed,
+    }
+
+    private enum Join
+    {
+        All,
+        Any,
     }
 
     private enum OnFailure
