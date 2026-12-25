@@ -112,7 +112,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 
 - Tabs **Locations** and **Servers** (+ **Favourites** list).
 - Location tree: from `GET /locations` (whole tree), lazily rendered (`VirtualTree`); each node
-  shows the aggregated state of its subtree: worst state dot + counters of alarm/fault/warning
+  shows the aggregated state of its subtree: worst state dot (order for a group: MOD §4.1) + counters of alarm/fault/warning
   (from `useAggregates` for visible nodes only).
 - Server tree: servers by connection, then device hierarchy (roots first, children lazy via
   `GET /devices?parent=`).
