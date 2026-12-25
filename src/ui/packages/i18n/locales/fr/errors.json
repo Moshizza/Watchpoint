@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Un autre nœud enregistre une modification importante du registre. Rien n'a été enregistré : réessayez dans un instant."
+    },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
       "duplicate_native_id": "Un autre équipement utilise déjà l'identifiant {nativeId}.",
