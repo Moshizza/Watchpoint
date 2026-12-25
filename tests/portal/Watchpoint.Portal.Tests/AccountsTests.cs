@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Portal.Accounts;
 using Xunit;
@@ -123,11 +124,26 @@ public sealed class AccountsTests(PortalDatabase database)
         (await browser.StatusAsync(HttpMethod.Put, $"users/{second.Id}", Change(Roles.StaffAdmin, Roles.StaffLicensing))).ShouldBe(HttpStatusCode.OK);
         (await browser.RefusalAsync(HttpMethod.Put, $"users/{second.Id}", Change(Roles.CustomerUser))).ShouldBe((HttpStatusCode.BadRequest, "portal.role.not_allowed"));
 
-        // Both take the other's role at the same moment: one of them keeps it.
+        // Both take the other's role at the same moment: one of them keeps it. The test holds the lock until both changes wait for it.
         using var other = await portal.SignedInAsync(second);
-        await Task.WhenAll(
-            browser.StatusAsync(HttpMethod.Put, $"users/{second.Id}", Change(Roles.StaffViewer)),
-            other.StatusAsync(HttpMethod.Put, $"users/{first.Id}", Change(Roles.StaffViewer)));
+        await using (var gate = new NpgsqlConnection(portal.Owner))
+        {
+            await gate.OpenAsync(PortalHarness.Ct);
+            await ScalarAsync(gate, "SELECT pg_advisory_lock(6041)::text");
+            var changes = Task.WhenAll(
+                browser.StatusAsync(HttpMethod.Put, $"users/{second.Id}", Change(Roles.StaffViewer)),
+                other.StatusAsync(HttpMethod.Put, $"users/{first.Id}", Change(Roles.StaffViewer)));
+            const string waiting = "SELECT count(*)::text FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+            while (await ScalarAsync(gate, waiting) != "2")
+            {
+                changes.IsCompleted.ShouldBeFalse("both changes wait for each other");
+                await Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, PortalHarness.Ct);
+            }
+
+            await ScalarAsync(gate, "SELECT pg_advisory_unlock(6041)::text");
+            (await changes).ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict], ignoreOrder: true);
+        }
+
         (await portal.WithDbAsync(db => db.UserRoles.CountAsync(r => r.Role == Roles.StaffAdmin, PortalHarness.Ct))).ShouldBe(1);
     }
 
@@ -150,6 +166,12 @@ public sealed class AccountsTests(PortalDatabase database)
         (await sales.StatusAsync(HttpMethod.Put, $"organisations/{bank.Id}", new { name = bank.Name, requireSecondFactor = false, disabled = true })).ShouldBe(HttpStatusCode.OK);
         (await user.StageAsync()).ShouldBe("none");
         (await portal.AuditAsync(bank.Id)).ShouldBe(["organisation.changed"]);
+    }
+
+    private static async Task<string?> ScalarAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (string?)await command.ExecuteScalarAsync(PortalHarness.Ct);
     }
 
     private static object NewUser(Organisation organisation, string email, params string[] roles) =>

@@ -28,7 +28,6 @@ internal static class Problems
     public static readonly Problem LinkInvalid = new(StatusCodes.Status400BadRequest, "portal.password.link_invalid");
     public static readonly Problem PasswordWeak = new(StatusCodes.Status400BadRequest, "portal.password.too_weak");
     public static readonly Problem NotFound = new(StatusCodes.Status404NotFound, "portal.not_found");
-    public static readonly Problem Forbidden = new(StatusCodes.Status403Forbidden, "portal.forbidden");
     public static readonly Problem Invalid = new(StatusCodes.Status400BadRequest, "portal.invalid");
     public static readonly Problem Csrf = new(StatusCodes.Status400BadRequest, "portal.csrf");
     public static readonly Problem UserNotCreated = new(StatusCodes.Status409Conflict, "portal.user.not_created");
