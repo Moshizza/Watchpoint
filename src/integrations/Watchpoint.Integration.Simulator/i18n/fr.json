@@ -16,6 +16,7 @@
             "offline": "L'équipement est hors ligne",
             "notSupported": "Commande non prise en charge",
             "timeout": "Délai d'attente de la commande dépassé",
+            "exportTooLong": "L'export est trop long : au plus {hours} h d'images, toutes caméras confondues",
             "exportGone": "L'export n'est plus disponible",
             "presetNotFound": "La position prédéfinie n'existe pas"
           },

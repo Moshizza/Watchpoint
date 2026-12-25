@@ -198,6 +198,24 @@ public sealed class SimulatedCameraTests
         (await connector.GetExportStatusAsync(new("gone"), Ct)).Value.State.ShouldBe(VideoExportState.Failed);
     }
 
+    [Fact]
+    public async Task SIM_U_048_An_export_holds_at_most_an_hour_of_pictures()
+    {
+        var time = new FakeTimeProvider(_now);
+        await using var connector = await StartAsync(time);
+        var from = _now.AddHours(-3);
+
+        var tooLong = (await connector.StartExportAsync(new([Camera(1), Camera(2)], from, from.AddMinutes(30).AddSeconds(1), "application/zip", null), Ct)).Value;
+
+        var status = (await connector.GetExportStatusAsync(tooLong, Ct)).Value;
+        status.State.ShouldBe(VideoExportState.Failed);
+        status.Message!.Key.ShouldBe("errors.exportTooLong");
+        (await connector.ReadExportAsync(tooLong, 0, 1000, Ct)).IsSuccess.ShouldBeFalse();
+
+        var longest = (await connector.StartExportAsync(new([Camera(1), Camera(2), Camera(2)], from, from.AddMinutes(30), "application/zip", null), Ct)).Value;
+        (await connector.GetExportStatusAsync(longest, Ct)).Value.State.ShouldBe(VideoExportState.Running);
+    }
+
     private static DeviceHandle Camera(int number) => new(new("sim-root", $"cam-{number:D4}"), "video.camera", "1.0", new Dictionary<string, WpValue>(), []);
 
     private static async Task<SimulatorConnector> StartAsync(FakeTimeProvider? time = null)

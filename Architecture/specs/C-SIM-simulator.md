@@ -202,7 +202,8 @@ The connector implements `IVideoProvider` (VID §5) so that video can be shown a
   recordings. An offline camera gives no stream and does not move.
 - **Moves**: 60° a second, less with zoom; the camera stops by itself at the `Limit` of the move.
 - **Recordings** go back seven days and are missing in the last five minutes of every hour. Playback speeds ½, 2, 4, 8. Bookmarks (100 per camera) and the last ten
-  exports are kept in memory. An export is a ZIP file with a raw H.264 file per camera, one small picture a second. There is no picture call: the node takes one from
+  exports are kept in memory. An export is a ZIP file with a raw H.264 file per camera, one small picture a second,
+  and holds at most one hour of pictures summed over its cameras (a longer one fails and says so). There is no picture call: the node takes one from
   the stream.
 
 ## 7. Remote protocol (`wpsim`)

@@ -21,6 +21,9 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private const int MaxExports = 10;
     private static readonly TimeSpan _recorded = TimeSpan.FromDays(7);
     private static readonly TimeSpan _playbackLife = TimeSpan.FromHours(1);
+
+    /// <summary>The longest export, summed over its cameras: the file is kept in memory.</summary>
+    private static readonly TimeSpan _longestExport = TimeSpan.FromHours(1);
     private static readonly TimeSpan _exportTime = TimeSpan.FromSeconds(2);
 
     private static readonly (PtzPreset Preset, CameraView View)[] _presets =
@@ -37,7 +40,9 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private readonly CancellationTokenSource _stopping = new();
     private int _numbers;
 
-    private sealed record Export(DateTimeOffset Asked, Task<byte[]> File);
+    /// <param name="Asked">When it was asked for.</param>
+    /// <param name="File">The file; null when it would have been too long.</param>
+    private sealed record Export(DateTimeOffset Asked, Task<byte[]>? File);
 
     /// <summary>Gets the number of open streams.</summary>
     internal int OpenStreams => _server.OpenStreams;
@@ -141,7 +146,7 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
 
     public ValueTask<Result<VideoExportHandle>> StartExportAsync(VideoExportRequest request, CancellationToken ct)
     {
-        var ids = request.Cameras.Select(c => c.Key.NativeId).ToList();
+        var ids = request.Cameras.Select(c => c.Key.NativeId).Distinct(StringComparer.Ordinal).ToList();
         if (request.Format != ExportType || request.Password is not null || !ids.All(CameraFeatures.IsRecorded))
         {
             return ValueTask.FromResult<Result<VideoExportHandle>>(VideoProviderErrors.UnsupportedError("export"));
@@ -154,7 +159,8 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
         }
 
         var handle = new VideoExportHandle(Guid.CreateVersion7().ToString("N"));
-        var file = Task.Run(() => Pack(ids, request.From, request.To < now ? request.To : now, _stopping.Token), CancellationToken.None);
+        var until = request.To < now ? request.To : now;
+        var file = (until - request.From) * ids.Count > _longestExport ? null : Task.Run(() => Pack(ids, request.From, until, _stopping.Token), CancellationToken.None);
         lock (_lock)
         {
             if (_exports.Count >= MaxExports)
@@ -173,6 +179,11 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
         if (Find(handle) is not { } export)
         {
             return new VideoExportStatus(VideoExportState.Failed, Message: ConnectorMessage.Of("errors.exportGone"));
+        }
+
+        if (export.File is null)
+        {
+            return new VideoExportStatus(VideoExportState.Failed, Message: ConnectorMessage.Of("errors.exportTooLong", ("hours", _longestExport.TotalHours)));
         }
 
         var progress = (time.GetUtcNow() - export.Asked) / _exportTime;
@@ -292,7 +303,7 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
         using var file = new MemoryStream();
         using (var archive = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true))
         {
-            foreach (var id in ids.Distinct(StringComparer.Ordinal))
+            foreach (var id in ids)
             {
                 using var entry = archive.CreateEntry(id + ".h264", CompressionLevel.Fastest).Open();
                 var frame = new VideoFrame(10, 6);
