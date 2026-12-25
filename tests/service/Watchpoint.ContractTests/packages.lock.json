@@ -746,6 +746,7 @@
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Integrations": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
@@ -860,7 +861,8 @@
           "Watchpoint.Secrets": "[1.0.0, )",
           "Watchpoint.State": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )",
-          "Watchpoint.Storage.Postgres": "[1.0.0, )"
+          "Watchpoint.Storage.Postgres": "[1.0.0, )",
+          "Watchpoint.Synoptics": "[1.0.0, )"
         }
       },
       "watchpoint.hosting": {
@@ -1150,6 +1152,20 @@
           "EFCore.NamingConventions": "[10.0.1, )",
           "Npgsql": "[10.0.3, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
+          "Watchpoint.Storage": "[1.0.0, )"
+        }
+      },
+      "watchpoint.synoptics": {
+        "type": "Project",
+        "dependencies": {
+          "JsonSchema.Net": "[8.0.5, )",
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
+          "Watchpoint.Expressions": "[1.0.0, )",
+          "Watchpoint.Files": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },

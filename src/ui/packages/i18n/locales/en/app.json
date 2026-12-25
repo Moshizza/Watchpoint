@@ -457,6 +457,16 @@
             "label": "Edit automations",
             "description": "Create and change automations."
           }
+        },
+        "synoptics": {
+          "view": {
+            "label": "View synoptic configuration",
+            "description": "See plans and smart symbols in the configuration."
+          },
+          "edit": {
+            "label": "Edit synoptic configuration",
+            "description": "Change plans and smart symbols."
+          }
         }
       },
       "automations": {
@@ -2489,7 +2499,10 @@
         "degraded": "Working with limits",
         "initializeRefused": "The connector refused to start ({code})",
         "faulted": "The connector failed ({operation}: {exception})",
-        "reconnectTimeout": "No connection for too long; still trying"
+        "reconnectTimeout": "No connection for too long; still trying",
+        "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
+        "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",

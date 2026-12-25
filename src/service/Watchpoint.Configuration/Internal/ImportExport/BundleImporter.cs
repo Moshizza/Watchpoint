@@ -72,6 +72,17 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
             }
 
             var document = NodeJson.ToElement(content);
+
+            // What a document only points at is mapped like a reference, but its absence blocks nothing: the module says what is missing.
+            foreach (var reference in types.Find(obj.Type)!.GetSoftReferences(document).Distinct())
+            {
+                if (!inBundle.Contains(reference) && await live.LoadAsync(reference, ct).ConfigureAwait(false) is null)
+                {
+                    unmapped.Add(new Problem(
+                        ProblemSeverity.Warning, ConfigurationErrors.ImportUnmappedReference, Args.Of(("type", reference.Type), ("id", reference.Id)), target,
+                        PathOf(document, reference.Id), []));
+                }
+            }
             foreach (var reference in types.Find(obj.Type)!.GetReferences(document).Distinct())
             {
                 if (!inBundle.Contains(reference) && await live.LoadAsync(reference, ct).ConfigureAwait(false) is null)
