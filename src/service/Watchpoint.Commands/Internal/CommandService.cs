@@ -299,7 +299,7 @@ internal sealed class CommandService(
         {
             return (await SendAsync(Partitioning.Of(target), operation ?? Guid.NewGuid(), new CommandOperation(verb, [item]), ct).ConfigureAwait(false))[0];
         }
-        catch (PipelineException ex) when (IsUnanswered(ex))
+        catch (PipelineException ex) when (CommandWaiters.IsUnanswered(ex))
         {
             return ex.Error;
         }
@@ -333,9 +333,6 @@ internal sealed class CommandService(
             Array.ForEach(last, waiters.Forget);
         }
     }
-
-    private static bool IsUnanswered(PipelineException ex) =>
-        ex.Error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode;
 
     private static Result ToResult(CommandOperationResult done) => done.Error is { } error ? Result.Failure(error.ToError()) : Result.Success();
 
@@ -571,7 +568,7 @@ internal sealed class CommandService(
             {
                 states.AddRange(await RequestChildrenAsync(partition, asked[i].Id, asked[i].Asked).ConfigureAwait(false));
             }
-            catch (PipelineException ex) when (IsUnanswered(ex))
+            catch (PipelineException ex) when (CommandWaiters.IsUnanswered(ex))
             {
                 // The same operations again until each is answered: a child whose time is over by then expires like any that waited.
                 var rest = asked.Skip(i).ToList();
@@ -599,7 +596,7 @@ internal sealed class CommandService(
             await RequestChildrenAsync(partition, id, asked).ConfigureAwait(false);
             return true;
         }
-        catch (PipelineException ex) when (IsUnanswered(ex))
+        catch (PipelineException ex) when (CommandWaiters.IsUnanswered(ex))
         {
             return false;
         }

@@ -96,6 +96,9 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | `group` | `children` (element ids) — transforms apply to children |
 | `smartSymbolInstance` | `definition` (id), `parameters` (values: devices, texts) |
 
+`points` are relative to the element's `x`/`y` (0 when it has none). A parameter of a smart symbol definition is written
+`$name` where its value goes.
+
 ### 4.2 Appearance rules
 
 ```jsonc
@@ -258,10 +261,20 @@ the sender or an editor of the whole site.
 
 ### 7.4 Plans that change while open
 
-A live topic `synoptics` (server and client, T6.02) carries `{ id, version }` of the plans the caller may open and no others:
-a delta when a plan is published, a removal when the caller may no longer open it (a right goes, or the plan is deleted).
-The viewer reads the plan again on a delta, closes it on a removal, and reads it again after a reconnect. Device states come
-from the `devices` topic, which the server filters.
+A live topic `synoptics` (server and client, T6.02; API §8.5) carries the plans the caller may open and no others. Filter
+`{ "ids": [...] }` (≤ 20), or `{}` for every plan. Item `{ id, version, view, removed }`:
+
+- `view` (plans named in the filter only) is a stamp of the document the caller would read now (§5.2): it changes with a publish
+  and also when the same version is reduced differently (a deleted device, a moved one).
+- `removed: true`: the plan is deleted or the caller may no longer open it.
+
+The server evaluates a subscription again after a publish on its node, after a publish on another node (part `Synoptics` of the
+revisions of the configuration, STO §7.4: within 2 s), and after a change of the registry (500 ms after the first of a burst; while changes go on the wait doubles up to 30 s).
+Changes that wait are one evaluation. A read that fails closes nothing: what was sent stays and it is read again (after 1, 2, 4 … 60 s).
+After a change of rights the hub resyncs it (API §8.6), and the client drops the plan before anything is read.
+
+The viewer reads the plan again when `version` or `view` changes and closes it on a removal. On a resync and after a reconnect
+it shows nothing of the plan until it has read it again. Device states come from the `devices` topic, which the server filters.
 
 ## 8. Alarm focus and navigation (T6.02)
 

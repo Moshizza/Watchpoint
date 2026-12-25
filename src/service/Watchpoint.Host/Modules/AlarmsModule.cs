@@ -23,7 +23,7 @@ public sealed class AlarmsModule : IWatchpointModule
             ? new RightsViewerDirectory(rights, sp.GetService<Watchpoint.Rights.Contracts.IUserGroupService>(), sp.GetRequiredService<TimeProvider>())
             : new UnrestrictedViewers());
         services.AddWatchpointExpressions();
-        services.AddWatchpointAlarms();
+        services.AddWatchpointAlarms(notifyMaxAge: context.Configuration.GetValue<TimeSpan?>("Alarms:NotifyMaxAge"));
         services.AddWatchpointAlarmsStorage();
         services.AddStartupTask<AlarmsStartupTask>();
     }

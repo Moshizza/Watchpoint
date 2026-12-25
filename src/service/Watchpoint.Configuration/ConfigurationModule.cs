@@ -87,6 +87,8 @@ public static class ConfigurationModule
         services.TryAddSingleton<IConfigAudit>(sp => new ConfigAuditTrail(sp.GetRequiredService<IAuditSink>(), sp.GetService<IUserDirectory>()));
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
+        services.AddSingleton<DiscoveredDeviceRules>();
+        services.AddSingleton<DiscoveredToDraft>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
         // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
         services.AddSingleton<Integrations.Contracts.IUpgradePolicy, UpgradePolicy>();
@@ -159,6 +161,9 @@ public static class ConfigurationModule
         var registry = provider.GetRequiredService<IConfigObjectTypeRegistry>();
         var modules = provider.GetServices<IConfigModuleDocuments>().ToDictionary(m => m.Module, StringComparer.Ordinal);
         var fieldRules = new RegistryFieldRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
+        var imports = provider.GetRequiredService<DiscoveredDeviceRules>();
+        async ValueTask<IReadOnlyList<Problem>> RegistryRule(DraftEntry entry, IDraftView draft, CancellationToken ct) =>
+            [.. await fieldRules.ValidateAsync(entry, draft, ct).ConfigureAwait(false), .. await imports.ValidateAsync(entry, draft, ct).ConfigureAwait(false)];
         foreach (var definition in ModuleObjectTypes.All.Where(d => registry.Find(d.Type) is null))
         {
             if (modules.TryGetValue(definition.Module, out var documents))
@@ -170,7 +175,7 @@ public static class ConfigurationModule
                 IConfigDocumentSource source = definition.Module == "Registry"
                     ? provider.GetRequiredService<RegistryConfigSource>()
                     : provider.GetRequiredService<IntegrationsConfigSource>();
-                registry.Register(new DocumentObjectType(definition.Module == "Registry" ? definition with { Rule = fieldRules.ValidateAsync } : definition, source));
+                registry.Register(new DocumentObjectType(definition.Module == "Registry" ? definition with { Rule = RegistryRule } : definition, source));
             }
         }
     }

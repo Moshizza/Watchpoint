@@ -24,7 +24,7 @@ public sealed class StreamProvisionerTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     [Fact]
-    public async Task PIP_U_016_Stream_provisioner_creates_three_streams_with_settings()
+    public async Task PIP_U_016_Stream_provisioner_creates_the_streams_with_settings()
     {
         var provisioner = Provisioner(_harness.Options);
         provisioner.Ready.ShouldBeFalse();
@@ -32,7 +32,7 @@ public sealed class StreamProvisionerTests : IDisposable
         await provisioner.EnsureStreamsAsync(Ct);
 
         provisioner.Ready.ShouldBeTrue();
-        _harness.Broker.Streams.Keys.Order().ShouldBe(["T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]);
+        _harness.Broker.Streams.Keys.Order().ShouldBe(["T1_WP_AUT", "T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]);
         var log = _harness.Broker.Streams["T1_WP_LOG"];
         log.Subjects.ShouldBe(["t1.wp.log.>"]);
         log.MaxAge.ShouldBe(TimeSpan.FromDays(7));
@@ -44,6 +44,10 @@ public sealed class StreamProvisionerTests : IDisposable
             global.MaxAge.ShouldBe(TimeSpan.FromDays(30));
             global.MaxBytes.ShouldBe(2 * Gb);
         }
+
+        // The runs of automations go with the records that started them (HIS §12).
+        var runs = _harness.Broker.Streams["T1_WP_AUT"];
+        (runs.Subjects.Single(), runs.MaxAge, runs.MaxBytes).ShouldBe(("t1.wp.aut.>", log.MaxAge, 1 * Gb));
 
         foreach (var stream in _harness.Broker.Streams.Values)
         {
@@ -71,7 +75,7 @@ public sealed class StreamProvisionerTests : IDisposable
         // Idempotent: a second start changes nothing.
         _harness.Broker.ManagementCalls.Clear();
         await Provisioner(_harness.Options).EnsureStreamsAsync(Ct);
-        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "get T1_WP_SYS", "get T1_WP_LOG"]);
+        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "get T1_WP_SYS", "get T1_WP_AUT", "get T1_WP_LOG"]);
         _harness.Logs.WithEventId(1601).Count().ShouldBe(2);
     }
 
@@ -121,8 +125,8 @@ public sealed class StreamProvisionerTests : IDisposable
         await Provisioner(changed).EnsureStreamsAsync(Ct);
         _harness.Broker.Streams["T1_WP_LOG"].MaxAge.ShouldBe(TimeSpan.FromDays(10));
         _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(8 * Gb);
-        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "get T1_WP_SYS", "get T1_WP_LOG", "update T1_WP_LOG"]);
-        _harness.Logs.WithEventId(1603).ShouldHaveSingleItem().Properties["Stream"].ShouldBe("T1_WP_LOG");
+        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "get T1_WP_SYS", "get T1_WP_AUT", "update T1_WP_AUT", "get T1_WP_LOG", "update T1_WP_LOG"]);
+        _harness.Logs.WithEventId(1603).Select(l => l.Properties["Stream"]).ShouldBe(["T1_WP_AUT", "T1_WP_LOG"], "the runs live as long as the log");
 
         // JetStream reserves the size of a stream: with less storage than configured the size is halved until it fits.
         using var small = new PipelineHarness();
@@ -172,7 +176,7 @@ public sealed class StreamProvisionerTests : IDisposable
         var changed = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Retention = TimeSpan.FromDays(3) };
         _harness.Broker.ManagementCalls.Clear();
         await _harness.PumpAsync(Provisioner(changed).EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
-        _harness.Broker.ManagementCalls.Count(c => c == "update T1_WP_LOG").ShouldBe(2);
+        _harness.Broker.ManagementCalls.Count(c => c == "update T1_WP_AUT").ShouldBe(2);
         _harness.Broker.Streams["T1_WP_LOG"].MaxAge.ShouldBe(TimeSpan.FromDays(3));
     }
 
@@ -237,7 +241,7 @@ public sealed class StreamProvisionerTests : IDisposable
     [InlineData(true)]
     public async Task PIP_U_075_Streams_of_a_cluster_never_reserve_more_than_there_is(bool otherNodeCreatedTheFirst)
     {
-        _harness.Broker.StorageLimit = 11 * Gb;
+        _harness.Broker.StorageLimit = 12 * Gb - (Gb / 2);
         _harness.Broker.ReservationDelay = TimeSpan.FromSeconds(1);
         var options = new PipelineOptions
         {
@@ -256,10 +260,10 @@ public sealed class StreamProvisionerTests : IDisposable
         await _harness.PumpAsync(provisioner.EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
 
         provisioner.Ready.ShouldBeTrue();
-        _harness.Broker.Streams.Values.Sum(s => s.MaxBytes).ShouldBeLessThanOrEqualTo(11 * Gb);
+        _harness.Broker.Streams.Values.Sum(s => s.MaxBytes).ShouldBeLessThanOrEqualTo(_harness.Broker.StorageLimit);
         _harness.Broker.Streams["T1_WP_CFG"].MaxBytes.ShouldBe(8 * Gb);
         _harness.Broker.Streams["T1_WP_SYS"].MaxBytes.ShouldBe(2 * Gb);
-        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(1 * Gb);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(Gb / 2);
 
         // The next start finds the streams and does not wait.
         var started = _harness.Time.GetTimestamp();

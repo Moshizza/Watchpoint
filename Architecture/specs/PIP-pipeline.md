@@ -90,6 +90,7 @@ streams (§5.1).
 |---|---|---|---|---|
 | `WP_LOG` | `wp.log.<pp>.<kind>` (`pp` = 00…63) | Per subject filter `wp.log.<pp>.>` | `MaxAge` = `Log:Retention` (default 7 days), `MaxBytes` = `Log:MaxBytes` (default 20 GB), discard old | Device-bound records |
 | `WP_CFG` | `wp.cfg.<kind>` | Global | 30 days, 2 GB | Configuration and registry changes |
+| `WP_AUT` | `wp.aut.<kind>` | Global | as `WP_LOG` (`Log:Retention`), 1 GB | Runs of automations (AUT §7.1) |
 | `WP_SYS` | `wp.sys.<kind>` | Global | 30 days, 2 GB | System records (node, licence, health events not bound to a device) |
 
 Common stream settings: file storage, `Duplicates` window 2 minutes (dedup by
@@ -98,8 +99,7 @@ Common stream settings: file storage, `Duplicates` window 2 minutes (dedup by
 (`Log:SubjectPrefix` default `wp`, `Log:StreamPrefix` default empty) so tests can isolate.
 
 `StreamProvisioner` (contract `IEventLogSetup.EnsureStreamsAsync`, run by the host in startup
-phase `Infrastructure`, order 20) creates or updates the streams idempotently, `WP_CFG` and
-`WP_SYS` first:
+phase `Infrastructure`, order 20) creates or updates the streams idempotently, `WP_LOG` last:
 
 - missing stream → created;
 - settings that drifted from the configuration (max age, max bytes, duplicate window, max message
@@ -442,7 +442,7 @@ registry's transactional outbox (REG §6, §10, `IRegistryOutbox`) to `WP_CFG`:
 
 ### 5.6 A lost or restored log (T9.02o, #511)
 
-A stream can be emptied, lost or put back from an older backup under a running node. Each node looks at the three streams every 2 s
+A stream can be emptied, lost or put back from an older backup under a running node. Each node looks at the four streams every 2 s
 (`IEventLogIdentity`) and keeps what it saw of each in the database (`wp_state.log_streams`, STO §7.3): the generation, the creation
 time, and the sequence, message id and time of the newest record. A node that was off reads the same row at its start, before anything
 goes on from a position (start-up phase `Recovery`, before the handshake of §7.4).
@@ -457,7 +457,8 @@ known, time of the newest one there is now). The health item `log.replaced.<stre
 operator acknowledges it. A **durable consumer** carries the generation of its stream (consumer metadata `wp.generation`); one of an
 earlier generation is deleted and reads the stream from its start. History writes by record id, so a record read again adds no row.
 
-**Reading again, consumer by consumer.** The durable consumers are the six of history (HIS §5); they only write history tables.
+**Reading again, consumer by consumer.** The durable consumers are the six of history (HIS §5), which only write history
+tables, and the two of the alarm messages (ALM §14.1).
 
 | Consumer | Reading a record a second time |
 |---|---|
@@ -465,11 +466,12 @@ earlier generation is deleted and reads the stream from its start. History write
 | `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer `(generation, sequence)` (HIS §5) |
 | `his-commands` | As the alarms |
 | `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
+| `alm-notify`, `alm-notify-sys` | One request per notification id, kept longer than the log keeps records: no message is sent twice. One that was never sent goes out, as late or not at all when its alarm is closed |
 
 A record of a day that the archive already holds (HIS §11) waits and is dropped by id when the day is taken again: no second row and no
 second file (HIS-I-038).
 
-None sends a notification or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
+None sends a message a second time or a command, or raises an alarm. A record received before the replacement raises no `history.lagWarning`
 (a system event that rules act on). The lag metric of the consumers shows the re-reading.
 
 **Followers.** A follower (`ILogConsumerFactory.FollowAsync`) keeps a sequence, so it would drop the new records of a replaced stream. It goes
@@ -499,8 +501,8 @@ that sees the generation.
 **The owner's writes.** A fenced partition write that finds the partition's end behind what the node wrote last goes on from that end: another
 writer only moves it forward, so the log was put back.
 
-**Other streams.** A stream added to the log is watched and handled by the same rules: `WP_AUT`, the runs of automations (T8.01 part
-2b, which adds it to the watcher and says what its readers do on a second reading: no action of a run is performed again).
+**`WP_AUT`** (runs of automations): the engine starts again when `WP_AUT` or `WP_LOG` was replaced. Runs from before that are ended and named, and
+requests from before that start nothing (AUT §7.1): no action of a run is performed again. A stream added to the log is watched like these.
 
 **A missing stream.** A node creates the streams at its start (§5.1). A running node creates a stream it knew again only after the leader
 has said without a break for `Log:RecreateMissingAfter` that it does not exist, and only one node of a cluster does it.

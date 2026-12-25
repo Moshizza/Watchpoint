@@ -211,7 +211,13 @@ export interface TypeDefinition {
   capabilities: Record<string, unknown>;
   properties: Record<
     string,
-    { valueType: string; enumValues?: { code: string }[]; itemType?: string | null; unit?: string | null }
+    {
+      valueType: string;
+      enumValues?: { code: string }[];
+      itemType?: string | null;
+      unit?: string | null;
+      history?: { mode: string };
+    }
   >;
   events: Record<string, unknown>;
 }

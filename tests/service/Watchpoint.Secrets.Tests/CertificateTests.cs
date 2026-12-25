@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Shouldly;
+using Watchpoint.Secrets.Internal;
 using Xunit;
 
 namespace Watchpoint.Secrets.Tests;
@@ -13,6 +14,51 @@ public sealed class CertificateTests : IDisposable
     private readonly SecretsHarness _harness = new();
 
     public void Dispose() => _harness.Dispose();
+
+    [Fact]
+    public void SEC_U_023_The_certificate_between_nodes_is_renewed_for_the_same_key()
+    {
+        var service = _harness.CreateCertificates();
+        var link = service.GetNodeLink();
+        using var ca = X509Certificate2.CreateFromPem(link.Ca);
+        using var certificate = X509Certificate2.CreateFromPem(link.Certificate, link.Key);
+        ca.Thumbprint.ShouldBe(service.GetCaCertificate().Thumbprint);
+        certificate.GetNameInfo(X509NameType.SimpleName, false).ShouldBe("node-1");
+        certificate.Issuer.ShouldBe(ca.Subject);
+        certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages.Cast<Oid>().Select(o => o.Value)
+            .ShouldBe(["1.3.6.1.5.5.7.3.1", "1.3.6.1.5.5.7.3.2"], ignoreOrder: true);
+        link.ToString().ShouldNotContain("PRIVATE");
+        _harness.CreateCertificates().GetNodeLink().ShouldBe(link, "a restart keeps it");
+
+        _harness.Clock.Advance(TimeSpan.FromDays(710));
+        var renewed = _harness.CreateCertificates().GetNodeLink();
+        renewed.Certificate.ShouldNotBe(link.Certificate);
+        renewed.Key.ShouldBe(link.Key, "the other nodes know it by the key");
+
+        // The node joins: it has the CA of another site now.
+        using (var cluster = new SecretsHarness())
+        {
+            cluster.Clock.Advance(TimeSpan.FromDays(710));
+            var other = cluster.CreateCertificates();
+            other.Initialize();
+            using var key = cluster.Bootstrap.Read(SiteCertificateService.CaKeyName).Value;
+            key.Use(k => _harness.Bootstrap.Write(SiteCertificateService.CaKeyName, k)).IsSuccess.ShouldBeTrue();
+            File.Copy(other.CaPath, service.CaPath, overwrite: true);
+        }
+
+        var joined = _harness.CreateCertificates().GetNodeLink();
+        joined.Key.ShouldBe(link.Key);
+        joined.Ca.ShouldNotBe(link.Ca);
+        using var newCa = X509Certificate2.CreateFromPem(joined.Ca);
+        using var again = X509Certificate2.CreateFromPem(joined.Certificate);
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(newCa);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationTime = _harness.Clock.GetUtcNow().LocalDateTime;
+        chain.Build(again).ShouldBeTrue();
+        _harness.CreateCertificates().GetNodeLink().ShouldBe(joined, "once");
+    }
 
     [Fact]
     public void SEC_U_018_CA_and_node_certificate_generation()

@@ -181,10 +181,14 @@ internal sealed class RetentionPurger(OutboxStore outbox, Microsoft.Extensions.O
     NotificationsReady? ready = null)
     : Microsoft.Extensions.Hosting.BackgroundService
 {
+    private static readonly TimeSpan LogKept = TimeSpan.FromDays(31);
+
     public async Task<int> PurgeAsync(CancellationToken ct)
     {
         var before = time.GetUtcNow() - options.Value.Retention;
-        var count = await outbox.PurgeAsync(before, ct).ConfigureAwait(false);
+        // A request must outlive the record of the log it came from (30 days at most, PIP §5.1): read again, the record would send it anew.
+        var logged = time.GetUtcNow() - LogKept;
+        var count = await outbox.PurgeAsync(before, before < logged ? before : logged, ct).ConfigureAwait(false);
         if (count > 0)
         {
             NotificationsLog.Purged(logger, count, before);

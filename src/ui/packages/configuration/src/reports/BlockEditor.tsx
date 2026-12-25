@@ -7,7 +7,7 @@ import { fieldClass } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { Check, Choice, LongText, OptionalName, OwnProblems } from './fields.tsx';
-import { useSourceText } from './queries.ts';
+import { useNumberProperties, useSourceText } from './queries.ts';
 import {
   aggregates,
   bindSource,
@@ -34,6 +34,8 @@ export interface TemplateScope {
   parts: EditorParts;
   parameters: readonly TemplateParameter[];
   sources: readonly DataSource[];
+  /** What the preview is tried with. */
+  sample: Readonly<Record<string, unknown>>;
   /** The ids that are taken, in all groups. */
   ids: readonly string[];
 }
@@ -50,6 +52,36 @@ function useScope(): TemplateScope {
 
 const fixed = ' fixed';
 
+/** The property of the chosen devices: only those with numbers that are kept in the history (RPT §5). */
+function PropertyChoice(props: {
+  label: string;
+  value: unknown;
+  data: DataBinding;
+  onChange: (value: unknown) => void;
+}) {
+  const t = useT('app');
+  const { parameters, sample } = useScope();
+  const devices = props.data.arguments['devices'];
+  const parameter = parameters.find((p) => p.name === parameterOf(devices));
+  // When the devices are asked, the ones the preview is tried with say which properties there are.
+  const chosen = parameter === undefined ? devices : (sample[parameter.name] ?? parameter.default);
+  const properties = useNumberProperties(Array.isArray(chosen) ? (chosen as string[]) : []);
+  const value = typeof props.value === 'string' ? props.value : '';
+  return (
+    <div className="flex flex-col gap-1" data-testid="argument-property">
+      <Choice
+        label={props.label}
+        value={value}
+        options={properties}
+        onChange={(next) => {
+          props.onChange(next === '' ? undefined : next);
+        }}
+      />
+      {properties.length === 0 ? <p className="text-xs text-wp-text-muted">{t('config.reports.noProperty')}</p> : null}
+    </div>
+  );
+}
+
 /** One argument: taken from a parameter, a value of its own, or not set. */
 function ArgumentField(props: { argument: SourceArgument; value: unknown; onChange: (value: unknown) => void }) {
   const t = useT('app');
@@ -62,8 +94,6 @@ function ArgumentField(props: { argument: SourceArgument; value: unknown; onChan
   const [own, setOwn] = useState(false);
   const mode = parameter !== undefined ? parameter : value !== undefined || own ? fixed : '';
   const label = text.argument(argument.name);
-  // People cannot be chosen here: only a parameter gives them.
-  const canFix = argument.kind !== 'users' && argument.kind !== 'userGroups';
   return (
     <div className="flex flex-wrap items-end gap-2" data-testid={`argument-${argument.name}`}>
       <Choice
@@ -77,7 +107,7 @@ function ArgumentField(props: { argument: SourceArgument; value: unknown; onChan
               value: p.name,
               text: t('config.reports.argument.parameter', { name: nameText(p.label) || p.name }),
             })),
-          ...(canFix ? [{ value: fixed, text: t('config.reports.argument.fixed') }] : []),
+          { value: fixed, text: t('config.reports.argument.fixed') },
         ]}
         onChange={(next) => {
           setOwn(next === fixed);
@@ -135,17 +165,28 @@ function DataEditor(props: { data: DataBinding; path: string; onChange: (data: D
       {source?.sensitive === true ? (
         <p className="text-xs text-wp-text-muted">{t('config.reports.sensitive')}</p>
       ) : null}
-      {source?.arguments.map((argument) => (
-        <ArgumentField
-          key={`${source.key}/${argument.name}`}
-          argument={argument}
-          value={data.arguments[argument.name]}
-          onChange={(value) => {
-            const rest = Object.fromEntries(Object.entries(data.arguments).filter(([name]) => name !== argument.name));
-            props.onChange({ ...data, arguments: value === undefined ? rest : { ...rest, [argument.name]: value } });
-          }}
-        />
-      ))}
+      {source?.arguments.map((argument) => {
+        const value = data.arguments[argument.name];
+        const change = (next: unknown) => {
+          const rest = Object.fromEntries(Object.entries(data.arguments).filter(([name]) => name !== argument.name));
+          props.onChange({ ...data, arguments: next === undefined ? rest : { ...rest, [argument.name]: next } });
+        };
+        const key = `${source.key}/${argument.name}`;
+        return argument.kind === 'property' ? (
+          <PropertyChoice
+            key={key}
+            label={`${text.argument(argument.name)} *`}
+            value={value}
+            data={data}
+            onChange={change}
+          />
+        ) : (
+          <ArgumentField key={key} argument={argument} value={value} onChange={change} />
+        );
+      })}
+      {data.arguments['users'] === undefined && data.arguments['userGroups'] === undefined ? null : (
+        <p className="text-xs text-wp-text-muted">{t('config.reports.people')}</p>
+      )}
       <OwnProblems parts={parts} path={props.path} />
     </div>
   );

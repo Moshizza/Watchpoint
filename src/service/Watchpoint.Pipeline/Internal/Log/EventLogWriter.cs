@@ -24,7 +24,7 @@ namespace Watchpoint.Pipeline.Internal.Log;
 /// </summary>
 internal sealed class EventLogWriter : IEventLogWriter, IDisposable
 {
-    private const int GlobalLanes = 2;
+    private const int GlobalLanes = 3;
 
     private readonly ILogBroker _broker;
     private readonly ILogRecordTypeRegistry _registry;
@@ -131,9 +131,9 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
     public async ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (stream is not (LogStream.Cfg or LogStream.Sys))
+        if (stream is not (LogStream.Cfg or LogStream.Sys or LogStream.Aut))
         {
-            throw new ArgumentOutOfRangeException(nameof(stream), stream, "AppendGlobalAsync appends to WP_CFG or WP_SYS only.");
+            throw new ArgumentOutOfRangeException(nameof(stream), stream, "AppendGlobalAsync appends to WP_CFG, WP_SYS or WP_AUT only.");
         }
 
         var started = _timeProvider.GetTimestamp();
@@ -141,7 +141,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         var sequences = new long[1];
         using var deadline = new CancellationTokenSource(_options.AppendTimeout, _timeProvider);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        var lane = Partitioning.PartitionCount + (stream == LogStream.Cfg ? 0 : 1);
+        var lane = Partitioning.PartitionCount + (int)stream - (int)LogStream.Cfg;
         await AppendLaneAsync(lane, [0], messages, sequences, null, budget.Token, ct).ConfigureAwait(false);
         _metrics.RecordAppended(record.Kind);
         _metrics.AppendCompleted(_timeProvider.GetElapsedTime(started));

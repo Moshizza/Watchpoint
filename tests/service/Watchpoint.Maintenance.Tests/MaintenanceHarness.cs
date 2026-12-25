@@ -1,5 +1,7 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
@@ -9,6 +11,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Maintenance.Internal;
@@ -41,7 +44,7 @@ internal sealed class MaintenanceHarness : IDisposable
         Live = new RecordingLiveHubControl();
 
         _connection.Open();
-        DbFactory = new SqliteFactory(_connection, Clock);
+        DbFactory = new SqliteFactory(_connection, Clock, new CommitWatcher(this));
         using (var db = DbFactory.CreateDbContext())
         {
             db.Database.EnsureCreated();
@@ -52,8 +55,24 @@ internal sealed class MaintenanceHarness : IDisposable
         Service = new MaintenanceService(DbFactory, Status, Impact, Sessions, Users, Live, Events, Audit, Clock, NullLogger<MaintenanceService>.Instance);
         Admission = new MaintenanceAdmission(Status, Users, Rights, Clock);
         ScopeFilter = new MaintenanceScopeFilter(Status);
-        Timer = new MaintenanceTimerService(Service, Status, Clock);
+        Lease = new ManualLease();
+        Timer = new MaintenanceTimerService(Service, Status, Lease, Clock, NullLogger<MaintenanceTimerService>.Instance);
     }
+
+    /// <summary>Another node of the cluster, or this one after a restart: the same database and events, its own memory, sessions and connections.</summary>
+    public (MaintenanceService Service, MaintenanceStatus Status, RecordingLiveHubControl Live, FakeSessionRegistry Sessions) AnotherNode()
+    {
+        var status = new MaintenanceStatus(Registry);
+        var live = new RecordingLiveHubControl();
+        var sessions = new FakeSessionRegistry();
+        return (new MaintenanceService(DbFactory, status, Impact, sessions, Users, live, Events, Audit, Clock, NullLogger<MaintenanceService>.Instance), status, live, sessions);
+    }
+
+    /// <summary>What happens right after a transaction is committed, before the service that wrote goes on.</summary>
+    public Func<Task>? AfterCommit { get; set; }
+
+    /// <summary>The lease of the timers; the node of the harness has it from the start.</summary>
+    public ManualLease Lease { get; }
 
     public TestClock Clock { get; }
 
@@ -96,14 +115,58 @@ internal sealed class MaintenanceHarness : IDisposable
         return started.TryGetValue(out var period, out var error) ? period : throw new InvalidOperationException(error.Code.Value);
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose()
+    {
+        Lease.Dispose();
+        _connection.Dispose();
+    }
 
-    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock) : IDbContextFactory<MaintenanceDbContext>
+    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, IInterceptor commits) : IDbContextFactory<MaintenanceDbContext>
     {
         public MaintenanceDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
+            new(new DbContextOptionsBuilder().UseSqlite(connection).AddInterceptors(commits).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
                 new StorageContextInfo(MaintenanceDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
     }
+
+    private sealed class CommitWatcher(MaintenanceHarness harness) : DbTransactionInterceptor
+    {
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            harness.AfterCommit?.Invoke() ?? Task.CompletedTask;
+    }
+}
+
+/// <summary>A lease this node holds until the test takes it away.</summary>
+internal sealed class ManualLease : ILeaseGate, IDisposable
+{
+    private TaskCompletionSource<CancellationToken> _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private CancellationTokenSource _lost = new();
+
+    public ManualLease() => _held.SetResult(_lost.Token);
+
+    public List<string> Asked { get; } = [];
+
+    public async ValueTask<CancellationToken> WaitUntilHeldAsync(string lease, CancellationToken ct)
+    {
+        Asked.Add(lease);
+        return await _held.Task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Another node has the lease now.</summary>
+    public void Lose()
+    {
+        _held = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _lost.Cancel();
+    }
+
+    /// <summary>This node has it again.</summary>
+    public void Take()
+    {
+        _lost.Dispose();
+        _lost = new CancellationTokenSource();
+        _held.SetResult(_lost.Token);
+    }
+
+    public void Dispose() => _lost.Dispose();
 }
 
 /// <summary>Minimal in-memory location/device tree, enough for subtree and ancestor checks.</summary>
@@ -236,6 +299,9 @@ internal sealed class FakeSessionRegistry : ISessionRegistry
 
     public List<(string Reason, int Count)> RevokeWhereCalls { get; } = [];
 
+    /// <summary>The next revocation fails, as when the database is away.</summary>
+    public bool FailOnce { get; set; }
+
     public SessionId Add(UserId user, SessionSide side, ClientKind client, DateTimeOffset now)
     {
         var id = SessionId.New();
@@ -268,6 +334,12 @@ internal sealed class FakeSessionRegistry : ISessionRegistry
 
     public Task<int> RevokeWhereAsync(Func<Session, bool> predicate, string reason, CancellationToken ct)
     {
+        if (FailOnce)
+        {
+            FailOnce = false;
+            throw new IOException("the database is away");
+        }
+
         var ids = _sessions.Values.Where(predicate).Select(s => s.Id).ToList();
         foreach (var id in ids)
         {

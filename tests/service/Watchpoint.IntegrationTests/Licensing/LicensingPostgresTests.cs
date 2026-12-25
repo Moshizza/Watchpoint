@@ -1,13 +1,27 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Licensing;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Activation;
+using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Portal;
+using Watchpoint.Licensing.Internal.Requests;
+using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Portal;
+using Watchpoint.Licensing.Tests.Internal.Requests;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Licensing.Tests.Internal.Validation;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
 using Watchpoint.Testing.Containers;
@@ -108,6 +122,114 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         since[LicenceIssueKind.Missing].ShouldBe(raised.Since);
     }
 
+    [Fact]
+    public async Task LIC_I_004_Offline_a_request_file_is_answered_by_a_licence_file_that_imports()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var time = TimeProvider.System;
+        var user = UserId.From(Guid.CreateVersion7());
+        var installation = new InstallationIdProvider(Guid.CreateVersion7(), Path.Combine(folder, "installation-id"));
+        var audit = new RecordingAudit();
+        using var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
+        using var guard = new ClockGuard(factory, Path.Combine(folder, "guard.json"), time);
+        using var validator = new LicenceValidator(factory, new FakeFootprintCollector(), guard, usage, installation,
+            new TodayReleaseDateProvider(time), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+        using var importer = new LicenceImporter(factory, validator, guard, LicenceDbFixtures.Trusted, audit, time,
+            NullLogger<LicenceImporter>.Instance);
+        var requests = new LicenceRequests(factory,
+            new NodeFootprints(factory, new FakeFootprintCollector(), time, new LicensingOptions { NodeId = "node-1" }), usage, installation, new FakeRegistryReader(),
+            new InstallationKey(factory, new FakeSecretVault(), audit), audit, time);
+
+        var prepared = (await requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-1", null, null), user, Ct)).Value;
+        var file = (await requests.SaveFileAsync(prepared.Id, user, Ct)).Value;
+
+        // The portal: it verifies the file and licenses the nodes the request names.
+        var received = LicenceRequestFile.Verify(file);
+        received.IsSuccess.ShouldBeTrue();
+        using var request = JsonDocument.Parse(received.Value.Document);
+        var licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
+            issuedAt: time.GetUtcNow().AddMinutes(-1).ToString("O", CultureInfo.InvariantCulture),
+            installationId: request.RootElement.GetProperty("site").GetProperty("installationId").GetString()!,
+            nodesJson: request.RootElement.GetProperty("nodes").GetRawText()));
+
+        var imported = await importer.ImportAsync(licence, user, Ct);
+
+        imported.IsSuccess.ShouldBeTrue(imported.IsSuccess ? string.Empty : imported.Error.Code.Value);
+        (await requests.GetAsync(prepared.Id, Ct)).Value.Document.ShouldBe(prepared.Document);
+    }
+
+    [Fact]
+    public async Task LIC_I_003_Online_a_request_is_sent_answered_and_the_licence_imported()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var folder = Directory.CreateTempSubdirectory("wp-lic-pg-").FullName;
+        var time = new SteppedTime();
+        var user = UserId.From(Guid.CreateVersion7());
+        var installation = new InstallationIdProvider(Guid.CreateVersion7(), Path.Combine(folder, "installation-id"));
+        var audit = new RecordingAudit();
+        using var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
+        using var guard = new ClockGuard(factory, Path.Combine(folder, "guard.json"), time);
+        using var validator = new LicenceValidator(factory, new FakeFootprintCollector(), guard, usage, installation,
+            new TodayReleaseDateProvider(time), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+        using var importer = new LicenceImporter(factory, validator, guard, LicenceDbFixtures.Trusted, audit, time,
+            NullLogger<LicenceImporter>.Instance);
+        var key = new InstallationKey(factory, new FakeSecretVault(), audit);
+        var requests = new LicenceRequests(factory,
+            new NodeFootprints(factory, new FakeFootprintCollector(), time, new LicensingOptions { NodeId = "node-1" }), usage,
+            installation, new FakeRegistryReader(), key, audit, time);
+        using var portal = new FakePortal();
+        using var client = new PortalClient(FakePortal.Address, portal);
+        var online = new OnlineRequests(factory, client, key, importer, audit, time);
+        var prepared = (await requests.PrepareAsync(new RequestForm(RequestKind.Activation, "ORDER-1", null, null), user, Ct)).Value;
+        string? received = null;
+        portal.Answer = (method, _, body) =>
+        {
+            if (method == HttpMethod.Post)
+            {
+                received = LicenceRequestFile.Verify(body).Value.Document;
+                return (System.Net.HttpStatusCode.OK, $$"""{"requestId":"{{prepared.Id}}"}""");
+            }
+
+            using var request = JsonDocument.Parse(received!);
+            var licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
+                issuedAt: time.GetUtcNow().AddMinutes(-30).ToString("O", CultureInfo.InvariantCulture),
+                installationId: request.RootElement.GetProperty("site").GetProperty("installationId").GetString()!,
+                nodesJson: request.RootElement.GetProperty("nodes").GetRawText()));
+            return (System.Net.HttpStatusCode.OK, JsonSerializer.Serialize(new { status = "issued", licence }));
+        };
+
+        (await online.SubmitAsync(prepared.Id, prepared.Sha256, user, Ct)).IsSuccess.ShouldBeTrue();
+        time.Advance(TimeSpan.FromMinutes(20));
+        await online.PollDueAsync(Ct);
+
+        (await requests.ListAsync(Ct)).ShouldHaveSingleItem().Status.ShouldBe("issued");
+        await using var db = await factory.CreateDbContextAsync(Ct);
+        (await db.Licences.SingleAsync(Ct)).Current.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task LIC_I_001_The_footprint_of_this_machine_is_the_same_twice()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux runner");
+        var first = new LinuxFootprintCollector().Collect();
+        var second = new LinuxFootprintCollector().Collect();
+
+        first.IsSuccess.ShouldBe(second.IsSuccess);
+        if (first.IsSuccess)
+        {
+            second.Value.Components.ShouldBe(first.Value.Components, ignoreOrder: true);
+        }
+
+        await Task.CompletedTask;
+    }
+
     private static LicenceRecord Row(DateTimeOffset at) =>
         new() { Id = Guid.CreateVersion7(), LicenceId = "LIC-1", Version = 1, Document = "{}", ImportedAt = at, Current = true };
 
@@ -132,6 +254,20 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
         return provider;
+    }
+
+    private sealed class RecordingAudit : IAuditSink
+    {
+        public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default) => ValueTask.CompletedTask;
+    }
+
+    private sealed class SteppedTime : TimeProvider
+    {
+        private TimeSpan _ahead;
+
+        public void Advance(TimeSpan by) => _ahead += by;
+
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + _ahead;
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
