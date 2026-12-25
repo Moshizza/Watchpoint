@@ -31,7 +31,7 @@ Log event ids: 3250–3299 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Reports/
-├── Contracts/  ScheduleTrigger.cs, ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
+├── Contracts/  ScheduleTrigger.cs, IScheduleTriggers.cs and IOpeningHours.cs (SCH, given by the host), ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
 │               ReportErrors.cs, ReportPermissions.cs
 ├── Internal/
 │   ├── Catalogue/DataSourceCatalogue.cs
@@ -238,7 +238,7 @@ chosen for the report. Without a period that ended in the last 61 days there is 
 ### 8.2 Running and delivery
 
 - The triggers are those of SCH (owner `reports`), fired on one node. What was missed is made up for **once**: the last time that is younger than
-  24 h, with its own range. A new time counts from when it was set, a schedule that was off from when it was switched on.
+  24 h, with its own range. A new time counts from when it was set (in a cluster within a minute), a schedule that was off from when it was switched on.
 - When it is due, one row of `runs` per recipient is added, all together. The index on schedule, time and reader lets only one node in, so a
   time that SCH brings twice makes one report. If the reports of the time before are not all made yet, this time is left out (`reports.busy`).
 - The rows wait in the database, so many schedules at 06:00 do not refuse each other, and they take no place from the queue of the people (§6.1).
@@ -309,6 +309,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3271 | Warning | Schedule {Schedule} stopped: its owner {Owner} does not have the rights for it |
 | 3272 | Warning | Schedule {Schedule} made no report for {ScheduledAt}: {Reason} |
 | 3273 | Error | The reports of the schedules could not be made; trying again |
+| 3274 | Warning | The time of a changed schedule counts only from the next minute on |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).

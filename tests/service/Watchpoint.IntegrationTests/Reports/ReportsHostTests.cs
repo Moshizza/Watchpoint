@@ -271,6 +271,15 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         (next.DayOfWeek, next.UtcDateTime.TimeOfDay).ShouldBe((DayOfWeek.Monday, TimeSpan.FromHours(18)));
         (await scheduler.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
+        // SCH knows it: a new trigger is stored at once.
+        await using (var connection = new NpgsqlConnection(node.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var known = new NpgsqlCommand("SELECT count(*) FROM wp_scheduling.trigger_state WHERE owner = 'reports' AND key = @key", connection);
+            known.Parameters.AddWithValue("key", schedule["id"]!.GetValue<Guid>().ToString("N"));
+            await ApiNodeFixture.PollAsync(async () => (long)(await known.ExecuteScalarAsync(Ct))! == 1, TimeSpan.FromSeconds(20), "the trigger is registered", Ct);
+        }
+
         using var started = await admin.PostAsync(url + "/run-now", null, Ct);
         started.StatusCode.ShouldBe(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(Ct));
         JsonArray? runs = null;

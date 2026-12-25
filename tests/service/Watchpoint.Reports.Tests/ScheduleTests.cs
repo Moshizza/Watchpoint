@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Time;
@@ -12,7 +11,6 @@ using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Schedules;
 using Watchpoint.Reports.Internal.Storage;
-using Watchpoint.Scheduling;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Time;
@@ -60,7 +58,7 @@ public sealed class ScheduleTests : IDisposable
         _maker = new RunService(_reports, executor, new HtmlRenderer(new ReportTexts()), new CsvRenderer(new ReportTexts()), new XlsxRenderer(new ReportTexts()), PdfTests.New("none"), audit, _queue, _runs, _files, new Jobs(),
             _people, _people, _clock, node, NullLogger<RunService>.Instance);
         _store = new ScheduleStore(_db);
-        _service = new ScheduleService(_store, _runs, _reports, executor, new ScheduleTimes(_calendars), _signal, _people, _people, new FakeUserNames(), _audit, node, _clock, NullLogger<ScheduleService>.Instance, _calendars);
+        _service = new ScheduleService(_store, _runs, _reports, executor, new ScheduleTimes(new OpeningHours()), _signal, _people, _people, new FakeUserNames(), _audit, node, _clock, NullLogger<ScheduleService>.Instance, _calendars);
     }
 
     public void Dispose()
@@ -78,7 +76,7 @@ public sealed class ScheduleTests : IDisposable
     private async Task<Schedule> CreateAsync(ScheduleDocument? document = null, int user = 1) => (await _service.CreateAsync(document ?? Daily(), true, _people.Reader(user), R.Ct)).ShouldBeSuccess();
 
     private Task DueAsync(Schedule schedule, DateTimeOffset at, bool catchUp = false) =>
-        _service.DueAsync(schedule.Id, new TriggerFired("reports", schedule.Id.ToString("N"), at, _clock.GetUtcNow(), catchUp), R.Ct);
+        _service.DueAsync(schedule.Id, new ScheduleDue(at, _clock.GetUtcNow(), catchUp), R.Ct);
 
     private async Task<List<RunRecord>> RunsAsync(Schedule schedule) => [.. (await _runs.OfScheduleAsync(schedule.Id, R.Ct)).OrderBy(r => r.ScheduledAt).ThenBy(r => r.Reader)];
 
@@ -100,14 +98,12 @@ public sealed class ScheduleTests : IDisposable
     [Fact]
     public void RPT_U_033_The_edges_of_a_calendar()
     {
-        var times = new ScheduleTimes(_calendars);
+        var times = new ScheduleTimes(new OpeningHours());
         var today = new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero);
         times.Next(new CalendarTrigger("opening", PeriodEdge.Start), "UTC", today).ShouldBe(today.AddHours(8));
         times.Next(new CalendarTrigger("opening", PeriodEdge.End), "UTC", today).ShouldBe(today.AddHours(18));
         times.Latest(new CalendarTrigger("opening", PeriodEdge.End), "UTC", today.AddDays(-3), today.AddHours(12)).ShouldBe(today.AddDays(-1).AddHours(18));
         times.Next(new CalendarTrigger("gone", PeriodEdge.End), "UTC", today).ShouldBeNull();
-        ScheduleTimes.SpecOf(new CalendarTrigger("opening", PeriodEdge.End), "UTC").ShouldBe(new TriggerSpec.CalendarEdge("opening", EdgeKind.End));
-        ScheduleTimes.SpecOf(new CronTrigger("0 6 * * *"), "Europe/Paris").ShouldBe(new TriggerSpec.Cron("0 6 * * *", "Europe/Paris"));
     }
 
     [Theory]
@@ -373,20 +369,19 @@ public sealed class ScheduleTests : IDisposable
         var triggers = new Triggers();
         using var owner = new ScheduleTriggers(_store, _service, triggers);
         var schedule = await CreateAsync();
-        await owner.RegisterTriggersAsync(R.Ct);
-        await owner.RegisterTriggersAsync(R.Ct);
+        await owner.RegisterAsync(R.Ct);
+        await owner.RegisterAsync(R.Ct);
         triggers.Log.ShouldBe(["+0 6 * * *"]);
         var changed = (await _service.UpdateAsync(schedule.Id, schedule.Document with { Trigger = new CronTrigger("0 7 * * *") }, true, 1, _people.Reader(1), R.Ct)).ShouldBeSuccess();
-        await owner.RegisterTriggersAsync(R.Ct);
+        triggers.Log.ShouldBe(["+0 6 * * *", "+0 7 * * *"]);
         await _service.UpdateAsync(schedule.Id, changed.Document with { Name = "Other" }, true, 2, _people.Reader(1), R.Ct);
-        await owner.RegisterTriggersAsync(R.Ct);
+        await owner.RegisterAsync(R.Ct);
         triggers.Log.ShouldBe(["+0 6 * * *", "+0 7 * * *"]);
 
         _clock.Advance(TimeSpan.FromHours(10));
-        await triggers.Callback!(new TriggerFired("reports", schedule.Id.ToString("N"), _clock.GetUtcNow(), _clock.GetUtcNow(), false), R.Ct);
+        await triggers.Callback!(new ScheduleDue(_clock.GetUtcNow(), _clock.GetUtcNow(), false), R.Ct);
         (await RunsAsync(schedule)).Count.ShouldBe(1);
         await _service.UpdateAsync(schedule.Id, changed.Document with { Name = "Other" }, false, 3, _people.Reader(1), R.Ct);
-        await owner.RegisterTriggersAsync(R.Ct);
         triggers.Log[^1].ShouldBe("-");
     }
 
@@ -413,21 +408,18 @@ public sealed class ScheduleTests : IDisposable
         }
     }
 
-    private sealed class Triggers : ITimeTriggerService
+    private sealed class Triggers : IScheduleTriggers
     {
         public List<string> Log { get; } = [];
 
-        public Func<TriggerFired, CancellationToken, ValueTask>? Callback { get; private set; }
+        public Func<ScheduleDue, CancellationToken, ValueTask>? Callback { get; private set; }
 
-        public IDisposable Register(string owner, string key, TriggerSpec spec, MissedPolicy missed, Func<TriggerFired, CancellationToken, ValueTask> callback)
+        public IDisposable Register(string key, ScheduleTrigger trigger, string timeZone, Func<ScheduleDue, CancellationToken, ValueTask> due)
         {
-            missed.ShouldBe(MissedPolicy.FireOnce);
-            Log.Add("+" + ((TriggerSpec.Cron)spec).Expression);
-            Callback = callback;
+            Log.Add("+" + ((CronTrigger)trigger).Expression);
+            Callback = due;
             return new Registration(Log);
         }
-
-        public DateTimeOffset? NextFire(string owner, string key) => throw new NotSupportedException();
 
         private sealed class Registration(List<string> log) : IDisposable
         {
@@ -435,29 +427,10 @@ public sealed class ScheduleTests : IDisposable
         }
     }
 
-    /// <summary>The calendars <c>opening</c> and <c>shifts</c>, active from 8:00 to 18:00 UTC on every day.</summary>
-    private sealed class Calendars : ICalendarService, ICalendarUsage
+    /// <summary>The calendars <c>opening</c> and <c>shifts</c> exist.</summary>
+    private sealed class Calendars : ICalendarUsage
     {
-        public event EventHandler<CalendarChangedEventArgs>? Changed
-        {
-            add { }
-            remove { }
-        }
-
         public int Held { get; private set; }
-
-        public bool IsActive(string calendarKey, DateTimeOffset instant) => Exists(calendarKey, []) && instant.UtcDateTime.Hour is >= 8 and < 18;
-
-        public DateTimeOffset? NextTransition(string calendarKey, DateTimeOffset after, int maxDaysAhead = 400)
-        {
-            if (!Exists(calendarKey, []))
-            {
-                return null;
-            }
-
-            var day = new DateTimeOffset(after.UtcDateTime.Date, TimeSpan.Zero);
-            return new[] { day.AddHours(8), day.AddHours(18), day.AddDays(1).AddHours(8) }.First(t => t > after);
-        }
 
         public bool Exists(string calendarKey, IReadOnlyCollection<DraftEntry> draft) => calendarKey is "opening" or "shifts";
 
@@ -471,12 +444,6 @@ public sealed class ScheduleTests : IDisposable
             Held++;
             return new Lease(this);
         }
-
-        public Result<bool> IsActiveStrict(CalendarId id, DateTimeOffset instant) => throw new NotSupportedException();
-
-        public IReadOnlyList<ActivePeriod> GetPeriods(string calendarKey, DateTimeOffset from, DateTimeOffset to) => throw new NotSupportedException();
-
-        public Result<Calendar> Get(string key) => throw new NotSupportedException();
 
         private sealed class Lease(Calendars calendars) : IDisposable
         {

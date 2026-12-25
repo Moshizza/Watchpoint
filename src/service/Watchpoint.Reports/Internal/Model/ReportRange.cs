@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NodaTime;
 using Watchpoint.Reports.Contracts;
-using Calendar = Watchpoint.Scheduling.Calendar;
 
 namespace Watchpoint.Reports.Internal.Model;
 
@@ -10,7 +10,7 @@ namespace Watchpoint.Reports.Internal.Model;
 /// A time range as a parameter: <c>{ "from": …, "to": … }</c> or <c>{ "relative": "previousDays:7" }</c> (spec RPT §8.1). A relative range is
 /// whole local days, so it is as long as the clock changes make it.
 /// </summary>
-internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, string? Relative, int Count, string? CalendarKey = null)
+internal sealed partial record ReportRange(DateTimeOffset? From, DateTimeOffset? To, string? Relative, int Count, string? CalendarKey = null)
 {
     public const int MaxDays = 366;
 
@@ -38,7 +38,7 @@ internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, str
             var parts = text.Split(':');
             if (parts.Length == 2 && parts[0] == "previousCalendarPeriod")
             {
-                return Calendar.IsValidKey(parts[1]) ? new(null, null, parts[0], 0, parts[1]) : null;
+                return CalendarKeyRegex().IsMatch(parts[1]) ? new(null, null, parts[0], 0, parts[1]) : null;
             }
 
             return parts.Length == 2 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var count)
@@ -95,6 +95,10 @@ internal sealed record ReportRange(DateTimeOffset? From, DateTimeOffset? To, str
 
         DateTimeOffset Start(LocalDate day) => day.AtStartOfDayInZone(zone).ToInstant().ToDateTimeOffset();
     }
+
+    /// <summary>The form of a calendar key (SCH §3).</summary>
+    [GeneratedRegex(@"^[a-z][a-z0-9-]{1,63}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex CalendarKeyRegex();
 
     private static DateTimeOffset? Time(Dictionary<string, JsonElement> members, string name) =>
         members.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out var time) ? time : null;

@@ -17,7 +17,6 @@ using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Schedules;
 using Watchpoint.Reports.Internal.Storage;
-using Watchpoint.Scheduling;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -76,7 +75,6 @@ public static class ReportsModule
         services.TryAddSingleton<ScheduleSignal>();
         services.TryAddSingleton<ScheduleService>();
         services.TryAddSingleton<ScheduleTriggers>();
-        services.AddSingleton<ITriggerOwner>(sp => sp.GetRequiredService<ScheduleTriggers>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, ScheduleCalendars>());
         services.TryAddSingleton<ScheduleWorker>();
         services.TryAddSingleton<ReportTemplateObjectType>();
@@ -108,6 +106,16 @@ public static class ReportsModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.GetRequiredService<ScheduleWorker>().Start();
+    }
+
+    /// <summary>Registers the schedules with <see cref="IScheduleTriggers"/>; the host calls it whenever SCH asks for the triggers.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public static Task RegisterSchedulesAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<ScheduleTriggers>().RegisterAsync(cancellationToken);
     }
 
     /// <summary>Registers the object type and loads the templates; the host calls it after the schema migrations.</summary>

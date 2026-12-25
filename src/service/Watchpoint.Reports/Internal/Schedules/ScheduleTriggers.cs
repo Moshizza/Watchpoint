@@ -1,20 +1,19 @@
 using Watchpoint.Reports.Contracts;
-using Watchpoint.Scheduling;
 
 namespace Watchpoint.Reports.Internal.Schedules;
 
 /// <summary>The schedules as triggers of SCH, which fires them on one node of a cluster (spec SCH §5).</summary>
-internal sealed class ScheduleTriggers(ScheduleStore store, ScheduleService schedules, ITimeTriggerService triggers) : ITriggerOwner, IDisposable
+internal sealed class ScheduleTriggers(ScheduleStore store, ScheduleService schedules, IScheduleTriggers triggers) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<Guid, (ScheduleTrigger Trigger, string TimeZone, DateTimeOffset ArmedAt, IDisposable Registration)> _registered = [];
 
-    public string Owner => "reports";
-
     public void Dispose() => _gate.Dispose();
 
-    public async Task RegisterTriggersAsync(CancellationToken ct)
+    /// <summary>Registers the schedules that are new or changed and drops those that are gone or off: another node may have done that.</summary>
+    public async Task RegisterAsync(CancellationToken ct)
     {
+        schedules.Changed ??= RegisterAsync;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -34,7 +33,7 @@ internal sealed class ScheduleTriggers(ScheduleStore store, ScheduleService sche
                 }
 
                 // The same key: the new registration replaces the one before.
-                _registered[id] = (trigger, zone, schedule.ArmedAt, triggers.Register(Owner, id.ToString("N"), ScheduleTimes.SpecOf(trigger, zone), MissedPolicy.FireOnce,
+                _registered[id] = (trigger, zone, schedule.ArmedAt, triggers.Register(id.ToString("N"), trigger, zone,
                     async (fired, stop) => await schedules.DueAsync(id, fired, stop).ConfigureAwait(false)));
             }
         }

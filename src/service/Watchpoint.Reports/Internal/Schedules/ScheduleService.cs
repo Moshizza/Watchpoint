@@ -13,7 +13,6 @@ using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Storage;
-using Watchpoint.Scheduling;
 using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Reports.Internal.Schedules;
@@ -39,6 +38,9 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
     private static readonly PermissionCode _run = PermissionCode.FromTrusted(ReportPermissions.Run);
     private static readonly PermissionCode _own = PermissionCode.FromTrusted(ReportPermissions.Schedule);
     private static readonly PermissionCode _manage = PermissionCode.FromTrusted(ReportPermissions.ScheduleManage);
+
+    /// <summary>Called when a schedule was changed on this node, where its triggers are registered.</summary>
+    public Func<CancellationToken, Task>? Changed { get; set; }
 
     /// <summary>The next time a schedule is due.</summary>
     public DateTimeOffset? NextOf(Schedule schedule) => schedule.Enabled ? times.Next(schedule.Document.Trigger, schedule.Document.TimeZone, time.GetUtcNow()) : null;
@@ -69,6 +71,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             var schedule = new Schedule(Guid.CreateVersion7(time.GetUtcNow()), user.UserId, document, enabled, time.GetUtcNow(), null, null, 1);
             await store.AddAsync(schedule, ct).ConfigureAwait(false);
             await AuditAsync("reports.scheduleCreated", schedule, user, ct).ConfigureAwait(false);
+            await ChangedAsync(ct).ConfigureAwait(false);
             return schedule;
         }
     }
@@ -107,6 +110,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             }
 
             await AuditAsync("reports.scheduleChanged", after, user, ct).ConfigureAwait(false);
+            await ChangedAsync(ct).ConfigureAwait(false);
             return after;
         }
     }
@@ -120,6 +124,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
 
         await store.DeleteAsync(id, ct).ConfigureAwait(false);
         await AuditAsync("reports.scheduleDeleted", schedule, user, ct).ConfigureAwait(false);
+        await ChangedAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -135,7 +140,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         (await GetAsync(id, user, ct).ConfigureAwait(false)).TryGetValue(out _, out var error) ? Result.Success(await runs.OfScheduleAsync(id, ct).ConfigureAwait(false)) : error;
 
     /// <summary>A schedule is due: the callback of SCH, which may bring the same time more than once.</summary>
-    public async Task DueAsync(Guid id, TriggerFired fired, CancellationToken ct)
+    public async Task DueAsync(Guid id, ScheduleDue fired, CancellationToken ct)
     {
         if (await store.FindAsync(id, ct).ConfigureAwait(false) is not { Enabled: true } schedule)
         {
@@ -218,6 +223,19 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         await store.NoteAsync(id, at, null, ct).ConfigureAwait(false);
         signal.Set();
         return Result.Success(started);
+    }
+
+    // The new time counts at once here, on other nodes within a minute.
+    private async Task ChangedAsync(CancellationToken ct)
+    {
+        try
+        {
+            await (Changed?.Invoke(ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogNotRegistered(ex);
+        }
     }
 
     /// <summary>Checks what a person wants to save and keeps its calendars from being deleted meanwhile.</summary>
@@ -313,6 +331,9 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
 
     [LoggerMessage(EventId = 3272, Level = LogLevel.Warning, Message = "Schedule {Schedule} made no report for {ScheduledAt}: {Reason}")]
     private partial void LogSkipped(Guid schedule, DateTimeOffset scheduledAt, string reason);
+
+    [LoggerMessage(EventId = 3274, Level = LogLevel.Warning, Message = "The time of a changed schedule counts only from the next minute on")]
+    private partial void LogNotRegistered(Exception exception);
 
     private sealed class NoLease : IDisposable
     {

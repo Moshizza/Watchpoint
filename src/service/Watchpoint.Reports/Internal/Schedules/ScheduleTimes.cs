@@ -1,11 +1,10 @@
 using Cronos;
 using Watchpoint.Reports.Contracts;
-using Watchpoint.Scheduling;
 
 namespace Watchpoint.Reports.Internal.Schedules;
 
 /// <summary>When schedules are due (spec RPT §8).</summary>
-internal sealed class ScheduleTimes(ICalendarService? calendars = null)
+internal sealed class ScheduleTimes(IOpeningHours? hours = null)
 {
     /// <summary>The shortest time between two reports of a schedule.</summary>
     public static readonly TimeSpan MinInterval = TimeSpan.FromHours(1);
@@ -43,33 +42,13 @@ internal sealed class ScheduleTimes(ICalendarService? calendars = null)
         return null;
     }
 
-    /// <summary>The form of SCH.</summary>
-    public static TriggerSpec SpecOf(ScheduleTrigger trigger, string timeZone) => trigger switch
+    /// <summary>The first time after another one.</summary>
+    public DateTimeOffset? Next(ScheduleTrigger trigger, string timeZone, DateTimeOffset after) => trigger switch
     {
-        CronTrigger cron => new TriggerSpec.Cron(cron.Expression, timeZone),
-        CalendarTrigger edge => new TriggerSpec.CalendarEdge(edge.Calendar, edge.Edge == PeriodEdge.Start ? EdgeKind.Start : EdgeKind.End),
+        CronTrigger cron => CronExpression.Parse(cron.Expression, CronFormat.Standard).GetNextOccurrence(after, TimeZoneInfo.FindSystemTimeZoneById(timeZone))?.ToUniversalTime(),
+        CalendarTrigger edge => hours?.NextEdge(edge.Calendar, edge.Edge, after)?.ToUniversalTime(),
         _ => throw new InvalidOperationException(trigger.GetType().Name),
     };
-
-    /// <summary>The first time after another one.</summary>
-    public DateTimeOffset? Next(ScheduleTrigger trigger, string timeZone, DateTimeOffset after)
-    {
-        if (trigger is CronTrigger cron)
-        {
-            return CronExpression.Parse(cron.Expression, CronFormat.Standard).GetNextOccurrence(after, TimeZoneInfo.FindSystemTimeZoneById(timeZone))?.ToUniversalTime();
-        }
-
-        var edge = (CalendarTrigger)trigger;
-        for (var at = calendars?.NextTransition(edge.Calendar, after); at is { } time; at = calendars!.NextTransition(edge.Calendar, time))
-        {
-            if (calendars!.IsActive(edge.Calendar, time.AddMilliseconds(1)) == (edge.Edge == PeriodEdge.Start))
-            {
-                return time.ToUniversalTime();
-            }
-        }
-
-        return null;
-    }
 
     /// <summary>The last time in a range.</summary>
     /// <param name="trigger">The trigger.</param>
