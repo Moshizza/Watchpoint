@@ -46,7 +46,7 @@ internal sealed class SiteCertificateService(
             // Read each time (once per start and change of the known nodes): the key is not kept in memory for it.
             using var key = LoadKey(LinkKeyName) ?? ECDsa.Create(ECCurve.NamedCurves.nistP256);
             using var stored = File.Exists(LinkPath) && bootstrap.Exists(LinkKeyName) ? X509CertificateLoader.LoadCertificateFromFile(LinkPath) : null;
-            if (stored is not null && stored.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime >= RenewBefore)
+            if (stored is not null && stored.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime >= RenewBefore && IsOf(stored, key))
             {
                 return new NodeLinkCertificate(stored.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), _ca!.ExportCertificatePem());
             }
@@ -307,6 +307,26 @@ internal sealed class SiteCertificateService(
         }
 
         return X509CertificateLoader.LoadPkcs12FromFile(path, password);
+    }
+
+    /// <summary>
+    /// Whether a stored certificate is for this key and of the present CA: a node that joins gets the CA of the cluster, and a certificate made before that
+    /// opens nothing there.
+    /// </summary>
+    private bool IsOf(X509Certificate2 certificate, ECDsa key)
+    {
+        using var stored = certificate.GetECDsaPublicKey();
+        if (stored is null || !stored.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()))
+        {
+            return false;
+        }
+
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(_ca!);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationTime = clock.GetUtcNow().LocalDateTime;
+        return chain.Build(certificate);
     }
 
     private ECDsa? LoadKey(string keyName)

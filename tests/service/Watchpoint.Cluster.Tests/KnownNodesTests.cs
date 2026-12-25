@@ -133,6 +133,25 @@ public sealed class KnownNodesTests : IDisposable
     }
 
     [Fact]
+    public async Task CLU_U_098_The_certificate_is_looked_at_every_day_also_when_the_list_never_changes()
+    {
+        var a = Peer("a");
+        var link = new FakeLink(a, [a]);
+        var directory = Directory(link);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var renew = directory.RenewAsync(stop.Token);
+        for (var day = 1; day <= 3; day++)
+        {
+            _clock.Advance(PeerDirectory.RenewInterval);
+            var expected = day;
+            await Eventually.UntilAsync(() => link.Applied == expected, ct: Ct);
+        }
+
+        await stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => renew);
+    }
+
+    [Fact]
     public async Task CLU_U_096_A_node_is_removed_when_it_has_left_and_a_majority_remains()
     {
         var cluster = new TestCluster();
@@ -203,6 +222,8 @@ public sealed class KnownNodesTests : IDisposable
     {
         public int Refuses { get; set; }
 
+        public int Applied { get; private set; }
+
         public HashSet<string> Answering { get; set; } = [];
 
         public int Servers { get; private set; } = 3;
@@ -219,6 +240,7 @@ public sealed class KnownNodesTests : IDisposable
             }
 
             Known = peers;
+            Applied++;
             return Task.CompletedTask;
         }
 

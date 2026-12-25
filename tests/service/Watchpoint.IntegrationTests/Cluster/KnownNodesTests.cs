@@ -1,6 +1,10 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NATS.Client.Core;
@@ -89,6 +93,17 @@ public sealed class KnownNodesTests : IAsyncDisposable
         a.Peers.Known.Count.ShouldBe(4);
         a.Settings.Nats.ClusterPort--;
 
+        // A renewed certificate is shown without a restart; the list is the same.
+        var shown = await ShownAsync(a);
+        await a.Peers.ApplyAsync(a.Peers.Known, Ct);
+        (await ShownAsync(a)).ShouldBe(shown);
+        File.Delete(a.Certificates.LinkPath);
+        await a.Peers.ApplyAsync(a.Peers.Known, Ct);
+        var renewed = await ShownAsync(a);
+        renewed.ShouldNotBe(shown);
+        renewed.ShouldBe(X509Certificate2.CreateFromPem(a.Certificates.GetNodeLink().Certificate).Thumbprint);
+        await AnsweringAsync(b, a, b, c, d);
+
         // Its server is gone; then it is out, also of the majority, and stays out when it comes back.
         await d.StopAsync();
         foreach (var node in three)
@@ -106,6 +121,29 @@ public sealed class KnownNodesTests : IAsyncDisposable
 
         three.Select(n => n.Pid).ShouldBe(pids, "nobody was restarted");
         (await js.GetStreamAsync("KEPT", cancellationToken: Ct)).Info.State.Messages.ShouldBe(1);
+    }
+
+    /// <summary>The certificate a server shows on its port for routes.</summary>
+    private static async Task<string> ShownAsync(Node node)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", node.Settings.Nats.ClusterPort, Ct);
+        string? thumbprint = null;
+        await using var tls = new SslStream(tcp.GetStream(), false, (_, certificate, _, _) =>
+        {
+            thumbprint = certificate?.GetCertHashString();
+            return false; // Only looked at: nothing is sent.
+        });
+        try
+        {
+            await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "127.0.0.1" }, Ct);
+        }
+        catch (Exception ex) when (ex is IOException or AuthenticationException)
+        {
+            // As wanted.
+        }
+
+        return thumbprint.ShouldNotBeNull("no certificate was shown");
     }
 
     private static Task AnsweringAsync(Node from, params Node[] nodes) => Eventually.UntilAsync(

@@ -192,7 +192,7 @@ public sealed partial class NatsProcessSpecFactory
 
     /// <summary>Writes the known nodes and the configuration that lets them in.</summary>
     /// <param name="peers">The nodes.</param>
-    /// <returns>Whether the configuration is another one now.</returns>
+    /// <returns>Whether the server has something to read again: the configuration, or the certificate, which was renewed.</returns>
     public bool WritePeers(IReadOnlyList<ClusterPeer> peers)
     {
         ArgumentNullException.ThrowIfNull(peers);
@@ -205,10 +205,12 @@ public sealed partial class NatsProcessSpecFactory
         {
             EnsureStoreDirectory();
             WriteOwnerOnly(PeersPath, JsonSerializer.Serialize(peers, JsonSerializerOptions.Web));
+            var certificate = File.Exists(RouteCertificatePath) ? File.ReadAllText(RouteCertificatePath) : null;
             var config = BuildConfig(EnsureToken());
+            var renewed = File.Exists(RouteCertificatePath) && File.ReadAllText(RouteCertificatePath) != certificate;
             if (File.Exists(ConfigPath) && File.ReadAllText(ConfigPath) == config)
             {
-                return false;
+                return renewed;
             }
 
             WriteOwnerOnly(ConfigPath, config);
@@ -347,7 +349,7 @@ public sealed partial class NatsProcessSpecFactory
         var link = _certificates!.GetNodeLink();
         var files = new (string Name, string Path, string Content)[]
         {
-            ("cert_file", Path.Combine(StorePath, "route.crt"), link.Certificate),
+            ("cert_file", RouteCertificatePath, link.Certificate),
             ("key_file", Path.Combine(StorePath, "route.key"), link.Key),
             ("ca_file", Path.Combine(StorePath, "route-ca.crt"), link.Ca),
         };
@@ -364,6 +366,8 @@ public sealed partial class NatsProcessSpecFactory
         config.Append(CultureInfo.InvariantCulture, $"    pinned_certs: [{keys}]\n");
         config.Append("  }\n");
     }
+
+    private string RouteCertificatePath => Path.Combine(StorePath, "route.crt");
 
     private string Url() => string.Create(CultureInfo.InvariantCulture, $"nats://127.0.0.1:{_settings.Nats.Port}");
 

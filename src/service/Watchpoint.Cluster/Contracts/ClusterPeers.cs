@@ -19,7 +19,8 @@ public interface IClusterPeers
     /// <summary>Gets the nodes this node lets in, itself included.</summary>
     IReadOnlyList<ClusterPeer> Known { get; }
 
-    /// <summary>Lets in exactly these nodes, without a restart: the routes of the others are cut. Does nothing when nothing changed.</summary>
+    /// <summary>Lets in exactly these nodes, without a restart: the routes of the others are cut. Does nothing when nothing changed;
+    /// the certificate of this node counts too, which is renewed in time.</summary>
     /// <param name="peers">The nodes, this one included.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that fails when the server does not take the change; the list of before is then still in force, also after a restart.</returns>

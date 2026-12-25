@@ -162,6 +162,7 @@ the CA also signs the certificates of remote integration hosts, and one of these
 - **Let in**: `nats.conf` has TLS with `verify` and `pinned_certs` for the routes (HST §7.4). A change is applied without a restart: the system user of the
   server, which only this node knows, asks it to read its configuration again (no signal, which Windows does not have). A new key opens the route; a key that
   is gone is cut at once.
+- **The certificate** is looked at once a day: when it was renewed, the server reads it again, also on a node that runs for years with the same list.
 - **Shut out** is only a node the bucket names as removed. An empty bucket, one read half or a missing entry cuts nobody off; a node that finds itself
   removed changes nothing and says so (3554).
 - **A list the server refuses** is not left behind: the files of before are put back, the old list stays in force, it is said once (3553) and tried again

@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Shouldly;
+using Watchpoint.Secrets.Internal;
 using Xunit;
 
 namespace Watchpoint.Secrets.Tests;
@@ -33,6 +34,30 @@ public sealed class CertificateTests : IDisposable
         var renewed = _harness.CreateCertificates().GetNodeLink();
         renewed.Certificate.ShouldNotBe(link.Certificate);
         renewed.Key.ShouldBe(link.Key, "the other nodes know it by the key");
+
+        // The node joins: it has the CA of another site now.
+        using (var cluster = new SecretsHarness())
+        {
+            cluster.Clock.Advance(TimeSpan.FromDays(710));
+            var other = cluster.CreateCertificates();
+            other.Initialize();
+            using var key = cluster.Bootstrap.Read(SiteCertificateService.CaKeyName).Value;
+            key.Use(k => _harness.Bootstrap.Write(SiteCertificateService.CaKeyName, k)).IsSuccess.ShouldBeTrue();
+            File.Copy(other.CaPath, service.CaPath, overwrite: true);
+        }
+
+        var joined = _harness.CreateCertificates().GetNodeLink();
+        joined.Key.ShouldBe(link.Key);
+        joined.Ca.ShouldNotBe(link.Ca);
+        using var newCa = X509Certificate2.CreateFromPem(joined.Ca);
+        using var again = X509Certificate2.CreateFromPem(joined.Certificate);
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(newCa);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationTime = _harness.Clock.GetUtcNow().LocalDateTime;
+        chain.Build(again).ShouldBeTrue();
+        _harness.CreateCertificates().GetNodeLink().ShouldBe(joined, "once");
     }
 
     [Fact]

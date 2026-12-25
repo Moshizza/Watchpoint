@@ -212,7 +212,8 @@ At first start (phase `Infrastructure`, after the vault is ready — the CA priv
 
 4. **Node certificate for the connections between nodes** (`GetNodeLink`, CLU §4.2), made when a member of a cluster first needs it: `CN` = node id, the same
    SAN, serverAuth and clientAuth, 2 years. Private key → bootstrap secret `node-link.key`, certificate → `<Data>/certs/node-link.crt`. Within 30 days of its
-   end it is issued again at the next use **for the same key**: the other nodes know the node by it.
+   end it is issued again at the next use **for the same key**: the other nodes know the node by it. The same when the stored one is not of the present CA (a node that
+   has joined) or not for the stored key.
 
 Renewal: a background check every 12 h; when the node certificate expires in < 30 days,
 re-issue and hot-swap in Kestrel (`ServerCertificateSelector` reads the current one). Log

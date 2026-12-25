@@ -16,6 +16,9 @@ internal sealed record PeerValue(Guid Id, string Name, string? Key, string Serve
 /// </summary>
 internal sealed class PeerDirectory(IClusterKv nodes, IClusterPeers? link, ClusterNodeIdentity self, ClusterSettings settings, TimeProvider time, ILogger logger) : IClusterNodesStatus, IDisposable
 {
+    /// <summary>How often the age of the certificate is looked at.</summary>
+    public static readonly TimeSpan RenewInterval = TimeSpan.FromDays(1);
+
     private const int MaxAttempts = 5;
     private readonly SemaphoreSlim _applying = new(1, 1);
     private readonly Lock _gate = new();
@@ -102,6 +105,18 @@ internal sealed class PeerDirectory(IClusterKv nodes, IClusterPeers? link, Clust
     public async Task RetryAsync(CancellationToken ct)
     {
         await foreach (var _ in _again.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        {
+            await ApplyToServerAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Once a day: the certificate of this node may have been renewed, also when it runs for years and the list never changes.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when cancelled.</returns>
+    public async Task RenewAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(RenewInterval, time);
+        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
         {
             await ApplyToServerAsync(ct).ConfigureAwait(false);
         }

@@ -63,6 +63,7 @@ internal sealed class ClusterRuntime(
         _loops.Add(Loop("leases-watch", leases.FollowAsync, stop));
         _loops.Add(Loop("nodes-watch", peers.FollowAsync, stop));
         _loops.Add(Loop("nodes-retry", peers.RetryAsync, stop));
+        _loops.Add(Loop("nodes-renew", peers.RenewAsync, stop));
         _loops.Add(Loop("renewal", renewer.RunAsync, stop));
         _ownershipLoop = Loop("ownership", ownership.RunAsync, _ownershipStopping.Token);
         return Task.CompletedTask;
