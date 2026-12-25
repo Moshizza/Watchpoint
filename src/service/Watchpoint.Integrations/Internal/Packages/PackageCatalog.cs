@@ -117,6 +117,15 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
             : IntegrationErrors.NotFound(id, version.ToString()).WithArg("serverType", serverType);
     }
 
+    public Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        return Volatile.Read(ref _entries).TryGetValue(PackageKey(id, version), out var entry)
+            && entry.Manifest?.Connectors.FirstOrDefault(c => c.ServerType == serverType) is { } connector
+            ? Result.Success<IReadOnlyList<SettingsMigrationDoc>>(connector.SettingsMigrations)
+            : IntegrationErrors.NotFound(id, version.ToString()).WithArg("serverType", serverType);
+    }
+
     /// <summary>Location and main assembly of an active package version, for the connection host (T1.16).</summary>
     public Result<(string PackageDir, ManifestDocument Manifest)> GetLoadable(PackageId id, SemVersion version)
     {

@@ -90,7 +90,16 @@ internal sealed class ClusterRuntime(
         await WhenStopped(_loops).ConfigureAwait(false);
         if (_connection is not null)
         {
-            await _connection.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await _connection.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (NatsException ex)
+            {
+                // The client could not write its last messages; it closed the socket already.
+                ClusterLog.ConnectionCloseFailed(logger, ex.Message);
+            }
+
             _connection = null;
         }
     }

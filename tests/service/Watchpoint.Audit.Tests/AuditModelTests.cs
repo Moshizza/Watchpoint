@@ -29,7 +29,7 @@ public sealed class AuditModelTests
         "secrets.created", "secrets.replaced", "secrets.deleted", "secrets.readDenied", "secrets.readAggregate",
         "maintenance.started", "maintenance.extended", "maintenance.ended", "maintenance.autoEnded",
         "integrations.packageInstalled", "integrations.packageRemoved", "integrations.connectionEnabled", "integrations.connectionDisabled", "integrations.hostPaired",
-        "privacy.personalDataViewed", "privacy.personalDataPurged", "privacy.subjectExported", "privacy.subjectErased", "privacy.eventsExported",
+        "privacy.personalDataViewed", "privacy.personalDataPurged", "privacy.subjectSearched", "privacy.subjectExported", "privacy.subjectEraseRequested", "privacy.subjectErased", "privacy.eventsExported",
         "audit.chainVerificationFailed", "audit.checkpointCreated", "audit.retentionPurged", "audit.exported",
     ];
 

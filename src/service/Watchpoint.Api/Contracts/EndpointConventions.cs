@@ -94,6 +94,17 @@ public static class EndpointConventions
         where TBuilder : IEndpointConventionBuilder =>
         builder.With(OperationReadMarker.Instance);
 
+    /// <summary>
+    /// An endpoint open to all that still answers to a right: the caller's own, or the one a signed address carries. It is refused
+    /// while the node cannot confirm sessions or rights (API §4), where other anonymous reads go on.
+    /// </summary>
+    /// <typeparam name="TBuilder">The builder type.</typeparam>
+    /// <param name="builder">The endpoint or group.</param>
+    /// <returns>The builder.</returns>
+    public static TBuilder CarriesOwnRight<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.With(OwnRightMarker.Instance);
+
     private static TBuilder With<TBuilder>(this TBuilder builder, object metadata)
         where TBuilder : IEndpointConventionBuilder
     {
@@ -166,6 +177,17 @@ public sealed class OperationReadMarker
     public static OperationReadMarker Instance { get; } = new();
 
     private OperationReadMarker()
+    {
+    }
+}
+
+/// <summary>Metadata of <see cref="EndpointConventions.CarriesOwnRight{TBuilder}"/>.</summary>
+public sealed class OwnRightMarker
+{
+    /// <summary>Gets the shared instance.</summary>
+    public static OwnRightMarker Instance { get; } = new();
+
+    private OwnRightMarker()
     {
     }
 }

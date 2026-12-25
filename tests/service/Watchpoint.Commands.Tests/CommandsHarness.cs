@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Dispatch;
@@ -71,15 +73,19 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         var rights = authorizer ?? Authorizer;
         Validator = new CommandValidator(Registry, Types, _shared.Value.Values, rights, StepUpGuard, Connections, Options);
         Groups = new GroupCommandCoordinator(Sys, _shared.Value.Records, Time, _loggerFactory.CreateLogger<GroupCommandCoordinator>());
+        var waiting = new CommandRights(rights, Registry, Types, Audit);
         Service = new CommandService(Validator, Processor, Directory, Partitions, Codec, Registry, Types, _shared.Value.Values, rights, StepUpGuard, Time, Metrics,
-            Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time));
+            Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time), waiting);
         if (dispatch)
         {
             var services = new DispatchServices(Processor, Partitions, Codec, Channel, Connections, Registry, Types, Options, Time,
-                _loggerFactory.CreateLogger<CommandDispatch>(), ownership);
+                _loggerFactory.CreateLogger<CommandDispatch>(), waiting, ownership);
             Dispatch = new CommandDispatch(services, Types, Metrics);
         }
     }
+
+    /// <summary>What was written to the audit.</summary>
+    public RecordingAudit Audit { get; } = new();
 
     /// <summary>The current property values the verification reads (the state module's, CMD §9).</summary>
     public FakeState State { get; } = new();
@@ -295,12 +301,18 @@ internal sealed class TestAuthorizer : ICommandAuthorizer
 
     public Error? Denial { get; set; }
 
+    public bool MayMissChanges { get; set; }
+
     public int Calls { get; private set; }
+
+    /// <summary>The time of the last decision.</summary>
+    public DateTimeOffset DecidedFor { get; private set; }
 
     public CommandAuthorization Authorize(CommandIssuer issuer, Device device, CommandDefinition command, Risk effectiveRisk,
         IReadOnlyDictionary<string, WpValue> arguments, DateTimeOffset now)
     {
         Calls++;
+        DecidedFor = now;
         if (Denial is { } denial)
         {
             return CommandAuthorization.Deny(denial);
@@ -317,6 +329,17 @@ internal sealed class TestAuthorizer : ICommandAuthorizer
     public IReadOnlySet<DeviceId>? Visible { get; set; }
 
     public IReadOnlySet<DeviceId>? VisibleDevices(CommandIssuer issuer) => Visible;
+}
+
+internal sealed class RecordingAudit : IAuditSink
+{
+    public ConcurrentQueue<AuditRecord> Records { get; } = [];
+
+    public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+    {
+        Records.Enqueue(record);
+        return ValueTask.CompletedTask;
+    }
 }
 
 internal sealed class FakeStepUp : IStepUpValidator

@@ -22,17 +22,20 @@ internal sealed class PseudonymKeys(ISecretVault vault)
     public async ValueTask<IReadOnlyDictionary<string, string>> ReplaceAsync(DateOnly month, IReadOnlyList<string> references, CancellationToken ct)
     {
         using var key = await GetOrCreateAsync(Name(month), ct).ConfigureAwait(false);
-        return key.Use(k =>
-        {
-            var result = new Dictionary<string, string>(references.Count, StringComparer.Ordinal);
-            foreach (var reference in references)
-            {
-                var hash = HMACSHA256.HashData(k, Encoding.UTF8.GetBytes(reference));
-                result[reference] = HistoryPersonReferences.PseudonymPrefix + Convert.ToHexStringLower(hash.AsSpan(0, 8));
-            }
+        return key.Use(k => Replace(k, references));
+    }
 
-            return result;
-        });
+    /// <summary>The pseudonyms of references by one key.</summary>
+    public static IReadOnlyDictionary<string, string> Replace(ReadOnlySpan<byte> key, IReadOnlyList<string> references)
+    {
+        var result = new Dictionary<string, string>(references.Count, StringComparer.Ordinal);
+        foreach (var reference in references)
+        {
+            var hash = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(reference));
+            result[reference] = HistoryPersonReferences.PseudonymPrefix + Convert.ToHexStringLower(hash.AsSpan(0, 8));
+        }
+
+        return result;
     }
 
     /// <summary>Destroys the keys of the months that end by <paramref name="before"/>, except those with a day left to purge.</summary>

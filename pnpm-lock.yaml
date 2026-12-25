@@ -248,9 +248,6 @@ importers:
       '@watchpoint/ui':
         specifier: workspace:*
         version: link:../ui
-      ajv:
-        specifier: 8.20.0
-        version: 8.20.0
       lucide-react:
         specifier: 1.70.0
         version: 1.70.0(@types/react@19.3.0)(react@19.3.1)

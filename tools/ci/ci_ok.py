@@ -14,8 +14,7 @@ import sys
 CONDITIONS = {
     "build": "code",
     "unit": "code",
-    "integration": "code",
-    "contract": "code",
+    "service": "code",
     "dotnet-windows": "code",
     "ui": "code",
     "e2e": "e2e",
@@ -23,7 +22,7 @@ CONDITIONS = {
 }
 
 # Jobs that a draft pull request does not run (the output "quick" of "changes").
-FULL_ONLY = ("integration", "contract", "dotnet-windows", "e2e")
+FULL_ONLY = ("service", "dotnet-windows", "e2e")
 
 
 def problems(needs):

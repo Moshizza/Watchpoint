@@ -36,6 +36,24 @@ describe('object editor', () => {
     expect(paths(quick).some((path) => path.includes('/objects/'))).toBe(false);
   });
 
+  it('UIF-U-133 nothing can be typed or saved before the document is loaded', async () => {
+    let answer: (document: unknown) => void = () => undefined;
+    const document = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: { 'GET /api/v1/locations/{id}': () => document },
+    });
+    const group = (await editor()).querySelector('fieldset');
+    expect(group?.disabled).toBe(true);
+    expect((save() as HTMLButtonElement).disabled).toBe(true);
+
+    answer({ content: { name: 'Lobby', kind: 'room' }, version: 3 });
+    await nameInput();
+    expect(group?.disabled).toBe(false);
+  });
+
   it('UIF-U-007 saving with a draft puts the entry; its problems show inline', async () => {
     const user = userEvent.setup();
     const puts: { body: unknown; ifMatch: string | null }[] = [];
@@ -127,6 +145,46 @@ describe('object editor', () => {
     const notices = await screen.findByTestId('config-notices');
     const link = within(notices).getByRole('link', { name: 'Your change awaits approval.' });
     expect(link.getAttribute('href')).toBe('/config/drafts/h1');
+  });
+
+  it('UIF-U-130 a quick edit that needs a proof keeps the change and offers a draft for it', async () => {
+    const user = userEvent.setup();
+    const entries: unknown[] = [];
+    const h = await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: {
+        'PATCH /api/v1/locations/{id}': () => problem(403, 'identity.stepup.required'),
+        'POST /api/v1/drafts': ({ body }) => {
+          expect(body).toEqual({ name: 'Locations' });
+          h.setDraft(draftOf({ id: 'd7', version: 1 }));
+          return draftOf({ id: 'd7', version: 1 });
+        },
+        'PUT /api/v1/drafts/{id}/entries': ({ body }) => {
+          entries.push(body);
+          const next = draftOf({ id: 'd7', version: 2, entries: [entry('l1')] });
+          h.setDraft(next);
+          return { draft: next, entry: null, problems: [] };
+        },
+      },
+    });
+    const name = await nameInput();
+    await user.type(name, ' A');
+    await user.click(save());
+    const prompt = await screen.findByTestId('confirm-prompt');
+    expect(prompt.textContent).toContain('can only be published after you confirm your identity');
+    expect(screen.getByDisplayValue('Lobby A')).toBeTruthy();
+
+    await user.click(within(prompt).getByRole('button', { name: 'Save in a new draft' }));
+    expect(await screen.findByText('Saved in the draft.')).toBeTruthy();
+    expect(entries).toEqual([
+      expect.objectContaining({
+        ref: { type: 'registry.location', id: 'l1' },
+        operation: 'update',
+        content: expect.objectContaining({ name: 'Lobby A' }) as unknown,
+      }),
+    ]);
+    expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d7');
+    expect(screen.queryByTestId('confirm-prompt')).toBeNull();
   });
 
   it('UIF-U-020 soft lock is acquired, renewed every 60 s and released on leaving', async () => {
@@ -238,7 +296,7 @@ describe('object editor', () => {
     expect(within(details).getByLabelText('Capacity')).toBeTruthy();
   });
 
-  it('UIF-U-023 client validation (Ajv) messages are translated', async () => {
+  it('UIF-U-023 client validation messages are translated', async () => {
     const user = userEvent.setup();
     for (const culture of ['en', 'fr'] as const) {
       const h = await renderConfig({ initialEntries: ['/config/locations/l1'], culture });
@@ -255,6 +313,44 @@ describe('object editor', () => {
       );
       h.unmount();
     }
+  });
+
+  it('UIF-U-134 the client validation knows every keyword of our schemas, without compiling them', async () => {
+    const { validateClient } = await import('./forms/validation.ts');
+    const schema = {
+      type: 'object',
+      required: ['a/b', 'gone'],
+      properties: {
+        'a/b': { type: 'string', minLength: 2, maxLength: 3, pattern: '^[a-z]+$' },
+        gone: { type: 'string' },
+        note: { type: 'string' },
+        count: { type: 'integer', minimum: 1, maximum: 5 },
+        kind: { type: 'string', enum: ['x', 'y'] },
+        rows: { type: 'array', minItems: 1, items: { type: 'object', properties: { n: { type: 'number' } } } },
+      },
+    } as unknown as Parameters<typeof validateClient>[0];
+    const check = (value: Record<string, unknown>) =>
+      validateClient(schema, value).map((p) => `${p.path} ${p.key.split('.')[2]} ${JSON.stringify(p.args)}`);
+
+    expect(check({ 'a/b': 'ab', gone: 'x', note: null, count: 5, kind: 'y', rows: [{ n: 1.5 }] })).toEqual([]);
+    expect(check({ 'a/b': 'A', gone: null, count: 0, kind: 'z', rows: [{ n: 'one' }, 2] })).toEqual([
+      '/gone required {}',
+      '/a~1b minLength {"limit":2}',
+      '/a~1b pattern {}',
+      '/count minimum {"limit":1}',
+      '/kind enum {}',
+      '/rows/0/n type {"type":"number"}',
+      '/rows/1 type {"type":"object"}',
+    ]);
+    expect(check({ 'a/b': 'abcd', gone: 'x', count: 1.5, rows: [] })).toEqual([
+      '/a~1b maxLength {"limit":3}',
+      '/count type {"type":"integer"}',
+      '/rows invalid {}',
+    ]);
+    expect(check({ 'a/b': 'ab', gone: 'x', count: 6 })).toEqual(['/count maximum {"limit":5}']);
+    // Not a valid expression: the server checks it.
+    const broken = { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z' } } } as typeof schema;
+    expect(validateClient(broken, { id: '1' })).toEqual([]);
   });
 
   it('UIF-U-024 server problems are merged onto fields by JSON pointer, over client messages', async () => {

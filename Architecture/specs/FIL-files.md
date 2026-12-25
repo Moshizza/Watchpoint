@@ -188,7 +188,8 @@ Download rules: every answer carries `X-Content-Type-Options: nosniff`, `Referre
 `inline`, when asked; everything else is an attachment. `Cache-Control` is `private, no-cache`, `private, no-store` for
 sensitive categories. One range is served; several get the whole file. Downloads of a sensitive category are audited
 (`files.downloaded`), with the user of the session or of the signed address: one record per user, file and 5 minutes on a
-node, whatever the ranges asked.
+node, whatever the ranges asked. While the node cannot confirm sessions or rights (IDN §6.2, RGT §11.1) the content is refused with
+that error (503), to a session and to a signed address alike.
 
 ### 6.2 Signed URLs
 
