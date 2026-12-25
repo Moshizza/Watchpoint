@@ -92,6 +92,14 @@ public interface ITypeCatalog
     /// <returns>The result.</returns>
     Task<Result> UnregisterPackageAsync(PackageId package, SemVersion packageVersion, CancellationToken ct);
 
+    /// <summary>
+    /// Reads the stored copies of the documents registered since the start-up, so that <see cref="Get"/> resolves a type that another node of the site
+    /// registered (spec IRT §4.6). No package is loaded by it.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    Task LoadStoredAsync(CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Raised after an atomic snapshot swap has completed.</summary>
     event EventHandler<CatalogChangedEventArgs>? Changed;
 }

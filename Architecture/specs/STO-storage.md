@@ -428,7 +428,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_integrations` | Connections, hosts and their settings are compared every 2 s by the runtime itself (IRT §7.6) |
 | `wp_identity`, the others | Sessions have their own comparison (IDN §6.2). Identity providers, lockouts, second factors, passwords used before, workstations and external identities are read from the database when they are needed |
 | `wp_licensing` | Every node checks the licence again every 10 min |
-| `wp_model`, packages in `wp_integrations` | Written when a package is installed; the other nodes know its types after a restart (#386) |
+| `wp_model`, packages in `wp_integrations` | Each node compares the stored packages every 2 s and registers the types itself; a publish and health treat them as a part (IRT §4.6) |
 | `wp_secrets`, `wp_files`, `wp_audit`, `wp_api`, `wp_commands`, `wp_maintenance.impact_tokens` | Read from the database when they are needed |
 | `wp_reports`: `schedules` | Read from the database when they are needed; SCH asks for their triggers every minute (RPT §8.2) |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |

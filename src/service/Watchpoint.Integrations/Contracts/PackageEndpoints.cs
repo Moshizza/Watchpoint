@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Watchpoint.Audit.Contracts;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -72,6 +74,7 @@ public static class PackageEndpoints
             .WithName("Packages_EnablePackageVersion");
         changes.MapPost("{id}/versions/{version}/disable", (string id, string version, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, id, version, false, ct))
             .WithName("Packages_DisablePackageVersion");
+        changes.MapDelete("{id}/versions/{version}", RemoveAsync).WithName("Packages_RemovePackageVersion");
         return endpoints;
     }
 
@@ -133,6 +136,41 @@ public static class PackageEndpoints
         return result.IsSuccess
             ? Json(StatusCodes.Status200OK, writer => PackageJson.Write(writer, catalog.Get(packageId, semVersion).Value))
             : Problem(result.Error);
+    }
+
+    private static async Task<IResult> RemoveAsync(string id, string version, HttpContext http, PackageCatalog catalog, IPermissionEvaluator permissions,
+        CancellationToken ct)
+    {
+        if (Parse(id, version, out var packageId, out var semVersion) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var actor = http.CurrentUser();
+        var result = await catalog.RemoveAsync(packageId, semVersion, actor.UserId, ct).ConfigureAwait(false);
+        if (http.RequestServices.GetService<IAuditSink>() is { } audit)
+        {
+            await audit.WriteAsync(new AuditRecord(new AuditAction("integrations.packageRemoved"),
+                result.IsSuccess ? AuditOutcome.Success : AuditOutcome.Failure, AuditActor.User(actor.UserId.Value, actor.UserId.Value.ToString("D")),
+                [new AuditObjectRef("package", null, $"{packageId.Value} {semVersion}")], null, null), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        if (result.IsSuccess)
+        {
+            return Results.NoContent();
+        }
+
+        var error = result.Error;
+
+        // Which connections: only for a caller who may see connections.
+        if (error.Code.Value == IntegrationErrors.PackageInUse
+            && await permissions.HasPermissionAsync(actor, PermissionCode.FromTrusted(ConnectionEndpoints.ViewPermission), ct).ConfigureAwait(false))
+        {
+            var users = await http.RequestServices.GetRequiredService<IPackageConnections>().ListUsersAsync(packageId, semVersion, ct).ConfigureAwait(false);
+            error = error.WithArg("connections", string.Join(", ", users.Select(u => u.Name)));
+        }
+
+        return Problem(error);
     }
 
     private static IResult? Parse(string id, string version, out PackageId packageId, out SemVersion semVersion)

@@ -42,6 +42,20 @@ export function historyHolds(alarm: AlarmItem, timeline: readonly TimelineEntry[
   return owner === null || detailOf(transitions.findLast((e) => e.kind === 'alarm.transferred'))?.['to'] === owner;
 }
 
+/** How often open details are read again: a message about the alarm changes nothing that the live list shows (NOT §7). */
+export const messagesInterval = 15_000;
+
+/** Reads an alarm whose history is complete again now and then, for the messages about it. */
+export function useFollowMessages(active: boolean, reread: () => Promise<unknown>) {
+  useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    const timer = setInterval(() => void reread(), messagesInterval);
+    return () => clearInterval(timer);
+  }, [active, reread]);
+}
+
 /** Waits before each further read while the history is behind: about 8 s in all. */
 const delays = [250, 500, 1000, 2000, 4000];
 

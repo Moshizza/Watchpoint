@@ -33,3 +33,4 @@ export {
   type ReportParameter,
   type ReportTemplate,
 } from './reports/model.ts';
+export { typeInfoOf, type TypeDefinition } from './shared/typeInfo.ts';

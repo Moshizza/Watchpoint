@@ -849,7 +849,14 @@
       "reconnecting": "Reconnexion…",
       "disconnected": "Déconnecté"
     },
-    "noSelection": "Sélectionnez un équipement pour voir son résumé"
+    "noSelection": "Sélectionnez un équipement pour voir son résumé",
+    "licence": {
+      "trial": "Licence d’essai.",
+      "trialEnding": "L’essai se termine bientôt. Importez une licence.",
+      "grace": "La licence demande votre attention. Le site continue de fonctionner.",
+      "restricted": "Le site est restreint : la supervision continue, la nouvelle configuration est refusée.",
+      "unlicensed": "Le site n’a pas de licence : la supervision continue, la nouvelle configuration est refusée."
+    }
   },
   "search": {
     "label": "Recherche globale",
@@ -1336,7 +1343,8 @@
       "versions": "Versions",
       "workstations": "Postes de travail",
       "health": "État du système",
-      "reportTemplates": "Modèles de rapport"
+      "reportTemplates": "Modèles de rapport",
+      "licence": "Licence"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -2629,6 +2637,9 @@
       "reasons": {
         "restart": "Redémarrage demandé",
         "settingsChanged": "Les paramètres ont changé",
+        "packageFetching": "En attente de la réception du paquet par ce nœud",
+        "packageRefused": "Le paquet est refusé sur ce nœud ({code})",
+        "packagePlatform": "Le paquet ne fonctionne pas sur le système de ce nœud",
         "packageDisabled": "La version du paquet est désactivée",
         "packageUnavailable": "La version du paquet n'est pas disponible",
         "notOwned": "Un autre serveur exécute cette connexion",
@@ -2736,6 +2747,10 @@
         "disable": "Désactiver",
         "enableVersion": "Activer la version {version}",
         "disableVersion": "Désactiver la version {version}",
+        "remove": "Retirer",
+        "removeVersion": "Retirer la version {version}",
+        "removeTitle": "Retirer cette version ?",
+        "removeText": "La version {version} est retirée de tous les nœuds. Pour l’utiliser de nouveau, importez-la à nouveau.",
         "disableTitle": "Désactiver cette version ?",
         "disableText": "{count, plural, one {# connexion s'arrête} other {# connexions s'arrêtent}} jusqu'à ce que la version soit réactivée."
       },
@@ -3161,6 +3176,121 @@
       "making": "Création de l’aperçu…",
       "people": "Choisir des personnes en fait un rapport sur leur travail : il faut le droit correspondant, et chaque rapport est inscrit dans le journal d’audit.",
       "noProperty": "Choisissez d’abord les équipements. Seules les propriétés numériques sont proposées."
+    },
+    "licence": {
+      "id": "Licence",
+      "idVersion": "{id}, version {version}",
+      "edition": "Édition",
+      "model": "Modèle",
+      "validUntil": "Valable jusqu’au",
+      "daysLeft": "{count, plural, one {# jour restant} other {# jours restants}}",
+      "usage": "Utilisation et quotas",
+      "of": "{used} sur {limit}",
+      "unlimited": "sans limite",
+      "forecast": "Publier le brouillon actif ajoute {added} unités → {projected} sur {limit}.",
+      "nodes": "Nœuds",
+      "match": "{matched} composants matériels sur 5 correspondent",
+      "features": "Fonctionnalités",
+      "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "states": {
+        "trial": "Essai",
+        "licensed": "Sous licence",
+        "grace": "Période de grâce",
+        "restricted": "Restreint",
+        "unlicensed": "Sans licence",
+        "unknown": "Pas encore évalué"
+      },
+      "issues": {
+        "quotaExceeded": "Un quota est dépassé",
+        "temporaryOveruse": "L’utilisation dépasse un quota",
+        "supportExpired": "Le support est terminé",
+        "termExpired": "La durée de la licence est terminée",
+        "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
+        "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
+        "nodeNotLicensed": "Un nœud n’est pas sous licence",
+        "missing": "Il n’y a pas de licence",
+        "tampered": "Des données de licence ont été modifiées",
+        "clockRollback": "L’horloge a reculé",
+        "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
+        "trialEnding": "L’essai se termine bientôt",
+        "unverifiable": "Cette version ne peut pas vérifier la licence"
+      },
+      "models": {
+        "perpetual": "Perpétuelle",
+        "subscription": "Abonnement",
+        "trial": "Essai",
+        "demo": "Démonstration"
+      },
+      "quota": {
+        "deviceUnits": "Unités d’appareils",
+        "desktopSeats": "Postes de bureau",
+        "webSeats": "Postes web",
+        "mobileUsers": "Utilisateurs mobiles",
+        "nodes": "Nœuds",
+        "remoteHosts": "Hôtes distants"
+      },
+      "request": {
+        "title": "Demander une licence",
+        "kind": "Demande",
+        "code": "Code d’activation",
+        "country": "Pays (deux lettres)",
+        "message": "Message à l’équipe des licences",
+        "preview": "Aperçu",
+        "leaves": "Voici tout ce qui quitte le site.",
+        "fingerprint": "Empreinte : {hash}",
+        "save": "Enregistrer le fichier de demande",
+        "send": "Envoyer en ligne",
+        "stepUp": "Confirmez votre identité pour envoyer la demande."
+      },
+      "kinds": {
+        "activation": "Activation",
+        "modification": "Modification",
+        "rehost": "Transfert de matériel",
+        "renewal": "Renouvellement"
+      },
+      "history": {
+        "date": "Date",
+        "status": "État",
+        "actions": "Actions",
+        "open": "Ouvrir",
+        "stop": "Ne plus attendre",
+        "stopConfirm": "Le portail ne sera plus interrogé sur cette demande, et cela ne peut pas être annulé. Si la licence arrive plus tard, importez son fichier ici."
+      },
+      "statuses": {
+        "prepared": "Préparée, non envoyée",
+        "saved": "Enregistrée ou envoi non confirmé",
+        "submitted": "Envoyée, en attente de réponse",
+        "issued": "Licence reçue",
+        "rejected": "Refusée",
+        "needsCorrection": "À corriger",
+        "importRefused": "La licence reçue n’a pas été acceptée",
+        "abandoned": "Attente abandonnée"
+      },
+      "import": {
+        "title": "Importer une licence",
+        "drop": "Déposez un fichier de licence (.wplic) ici, ou choisissez-le",
+        "tooLarge": "Le fichier de licence est trop volumineux.",
+        "stepUp": "Confirmez votre identité pour importer {file}.",
+        "done": "La licence a été importée."
+      },
+      "integration": "Intégration : {name}",
+      "inUse": "sous licence, utilisée",
+      "included": "sous licence",
+      "notLicensed": "Utilisée sans licence",
+      "featureNames": {
+        "opt": {
+          "scripting": "Scripts",
+          "reports": {
+            "scheduled": "Rapports planifiés"
+          }
+        }
+      },
+      "graceOver": "période de grâce terminée",
+      "editions": {
+        "essential": "Essential",
+        "professional": "Professional",
+        "enterprise": "Enterprise"
+      }
     }
   },
   "jobs": {
@@ -3800,7 +3930,6 @@
     "elements": "Sur ce plan",
     "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
     "device": "Équipement",
-    "deviceUnknown": "{name} (état inconnu)",
     "deleted": "Supprimé",
     "unavailable": "Pas encore disponible",
     "broken": "Élément impossible à afficher",
@@ -3808,6 +3937,11 @@
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière",
     "fit": "Plan entier",
-    "plan": "Plan"
+    "plan": "Plan",
+    "zoomForDevices": "Zoomez pour voir les équipements",
+    "noReading": "pas de valeur actuelle",
+    "notInView": "hors de la vue",
+    "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
+    "faults": "{count, plural, one {# défaut} other {# défauts}}"
   }
 }

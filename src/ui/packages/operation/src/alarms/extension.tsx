@@ -15,7 +15,7 @@ export function AlarmWorkspace(props: { undocked?: boolean }) {
   const { t } = useAlarmText();
   const openWindow = props.undocked === true ? undefined : platform.openInNewWindow;
   return (
-    <div className="flex h-full min-h-[240px] gap-2">
+    <div className="flex h-full min-h-0 gap-2">
       <div className="flex min-w-0 flex-1 flex-col">
         {openWindow === undefined ? null : (
           <div className="flex justify-end">

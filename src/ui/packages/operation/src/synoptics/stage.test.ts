@@ -4,8 +4,9 @@ import type { ApiClient } from '@watchpoint/api-client';
 import { describe, expect, it, vi } from 'vitest';
 import { readPlan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
-import { createPictures } from './pictures.ts';
+import { createPictures, type Pictures } from './pictures.ts';
 import { createPlanStage, type Scene } from './stage.ts';
+import type { LiveLook } from './looks.ts';
 import { levelFor, tilesIn } from './tiles.ts';
 
 function required<T>(value: T | undefined): T {
@@ -17,7 +18,18 @@ function required<T>(value: T | undefined): T {
 
 const options = { culture: 'en', words: { deleted: 'gone', unavailable: 'later', broken: 'broken' } };
 
-function setup(size = { width: 800, height: 600 }, colour = () => '#000000') {
+/** Pictures that all arrive, or none of which does. */
+const arriving: Pictures = {
+  hold: () => ({ image: Promise.resolve(document.createElement('canvas')), release: () => undefined }),
+  close: () => undefined,
+};
+
+function setup(
+  size = { width: 800, height: 600 },
+  colour = () => '#000000',
+  reducedMotion = false,
+  pictures?: Pictures,
+) {
   const container = document.createElement('div');
   Object.defineProperty(container, 'clientWidth', { value: size.width });
   Object.defineProperty(container, 'clientHeight', { value: size.height });
@@ -31,10 +43,11 @@ function setup(size = { width: 800, height: 600 }, colour = () => '#000000') {
   } as unknown as ApiClient;
   const broken = vi.fn();
   const stage = createPlanStage(container, {
-    pictures: createPictures(api),
+    pictures: pictures ?? createPictures(api),
     rtl: false,
     colour,
     onBroken: broken,
+    reducedMotion,
   });
   return { stage, asked, broken };
 }
@@ -201,5 +214,131 @@ describe('plan stage', () => {
     pictures.close();
     await vi.waitFor(() => expect(closed.sort()).toEqual(['a', 'b', 'c', 'd', 'drawn']));
     vi.unstubAllGlobals();
+  });
+
+  it('SYN-U-032 draws again only the items whose look changed', () => {
+    const { stage, asked } = setup();
+    const all = items([
+      { type: 'device', device: 'd' },
+      { type: 'device', device: 'e' },
+    ]);
+    stage.show(scene(all));
+    const look: LiveLook = {
+      state: 'normal',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+      noReading: false,
+    };
+    const looks = new Map([
+      ['e0', look],
+      ['e1', look],
+    ]);
+    expect(stage.apply(looks)).toBe(2);
+    expect(stage.apply(new Map(looks))).toBe(0);
+    expect(stage.apply(new Map([...looks, ['e1', { ...look, state: 'alarm' }]]))).toBe(1);
+    expect(asked).toEqual(['/api/v1/symbols/ac.door/normal.svg', '/api/v1/symbols/ac.door/alarm.svg']);
+
+    stage.apply(new Map([['e0', { ...look, visible: false }]]));
+    expect(stage.konva.findOne('#e0')?.visible()).toBe(false);
+    stage.destroy();
+  });
+
+  it('SYN-U-033 blinks by opacity, or with a thick outline for who asks for less motion', () => {
+    const look: LiveLook = {
+      state: 'alarm',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: true,
+      visible: true,
+      symbol: undefined,
+      text: undefined,
+      noReading: false,
+    };
+    const ring = (reducedMotion: boolean) => {
+      const { stage } = setup({ width: 800, height: 600 }, undefined, reducedMotion);
+      stage.show(scene(items([{ type: 'device', device: 'd' }])));
+      stage.apply(new Map([['e0', look]]));
+      const node = stage.konva.findOne('#e0') as unknown as { find: (s: string) => { strokeWidth: () => number }[] };
+      const width = node.find('Circle').at(-1)?.strokeWidth();
+      stage.destroy();
+      return width;
+    };
+    expect(ring(false)).toBe(3);
+    expect(ring(true)).toBe(6);
+  });
+
+  it('SYN-U-163 takes back what a look changed, and draws a value without a current reading dashed', () => {
+    const { stage } = setup();
+    stage.show(scene(items([{ type: 'value', device: 'd', property: 'a.b' }])));
+    const box = () =>
+      stage.konva.findOne('#e0') as unknown as { findOne: (s: string) => { getAttr: (n: string) => unknown } };
+    const attr = (shape: string, name: string) => box().findOne(shape).getAttr(name);
+    const stroke = attr('Rect', 'stroke');
+    const look: LiveLook = {
+      state: 'normal',
+      fill: '#ff0000',
+      stroke: '#00ff00',
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: undefined,
+      text: '21',
+      noReading: false,
+    };
+    stage.apply(new Map([['e0', look]]));
+    expect([attr('Rect', 'fill'), attr('Text', 'text')]).toEqual(['#ff0000', '21']);
+
+    stage.apply(new Map([['e0', { ...look, fill: undefined, stroke: undefined, text: '—', noReading: true }]]));
+    expect([attr('Rect', 'stroke'), attr('Text', 'text'), attr('Rect', 'dash')]).toEqual([stroke, '—', [4, 3]]);
+    expect(attr('Rect', 'fill')).not.toBe('#ff0000');
+
+    stage.apply(new Map());
+    expect([attr('Text', 'text'), attr('Rect', 'dash') ?? []]).toEqual(['—', []]);
+    stage.destroy();
+  });
+
+  const marked = (stage: ReturnType<typeof setup>['stage']) =>
+    (stage.konva.findOne('#e0') as unknown as { findOne: (s: string) => { visible: () => boolean } }).findOne('Text');
+  const alarmed: LiveLook = {
+    state: 'alarm',
+    fill: undefined,
+    stroke: undefined,
+    badge: undefined,
+    blink: false,
+    visible: true,
+    symbol: 'ac.door',
+    text: undefined,
+    noReading: false,
+  };
+
+  it('SYN-U-168 draws no placeholder under a symbol that arrived, and brings it back with the look gone', async () => {
+    const { stage } = setup(undefined, undefined, false, arriving);
+    stage.show(scene(items([{ type: 'device', device: 'd' }])));
+    expect(marked(stage).visible()).toBe(true);
+
+    stage.apply(new Map([['e0', alarmed]]));
+    await vi.waitFor(() => expect(marked(stage).visible()).toBe(false));
+    // Without a symbol to draw, the question mark is there again.
+    stage.apply(new Map([['e0', { ...alarmed, symbol: undefined }]]));
+    expect(marked(stage).visible()).toBe(true);
+    stage.destroy();
+  });
+
+  it('SYN-U-170 keeps the placeholder while the picture of a symbol has not come, and when it never does', async () => {
+    const { stage, asked } = setup();
+    stage.show(scene(items([{ type: 'device', device: 'd' }])));
+    stage.apply(new Map([['e0', alarmed]]));
+    expect(marked(stage).visible()).toBe(true);
+
+    await vi.waitFor(() => expect(asked).toEqual(['/api/v1/symbols/ac.door/alarm.svg']));
+    await new Promise((settled) => setTimeout(settled, 0));
+    expect(marked(stage).visible()).toBe(true);
+    stage.destroy();
   });
 });

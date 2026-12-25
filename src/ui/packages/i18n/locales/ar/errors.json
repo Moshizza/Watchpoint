@@ -110,6 +110,10 @@
       "connector_invalid": "فئة الموصّل {class} غير صالحة ({reason}).",
       "not_active": "الحزمة {package} {version} غير نشطة.",
       "shared_assembly_shadowed": "تحتوي الحزمة على نسختها من التجميع المشترك {assembly}؛ تُستخدم نسخة المضيف.",
+      "not_stored": "تعذّر حفظ الحزمة {package} {version} لكل العُقد. أعد المحاولة.",
+      "in_use": "الحزمة {package} {version} مستخدمة في {count, plural, one {# اتصال} two {اتصالين} few {# اتصالات} other {# اتصال}} ولا يمكن إزالتها.",
+      "builtin": "الحزمة {package} {version} جزء من المنتج ولا يمكن إزالتها.",
+      "removed": "أُزيل هذا الإصدار من الحزمة. ارفعه من جديد لاستخدامه.",
       "version_conflict": "الحزمة {package} {version} متوفرة بالفعل من {other}.",
       "unreadable": "تعذّرت قراءة الحزمة ({reason}).",
       "file_missing": "ملف الحزمة {file} مفقود؛ لا تزال بعض الاتصالات تستخدم هذه النسخة.",
@@ -339,6 +343,9 @@
     }
   },
   "history": {
+    "series": {
+      "not_found": "لا توجد قيم مسجلة لعرضها."
+    },
     "query": {
       "invalid": "استعلام السجل غير صالح ({field}: {reason}).",
       "range_too_large": "الفترة طويلة جدًا ({maxDays} يومًا كحد أقصى).",

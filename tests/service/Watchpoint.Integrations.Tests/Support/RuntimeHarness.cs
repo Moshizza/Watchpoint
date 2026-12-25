@@ -14,10 +14,15 @@ namespace Watchpoint.Integrations.Tests.Support;
 internal sealed class RuntimeHarness : IAsyncDisposable
 {
     private readonly LoggerFactory _loggers;
+    private readonly bool _sharedKey;
     private readonly List<IAsyncDisposable> _owned = [];
 
-    public RuntimeHarness(bool development = false, UnpackLimits? limits = null, bool trustReleaseKey = true)
+    public RuntimeHarness(bool development = false, UnpackLimits? limits = null, bool trustReleaseKey = true, RuntimeHarness? otherNodeOf = null)
     {
+        // Another node of the same site: its own folders, the same store and release key.
+        _sharedKey = otherNodeOf is not null;
+        ReleaseKey = otherNodeOf?.ReleaseKey ?? new TestKey("wp-test-release");
+        Store = otherNodeOf?.Store ?? new InMemoryPackageStore(Clock);
         Root = Directory.CreateTempSubdirectory("wp-irt-").FullName;
         Options = new IntegrationsOptions
         {
@@ -49,7 +54,7 @@ internal sealed class RuntimeHarness : IAsyncDisposable
 
     public FakeConnections Connections { get; } = new();
 
-    public InMemoryPackageStore Store { get; } = new();
+    public InMemoryPackageStore Store { get; }
 
     public PackageVerifier Verifier { get; }
 
@@ -58,7 +63,7 @@ internal sealed class RuntimeHarness : IAsyncDisposable
     public PackageCatalog Catalog { get; }
 
     /// <summary>The release key the harness trusts.</summary>
-    public TestKey ReleaseKey { get; } = new("wp-test-release");
+    public TestKey ReleaseKey { get; }
 
     public static UserId Actor { get; } = UserId.New();
 
@@ -92,7 +97,11 @@ internal sealed class RuntimeHarness : IAsyncDisposable
         }
 
         Catalog.Dispose();
-        ReleaseKey.Dispose();
+        if (!_sharedKey)
+        {
+            ReleaseKey.Dispose();
+        }
+
         _loggers.Dispose();
         Logs.Dispose();
         try

@@ -127,11 +127,11 @@ public sealed class RegModContractTests(PostgresContainerFixture postgres)
         var sensor = Builders.Device(server.Id, root, MeterPackage.SensorType);
         await node.ApplyAsync(new RegistryChange.UpsertServer(server), new RegistryChange.UpsertDevice(sensor));
 
-        // The package file disappears while the node is down: no connection uses it, IRT marks it Removed and does not
-        // register its types again at start (MOD §5.1 step 2) — MOD resolves them from its persisted copy.
-        installed.FilePath.ShouldNotBeNull();
+        // The version is removed (IRT §4.6): no connection uses it. Its types are not registered again at start (MOD §5.1 step 2) — MOD
+        // resolves them from its persisted copy.
+        (await node.Get<Watchpoint.Integrations.Internal.Packages.PackageCatalog>().RemoveAsync(installed.Id, installed.Version, UserId.New(), Ct))
+            .IsSuccess.ShouldBeTrue();
         await node.StopForMaintenanceAsync(Ct);
-        DeletePackage(installed.FilePath);
         await node.StartAgainAsync(Ct);
 
         var registry = node.Get<IRegistryReader>();
@@ -149,17 +149,6 @@ public sealed class RegModContractTests(PostgresContainerFixture postgres)
         await node.ApplyAsync(new RegistryChange.PatchDevice(sensor.Id, new DevicePatch(Name: LocalizedName.Of("Renamed"))));
     }
 
-    private static void DeletePackage(string path)
-    {
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-        else
-        {
-            Directory.Delete(path, recursive: true);
-        }
-    }
 
     private Task<ContractNode> StartAsync(string name) => ContractNode.StartAsync(postgres, name, Ct, new ContractNodeOptions { Seed = false });
 

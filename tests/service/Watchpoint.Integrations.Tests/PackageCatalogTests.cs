@@ -226,14 +226,19 @@ public sealed class PackageCatalogTests
             File.Exists(Path.Combine(h.Options.CachePath, "vendor.acme", package.Version.ToString(), "manifest.json")).ShouldBeTrue();
         }
 
-        // Concurrent removal: files deleted while scans run.
-        var removals = Directory.EnumerateFiles(h.Options.PackagesPath, "*.wpkg").Where(f => !f.EndsWith("vendor.acme-1.0.0.wpkg", StringComparison.Ordinal))
-            .Select(file => Task.Run(async () =>
+        // Concurrent removal while scans run.
+        var removals = h.Catalog.List().Where(p => p.Version != _v1 && p.State != PackageState.Invalid)
+            .Select(package => Task.Run(async () =>
             {
-                File.Delete(file);
+                (await h.Catalog.RemoveAsync(_acme, package.Version, RuntimeHarness.Actor, Ct)).IsSuccess.ShouldBeTrue();
                 await h.Catalog.ScanAsync(Ct);
             })).ToList();
         await Task.WhenAll(removals);
+        foreach (var file in Directory.EnumerateFiles(h.Options.PackagesPath, "*.wpkg").Where(f => !f.EndsWith("vendor.acme-1.0.0.wpkg", StringComparison.Ordinal)))
+        {
+            File.Delete(file); // the refused 1.7.0
+        }
+
         await h.Catalog.ScanAsync(Ct);
         await stop.CancelAsync();
         await Task.WhenAll(readers);
@@ -346,15 +351,17 @@ public sealed class PackageCatalogTests
     public async Task IRT_U_025_Removed_when_file_deleted_and_unused()
     {
         await using var h = new RuntimeHarness();
-        await h.InstallAsync(new TestPackage("vendor.used").WithConnector());
-        await h.InstallAsync(new TestPackage("vendor.unused").WithConnector());
+        // Packages shipped with the product are not in the store: an update of the product takes them away.
+        var usedFolder = new TestPackage("vendor.used").WithConnector().WriteFolder(h.BuiltinFile("vendor.used"), h.ReleaseKey);
+        var unusedFolder = new TestPackage("vendor.unused").WithConnector().WriteFolder(h.BuiltinFile("vendor.unused"), h.ReleaseKey);
+        await h.Catalog.ScanAsync(Ct);
         var used = PackageId.FromTrusted("vendor.used");
         h.Connections.Use("vendor.used", "1.0.0");
         var changes = new List<PackageChangedEventArgs>();
         h.Catalog.Changed += (_, e) => changes.Add(e);
 
-        File.Delete(h.UserFile("vendor.used-1.0.0.wpkg"));
-        File.Delete(h.UserFile("vendor.unused-1.0.0.wpkg"));
+        Directory.Delete(usedFolder, recursive: true);
+        Directory.Delete(unusedFolder, recursive: true);
         await h.Catalog.ScanAsync(Ct);
 
         // Unused: removed (types stay registered, the cached copy goes).
