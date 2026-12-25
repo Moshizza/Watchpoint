@@ -36,7 +36,7 @@ internal sealed class ServiceInstaller(Func<string, IReadOnlyList<string>, int> 
     public static string SystemdUnit(IReadOnlyList<string> command, string dataDirectory, string user)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var exec = string.Join(' ', command.Concat(["run", "--data", dataDirectory]).Select(SystemdQuote));
+        var exec = string.Join(' ', command.Concat(["run", ServiceRestart.Flag, "--data", dataDirectory]).Select(SystemdQuote));
         return $"""
             [Unit]
             Description=Watchpoint integration host
@@ -68,7 +68,7 @@ internal sealed class ServiceInstaller(Func<string, IReadOnlyList<string>, int> 
     public static string WindowsCommandLine(IReadOnlyList<string> command, string dataDirectory)
     {
         ArgumentNullException.ThrowIfNull(command);
-        return string.Join(' ', command.Concat(["run", "--data", dataDirectory]).Select(WindowsQuote));
+        return string.Join(' ', command.Concat(["run", ServiceRestart.Flag, "--data", dataDirectory]).Select(WindowsQuote));
     }
 
     /// <summary>The program that runs this host: its executable, or <c>dotnet</c> and its dll.</summary>
@@ -186,7 +186,7 @@ internal sealed class ServiceInstaller(Func<string, IReadOnlyList<string>, int> 
 
 /// <summary>The host as a Windows service: runs <see cref="RemoteHostRunner"/> until the service control manager stops it.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsHostService(string dataDirectory, ILoggerFactory loggers) : ServiceBase
+internal sealed class WindowsHostService(string dataDirectory, bool restartedByService, ILoggerFactory loggers) : ServiceBase
 {
     private readonly CancellationTokenSource _stop = new();
     private readonly ManualResetEventSlim _ended = new();
@@ -194,23 +194,37 @@ internal sealed class WindowsHostService(string dataDirectory, ILoggerFactory lo
 
     protected override void OnStart(string[] args)
     {
-        _running = Task.Run(() => RemoteHostRunner.RunAsync(dataDirectory, loggers, TimeProvider.System, _stop.Token));
-        _running.ContinueWith(
-            t =>
-            {
-                _ended.Set();
+        _running = Task.Run(() => RemoteHostRunner.RunAsync(dataDirectory, restartedByService, loggers, TimeProvider.System, _stop.Token));
+        _ = WatchAsync(_running);
+    }
 
-                // Ended on its own (the node shut it down to restart it): the service stops with an error so that its recovery
-                // actions (failure flag set at install) start it again, as systemd's Restart=always does.
-                if (!_stop.IsCancellationRequested)
-                {
-                    ExitCode = 1;
-                    Stop();
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+    private async Task WatchAsync(Task<int> running)
+    {
+        int? exit = null;
+        try
+        {
+            exit = await running.ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // However it ended, the service stops with an error and is started again.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+
+        _ended.Set();
+        if (exit == HostExitCodes.Restart)
+        {
+            // Gone without reporting "stopped": a failure to the service control manager, which starts it again.
+            Environment.Exit(HostExitCodes.Restart);
+        }
+
+        // Ended on its own (the node shut it down to restart it): the service stops with an error so that its recovery
+        // actions (failure flag set at install) start it again, as systemd's Restart=always does.
+        if (!_stop.IsCancellationRequested)
+        {
+            ExitCode = 1;
+            Stop();
+        }
     }
 
     protected override void OnStop()

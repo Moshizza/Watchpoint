@@ -29,11 +29,11 @@ public static class RegistryErrors
     /// <summary><c>registry.custom_field.not_found</c>.</summary>
     public static Error CustomFieldNotFound(string id) => Error.NotFound("registry.custom_field.not_found", ("id", id));
 
-    /// <summary><c>registry.custom_field.in_use</c> (REG §6 step 9): <paramref name="devices"/> devices have a value the changed definition would not allow.</summary>
-    public static Error CustomFieldInUse(string key, int devices) =>
-        Error.Create(ErrorKind.Conflict, "registry.custom_field.in_use", ("key", key), ("devices", devices));
+    /// <summary><c>registry.custom_field.in_use</c> (REG §6 step 9): <paramref name="count"/> devices or locations (<paramref name="target"/>) have a value the changed definition would not allow.</summary>
+    public static Error CustomFieldInUse(string key, CustomFieldTarget target, int count) =>
+        Error.Create(ErrorKind.Conflict, "registry.custom_field.in_use", ("key", key), ("target", target == CustomFieldTarget.Location ? "location" : "device"), ("count", count));
 
-    /// <summary>Warning code of a draft that deletes a definition: devices lose their value with it, and a rollback does not bring them back (args <c>key</c>, <c>devices</c>).</summary>
+    /// <summary>Warning code of a draft that deletes a definition: devices or locations lose their value with it, and a rollback does not bring them back (args <c>key</c>, <c>target</c>, <c>count</c>).</summary>
     public const string CustomFieldValuesDeleted = "registry.custom_field.values_deleted";
 
     /// <summary><c>registry.tag_family.not_found</c>.</summary>

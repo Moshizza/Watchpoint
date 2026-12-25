@@ -189,7 +189,7 @@ public sealed class IsolatedPackageTests
         }
     }
 
-    private static TestPackage Package(string id, string members, (string Name, byte[] Image)[] dependencies, bool features = false)
+    internal static TestPackage Package(string id, string members, (string Name, byte[] Image)[] dependencies, bool features = false)
     {
         var package = new TestPackage(id);
         var source = $$"""

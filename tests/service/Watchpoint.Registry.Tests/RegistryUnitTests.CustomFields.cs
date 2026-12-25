@@ -108,7 +108,7 @@ public sealed partial class RegistryUnitTests
             var result = await ApplyAsync(changes);
             result.IsSuccess.ShouldBeFalse();
             result.Error.Code.Value.ShouldBe("registry.custom_field.in_use");
-            result.Error.Args["devices"].ShouldBe((long)count);
+            result.Error.Args["count"].ShouldBe((long)count);
         }
 
         var withoutBad = new RegistryChange.UpsertCustomField(state with { Options = ["good", "new"] });
@@ -155,6 +155,37 @@ public sealed partial class RegistryUnitTests
         }
 
         stored.CustomFields.Keys.ShouldBe([floor.Id]);
+    }
+
+    [Fact]
+    public async Task REG_U_082_Custom_fields_of_a_location()
+    {
+        var zone = Field("zone", CustomFieldKind.Enum, "red", "blue") with { Target = CustomFieldTarget.Location };
+        await DefineAsync(zone, Field("zone", CustomFieldKind.Int));
+        RegistryChange.UpsertLocation With(params (CustomFieldId Id, WpValue Value)[] values) => new(Root with { CustomFields = values.ToDictionary(v => v.Id, v => v.Value) });
+        (await ApplyAsync(With((zone.Id, WpValue.String("red"))))).IsSuccess.ShouldBeTrue();
+
+        // Without the member the values stay, for whoever does not know of them.
+        (await ApplyAsync(new RegistryChange.UpsertLocation(Root with { Notes = "x", CustomFields = null }))).IsSuccess.ShouldBeTrue();
+        Root.CustomFields!.ShouldHaveSingleItem().Value.ShouldBe(WpValue.String("red"));
+
+        (await ErrorsAsync(ApplyAsync(With((zone.Id, WpValue.String("green")))))).ShouldBe(["/changes/0/location/customFields/zone common.value.not_allowed"]);
+        var ofDevices = _reader.GetCustomFields(CustomFieldTarget.Device).Single();
+        (await ErrorsAsync(ApplyAsync(With((ofDevices.Id, WpValue.Int(1)))))).ShouldBe([$"/changes/0/location/customFields/{ofDevices.Id.Value:D} registry.custom_field.not_found"]);
+        var inUse = await ApplyAsync(new RegistryChange.UpsertCustomField(zone with { Options = ["blue"] }));
+        inUse.Error.Code.Value.ShouldBe("registry.custom_field.in_use");
+        inUse.Error.Args["target"].ShouldBe("location");
+        inUse.Error.Args["count"].ShouldBe(1L);
+
+        var version = Root.Version;
+        (await ApplyAsync(new RegistryChange.DeleteCustomField(zone.Id))).IsSuccess.ShouldBeTrue();
+        await using var db = new RegistryDbContext(_options, _info);
+        var stored = await RegistrySnapshotLoader.LoadAsync(db, _snapshot.Site.Id, NullLogger.Instance, TestContext.Current.CancellationToken);
+        foreach (var root in new[] { Root, stored.Locations[Root.Id] })
+        {
+            root.CustomFields!.ShouldBeEmpty();
+            root.Version.ShouldBe(version + 1);
+        }
     }
 
     [Fact]

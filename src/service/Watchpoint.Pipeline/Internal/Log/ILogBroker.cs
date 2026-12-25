@@ -44,6 +44,10 @@ internal interface ILogBroker
     IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, CancellationToken ct);
 
+    /// <summary>The first message stored at or after a time; <see langword="null"/> when there is none.</summary>
+    /// <exception cref="BrokerUnavailableException">The broker cannot be reached.</exception>
+    ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct);
+
     /// <summary>
     /// Creates or updates a durable consumer and rewinds it to its last acknowledged message, so that messages delivered
     /// to an earlier reader but never acknowledged come first again.

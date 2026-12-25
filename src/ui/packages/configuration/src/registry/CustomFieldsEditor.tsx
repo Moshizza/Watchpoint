@@ -10,10 +10,10 @@ import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { CheckField, Field, NameField, fieldClass } from './fields.tsx';
-import { useCustomFields, useNameText } from './queries.ts';
+import { customFieldTargets, useCustomFields, useNameText } from './queries.ts';
 import { customFieldObjectType, registryTypes, valueTypeOfKind, valueTypes } from './registryTypes.ts';
 
-/** `/config/custom-fields` (UIF §8): the custom fields of devices; open one, create one in the active draft. */
+/** `/config/custom-fields` (UIF §8): the custom fields of devices and locations; open one, create one in the active draft. */
 export function CustomFieldsPage() {
   const t = useT('app');
   const text = useNameText();
@@ -54,6 +54,7 @@ export function CustomFieldsPage() {
           <thead>
             <tr>
               <th scope="col">{t('config.registry.columns.name')}</th>
+              <th scope="col">{t('config.registry.customFields.target')}</th>
               <th scope="col">{t('config.registry.customFields.key')}</th>
               <th scope="col">{t('config.registry.customFields.kind')}</th>
               <th scope="col">{t('config.registry.customFields.required')}</th>
@@ -69,6 +70,7 @@ export function CustomFieldsPage() {
                     </DraftLabel>
                   </TabLink>
                 </td>
+                <td>{t(`config.registry.types.${field.target}`)}</td>
                 <td>{field.key}</td>
                 <td>{t(`config.registry.customFields.kinds.${valueTypeOfKind(field.kind)}`)}</td>
                 <td>{field.required ? t('config.registry.device.yes') : t('config.registry.device.no')}</td>
@@ -114,8 +116,8 @@ function OptionsField(props: { parts: EditorParts }) {
 }
 
 /**
- * `/config/custom-fields/:id` (UIF §8): name, key, kind, options and required. A new field (`?new=1`) is saved as a `create`
- * entry; how many devices a change or deletion concerns is the server's answer in the draft (CFG §4).
+ * `/config/custom-fields/:id` (UIF §8): name, what it is for, key, kind, options and required. A new field (`?new=1`) is saved as a `create`
+ * entry; how many devices or locations a change or deletion concerns is the server's answer in the draft (CFG §4).
  */
 export function CustomFieldEditor() {
   const t = useT('app');
@@ -146,6 +148,24 @@ export function CustomFieldEditor() {
         <div className="flex flex-col gap-3">
           <p className="text-sm text-wp-text-muted">{t('config.registry.customFields.noPersonalData')}</p>
           <NameField parts={parts} label={t('config.registry.columns.name')} />
+          <Field label={t('config.registry.customFields.target')} pointer="/target" parts={parts}>
+            {(fieldId) => (
+              <select
+                id={fieldId}
+                className={fieldClass}
+                value={(parts.value['target'] as string | undefined) ?? 'device'}
+                onChange={(event) => {
+                  change(parts, 'target', event.target.value);
+                }}
+              >
+                {customFieldTargets.map((target) => (
+                  <option key={target} value={target}>
+                    {t(`config.registry.types.${target}`)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
           <Field label={t('config.registry.customFields.key')} pointer="/key" parts={parts}>
             {(fieldId) => (
               <input

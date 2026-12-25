@@ -170,6 +170,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_091_Pdf()
+    {
+        (await new PdfCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+        (await new PdfCollector(_node, new FakePdf(new PdfSample(false, null))).CollectAsync(T0, Ct)).ShouldBeEmpty("PDF is optional");
+        foreach (var (problem, text) in new[] { ((string?)null, (string?)null), ("sandbox", "health.messages.pdfSandbox"), ("not_started", "health.messages.pdfNotStarted") })
+        {
+            var item = (await new PdfCollector(_node, new FakePdf(new PdfSample(true, problem))).CollectAsync(T0, Ct)).ShouldHaveSingleItem();
+            (item.ItemId, item.Category, item.Message?.Key).ShouldBe(($"node.{_node.Id:N}.pdf", HealthCategories.Node, text));
+            item.State.ShouldBe(problem is null ? HealthStatus.Ok : HealthStatus.Warning);
+        }
+    }
+
+    [Fact]
     public async Task HLT_U_009_Files()
     {
         var source = new FakeFiles(new FilesSample([new FileCategorySample("recordings", 96, 100), new FileCategorySample("exports", 10, null)], 1, 7));
@@ -373,6 +386,11 @@ public sealed class CollectorTests
     private sealed class FakeScripts(ScriptHostSample sample) : IScriptHostHealthSource
     {
         public ScriptHostSample Sample() => sample;
+    }
+
+    private sealed class FakePdf(PdfSample sample) : IPdfHealthSource
+    {
+        public PdfSample Sample() => sample;
     }
 
     private sealed class FakeFiles(FilesSample sample) : IFilesHealthSource

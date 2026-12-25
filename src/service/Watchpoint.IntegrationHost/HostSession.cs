@@ -17,10 +17,22 @@ namespace Watchpoint.IntegrationHost;
 /// </summary>
 internal sealed partial class HostSession : IAsyncDisposable
 {
+    // What a connector that honours the stop's cancellation has, past it, to be disposed.
+    private static readonly TimeSpan _stopMargin = TimeSpan.FromSeconds(2);
+
+    // How long a restarting host gives its last messages to reach the node.
+    private static readonly TimeSpan _flushBudget = TimeSpan.FromSeconds(5);
+
     private readonly HostOptions _options;
     private readonly ILogger _logger;
     private readonly Channel<HostToNode> _outgoing = Channel.CreateUnbounded<HostToNode>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<string, HostedInstance> _instances = new(StringComparer.Ordinal);
+    // Instances removed and not yet known to have ended (T4.01g): an ended one leaves, a stuck one stays as long as the process.
+    private readonly ConcurrentDictionary<HostedInstance, bool> _ending = new();
+    private readonly string _processStartId = Guid.NewGuid().ToString("N");
+    private volatile bool _restarting;
+    private ITimer? _watchdog;
+    private TaskCompletionSource? _linkEnded;
     private readonly ConcurrentDictionary<ulong, CancellationTokenSource> _requests = new();
     private readonly ConcurrentDictionary<ulong, (ContextRequest Request, TaskCompletionSource<ContextReply> Reply)> _contextCalls = new();
     private readonly CancellationTokenSource _closed = new();
@@ -46,11 +58,19 @@ internal sealed partial class HostSession : IAsyncDisposable
         _logger = loggers.CreateLogger("Watchpoint.IntegrationHost");
         Observations = new ObservationBatcher(Send, options.MaxBatchItems, options.MaxBufferedObservations, buffer is null ? null : new ObservationDurability(
             buffer,
-            instance => _instances.TryGetValue(instance, out var hosted) ? hosted.ConnectionId : null,
+            ConnectionOf,
             connection => _instances.Values.FirstOrDefault(i => string.Equals(i.ConnectionId, connection, StringComparison.Ordinal))?.Id,
             () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]), time, serves: _instances.ContainsKey);
         Logs = new LogShipper(Send, options.LogEventsPerSecond, time);
     }
+
+    /// <summary>
+    /// The connection a report belongs to: of a running instance, or of one the host is stopping (what it reports as it stops
+    /// is kept). Null once it was asked to end or did not stop: an abandoned instance records nothing.
+    /// </summary>
+    private string? ConnectionOf(string instance) =>
+        _instances.TryGetValue(instance, out var hosted) ? hosted.ConnectionId
+            : _ending.Keys.FirstOrDefault(i => i.Leaving && !i.Stuck && string.Equals(i.Id, instance, StringComparison.Ordinal))?.ConnectionId;
 
     /// <summary>Gets a remote host's durable observation buffer.</summary>
     public Remote.ObservationBuffer? Buffer { get; }
@@ -82,6 +102,12 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     /// <summary>Gets a factory that replaces package loading (tests run connectors of the test process through the full link).</summary>
     public Func<Initialize, Integration.Abstractions.IConnector?>? ConnectorFactory { get; init; }
+
+    /// <summary>
+    /// Gets what ends the process when it does not end by itself within <see cref="HostOptions.RestartDeadline"/> after the
+    /// node asked for a restart (a connector's own thread, a stop that never returns).
+    /// </summary>
+    public Action? ForceExit { get; init; }
 
     /// <summary>Gets the instances currently loaded (tests).</summary>
     public int InstanceCount => _instances.Count;
@@ -119,7 +145,8 @@ internal sealed partial class HostSession : IAsyncDisposable
                 var end = await RunLinkAsync(connect, welcomed, stopping.Token).ConfigureAwait(false);
                 if (end == LinkEnd.Shutdown || (end == LinkEnd.Refused && !_options.Remote) || stopping.IsCancellationRequested)
                 {
-                    exit = end == LinkEnd.Refused ? HostExitCodes.Refused
+                    exit = _restarting ? HostExitCodes.Restart
+                        : end == LinkEnd.Refused ? HostExitCodes.Refused
                         : end == LinkEnd.Shutdown || _shutdown || ct.IsCancellationRequested ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
                     break;
                 }
@@ -149,7 +176,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            exit = _shutdown || ct.IsCancellationRequested ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
+            exit = _restarting ? HostExitCodes.Restart : _shutdown || ct.IsCancellationRequested ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
         }
         finally
         {
@@ -179,6 +206,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         using var link = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? writing = null, status = null;
         var welcomed = false;
+        var ended = _linkEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             await call.Writer.WriteAsync(new HostToNode { Hello = Hello(resuming) }, link.Token).ConfigureAwait(false);
@@ -258,6 +286,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             await link.CancelAsync().ConfigureAwait(false);
             await Quietly(writing).ConfigureAwait(false);
             await Quietly(status).ConfigureAwait(false);
+            ended.TrySetResult();
         }
     }
 
@@ -274,6 +303,8 @@ internal sealed partial class HostSession : IAsyncDisposable
         SessionToken = resuming ? string.Empty : _options.SessionToken,
         ResumeToken = resuming ? _resumeToken ?? string.Empty : string.Empty,
         LastNodeSeq = resuming ? _lastNodeSeq : 0,
+        EndsInstances = true,
+        ProcessStartId = _processStartId,
     };
 
     private void FailContextCalls(string reason)
@@ -536,12 +567,137 @@ internal sealed partial class HostSession : IAsyncDisposable
 
         reply.RequestId = request.Id;
         Send(new HostToNode { Reply = reply });
+        if (reply.Ended?.Outcome == EndInstanceReply.Types.Outcome.Restarting)
+        {
+            _ = RestartAsync(request.InstanceId);
+        }
+    }
+
+    /// <summary>
+    /// Ends an instance that does not end by itself (T4.01g): gone once it is disposed and every call of it returned. Else
+    /// this process ends, when the node allows it and it is certainly started again; else the node is told it still runs.
+    /// </summary>
+    private async Task<EndInstanceReply> EndAsync(string instanceId, bool allowRestart)
+    {
+        var instances = _ending.Keys.Where(i => string.Equals(i.Id, instanceId, StringComparison.Ordinal)).ToList();
+        if (_instances.TryRemove(instanceId, out var current))
+        {
+            Observations.Forget(instanceId);
+            Retire(current);
+            instances.Add(current);
+        }
+
+        var ended = await Task.WhenAll(instances.Select(EndedWithinAsync)).ConfigureAwait(false);
+        var outcome = ended.All(e => e) ? EndInstanceReply.Types.Outcome.Gone
+            : allowRestart && _options.RestartedByService ? EndInstanceReply.Types.Outcome.Restarting
+            : EndInstanceReply.Types.Outcome.StillRunning;
+        if (outcome != EndInstanceReply.Types.Outcome.Gone)
+        {
+            LogNotEnded(_logger, instanceId, _options.EndBudget, outcome == EndInstanceReply.Types.Outcome.Restarting);
+        }
+
+        return new EndInstanceReply { Outcome = outcome };
+    }
+
+    /// <summary>Waits for a stop and dispose, not for calls still out: one that has not ended after it may go on running.</summary>
+    private async Task LeaveAsync(HostedInstance instance, Task stopping, TimeSpan budget)
+    {
+        try
+        {
+            await stopping.WaitAsync(budget, Time).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Too slow, or a dispose that threw.
+        }
+
+        instance.Stuck = !instance.Ended.IsCompleted;
+        instance.Leaving = false;
+    }
+
+    private void Retire(HostedInstance instance)
+    {
+        _ending[instance] = true;
+        _ = instance.Ended.ContinueWith(_ => _ending.TryRemove(instance, out bool _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>Whether a retired instance is disposed and every call of it returned within the budget; when not, it is stuck.</summary>
+    private async Task<bool> EndedWithinAsync(HostedInstance instance)
+    {
+        try
+        {
+            await Task.WhenAll(instance.DisposeAsync().AsTask(), instance.Ended).WaitAsync(_options.EndBudget, Time).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Too slow, or a dispose that threw: Ended says whether it has returned.
+        }
+
+        instance.Stuck = !instance.Ended.IsCompleted;
+        return !instance.Stuck;
+    }
+
+    /// <summary>Ends the process so that the service manager starts a new one: the other connections stop as at a shutdown.</summary>
+    private async Task RestartAsync(string instanceId)
+    {
+        if (_restarting)
+        {
+            return;
+        }
+
+        _restarting = true;
+        _shutdown = true;
+        LogRestarting(_logger, instanceId);
+        // Held: it ends the process should this not, or a connector's thread keep it alive.
+        _watchdog = Time.CreateTimer(_ => ForceExit?.Invoke(), null, _options.RestartDeadline, Timeout.InfiniteTimeSpan);
+        await StopAllAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+        Observations.Persist();
+
+        // The node must have the answer: what is queued is written and the request stream completed, then the node ends the
+        // call once it has read it all. A link that does not do that in time is closed anyway.
+        var link = _linkEnded?.Task ?? Task.CompletedTask;
+        _outgoing.Writer.TryComplete();
+        try
+        {
+            await link.WaitAsync(_flushBudget, Time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Closed below.
+        }
+
+        try
+        {
+            await _closed.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The session ended by itself.
+        }
     }
 
     private async Task<Reply> ExecuteAsync(Request request, CancellationToken ct)
     {
+        if (request.KindCase == Request.KindOneofCase.EndInstance)
+        {
+            return new Reply { Ended = await EndAsync(request.InstanceId, request.EndInstance.AllowHostRestart).ConfigureAwait(false) };
+        }
+
         if (request.KindCase == Request.KindOneofCase.Initialize)
         {
+            if (_restarting)
+            {
+                return Faults.Of(Faults.Restarting, "The host is restarting.", Integration.Abstractions.Model.FailureCategory.ConnectionDown);
+            }
+
+            var connection = request.Initialize.Info.Id;
+            if (request.Initialize is { NodeEndsInstances: true, BesidePredecessor: false }
+                && _ending.Keys.FirstOrDefault(i => i.Stuck && string.Equals(i.ConnectionId, connection, StringComparison.Ordinal)) is { } stuck)
+            {
+                // The node decides what becomes of it before this one starts.
+                return new Reply { Initialized = new InitializeReply { PredecessorInstanceId = stuck.Id } };
+            }
+
             var created = new HostedInstance(request.InstanceId, this);
             if (!_instances.TryAdd(request.InstanceId, created))
             {
@@ -550,7 +706,13 @@ internal sealed partial class HostSession : IAsyncDisposable
 
             try
             {
-                return new Reply { Initialized = await created.InitializeAsync(request.Initialize, ct).ConfigureAwait(false) };
+                var initialized = await created.InitializeAsync(request.Initialize, ct).ConfigureAwait(false);
+                if (Buffer is not null)
+                {
+                    Observations.Serve();
+                }
+
+                return new Reply { Initialized = initialized };
             }
             catch
             {
@@ -570,6 +732,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             _instances.TryRemove(request.InstanceId, out _);
             Observations.Forget(request.InstanceId);
+            Retire(instance);
             await instance.DisposeAsync().ConfigureAwait(false);
             return new Reply { Ok = new Empty() };
         }
@@ -582,7 +745,14 @@ internal sealed partial class HostSession : IAsyncDisposable
         var instances = _instances.Values.ToList();
         _instances.Clear();
         using var timeout = new CancellationTokenSource(grace);
-        await Task.WhenAll(instances.Select(i => i.StopAndDisposeAsync(timeout.Token))).ConfigureAwait(false);
+
+        // Bounded: a connector that ignores the token is left behind (and remembered), the others and the session go on.
+        await Task.WhenAll(instances.Select(i =>
+        {
+            i.Leaving = true;
+            Retire(i);
+            return LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + _stopMargin);
+        })).ConfigureAwait(false);
     }
 
     [LoggerMessage(1, LogLevel.Error, "The node refused the session: {Reason}")]
@@ -597,6 +767,12 @@ internal sealed partial class HostSession : IAsyncDisposable
     [LoggerMessage(3, LogLevel.Information, "Session ended, exit code {ExitCode}")]
     private static partial void LogEnded(ILogger logger, int exitCode);
 
+    [LoggerMessage(7, LogLevel.Warning, "Instance {InstanceId} did not end within {Budget}; the host restarts: {Restarts}")]
+    private static partial void LogNotEnded(ILogger logger, string instanceId, TimeSpan budget, bool restarts);
+
+    [LoggerMessage(8, LogLevel.Warning, "Restarting the host to end instance {InstanceId}")]
+    private static partial void LogRestarting(ILogger logger, string instanceId);
+
     [LoggerMessage(4, LogLevel.Information, "Shutdown requested: {Reason}")]
     private static partial void LogShutdown(ILogger logger, string reason);
 
@@ -607,6 +783,8 @@ internal sealed partial class HostSession : IAsyncDisposable
 /// <summary>The fault codes a host replies with (IHO §12).</summary>
 internal static class Faults
 {
+    public const string Restarting = "iho.host.unavailable";
+
     public const string Cancelled = "iho.request.cancelled";
     public const string ConnectorFault = "iho.connector.fault";
     public const string InstanceExists = "iho.instance.exists";

@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using UglyToad.PdfPig;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Reports.Contracts;
+using Watchpoint.Reports.Internal.Execution;
+using Watchpoint.Reports.Internal.Pdf;
+using Watchpoint.Reports.Internal.Rendering;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
+using Xunit;
+using PdfOptions = Watchpoint.Reports.Internal.Pdf.PdfOptions;
+
+namespace Watchpoint.Reports.Tests;
+
+/// <summary>
+/// PDF (spec RPT §6.3) with the pinned browser (<c>tools/ci/fetch-chromium.sh</c>), named by <c>WATCHPOINT_PDF_BROWSER</c>. Without it these tests
+/// are skipped, never in CI. The browser needs its sandbox: on Linux it does not run as root.
+/// </summary>
+[Collection("browser")]
+public sealed class PdfTests
+{
+    internal static string Browser()
+    {
+        var path = Environment.GetEnvironmentVariable("WATCHPOINT_PDF_BROWSER");
+        if (path is null)
+        {
+            Environment.GetEnvironmentVariable("CI").ShouldBeNull("CI runs the PDF tests: set WATCHPOINT_PDF_BROWSER.");
+            Assert.Skip("WATCHPOINT_PDF_BROWSER does not name a browser.");
+        }
+
+        return path!;
+    }
+
+    internal static PdfBrowser New(string path, Action<PdfOptions>? change = null)
+    {
+        var options = new PdfOptions { Browser = path };
+        change?.Invoke(options);
+        return new PdfBrowser(Options.Create(options), TimeProvider.System, NullLogger<PdfBrowser>.Instance);
+    }
+
+    private static async Task<PdfDocument> PrintAsync(string html)
+    {
+        var stream = new MemoryStream();
+        (await New(Browser()).RenderAsync(html, stream, R.Ct)).ShouldBeSuccess();
+        return PdfDocument.Open(stream.ToArray());
+    }
+
+    private static async Task<string> DocumentAsync(string culture, PageSetup page)
+    {
+        var source = new FakeSource("test", R.Columns) { Rows = [.. Enumerable.Range(0, 120).Select(i => new object?[] { R.Now, "Porte n° " + i + " بوابة", "alarms.bands.low", 1L, 1L, 60.0 })] };
+        var template = R.Template(new ChartBlock("c", R.Data(), ChartKind.Bar, "source", ["raised"]), new TableBlock("t", R.Data())) with { Page = page };
+        var data = (await R.Executor([source]).RunAsync(new ReportRequest(template, new Dictionary<string, JsonElement>(), culture, "Europe/Paris", 200), new Reader(), R.Ct)).ShouldBeSuccess();
+        return new HtmlRenderer(new ReportTexts()).RenderForPaper(data, R.Ct);
+    }
+
+    [Fact]
+    public async Task RPT_U_019_Nothing_is_loaded_and_nothing_runs()
+    {
+        var browser = Browser();
+        using var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var called = server.AcceptTcpClientAsync(R.Ct).AsTask();
+        var url = $"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/x";
+
+        // The document without its content policy: the browser refuses by itself.
+        using var pdf = await PrintAsync($"""
+            <!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url={url}"><link rel="stylesheet" href="{url}"><style>@import url({url}); body{"{"}background:url({url}){"}"}</style></head>
+            <body><p id="p">Before</p><script>document.getElementById('p').textContent='After'</script><img src="{url}" alt="picture"><iframe src="{url}"></iframe><iframe src="file:///etc/passwd"></iframe>
+            <iframe srcdoc="<script>parent.document.body.textContent='After'</script>"></iframe><object data="{url}"></object><p onclick="x">End</p></body></html>
+            """);
+        var text = string.Concat(pdf.GetPages().Select(p => p.Text));
+        text.ShouldContain("Before");
+        text.ShouldContain("End");
+        text.ShouldNotContain("After");
+        text.ShouldNotContain("root:");
+        called.IsCompleted.ShouldBeFalse();
+        PdfBrowser.Arguments("x").ShouldAllBe(a => !a.Contains("sandbox") && !a.Contains("debugging-port"));
+        browser.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task RPT_U_020_Each_document_has_a_browser_that_leaves_nothing()
+    {
+        var path = Browser();
+        var browser = New(path);
+        await browser.CheckAsync(R.Ct);
+        browser.Unavailable.ShouldBeNull();
+        using (var first = new MemoryStream())
+        {
+            (await browser.RenderAsync("<p>One</p>", first, R.Ct)).ShouldBeSuccess();
+        }
+
+        await EndedAsync(path);
+        Directory.GetDirectories(Path.GetTempPath(), "wp-pdf-*").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RPT_U_020_The_largest_document_stays_within_the_memory()
+    {
+        var source = new FakeSource("test", R.Columns) { Rows = [.. Enumerable.Range(0, 5000).Select(i => new object?[] { R.Now, "Porte n° " + i + " بوابة", "alarms.bands.low", 1L, 1L, 60.0 })] };
+        var data = (await R.Executor([source]).RunAsync(new ReportRequest(R.Template(new TableBlock("t", R.Data()), new TableBlock("u", R.Data())), new Dictionary<string, JsonElement>(), "fr", "Europe/Paris", 5000), new Reader(), R.Ct))
+            .ShouldBeSuccess();
+        var html = new HtmlRenderer(new ReportTexts()).RenderForPaper(data, R.Ct);
+        (html.Split("<tr>").Length * R.Columns.Count).ShouldBeInRange(HtmlRenderer.MaxPaperCells, HtmlRenderer.MaxPaperCells + 30);
+        using var pdf = await PrintAsync(html);
+        pdf.NumberOfPages.ShouldBeGreaterThan(30);
+    }
+
+    [Fact]
+    public async Task RPT_U_020_A_browser_that_takes_too_long_or_too_much_is_ended()
+    {
+        var path = Browser();
+        using var output = new MemoryStream();
+        (await New(path, o => o.MemoryLimitMb = 20).RenderAsync(string.Concat(Enumerable.Range(0, 60_000).Select(i => $"<p>{i}</p>")), output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("memory");
+        (await New(path, o => o.Timeout = TimeSpan.FromMilliseconds(1)).RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("time");
+        output.Length.ShouldBe(0);
+        await EndedAsync(path);
+    }
+
+    [Theory]
+    [InlineData("fr", PaperSize.A4, PageOrientation.Portrait, 595, 842)]
+    [InlineData("ar", PaperSize.Letter, PageOrientation.Landscape, 792, 612)]
+    public async Task RPT_U_021_Pages_have_their_size_head_foot_and_fonts(string culture, PaperSize size, PageOrientation orientation, double width, double height)
+    {
+        using var pdf = await PrintAsync(await DocumentAsync(culture, new PageSetup(size, orientation, R.Text("Interne \"} </style><b> \\ é", ar: "داخلي"))));
+        pdf.NumberOfPages.ShouldBeGreaterThan(2);
+        var pages = pdf.GetPages().ToList();
+        pages.ShouldAllBe(p => Math.Abs(p.Width - width) < 2 && Math.Abs(p.Height - height) < 2);
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var text = Letters(pages[i]);
+            text.ShouldContain("Harbour<Site>");
+            text.ShouldContain($"{i + 1}/{pages.Count}");
+            if (culture == "fr")
+            {
+                text.ShouldContain("Interne\"}</style><b>\\é");
+            }
+            else
+            {
+                pages[i].Letters.ShouldContain(l => l.FontName!.Contains("NotoSansArabic"));
+            }
+        }
+
+        // Every letter has its own font in the document: nothing depends on the machine that shows it, or on the one that made it.
+        pages.SelectMany(p => p.Letters).Select(l => l.FontName).Distinct().ShouldAllBe(f => f != null && f.Contains("NotoSans"));
+        var all = string.Concat(pages.Select(Letters));
+        all.ShouldContain("Porten°119");
+        pages.SelectMany(p => p.Letters).Where(l => l.FontName!.Contains("NotoSansArabic")).Select(l => l.Value.Normalize(System.Text.NormalizationForm.FormKC)).ShouldContain("ا");
+
+        // No chart is higher than a page: no page has only its head and foot.
+        pages.ShouldAllBe(p => Letters(p).Length > 100);
+    }
+
+    [Fact]
+    public async Task RPT_U_047_Without_a_browser_or_its_sandbox_there_is_no_pdf_and_the_reason_is_known()
+    {
+        using var output = new MemoryStream();
+        var none = New(Path.Combine(AppContext.BaseDirectory, "nothing"));
+        await none.CheckAsync(R.Ct);
+        none.Unavailable.ShouldBe("not_installed");
+        (await none.RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_installed");
+
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // What Chromium says without user namespaces, as root, and for another reason; it is started once, not again without the sandbox.
+        foreach (var (words, reason) in new[]
+        {
+            ("[FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox! If you are running on Ubuntu 23.10+", "sandbox"),
+            ("[ERROR:zygote_host_impl_linux.cc(118)] Running as root without --no-sandbox is not supported.", "sandbox"), ("error while loading shared libraries: libnss3.so", "not_started"),
+        })
+        {
+            var folder = Directory.CreateTempSubdirectory("wp-fake-");
+            var path = Path.Combine(folder.FullName, "browser");
+            await File.WriteAllTextAsync(path, $"#!/bin/sh\necho \"$@\" >> '{folder.FullName}/starts'\necho '{words}' >&2\nexit 1\n", R.Ct);
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var browser = New(path);
+            (await browser.RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe(reason);
+            browser.Unavailable.ShouldBe(reason);
+            (await File.ReadAllLinesAsync(Path.Combine(folder.FullName, "starts"), R.Ct)).ShouldHaveSingleItem().ShouldNotContain("sandbox");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead);
+            (await browser.RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_started");
+            folder.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task RPT_U_047_A_browser_that_does_not_work_is_tried_again()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The browser of this test is a script.");
+            return;
+        }
+
+        var folder = Directory.CreateTempSubdirectory("wp-fake-");
+        var (path, starts) = (Path.Combine(folder.FullName, "browser"), Path.Combine(folder.FullName, "starts"));
+        await File.WriteAllTextAsync(path, $"#!/bin/sh\necho x >> '{starts}'\nexit 1\n", R.Ct);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var clock = new TestClock(R.Now);
+        using var check = new PdfCheck(New(path), clock);
+        await check.StartAsync(R.Ct);
+        await clock.WaitForTimersAsync(1, R.Ct);
+        (await File.ReadAllLinesAsync(starts, R.Ct)).Length.ShouldBe(1);
+        clock.Advance(PdfCheck.Again);
+        await clock.WaitForTimersAsync(2, R.Ct);
+        (await File.ReadAllLinesAsync(starts, R.Ct)).Length.ShouldBe(2);
+        await check.StopAsync(R.Ct);
+        folder.Delete(true);
+    }
+
+    [Theory]
+    [InlineData("a\"b", "\"a\\000022b\"")]
+    [InlineData("</style>", "\"\\00003c\\00002fstyle\\00003e\"")]
+    [InlineData("é\\\n9", "\"\\0000e9\\00005c 9\"")]
+    public void RPT_U_021_A_text_cannot_leave_its_place_in_the_style(string text, string css) => Paper.Text(text).ShouldBe(css);
+
+    /// <summary>The letters of a page without spaces.</summary>
+    private static string Letters(UglyToad.PdfPig.Content.Page page) => string.Concat(page.Letters.Select(l => l.Value).Where(v => v.Trim().Length > 0));
+
+    /// <summary>The processes were killed; the system needs a moment to end them.</summary>
+    private static Task EndedAsync(string path)
+    {
+        // Linux keeps 15 characters of a name.
+        var name = OperatingSystem.IsWindows() ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)[..Math.Min(15, Path.GetFileName(path).Length)];
+        return Eventually.UntilAsync(() => Process.GetProcessesByName(name).Length == 0, TimeSpan.FromSeconds(10), "the browser has ended");
+    }
+}

@@ -39,6 +39,21 @@ public static class IntegrationErrors
     /// <summary>The connection is being upgraded: it cannot be changed until the upgrade ends (arg <c>connection</c>).</summary>
     public const string UpgradeInProgress = "irt.upgrade.in_progress";
 
+    /// <summary>No such bulk upgrade (arg <c>batch</c>).</summary>
+    public const string UpgradeBatchNotFound = "irt.upgrade.batch_not_found";
+
+    /// <summary>The bulk upgrade is no longer in a state that allows this (args <c>batch</c>, <c>status</c>).</summary>
+    public const string UpgradeBatchNotOpen = "irt.upgrade.batch_not_open";
+
+    /// <summary>The connections of a bulk upgrade belong to one package.</summary>
+    public const string UpgradeMixedPackages = "irt.upgrade.mixed_packages";
+
+    /// <summary>The connection chosen to try first is not connected, or none is (arg <c>connection</c>).</summary>
+    public const string UpgradeCanaryNotConnected = "irt.upgrade.canary_not_connected";
+
+    /// <summary>A request is approved by someone else than who asked (CFG §7.1).</summary>
+    public const string ApprovalSelfForbidden = "config.approval.self_forbidden";
+
     /// <summary>No upgrade of the connection is under way.</summary>
     public const string UpgradeNotInProgress = "irt.upgrade.not_in_progress";
 

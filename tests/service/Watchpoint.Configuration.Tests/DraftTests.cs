@@ -29,7 +29,7 @@ public sealed class DraftTests
     public void CFG_U_001_Object_types_register_and_are_found()
     {
         var h = new ConfigHarness(registerModuleTypes: false);
-        var first = new Watchpoint.Configuration.Adapters.DocumentObjectType(Watchpoint.Configuration.Adapters.ModuleObjectTypes.Registry[1], h.Source);
+        var first = new Watchpoint.Configuration.Adapters.DocumentObjectType(Watchpoint.Configuration.Adapters.ModuleObjectTypes.Registry[2], h.Source);
         var second = new Watchpoint.Configuration.Adapters.DocumentObjectType(Watchpoint.Configuration.Adapters.ModuleObjectTypes.Registry[6], h.Source);
 
         h.Types.Register(first);

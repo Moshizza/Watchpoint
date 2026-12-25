@@ -226,6 +226,19 @@ public interface IScriptHostHealthSource
     ScriptHostSample Sample();
 }
 
+/// <summary>Whether this node makes PDF documents (RPT).</summary>
+/// <param name="Installed">Whether the browser for them is there. PDF is optional.</param>
+/// <param name="Problem"><c>sandbox</c> or <c>not_started</c> when it is there and does not work.</param>
+public sealed record PdfSample(bool Installed, string? Problem);
+
+/// <summary>Reads whether this node makes PDF documents.</summary>
+public interface IPdfHealthSource
+{
+    /// <summary>Reads the last result.</summary>
+    /// <returns>The sample.</returns>
+    PdfSample Sample();
+}
+
 /// <summary>The file storage of one category.</summary>
 /// <param name="Category">The file category.</param>
 /// <param name="UsedBytes">Bytes used.</param>
