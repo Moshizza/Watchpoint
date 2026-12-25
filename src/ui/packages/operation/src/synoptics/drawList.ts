@@ -247,6 +247,21 @@ function within(outer: Placement, inner: Placement): Placement {
   };
 }
 
+/** What stands for an element that cannot be read, on the drawing and in the list beside it. */
+function placeholder(id: string, placement: Placement, options: DrawOptions): DrawItem {
+  return {
+    id,
+    type: 'broken',
+    placement,
+    shapes: box(32, 32, '!', true),
+    minZoom: 0,
+    maxZoom: Infinity,
+    label: options.words.broken,
+    labelShape: undefined,
+    device: undefined,
+  };
+}
+
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
   return Object.fromEntries(
@@ -291,7 +306,14 @@ export function drawList(
       for (const child of Array.isArray(e.children) ? e.children : []) {
         const found = typeof child === 'string' && !seen.has(child) ? byId.get(child) : undefined;
         if (found !== undefined) {
-          add(found, found.id, order, range, placement, new Set([...seen, found.id]));
+          const layer = layers.get(found.layer);
+          if (layer?.visible !== false) {
+            const narrowed = [
+              Math.max(range[0], layer?.minZoom ?? 0),
+              Math.min(range[1], layer?.maxZoom ?? Infinity),
+            ] as const;
+            add(found, found.id, order, narrowed, placement, new Set([...seen, found.id]));
+          }
         }
       }
       return;
@@ -317,8 +339,9 @@ export function drawList(
         e.type === 'device' && e.showLabel !== false ? caption(e, options, num(e.size, 32) / 2 + 4) : undefined;
     } catch (cause) {
       onBroken(id, cause);
-      shapes = box(32, 32, '!', true);
-      labelShape = undefined;
+      const broken = placeholder(id, placement, options);
+      items.push({ order, item: { ...broken, minZoom: range[0], maxZoom: range[1] } });
+      return;
     }
     const type = str(e.type) ?? '';
     const label =
@@ -352,6 +375,32 @@ export function drawList(
         undefined,
         new Set([e.id]),
       );
+    }
+  }
+  // Groups that hold each other are reached from nowhere: said and shown, not left out in silence.
+  const reached = new Set<string>();
+  const reach = (id: unknown) => {
+    const found = typeof id === 'string' && !reached.has(id) ? byId.get(id) : undefined;
+    if (found !== undefined) {
+      reached.add(found.id);
+      if (found.type === 'group' && Array.isArray(found.children)) {
+        found.children.forEach(reach);
+      }
+    }
+  };
+  plan.elements
+    .filter((e) => !grouped.has(e.id))
+    .forEach((e) => {
+      reach(e.id);
+    });
+  for (const e of plan.elements) {
+    if (!reached.has(e.id)) {
+      reach(e.id);
+      onBroken(e.id, new Error('groups that hold each other'));
+      items.push({
+        order: layers.get(e.layer)?.order ?? layers.size,
+        item: placeholder(e.id, placementOf(e), options),
+      });
     }
   }
   return items.sort((a, b) => a.order - b.order).map((i) => i.item);

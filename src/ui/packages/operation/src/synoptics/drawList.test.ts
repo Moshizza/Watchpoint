@@ -102,6 +102,7 @@ describe('synoptic documents', () => {
     );
     expect(broken.mock.calls.map((c) => c[0] as string)).toEqual(['a', 'b']);
     expect(items.map((i) => i.shapes[0]?.draw)).toEqual(['rect', 'rect', 'symbol']);
+    expect(items.map((i) => i.label)).toEqual(['broken', 'broken', '']);
   });
 
   it('SYN-U-034 draws a deleted target grey and dashed with its reason; what the server removed is simply not there', () => {
@@ -118,6 +119,37 @@ describe('synoptic documents', () => {
     ]);
     const hidden = plan([element('h', 'text', {}, 'x')], { layers: [{ id: 'x', name: {}, visible: false }] });
     expect(drawList(hidden, options)).toEqual([]);
+  });
+
+  it('SYN-U-149 hides a child whose own layer is hidden, whatever its group is on', () => {
+    const items = drawList(
+      plan([element('g', 'group', { children: ['t', 'u'] }), element('t', 'text', {}, 'x'), element('u', 'text')], {
+        layers: [
+          { id: 'back', name: {} },
+          { id: 'x', name: {}, visible: false },
+        ],
+      }),
+      options,
+    );
+    expect(items.map((i) => i.id)).toEqual(['u']);
+  });
+
+  it('SYN-U-150 reports groups that hold each other and draws a placeholder for them', () => {
+    const broken = vi.fn();
+    const items = drawList(
+      plan([
+        element('a', 'group', { children: ['b'] }),
+        element('b', 'group', { children: ['a'] }),
+        element('t', 'text'),
+      ]),
+      options,
+      broken,
+    );
+    expect(broken.mock.calls.map((c) => c[0] as string)).toEqual(['a']);
+    expect(items.map((i) => [i.id, i.label])).toEqual([
+      ['t', ''],
+      ['a', 'broken'],
+    ]);
   });
 
   it('SYN-U-148 places the children of a group inside it, and ends at a cycle', () => {
