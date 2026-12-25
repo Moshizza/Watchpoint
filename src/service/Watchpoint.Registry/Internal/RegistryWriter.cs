@@ -231,6 +231,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var started = _clock.GetTimestamp();
         var (after, everything) = await RegistrySnapshotLoader.CatchUpAsync(db, before, revision, _logger, ct);
         var changes = RegistryDifference.Changes(before, after);
+
+        // Before anyone is told of them: a device may be of a type that another node's package brought (IRT §4.6).
+        await LoadTypesAsync(TypesOf(changes), ct);
         _snapshotUpdater(after);
         InvalidateEnrichment(changes);
         var duration = _clock.GetElapsedTime(started);
@@ -241,6 +244,21 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
 
         return after;
+    }
+
+    private static IEnumerable<TypeRef> TypesOf(IReadOnlyList<RegistryChange> changes) => changes.Select(c => c switch
+    {
+        RegistryChange.UpsertDevice device => (TypeRef?)device.Device.Type,
+        RegistryChange.UpsertServer server => server.Server.Type,
+        _ => null,
+    }).OfType<TypeRef>();
+
+    private async Task LoadTypesAsync(IEnumerable<TypeRef> types, CancellationToken ct)
+    {
+        if (types.Distinct().Any(t => !_typeCatalog.Get(t).IsSuccess))
+        {
+            await _typeCatalog.LoadStoredAsync(ct);
+        }
     }
 
     private void InvalidateEnrichment(IReadOnlyList<RegistryChange> changes)
@@ -270,6 +288,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     private async Task<Result<Staged>> StageAndPersistAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, CancellationToken ct)
     {
         var startTimestamp = _clock.GetTimestamp();
+
+        // Before the lock is taken: a change may name a type this node has not seen yet.
+        await LoadTypesAsync(TypesOf(batch.Changes), ct);
 
         // Before anything is checked: nobody else writes until this transaction ends, and this node knows what they wrote before (REG §6 step 0).
         var locked = await LockRevisionAsync(db, ct);

@@ -55,7 +55,7 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
             }
 
             await writer.WriteAsync(built.Write, connection, transaction, ct).ConfigureAwait(false);
-            _prepared[context.ChangeSet] = new Prepared(procedureLease, ruleLease, calendarLease, built.Write, built.Templates);
+            _prepared[context.ChangeSet] = new Prepared(procedureLease, ruleLease, calendarLease, built.Write);
             kept = true;
             return built.Applied.ToList();
         }
@@ -96,12 +96,9 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
             prepared.Release();
         }
 
-        if (templates is not null)
+        if (templates is not null && prepared.Write.Templates.Count > 0)
         {
-            foreach (var template in prepared.Templates)
-            {
-                await templates.DismissAsync(template, ct).ConfigureAwait(false);
-            }
+            await templates.ForgetAsync(ct).ConfigureAwait(false);
         }
     }
 
@@ -166,8 +163,8 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
             }
         }
 
-        var write = new AlarmConfigWrite(b.Rules, b.DeletedRules, b.Overrides, b.DeletedOverrides, b.Procedures, b.DeletedProcedures, b.Bands);
-        return new Built(write, b.Applied, b.Templates);
+        var write = new AlarmConfigWrite(b.Rules, b.DeletedRules, b.Overrides, b.DeletedOverrides, b.Procedures, b.DeletedProcedures, b.Bands, b.Templates);
+        return new Built(write, b.Applied);
     }
 
     private Result Rule(DraftEntry entry, Builder b)
@@ -184,7 +181,7 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
             b.DeletedRules.Add(id);
             if (live!.TemplateKey is { } template)
             {
-                b.Templates.Add(template);
+                b.Templates[template] = new TemplateState(null, Dismissed: true);
             }
 
             b.Applied.Add(new AppliedEntry(entry.Ref, entry.Operation, 0, AlarmDocuments.Of(live).Content, null));
@@ -280,7 +277,7 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
         _ => NotSupported(entry),
     };
 
-    private sealed record Built(AlarmConfigWrite Write, IReadOnlyList<AppliedEntry> Applied, IReadOnlyList<string> Templates);
+    private sealed record Built(AlarmConfigWrite Write, IReadOnlyList<AppliedEntry> Applied);
 
     private sealed class Builder
     {
@@ -300,10 +297,10 @@ internal sealed class AlarmConfigApplier(AlarmRuleService rules, ProcedureServic
 
         public List<AppliedEntry> Applied { get; } = [];
 
-        public List<string> Templates { get; } = [];
+        public Dictionary<string, TemplateState> Templates { get; } = new(StringComparer.Ordinal);
     }
 
-    private sealed record Prepared(IDisposable ProcedureLease, IDisposable RuleLease, IDisposable CalendarLease, AlarmConfigWrite Write, IReadOnlyList<string> Templates)
+    private sealed record Prepared(IDisposable ProcedureLease, IDisposable RuleLease, IDisposable CalendarLease, AlarmConfigWrite Write)
     {
         public void Release()
         {

@@ -37,7 +37,9 @@ Watchpoint.Automations/
 │   ├── Compile/FlowCompiler.cs (document → executable plan, checks), FlowGraph.cs, TriggerNames.cs (what `trigger` has), SiteTypes.cs, IdentityCheck.cs
 │   ├── Configuration/AutomationDocuments.cs (object type, calendar uses), AutomationApplier.cs
 │   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, WebhookTriggers.cs
-│   ├── Engine/RunExecutor.cs, RunStateStore.cs (per partition), StepExecutors/*.cs, Timers.cs, ConcurrencyGate.cs, DryRunSink.cs
+│   ├── Engine/AutomationService.cs (lease), AutomationEngine.cs, StartRules.cs, RunLogic.cs, CommandResults.cs, RunStore.cs, RunJournal.cs (WP_AUT, snapshot), RunState.cs, FlowValues.cs
+│   ├── Control/AutomationControl.cs (start by hand, cancel)
+│   ├── History/RunHistoryWriter.cs, RunFold.cs, RunHistoryStore.cs, RunRows.cs
 │   ├── Tasks/OperatorTaskService.cs
 │   ├── Templates/ (flows JSON en/fr/ar)
 │   └── Storage/AutomationsDbContext.cs (definitions; run summaries for queries), AutomationStore.cs
@@ -96,7 +98,7 @@ something out.
 
 **What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `manual` and the steps `command`, `if`, `switch`,
 `setVariable`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
-a flow of which a part would silently not run. Until the engine is there, an enabled automation has the warning `aut.engine.not_available`.
+a flow of which a part would silently not run.
 
 Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
 one placeholder keeps the type of its value.
@@ -165,8 +167,18 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
 - Schedule triggers through SCH (`TriggerSpec` cron / calendar edge / `Sun(location, event,
   offset)` — SCH gains sun times computation with NodaTime + a NOAA algorithm implementation,
   added by T8.01); fired once per occurrence (leader-only in M9).
-- Manual/called: `POST /api/v1/automations/{id}/start { parameters }` (permission
-  `automations.run` + scope of the automation's location, or the caller identity for scripts).
+- **By hand**: `POST /api/v1/automations/{id}/start { parameters, stepUpToken?, clientKey? }` on any node → `202 { run }`. It writes the same
+  `automation.startRequested`, with `by` and `clientKey`, into `WP_AUT`; the engine decides by the rules of §7.2, and the answer is in the run
+  (§7.6): such a start that does not run is always recorded by itself, never only counted.
+  - Right: `automations.run` for the whole place of the automation (§10). The steps act as the identity, not as who starts it: whoever published
+    it has let it act (§5.1).
+  - **No way around the checks of the publish**: an automation that is off cannot be started (it was published without them), and one whose publish
+    needs a proof (§5.1) needs a fresh one for every start. A proof is used up, together with those of commands (CMD §5).
+  - Every parameter is checked against its declaration; an unknown one is refused, one that is left out is empty in the flow. Texts have at most
+    1,000 characters.
+  - `clientKey` (at most 64 characters): the same user, automation and key within 20 minutes is the same start, on every node. The first record of
+    the log counts.
+- Called by a script or another automation: with those parts.
 - **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
   (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
   against the hook's parameter schema; rate-limited 60/min per hook.
@@ -175,28 +187,45 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
 
 ### 7.1 Run lifecycle and persistence
 
-Records in the automation partition (all JSON payloads, small):
+**One node runs the automations of the site**: the one that holds the lease `automations` (CLU §5). It reads the requests from `WP_LOG`, and
+the results of the commands too (`corr.automationRun`), whichever node runs the device. What a run does is in a stream of its own, `WP_AUT`
+(PIP §5.1), as JSON; a record is written before what it says counts:
 
 | Record | Meaning |
 |---|---|
-| `automation.runStarted { runId, automationId, version, trigger, vars }` | after concurrency gate admits |
-| `automation.stepStarted { runId, stepId, attempt }` | before a step's side effect |
-| `automation.stepCompleted { runId, stepId, outcome, outputs }` | after it |
-| `automation.waiting { runId, stepId, until?, condition?, taskId? }` | timers, waitUntil, operator tasks |
-| `automation.runFinished { runId, status (succeeded|failed|cancelled|timedOut|skipped), error? }` | |
-| `automation.control { runId, action (pause|resume|cancel), by }` | operator control |
+| `automation.startRequested { automation, version, at, trigger, by, clientKey }` | somebody starts it by hand (§6), on any node |
+| `automation.cancelRequested { run, by }` | somebody ends a run or a start that waits (§7.6), on any node |
+| `automation.runStarted { start, vars, first, request }` | it runs: `start` has the run, automation, version, trigger, key and chain; `request` is the sequence of the request |
+| `automation.runQueued { start, request }` | it waits for another run (§7.2) |
+| `automation.startSkipped { automation, reason, request, at, count, run?, version?, trigger? }` | it does not run (§7.2) |
+| `automation.stepStarted { run, number, step, log, system }` | before a step sends a command; from where to look for its records |
+| `automation.commandSent { run, number, command }` | the command service took it: command or group, number of devices |
+| `automation.stepCompleted { run, number, step, next, branch, error, vars, results }` | the step is done |
+| `automation.runFinished { run, status, error, message, step }` | `succeeded`, `failed`, `cancelled`, `timedOut` |
+| `automation.requestsRead { request, generation }` | how far the requests were read, every 5 min when no start says it |
 
-- `RunStateStore` (in-memory per partition, snapshot participant via STA-style
-  `ISnapshotParticipant`) rebuilds runs from records on recovery.
-- **Resume rule**: a step with `stepStarted` and no `stepCompleted` after recovery is resolved by
-  kind: `command` → query CMD by `ClientCommandId` = `aut:<runId>:<stepId>:<attempt>` (CMD's issuer
-  idempotency key) and continue with its actual outcome; `notify` → NOT dedup key ensures no
-  double send, mark completed; `raiseAlarm`/`updateAlarm`/`closeAlarm` → idempotent by key; `http`,
-  `callScript` → outcome unknown → treated as failed with `aut.step.outcome_unknown` and the
-  failure policy applies (documented: at-most-once for non-idempotent external calls); pure
-  steps (conditions, variables) re-executed.
-- Timers (`wait`, `waitUntil` timeout, task timeout, maxDuration) in `OnTick`; `waitUntil`
-  conditions re-evaluated on relevant records (index by referenced devices) and on tick.
+- **Every node keeps the runs** (`RunStore`), so the next engine has them at once, also without the database. A record that does not follow
+  from the state is left out, by the same rule on every node: when two engines write for a moment, the first record counts, and the fixed
+  command keys (§7.1a) keep everything from being done twice.
+- **Snapshot** (`wp_automations.engine`, every minute): a node that starts goes on from it. So a run may wait longer than the stream keeps its
+  records. Without the database the automations go on.
+- **Versions**: a run stays on the version it started with, also when another one is published. `wp_automations.versions` keeps a replaced
+  version as long as a run is on it, and a day at least.
+- **After a takeover** the engine reads `WP_LOG` up to its end of that moment, then goes on with the runs. A step under way:
+  - its command is in the log → the step goes on with it, and with the result it had meanwhile;
+  - never recorded → `aut.step.outcome_unknown` and the failure policy; the engine waits 2 s first, for one that has just lost the lease. Only
+    a `safety` automation sends it, while the start is not older than `maxStartAge`.
+- **Requests from before the takeover** go through the same rules, so one that is older than `maxStartAge` is recorded as skipped, never run late.
+- **The log of the runs is lost, restored, or was full** (it dropped records after the snapshot): what the runs did last is not known. Every run
+  and waiting start from before that is ended with `aut.run.interrupted`; the system event `automations.runsInterrupted` says how many and names
+  the automations. Nothing starts again by itself. When `WP_LOG` was replaced (PIP §5.6), requests from before that are not new and start nothing.
+- **Without the log** nothing goes on: the engine waits for it and writes the same record again.
+- **Before every step** the identity is checked: disabled, deleted or out of its dates → the run ends with `aut.identity.unusable`. An automation
+  that was switched off lets its runs end; a deleted one cancels them at the next step (`aut.run.automation_deleted`).
+- **`safety` whose identity lost `commands.priority.critical`**: the run goes on, its commands with normal priority; a health warning (§11).
+- **Personal data.** The trigger can carry personal fields of an event (§5.1), and a flow can copy them. `WP_AUT` keeps its records as long as
+  `WP_LOG` (`Log:Retention`), so the window that an export or erase states (HIS §12) holds for both. The snapshot has the values of open runs
+  only, 7 days at most (`maxDuration`). The history of the runs (§7.6) has no values that can be personal.
 
 ### 7.1a The rules of a run
 
@@ -212,19 +241,31 @@ applies what happened, the same live, after a restart and on another node.
 - The reason of a command is that of the step, else the name of the automation (critical commands need one, CMD §5).
 - `maxSteps` ends the run as failed, `maxDuration` as timed out, both with `aut.limits.exceeded`.
 
-### 7.2 Concurrency policies
+### 7.2 Which start runs
 
-Per automation (optionally per `key` value): `parallel` (≤ `maxParallel` 20), `queue` (FIFO, ≤ 50
-queued, older dropped with log), `skipIfRunning` (new trigger recorded as run `skipped`),
-`replace` (cancel running then start). Enforced in the partition → deterministic.
+In this order; a start that does not run is recorded with the reason. Of one automation and reason, the first 10 within a minute are recorded one
+by one, the others as one record with their number, so that a storm does not fill the log.
 
-### 7.3 Step execution
+| Rule | Reason |
+|---|---|
+| The automation is there and on, and its version can run | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
+| The identity can be used and may see what starts the automation (§5.1) | `aut.identity.unusable`, `aut.identity.missing_rights` |
+| The reason is not older than `maxStartAge` | `aut.start.too_old` |
+| **No loop**: a run whose command led to the start hands on its chain of automations. One that is in the chain already does not start again, and no chain is longer than 5 | `aut.start.loop` |
+| `maxStartsPerMinute` of the automation | `aut.start.rate_limit` |
+| Limits of the site: `Automations:MaxRunning` (200) runs at once, `Automations:MaxStartsPerMinute` (600). They do not hold back a `safety` automation: others that are busy must not keep doors shut | `aut.start.site_limit` |
+| Concurrency, per value of `key`: `parallel` up to `maxParallel`; `skipIfRunning`; `queue`: one after the other, at most 50 wait, the oldest is dropped; `replace`: the running one is cancelled (`aut.run.replaced`), what it sent is not taken back | `aut.start.parallel_limit`, `aut.start.running`, `aut.start.queue_full` |
 
-Side-effect steps run through PIP side-effect queues (class `Automation`, timeout per step,
-default 30 s, ≤ `limits.maxDuration`) and report results back as `stepCompleted` records via the
-dispatcher. Commands: CMD issuer `Automation { automationId, runId }`, identity from the
-document, priority from step (default Normal), result awaited per `await`. Group commands use
-CMD batches where available.
+A start that waits in the queue does not get too old: its age was checked when it came. Whether the automation is on and its identity can be used
+is checked again when its turn comes.
+
+### 7.3 Steps that send commands
+
+- The step sends through CMD with the issuer `Automation` and its own key, and waits for what `await` says, `timeout` at most. Every device that
+  has not answered by then failed (`aut.step.timed_out`).
+- The command service refuses it → the step fails with that code. A device of another node: CMD asks that node (CMD §6.2). Nobody confirms it, or the
+  log does not answer → the engine asks again every 500 ms with the same key, until the time of the step is over.
+- A group: the devices that did not do it are counted; one is enough for the step to have failed (§7.1a).
 
 ### 7.4 Operator tasks
 
@@ -240,6 +281,24 @@ During maintenance with `PauseNonSafetyAutomations`, non-`safety` automations do
 (runs `skipped` with reason) and running ones pause at the next step boundary until the end.
 Scripting-related blocks (`callScript`) require `opt.scripting` (LIC) where the edition lacks it
 (validation error).
+
+### 7.6 Ending runs, and their history
+
+- **Cancel** (`automations.control` for the whole place of the automation): any node writes the request, the engine ends the run as `cancelled`
+  (`aut.run.cancelled`) at once, also while it waits for a command. What was sent is not taken back. A start that waits does not run. While no node
+  runs the automations, starts and cancels stay in the log and the next engine does them.
+- **History**: the node with the lease copies `WP_AUT` into `wp_automations.runs` and `run_steps`, with its place in the log in the same
+  transaction; so nothing is there twice, and a log that was replaced is read again from its beginning. The engine does not wait for it: without
+  the database the automations go on and the rows follow (log 2914).
+- **What it has**: automation, version, status, kind of trigger with the ids of device, alarm or command, who started and who ended it, times, error;
+  of each step the way it took, error, times, command and counts. **Not** the values of triggers, parameters and variables; the message of the flow only
+  when it cannot hold any of them (`messageLeftOut` says so). The event in the history (HIS) shows them to who may see them, for as long as it is kept.
+- **Kept** 90 days after the end (`Automations:HistoryDays`). A row without an end whose run no node knows any more (30 min after its start) gets
+  `aut.run.interrupted`.
+- **A person's data** (HIS §12): a search, export or erase is about somebody the access system names, and nothing of them is here. `started_by` and
+  `cancelled_by` are operators, that is staff, as in alarms and commands: those requests do not reach them, and the row goes after its 90 days.
+- The lists stay readable while a node cannot confirm the sessions (`.OperationRead()`, API §4); starting and ending do not.
+- **Audit**: `automations.started` and `automations.cancelled`, with the run and who did it, without the values: the audit is never erased.
 
 ## 8. Dry run (T8.01)
 
@@ -278,52 +337,69 @@ Permissions added to RGT: `automations.view` (Locations), `automations.run` (Loc
 `automations.control` (Locations), `automations.answer` (None), `automations.testReal` (None),
 `config.automations.view/edit` (Locations; as for alarm rules, changing an automation needs them for the whole site).
 
+The right on an automation is that on its whole `location`; for one without a place, or a run whose automation is gone, on the whole site. A right on
+some devices of the place is not enough: the automation reaches others too. Without `automations.view` it is answered as if it did not exist.
+
 ## 11. Data, API, errors, observability
 
 The published automations are in `wp_automations.definitions` (id, key, document jsonb, version, published_at), written in the publish transaction
-(CFG §7.1).
+(CFG §7.1), with every version in `wp_automations.versions` (id, version, document jsonb, replaced_at). `wp_automations.engine` has one row, the
+snapshot of the engine (generation, position, state jsonb).
 
-Run summaries are projected to `wp_automations.runs` (id, automation_id, version, status,
-started_at, finished_at, trigger jsonb, steps_count, error) and `run_steps` (run_id, step_id,
-attempt, started_at, completed_at, outcome, outputs jsonb) by a durable consumer, for queries;
-retention 90 days (HIS-like job).
+Health (HLT §5): `configuration.automations` is an error when an automation that is on cannot run, a warning when a `safety` one lost its priority.
+
+`wp_automations.runs`, `run_steps` and `history` (one row: the place in the log): §7.6.
 
 | Method and path | Permission | Description |
 |---|---|---|
 | `/api/v1/drafts…` with the type `automations.automation` | `config.automations.view/edit` | The documents, as for every configuration object (CFG §6) |
-| `POST /api/v1/automations/{id}/start` | `automations.run` | Manual start with parameters |
+| `GET /api/v1/automations` | `automations.view` | The published automations the caller may see, with what they may do with them and the parameters of a start by hand |
+| `POST /api/v1/automations/{id}/start` | `automations.run` | Start by hand (§6) |
 | `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run |
-| `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | |
-| `POST /api/v1/automation-runs/{runId}/pause|resume|cancel` | `automations.control` | |
+| `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | Runs and starts that did not run, the newest first, in pages; a run with its steps (§7.6) |
+| `POST /api/v1/automation-runs/{runId}/cancel` | `automations.control` | §7.6 |
+| `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | With the pause in maintenance (§7.5) |
 | `GET /api/v1/automation-tasks?mine=true` / `POST …/{taskId}/answer` | `automations.answer` | Operator tasks |
 | `POST /api/v1/automations/hooks/{hookId}` | signature/token | Webhook trigger |
 | `GET /api/v1/automation-templates` | `config.automations.edit` | Templates |
 
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
-Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.engine.not_available`, `aut.trigger.event_unknown`,
+Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
 `aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.flow.empty`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.not_delegable`,
 `aut.safety.not_allowed`.
 
-Errors: `aut.run.not_found`, `aut.run.not_running`,
+Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the program (log 2909).
+
+Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`,
-`aut.concurrency.queue_full`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 2900 | Information | Automation {Key} run {RunId} started by {Trigger} |
 | 2901 | Information | Automation {Key} run {RunId} finished {Status} in {ElapsedMs} ms |
+| 2902 | Information | Automation {Key} did not start {Count} times: {Reason} |
+| 2903 | Information | This node runs the automations from now on: {Open} runs go on, {Queued} starts wait |
+| 2904 | Error | The engine of the automations stopped and starts again |
+| 2905 | Warning | The automations wait for the event log: {Reason} |
+| 2906 | Warning | The snapshot of the automation runs could not be written; it is tried again |
+| 2907 | Error | The log of the automation runs lacks records: wanted {Wanted}, first there {First}. Runs from before are ended |
+| 2908 | Error | {Count} automation runs were ended because the log of the runs lost records: {Keys} |
+| 2909 | Error | Automation {Key} run {RunId} met an error |
 | 2910 | Warning | Automation {Key} step {StepId} failed: {Error} |
 | 2911 | Warning | Automation {Key} run {RunId} step {StepId} outcome unknown after recovery |
+| 2912 | Warning | Automation {Key} protects life, but its identity lost the right to send commands before all others: they go with normal priority |
+| 2913 | Warning | A version of automation {Key} is not in memory and the database does not answer |
+| 2914 | Warning | The history of the automation runs could not be written; it is tried again. The runs go on |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
 
-Metrics: `watchpoint.automations.runs` (counter: automation, status),
+Metrics: `watchpoint.automations.runs` (counter: status, `skipped` included),
 `watchpoint.automations.running` (gauge), `watchpoint.automations.step.duration` (histogram).
 
 ## 12. Tests

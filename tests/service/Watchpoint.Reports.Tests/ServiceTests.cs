@@ -237,6 +237,9 @@ public sealed class ServiceTests : IDisposable
         var place = Guid.CreateVersion7();
         var named = R.Template(new GroupBlock("g", R.Data(), "source", [new TableBlock("t", R.Data(arguments: $$$"""{"range":"{{param.range}}","locations":["{{{place}}}"]}"""))]));
         _type.GetReferences(Json(named)).ShouldBe([new ConfigObjectRef("registry.location", place)]);
+        var series = R.Template(new TableBlock("t", R.Data("property.series", $$$"""{"range":"{{param.range}}","devices":["{{{place}}}"],"property":"temperature.value","period":"day"}""")));
+        var catalogue = new DataSourceCatalogue([new PropertySeriesSource(new FakeSeries(), new Places(), new FakeTypes())]);
+        new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue, _rights).GetReferences(Json(series)).ShouldBe([new ConfigObjectRef("registry.device", place)]);
         _type.GetReferences(R.Json("""{"blocks":[null,{"type":"table","id":"t"}]}""")).ShouldBeEmpty();
     }
 

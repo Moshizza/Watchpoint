@@ -5,5 +5,5 @@
     "paths": {},
     "erasableSyntaxOnly": true
   },
-  "include": ["*.ts", "harness", "scenarios"]
+  "include": ["*.ts", "harness", "scenarios", "bench"]
 }

@@ -12,4 +12,7 @@ internal interface IReportNames
 
     /// <summary>The names of the locations of a parameter that the reader may see; the others are left out.</summary>
     Task<IReadOnlyList<string>> LocationsAsync(IReadOnlyList<LocationId> ids, ICurrentUser reader, string culture, CancellationToken ct);
+
+    /// <summary>The names of the devices of a parameter that the reader may see; the others are left out.</summary>
+    Task<IReadOnlyList<string>> DevicesAsync(IReadOnlyList<DeviceId> ids, ICurrentUser reader, string culture, CancellationToken ct);
 }

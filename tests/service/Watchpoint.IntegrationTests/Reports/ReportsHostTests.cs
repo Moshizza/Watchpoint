@@ -68,7 +68,7 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 
         object scope = new { devices = new[] { Seen } };
         object run = new { permission = "reports.run", scope = new { everything = true } };
-        Partial = await UserAsync(this, admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }], ct);
+        Partial = await UserAsync(this, admin, "report-partial", [run, new { permission = "alarms.view", scope }, new { permission = "operate.events.view", scope }, new { permission = "operate.history.view", scope }], ct);
         Runner = await UserAsync(this, admin, "report-runner", [run], ct);
         Scheduler = await UserAsync(this, admin, "report-scheduler", [run, new { permission = "reports.schedule", scope = new { everything = true } }, new { permission = "alarms.view", scope }], ct);
         Operator = await UserAsync(this, admin, "report-operator", [new { permission = "alarms.view", scope }], ct);
@@ -134,6 +134,70 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         (status, var refused) = await PreviewAsync(node.Runner, "site.week");
         (status, JsonNode.Parse(refused)!["code"]!.GetValue<string>()).ShouldBe((HttpStatusCode.Forbidden, "reports.datasource.forbidden"));
         (await PreviewAsync(node.Operator, "site.week")).Status.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task RPT_I_012_The_values_of_a_property_are_shown_for_the_devices_whose_history_one_may_see()
+    {
+        await using (var connection = new NpgsqlConnection(node.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+
+            // Two days ago, which the numbers per hour hold, and now, which only the values hold.
+            await using var seed = new NpgsqlCommand("""
+                INSERT INTO wp_history.property_changes (time, device_id, path, v_num, quality, record_id)
+                SELECT v.at, d.id, 'climate.temperature', v.value + d.more, 0, gen_random_uuid()
+                FROM (VALUES (now() - interval '2 days', 10.25), (now() - interval '1 minute', 30.5)) v(at, value), (VALUES (@seen, 0), (@hidden, 1000)) d(id, more)
+                """, connection);
+            seed.Parameters.AddWithValue("seen", node.Seen);
+            seed.Parameters.AddWithValue("hidden", node.Hidden);
+            await seed.ExecuteNonQueryAsync(Ct);
+            await ApiNodeFixture.PollAsync(async () =>
+            {
+                await using var there = new NpgsqlCommand("SELECT to_regclass('wp_history.property_hourly') IS NOT NULL", connection);
+                return await there.ExecuteScalarAsync(Ct) is true;
+            }, TimeSpan.FromSeconds(30), "the numbers per hour exist", Ct);
+            await using var refresh = new NpgsqlCommand("CALL refresh_continuous_aggregate('wp_history.property_hourly', NULL, now() - interval '1 day')", connection);
+            await refresh.ExecuteNonQueryAsync(Ct);
+        }
+
+        await PublishAsync("reports.template", "temperatures", """
+            {"key":"site.temperatures","name":{"default":"Temperatures"},"page":{},"parameters":[{"name":"range","kind":"timeRange","label":{"default":"Period"},"required":true}],"blocks":[
+            {"type":"kpi","id":"warmest","items":[{"label":{"default":"Warmest"},"data":DATA,"column":"largest","aggregate":"max"},{"label":{"default":"Coldest"},"data":DATA,"column":"smallest","aggregate":"min"}]}]}
+            """.Replace("DATA", $$$"""{"source":"property.series","arguments":{"range":"{{param.range}}","devices":["{{{node.Seen}}}","{{{node.Hidden}}}"],"property":"climate.temperature","period":"day"}}""", StringComparison.Ordinal));
+        var untilNow = $$"""{"from":"{{DateTimeOffset.UtcNow.AddDays(-5):O}}","to":"{{DateTimeOffset.UtcNow:O}}"}""";
+        const string Missing = "Some of the chosen devices are not included.";
+        var (status, all) = await PreviewAsync(node.AdminToken, "site.temperatures", range: untilNow);
+        status.ShouldBe(HttpStatusCode.OK, all);
+        all.ShouldContain("<div class=\"value\">1,030.5</div>");
+        all.ShouldNotContain(Missing);
+
+        (status, var part) = await PreviewAsync(node.Partial, "site.temperatures", range: untilNow);
+        status.ShouldBe(HttpStatusCode.OK, part);
+        part.ShouldContain("<div class=\"value\">30.5</div>");
+        part.ShouldContain("<div class=\"value\">10.25</div>");
+        part.ShouldContain(Missing);
+        (await PreviewAsync(node.Runner, "site.temperatures")).Status.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("api/v1/report-people?text=report-partial", "report-partial")]
+    [InlineData("api/v1/report-people/groups?text=night", "Night shift")]
+    public async Task RPT_I_013_Names_of_persons_and_groups_need_the_right_for_reports_about_them(string url, string name)
+    {
+        using var admin = node.Client(node.AdminToken);
+        if (url.Contains("groups", StringComparison.Ordinal))
+        {
+            using var created = await admin.PostAsJsonAsync("api/v1/user-groups", new { name = "Night shift" }, Ct);
+            created.IsSuccessStatusCode.ShouldBeTrue(await created.Content.ReadAsStringAsync(Ct));
+        }
+
+        var item = JsonNode.Parse(await admin.GetStringAsync(url, Ct))!["items"]!.AsArray().ShouldHaveSingleItem()!.AsObject();
+        item["name"]!.GetValue<string>().ShouldBe(name);
+        item.Select(m => m.Key).ShouldBe(["id", "name"], ignoreOrder: true);
+        using var partial = node.Client(node.Partial);
+        using var refused = await partial.GetAsync(url, Ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -377,10 +441,10 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         return [.. JsonNode.Parse(await client.GetStringAsync("api/v1/report-templates", Ct))!["items"]!.AsArray().Select(t => t!["key"]!.GetValue<string>())];
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> PreviewAsync(string token, string template, string? culture = null, (string Name, string Value)? more = null)
+    private async Task<(HttpStatusCode Status, string Body)> PreviewAsync(string token, string template, string? culture = null, (string Name, string Value)? more = null, string range = Range)
     {
         using var client = node.Client(token);
-        var parameters = new JsonObject { ["range"] = JsonNode.Parse(Range) };
+        var parameters = new JsonObject { ["range"] = JsonNode.Parse(range) };
         if (more is { } extra)
         {
             parameters[extra.Name] = extra.Value;

@@ -163,3 +163,29 @@ internal sealed class PipelineCollector(HealthNode node, IPipelineHealthSource? 
             "health.pipeline.aside", HealthScope.Node);
     }
 }
+
+/// <summary>The cluster (HLT §5): two servers without a third to decide, and removed nodes that still know the secrets of the site.</summary>
+internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHealthCollector
+{
+    public string Name => "ClusterNodes";
+
+    public string Category => HealthCategories.Security;
+
+    public HealthScope Scope => HealthScope.Site;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null || await source.SampleAsync(ct).ConfigureAwait(false) is not { } s)
+        {
+            return [];
+        }
+
+        return
+        [
+            new("cluster.witness", Category, Texts.Item("clusterWitness"), [], s.Servers == 2 ? HealthStatus.Warning : HealthStatus.Ok,
+                s.Servers == 2 ? Texts.Says("clusterNoWitness") : null, "health.cluster.witness"),
+            .. s.Removed.Select(r => new HealthReading($"cluster.removed.{r.Id:N}", Category, Texts.Item("clusterRemoved", ("node", r.Name)), [],
+                HealthStatus.Warning, Texts.Says("clusterRemoved", ("node", r.Name), ("at", r.At)), "health.cluster.removed")),
+        ];
+    }
+}

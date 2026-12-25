@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Model.Documents;
 using Watchpoint.Host.Modules;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -294,6 +295,37 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
 
         Task StateAsync(ConnectionId id, ConnectionState state) =>
             Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == state, _wait, state.ToString(), ct: Ct);
+    }
+
+    [Fact]
+    public async Task IRT_I_021_A_version_uploaded_on_one_node_runs_a_connection_on_another()
+    {
+        var (ownsA, ownsB) = (new TestWorkOwnership(), new TestWorkOwnership());
+        for (var partition = 0; partition < Partitioning.PartitionCount; partition++)
+        {
+            ownsB.Gain(partition, 1);
+        }
+
+        NodeOptions Options(TestWorkOwnership ownership) => new([], new Dictionary<string, string?>(), services => services.AddSingleton<IWorkOwnership>(ownership));
+        await using var a = await ConnectionNode.StartAsync(postgres, "i021", Options(ownsA), Ct);
+        await using var b = await a.StartSecondAsync(Options(ownsB), Ct);
+        using var key = new TestKey("dev-second");
+        key.WriteDevelopmentKey(Path.Combine(a.Data, "integrations", "dev-keys"));
+        key.WriteDevelopmentKey(Path.Combine(b.Data, "integrations", "dev-keys"));
+
+        // A second version of the relay, installed by a user: only its upload tells the other node.
+        using var http = a.Http();
+        using var content = new MultipartFormDataContent { { new ByteArrayContent(RelayPackage.Package("1.1.0").ToWpkg(key)), "file", "relay.wpkg" } };
+        using var uploaded = await http.PostAsync("api/v1/packages", content, Ct);
+        uploaded.StatusCode.ShouldBe(HttpStatusCode.Created, await uploaded.Content.ReadAsStringAsync(Ct));
+
+        var connection = Relay(a, "Relay-Pa55word-2026") with { PackageVersion = new SemVersion(1, 1, 0) };
+        var id = (await a.Connections.CreateAsync(connection, Context, Ct)).Value;
+        ownsB.Gain(id, 2);
+
+        await PollAsync(async () => Cursor(await b.StoreValueAsync(id, "cursor", Ct)) == 5, _wait, "the other node runs it", Ct);
+        await Eventually.UntilAsync(() => b.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, b.Problems(), ct: Ct);
+        b.Connections.GetStatus(id).Counters.UnknownDevices.ShouldBe(0);
     }
 
     [Fact]
