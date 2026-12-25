@@ -503,6 +503,9 @@ internal sealed partial class ConnectionManager
         }
     }
 
+    /// <summary>Whether the version on trial of <paramref name="id"/> was up with its inventory reconciled (for tests).</summary>
+    internal bool TrialHealthy(ConnectionId id) => _runtimes.TryGetValue(id, out var runtime) && runtime.TrialHealthy;
+
     /// <summary>Runs the new version until it has proved itself or failed to.</summary>
     private async Task TryOutAsync(UpgradeRun run, ActiveUpgrade active, ConnectionRuntime runtime, CancellationToken ct)
     {
@@ -548,8 +551,8 @@ internal sealed partial class ConnectionManager
 
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
                 : runtime.TrialFaulted ? "faulted"
-                : healthySince is not null && !healthy ? "connectionLost"
-                : healthySince is null && !healthy && now >= window ? "notConnected"
+                : !healthy && (healthySince is not null || runtime.TrialHealthy) ? "connectionLost"
+                : !healthy && now >= window ? "notConnected"
                 : null;
             if (failure is not null)
             {

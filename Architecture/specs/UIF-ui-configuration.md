@@ -257,6 +257,8 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   each), asks the secrets a single one needs, lets the first of several be chosen among the connected ones, says when a
   second person must approve, and warns, with a box to tick, before a single upgrade while a batch of the same package
   runs or waits.
+- Every configuration dialog keeps Tab and Shift+Tab inside it; on closing, focus returns to what opened it, or to the
+  page title when that is gone or disabled.
 - The connection page shows the upgrade under way or the last one and gives it up.
 - `/config/integrations/upgrades` lists bulk and requested upgrades; `…/{id}` shows one. A waiting request is also listed
   on the drafts page for holders of `config.approve`; its page shows who asked, until when, and per connection what would

@@ -143,6 +143,7 @@ public sealed class ConnectionUpgradeTests
         await StartAsync(h, id);
         await h.WaitForAsync(id, ConnectionState.Connected, 2);
         await Eventually.UntilAsync(() => Latest(h, id)!.Connected, TestTimeouts.Default, "the connect is recorded", TimeSpan.FromMilliseconds(5), Ct);
+        await Eventually.UntilAsync(() => h.Manager.TrialHealthy(id), TestTimeouts.Default, "the inventory is reconciled", TimeSpan.FromMilliseconds(5), Ct);
         trial!.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Disconnected);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
 
@@ -169,6 +170,9 @@ public sealed class ConnectionUpgradeTests
         });
 
         await StartAsync(h, id);
+        // The fault is noticed without the clock: advancing it first could end the window before the new version even ran.
+        await Eventually.UntilAsync(() => Phase(h, id) is UpgradePhase.RollingBack or UpgradePhase.RolledBack, TestTimeouts.Default,
+            "the fault rolls back", TimeSpan.FromMilliseconds(5), Ct);
         await EndsAsync(h, id, UpgradePhase.RolledBack);
 
         Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.faulted");
