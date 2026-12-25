@@ -16,7 +16,7 @@ internal sealed record PersistedIssue(LicenceIssueKind Kind, DateTimeOffset Sinc
 
 /// <summary>
 /// Runs the validation steps of spec LIC §7: loads the current licence, checks its signature (already verified by
-/// <see cref="LicenceDocument.Parse"/> at import), footprint, dates and quotas vs usage, and the clock guard; then
+/// <see cref="LicenceDocument.Parse(string)"/> at import), footprint, dates and quotas vs usage, and the clock guard; then
 /// computes and caches the resulting <see cref="LicenceStatus"/>.
 /// </summary>
 internal sealed class LicenceValidator : IDisposable
@@ -42,6 +42,7 @@ internal sealed class LicenceValidator : IDisposable
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private LicenceStatus? _cached;
+    private readonly TrustedKeys _keys;
     private readonly LastKnownStatus? _store;
 
     /// <summary>Creates the validator.</summary>
@@ -54,7 +55,8 @@ internal sealed class LicenceValidator : IDisposable
         IReleaseDateProvider releaseDate,
         TimeProvider time,
         ILogger<LicenceValidator> logger,
-        LastKnownStatus? lastKnown = null)
+        LastKnownStatus? lastKnown = null,
+        TrustedKeys? keys = null)
     {
         _dbFactory = dbFactory;
         _footprintCollector = footprintCollector;
@@ -64,6 +66,7 @@ internal sealed class LicenceValidator : IDisposable
         _releaseDate = releaseDate;
         _time = time;
         _logger = logger;
+        _keys = keys ?? TrustedKeys.Embedded;
         _store = lastKnown;
 
         if (lastKnown?.Read() is { } stored)
@@ -130,7 +133,7 @@ internal sealed class LicenceValidator : IDisposable
         LicenceDocument? document = null;
         if (licenceRow is not null)
         {
-            var parsed = LicenceDocument.Parse(licenceRow.Document);
+            var parsed = LicenceDocument.Parse(licenceRow.Document, _keys);
             if (parsed.IsSuccess)
             {
                 document = parsed.Value;

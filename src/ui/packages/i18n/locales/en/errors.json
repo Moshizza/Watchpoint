@@ -862,7 +862,8 @@
       "format_unsupported": "This licence file's format is not supported ({format}).",
       "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
       "installation_mismatch": "This installation's id does not match the licence.",
-      "expired": "The licence has expired."
+      "expired": "The licence has expired.",
+      "no_release_key": "This build has no release key, so no licence can be imported."
     },
     "quota": {
       "exceeded": "A licence quota is exceeded."

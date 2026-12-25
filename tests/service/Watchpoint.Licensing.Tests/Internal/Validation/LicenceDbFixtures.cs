@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using NSec.Cryptography;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Storage;
 
@@ -6,8 +8,20 @@ namespace Watchpoint.Licensing.Tests.Internal.Validation;
 /// <summary>Builds and inserts signed <c>.wplic</c> documents into a test <see cref="LicensingDbContext"/>.</summary>
 internal static class LicenceDbFixtures
 {
-    /// <summary>The private key matching <see cref="EmbeddedKeys.ReleaseKeys"/>'s <c>lic-2026-1</c> (a repository fixture, not a real secret).</summary>
-    public static readonly byte[] ReleasePrivateKey = Convert.FromBase64String("0BqVSr6cEmbZ6rF4IDAXHdHYJCEfsyYIX3GcJg+HlrU=");
+    /// <summary>The id of the test key.</summary>
+    public const string KeyId = "lic-test-1";
+
+    /// <summary>A signing key made for this run; nothing is kept.</summary>
+    public static readonly byte[] PrivateKey = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>The set that trusts <see cref="PrivateKey"/>.</summary>
+    public static readonly TrustedKeys Trusted = new([new EmbeddedKey(KeyId, PublicKeyOf(PrivateKey), new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), NotAfter: null)]);
+
+    public static byte[] PublicKeyOf(byte[] privateKey)
+    {
+        using var key = Key.Import(SignatureAlgorithm.Ed25519, privateKey, KeyBlobFormat.RawPrivateKey);
+        return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
+    }
 
     public static string PayloadJson(
         string licenceId = "LIC-2026-000123",
@@ -33,11 +47,11 @@ internal static class LicenceDbFixtures
         }
         """;
 
-    public static string SignedDocument(string payloadJson, string keyId = "lic-2026-1", byte[]? privateKey = null)
+    public static string SignedDocument(string payloadJson, string keyId = KeyId, byte[]? privateKey = null)
     {
         using var document = System.Text.Json.JsonDocument.Parse(payloadJson);
         var canonical = CanonicalJson.CanonicalizeToUtf8(document.RootElement);
-        var signature = Signatures.Sign(canonical, privateKey ?? ReleasePrivateKey);
+        var signature = Signatures.Sign(canonical, privateKey ?? PrivateKey);
         return $$"""
             {
               "format": "watchpoint-licence/1",
