@@ -123,6 +123,10 @@
         "approved": "الموافقة على أمر",
         "cancelled": "إلغاء أمر"
       },
+      "automations": {
+        "started": "بدء أتمتة يدويًا",
+        "cancelled": "إنهاء تشغيل أتمتة يدويًا"
+      },
       "alarms": {
         "acknowledged": "إقرار إنذار",
         "closed": "إغلاق إنذار",
@@ -2189,7 +2193,8 @@
         "privacy": "الخصوصية",
         "audit": "التدقيق",
         "reports": "التقارير",
-        "licence": "الترخيص"
+        "licence": "الترخيص",
+        "automations": "الأتمتة"
       },
       "columns": {
         "occurredAt": "الوقت",

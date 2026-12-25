@@ -123,6 +123,10 @@
         "approved": "Command approved",
         "cancelled": "Command cancelled"
       },
+      "automations": {
+        "started": "Automation started by hand",
+        "cancelled": "Automation run ended by hand"
+      },
       "alarms": {
         "acknowledged": "Alarm acknowledged",
         "closed": "Alarm closed",
@@ -2189,7 +2193,8 @@
         "privacy": "Privacy",
         "audit": "Audit",
         "reports": "Reports",
-        "licence": "Licence"
+        "licence": "Licence",
+        "automations": "Automations"
       },
       "columns": {
         "occurredAt": "When",

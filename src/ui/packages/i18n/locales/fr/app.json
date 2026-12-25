@@ -123,6 +123,10 @@
         "approved": "Commande approuvée",
         "cancelled": "Commande annulée"
       },
+      "automations": {
+        "started": "Automatisation démarrée à la main",
+        "cancelled": "Exécution d'automatisation arrêtée à la main"
+      },
       "alarms": {
         "acknowledged": "Alarme acquittée",
         "closed": "Alarme clôturée",
@@ -2189,7 +2193,8 @@
         "privacy": "Confidentialité",
         "audit": "Audit",
         "reports": "Rapports",
-        "licence": "Licence"
+        "licence": "Licence",
+        "automations": "Automatisations"
       },
       "columns": {
         "occurredAt": "Date",

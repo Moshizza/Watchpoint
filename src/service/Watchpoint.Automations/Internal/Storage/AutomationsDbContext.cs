@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Watchpoint.Automations.Internal.History;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Automations.Internal.Storage;
@@ -56,6 +57,12 @@ internal class AutomationsDbContext(DbContextOptions options, StorageContextInfo
 
     public DbSet<EngineRow> Engine => Set<EngineRow>();
 
+    public DbSet<RunRow> Runs => Set<RunRow>();
+
+    public DbSet<RunStepRow> RunSteps => Set<RunStepRow>();
+
+    public DbSet<HistoryPosition> History => Set<HistoryPosition>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         var definition = modelBuilder.Entity<AutomationRecord>();
@@ -72,6 +79,22 @@ internal class AutomationsDbContext(DbContextOptions options, StorageContextInfo
         engine.ToTable("engine");
         engine.HasKey(e => e.Id);
         engine.Property(e => e.Id).ValueGeneratedNever();
+
+        var run = modelBuilder.Entity<RunRow>();
+        run.ToTable("runs");
+        run.HasKey(r => r.Id);
+        run.Property(r => r.Id).ValueGeneratedNever();
+        run.Property(r => r.Status).HasConversion<string>();
+
+        var ranStep = modelBuilder.Entity<RunStepRow>();
+        ranStep.ToTable("run_steps");
+        ranStep.HasKey(s => new { s.RunId, s.Number });
+        ranStep.HasOne<RunRow>().WithMany().HasForeignKey(s => s.RunId).OnDelete(DeleteBehavior.Cascade);
+
+        var position = modelBuilder.Entity<HistoryPosition>();
+        position.ToTable("history");
+        position.HasKey(h => h.Id);
+        position.Property(h => h.Id).ValueGeneratedNever();
 
         if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
         {
@@ -161,5 +184,90 @@ internal sealed class AutomationEngineMigration : Migration
     {
         migrationBuilder.DropTable(name: "engine", schema: Schema);
         migrationBuilder.DropTable(name: "versions", schema: Schema);
+    }
+}
+
+/// <summary>Adds the history of the runs (AUT §7.6).</summary>
+[DbContext(typeof(AutomationsPostgresDbContext))]
+[Migration("20261225060000_AutomationRuns")]
+internal sealed class AutomationRunsMigration : Migration
+{
+    private const string Schema = "wp_automations";
+    private const string Time = "timestamp with time zone";
+
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "runs",
+            schema: Schema,
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                automation_id = table.Column<Guid>(type: "uuid", nullable: false),
+                name = table.Column<string>(type: "text", nullable: false),
+                version = table.Column<long>(type: "bigint", nullable: true),
+                status = table.Column<string>(type: "text", nullable: false),
+                kind = table.Column<string>(type: "text", nullable: true),
+                device_id = table.Column<Guid>(type: "uuid", nullable: true),
+                alarm_id = table.Column<Guid>(type: "uuid", nullable: true),
+                command_id = table.Column<Guid>(type: "uuid", nullable: true),
+                started_by = table.Column<Guid>(type: "uuid", nullable: true),
+                requested_at = table.Column<DateTimeOffset>(type: Time, nullable: false),
+                started_at = table.Column<DateTimeOffset>(type: Time, nullable: true),
+                finished_at = table.Column<DateTimeOffset>(type: Time, nullable: true),
+                error = table.Column<string>(type: "text", nullable: true),
+                message = table.Column<string>(type: "text", nullable: true),
+                message_left_out = table.Column<bool>(type: "boolean", nullable: false),
+                step = table.Column<string>(type: "text", nullable: true),
+                count = table.Column<int>(type: "integer", nullable: false),
+                cancelled_by = table.Column<Guid>(type: "uuid", nullable: true),
+            },
+            constraints: table => table.PrimaryKey("pk_runs", x => x.id));
+        migrationBuilder.Sql("""
+            CREATE INDEX ix_runs_requested_at ON wp_automations.runs (requested_at DESC, id DESC);
+            CREATE INDEX ix_runs_automation ON wp_automations.runs (automation_id, requested_at DESC, id DESC);
+            CREATE INDEX ix_runs_open ON wp_automations.runs (requested_at) WHERE finished_at IS NULL;
+            CREATE INDEX ix_runs_finished_at ON wp_automations.runs (finished_at);
+            """);
+        migrationBuilder.CreateTable(
+            name: "run_steps",
+            schema: Schema,
+            columns: table => new
+            {
+                run_id = table.Column<Guid>(type: "uuid", nullable: false),
+                number = table.Column<int>(type: "integer", nullable: false),
+                step = table.Column<string>(type: "text", nullable: false),
+                branch = table.Column<string>(type: "text", nullable: true),
+                error = table.Column<string>(type: "text", nullable: true),
+                started_at = table.Column<DateTimeOffset>(type: Time, nullable: false),
+                completed_at = table.Column<DateTimeOffset>(type: Time, nullable: true),
+                command_id = table.Column<Guid>(type: "uuid", nullable: true),
+                command_group = table.Column<bool>(type: "boolean", nullable: false),
+                succeeded = table.Column<int>(type: "integer", nullable: true),
+                failed = table.Column<int>(type: "integer", nullable: true),
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("pk_run_steps", x => new { x.run_id, x.number });
+                table.ForeignKey("fk_run_steps_runs", x => x.run_id, principalSchema: Schema, principalTable: "runs", principalColumn: "id", onDelete: ReferentialAction.Cascade);
+            });
+        migrationBuilder.CreateTable(
+            name: "history",
+            schema: Schema,
+            columns: table => new
+            {
+                id = table.Column<int>(type: "integer", nullable: false),
+                generation = table.Column<int>(type: "integer", nullable: false),
+                position = table.Column<long>(type: "bigint", nullable: false),
+            },
+            constraints: table => table.PrimaryKey("pk_history", x => x.id));
+        migrationBuilder.Sql("INSERT INTO wp_automations.history (id, generation, position) VALUES (1, 0, 0);");
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(name: "history", schema: Schema);
+        migrationBuilder.DropTable(name: "run_steps", schema: Schema);
+        migrationBuilder.DropTable(name: "runs", schema: Schema);
     }
 }
