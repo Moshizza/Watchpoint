@@ -179,6 +179,42 @@ public class ClockGuardTests : IDisposable
         (await guard.CheckAsync(TestContext.Current.CancellationToken)).Tampered.ShouldBeTrue();
     }
 
+    // PostgreSQL keeps microseconds; SQLite keeps every tick, so the tests cut the value as PostgreSQL does.
+    private async Task CutToMicrosecondsAsync()
+    {
+        var row = await RowAsync();
+        row.MaxSeenUtc = row.MaxSeenUtc.AddTicks(-(row.MaxSeenUtc.Ticks % 10));
+        await RestoreAsync(row);
+    }
+
+    [Fact]
+    public async Task LIC_U_114_A_time_the_database_keeps_to_the_microsecond_still_verifies()
+    {
+        var guard = new ClockGuard(_dbFactory, _filePath, TestTime.CreateProvider(TestTime.Start.AddTicks(1234567)));
+        await guard.CheckAsync(TestContext.Current.CancellationToken);
+        await CutToMicrosecondsAsync();
+
+        (await guard.CheckAsync(TestContext.Current.CancellationToken)).Tampered.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_115_A_row_signed_over_every_tick_by_an_older_version_still_verifies()
+    {
+        var key = new byte[32];
+        var written = TestTime.Start.AddTicks(1234567);
+        var signature = Convert.ToBase64String(System.Security.Cryptography.HMACSHA256.HashData(
+            key, System.Text.Encoding.UTF8.GetBytes(written.ToString("O", System.Globalization.CultureInfo.InvariantCulture))));
+        await using (var db = _dbFactory.CreateDbContext())
+        {
+            db.ClockGuard.Add(new ClockGuardRecord { Id = 1, MaxSeenUtc = written.AddTicks(-7), Signature = signature, SigningKey = Convert.ToBase64String(key) });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var result = await new ClockGuard(_dbFactory, _filePath, _time).CheckAsync(TestContext.Current.CancellationToken);
+
+        result.Tampered.ShouldBeFalse();
+    }
+
     private async Task<ClockGuardRecord> RowAsync()
     {
         await using var db = _dbFactory.CreateDbContext();

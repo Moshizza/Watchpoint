@@ -350,6 +350,10 @@ generic mapping into a reusable device definition without writing code.
   multi-instance, secret redaction, cancellation, no unbounded loops.
 - **Release checklist**: manifest review, device type review, translations (en, fr, ar),
   symbols, default alarm rules, user documentation, signing.
+- **Cursors across versions** (the author's duty, because a connection can be upgraded and rolled back): write every
+  persisted cursor with a format version and read what older versions wrote. A connector that finds a cursor it cannot read
+  **does not read everything again**: it starts from now, saves its own cursor and reports
+  `Health.Report(Connected, ConnectorMessage.Of("cursorGap"))`, so that the gap is logged and shown on the upgrade.
 
 ## 12. Why not separate driver programs, and what we keep from that idea
 

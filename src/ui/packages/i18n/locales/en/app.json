@@ -170,6 +170,10 @@
         "checkpointCreated": "Audit checkpoint created",
         "retentionPurged": "Audit records purged",
         "exported": "Audit trail exported"
+      },
+      "licence": {
+        "activated": "Licence imported",
+        "importRefused": "Licence import refused"
       }
     }
   },
@@ -467,6 +471,10 @@
             "label": "Edit synoptic configuration",
             "description": "Change plans and smart symbols."
           }
+        },
+        "licence": {
+          "label": "Manage the licence",
+          "description": "See the licence panel, request a licence and import one."
         }
       },
       "automations": {
@@ -688,6 +696,9 @@
     "eventLog": {
       "recordsLost": {
         "title": "Records of the event log are missing"
+      },
+      "replaced": {
+        "title": "The event log was replaced"
       }
     },
     "history": {
@@ -2070,7 +2081,8 @@
         "maintenance": "Maintenance",
         "integrations": "Integrations",
         "privacy": "Privacy",
-        "audit": "Audit"
+        "audit": "Audit",
+        "licence": "Licence"
       },
       "columns": {
         "occurredAt": "When",
@@ -2851,6 +2863,7 @@
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
+      "eventLogReplaced": "Event log {stream} was replaced",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
@@ -2888,6 +2901,8 @@
       "databaseUnreachable": "The database cannot be reached.",
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
       "eventLogRecordsLost": "The event log was lost or restored; records may be missing",
+      "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
+      "eventLogReplacedEmpty": "Records of {stream} may be missing: the newest one known was of {had}, the stream is empty now.",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
       "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",

@@ -106,6 +106,10 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error ConnectionDown(string state) => Error.Unprocessable("commands.connection.down", ("state", state));
 
+    /// <summary><c>commands.connection.upgrading</c>: the connection is down because its package is being upgraded (fail fast, CMD §7 step 3).</summary>
+    /// <returns>The error.</returns>
+    public static Error ConnectionUpgrading() => Error.Unprocessable("commands.connection.upgrading");
+
     /// <summary><c>commands.connector.failed</c>: the connector threw instead of returning a result (CMD §7 step 5).</summary>
     /// <returns>The error.</returns>
     public static Error ConnectorFailed() => Error.Create(ErrorKind.Internal, "commands.connector.failed");
