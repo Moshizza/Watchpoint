@@ -1034,7 +1034,8 @@
     "document": {
       "invalid": "المخطط غير صالح ({reason}).",
       "too_large": "المخطط كبير جدا ({limit}: {actual}، الحد الأقصى {max}).",
-      "version_unsupported": "حُفظ المخطط بإصدار أحدث (الإصدار {version}، الحد الأقصى {max})."
+      "version_unsupported": "حُفظ المخطط بإصدار أحدث (الإصدار {version}، الحد الأقصى {max}).",
+      "not_found": "المخطط غير موجود."
     },
     "binding": {
       "device_missing": "جهاز يستخدمه المخطط غير موجود.",

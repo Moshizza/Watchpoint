@@ -229,6 +229,16 @@ public sealed class ValidationTests : IDisposable
             (SynopticErrors.TranslationMissing, "/elements/4/text"),
         ], ignoreOrder: true);
     }
+}
+
+[Collection(Timed.Name)]
+public sealed class ValidationTimingTests : IDisposable
+{
+    private readonly Harness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    private static IEnumerable<string> Errors(IEnumerable<Problem> problems) => problems.Where(p => p.Severity == ProblemSeverity.Error).Select(p => p.Code);
 
     [Fact]
     public async Task SYN_U_025_A_plan_of_20000_elements_is_validated_in_seconds()

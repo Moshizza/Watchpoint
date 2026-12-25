@@ -1034,7 +1034,8 @@
     "document": {
       "invalid": "The plan is not valid ({reason}).",
       "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
-      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max})."
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max}).",
+      "not_found": "The plan was not found."
     },
     "binding": {
       "device_missing": "A device used by the plan does not exist.",

@@ -12,4 +12,6 @@ internal static class SynopticTypes
     public const string Automation = "automations.automation";
 
     public const string PlanCategory = "synoptic.plan";
+
+    public const string SymbolCategory = "synoptic.symbol";
 }
