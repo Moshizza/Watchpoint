@@ -1615,7 +1615,7 @@
         "moveTitle": "نقل الموقع",
         "moveText": "نقل {name} تحت {target}؟ يحتوي على {sublocations, plural, =0 {لا مواقع فرعية} one {موقع فرعي واحد} other {# مواقع فرعية}} و{more, select, more {أكثر من {devices, number} جهاز} other {{devices, plural, one {جهاز واحد} other {# أجهزة}}}}.",
         "moveConfirm": "نقل",
-        "notEmpty": "{name} ليس فارغًا ({children, plural, one {موقع فرعي واحد} other {# مواقع فرعية}}، {devices, plural, one {جهاز واحد} other {# أجهزة}}): لا يمكن حذفه.",
+        "notEmpty": "{name} ليس فارغًا ({children, plural, one {موقع فرعي واحد} other {# مواقع فرعية}}، {more, select, more {أكثر من {devices, number} جهاز} other {{devices, plural, one {جهاز واحد} other {# أجهزة}}}}): لا يمكن حذفه.",
         "moveContents": "نقل المحتوى إلى الأصل",
         "address": "العنوان"
       },

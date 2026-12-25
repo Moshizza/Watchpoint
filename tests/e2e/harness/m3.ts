@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { adminLogin, adminPassword } from './index.ts';
 import { operatorPassword, operatorPermissions } from './m2.ts';
 import type { ApiDriver } from './api.ts';
 import { launchDesktop, type Desktop } from './desktop.ts';
@@ -62,7 +63,7 @@ export async function prepareM3(admin: ApiDriver): Promise<{ group: string; temp
 export async function openConfiguration(node: RunningNode, login: string): Promise<Desktop> {
   const desktop = await launchDesktop();
   await desktop.addSite(node.url);
-  await desktop.signIn(login, m3Password);
+  await desktop.signIn(login, login === adminLogin ? adminPassword : m3Password);
   await desktop.page.getByRole('radio', { name: 'Configuration' }).click();
   return desktop;
 }
