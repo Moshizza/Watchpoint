@@ -46,7 +46,7 @@ public sealed class RegistryFieldRulesTests
             .Select(p => $"{(p.Severity == ProblemSeverity.Warning ? "(warning) " : "")}{p.Path} {p.Code}{(p.Args.TryGetValue("devices", out var n) ? " " + n : "")}")];
 
     [Fact]
-    public async Task CFG_U_114_The_custom_fields_and_geometry_of_a_device_document()
+    public async Task CFG_U_127_The_custom_fields_and_geometry_of_a_device_document()
     {
         _registry.Devices = [Door(10, (_owner, WpValue.Int(7))), Door(11)];
 
@@ -70,7 +70,7 @@ public sealed class RegistryFieldRulesTests
     }
 
     [Fact]
-    public async Task CFG_U_115_A_required_field_is_asked_of_whoever_edits_the_custom_fields()
+    public async Task CFG_U_128_A_required_field_is_asked_of_whoever_edits_the_custom_fields()
     {
         _registry.Fields = [_owner with { Required = true }, _state];
         _registry.Devices = [Door(10, (_owner, WpValue.String("A"))), Door(11)];
@@ -85,7 +85,7 @@ public sealed class RegistryFieldRulesTests
     }
 
     [Fact]
-    public async Task CFG_U_116_A_definition_that_changes_or_goes_says_how_many_devices_it_concerns()
+    public async Task CFG_U_129_A_definition_that_changes_or_goes_says_how_many_devices_it_concerns()
     {
         _registry.Devices = [Door(10, (_state, WpValue.String("bad"))), Door(11, (_state, WpValue.String("bad")), (_owner, WpValue.String("A"))), Door(12)];
 
