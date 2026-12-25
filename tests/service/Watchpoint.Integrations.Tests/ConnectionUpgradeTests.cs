@@ -386,15 +386,17 @@ public sealed class ConnectionUpgradeTests
         Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.oldVersionHung");
         h.Host.Connections.ShouldAllBe(c => c.PackageVersion == ConnectionHarness.Version, "the new version never ran");
 
-        await using var guarded = new ConnectionHarness { Approval = new Required() };
+        await using var guarded = new ConnectionHarness { Policy = new Required() };
         var other = await guarded.StartedAsync();
         _ = Offer(guarded);
         (await guarded.Manager.StartUpgradeAsync(other, _next, _apiKey, ConnectionHarness.Ctx, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeApprovalRequired);
         guarded.Vault.Count.ShouldBe(1);
     }
 
-    private sealed class Required : IUpgradeApproval
+    private sealed class Required : IUpgradePolicy
     {
         public bool RequiresApproval => true;
+
+        public ValueTask<bool> IsAllowedAsync(UserId user, ConnectionId connection, UpgradeRight right, CancellationToken ct) => ValueTask.FromResult(true);
     }
 }

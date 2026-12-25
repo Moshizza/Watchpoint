@@ -179,7 +179,7 @@ public sealed class AudienceTests : AlarmRig
         var query = new AlarmHistoryQuery(_t0, _t0.AddDays(1));
 
         // Everything visible: the rules of other audiences are hidden; those of a deleted rule are not.
-        var admin = AlarmHistoryEndpoints.Restrict(query, new Scope(), Viewer(), null, rules).ShouldNotBeNull();
+        var admin = AlarmHistoryReader.Restrict(query, new Scope(), Viewer(), null, rules).ShouldNotBeNull();
         admin.Scope.ShouldBeNull();
         admin.VisibleRules.ShouldBeNull();
         admin.HiddenRules!.ShouldBe([guards.Id.Value, desk.Id.Value], ignoreOrder: true);
@@ -187,18 +187,18 @@ public sealed class AudienceTests : AlarmRig
         admin.MaxPriority.ShouldBeNull();
 
         // A restricted scope: only rules that exist and admit the viewer, by group or by workstation; system alarms only with their right.
-        var guard = AlarmHistoryEndpoints.Restrict(query, new Scope(Ids.D1), Viewer(_guards), null, rules).ShouldNotBeNull();
+        var guard = AlarmHistoryReader.Restrict(query, new Scope(Ids.D1), Viewer(_guards), null, rules).ShouldNotBeNull();
         guard.Scope!.VisibleDevices!.ShouldBe([Ids.D1]);
         guard.Scope.WithoutSource.ShouldBeFalse();
         guard.VisibleRules!.ShouldBe([open.Id.Value, guards.Id.Value], ignoreOrder: true);
-        AlarmHistoryEndpoints.Restrict(query, new Scope(Ids.D1), Viewer() with { SystemAlarms = true }, _desk, rules)!.VisibleRules!
+        AlarmHistoryReader.Restrict(query, new Scope(Ids.D1), Viewer() with { SystemAlarms = true }, _desk, rules)!.VisibleRules!
             .ShouldBe([open.Id.Value, desk.Id.Value], ignoreOrder: true);
-        AlarmHistoryEndpoints.Restrict(query, new Scope(Ids.D1), Viewer() with { SystemAlarms = true }, _desk, rules)!.Scope!.WithoutSource.ShouldBeTrue();
+        AlarmHistoryReader.Restrict(query, new Scope(Ids.D1), Viewer() with { SystemAlarms = true }, _desk, rules)!.Scope!.WithoutSource.ShouldBeTrue();
 
         // The priority range of the grant narrows what was asked for; nothing in common is nothing.
         var ranged = Viewer() with { MinPriority = 100, MaxPriority = 500 };
-        var narrowed = AlarmHistoryEndpoints.Restrict(query with { MinPriority = 200, MaxPriority = 900 }, new Scope(), ranged, null, rules)!;
+        var narrowed = AlarmHistoryReader.Restrict(query with { MinPriority = 200, MaxPriority = 900 }, new Scope(), ranged, null, rules)!;
         (narrowed.MinPriority, narrowed.MaxPriority).ShouldBe((200, 500));
-        AlarmHistoryEndpoints.Restrict(query with { MinPriority = 501 }, new Scope(), ranged, null, rules).ShouldBeNull();
+        AlarmHistoryReader.Restrict(query with { MinPriority = 501 }, new Scope(), ranged, null, rules).ShouldBeNull();
     }
 }

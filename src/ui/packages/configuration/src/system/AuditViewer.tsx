@@ -48,6 +48,7 @@ export function objectRoute(type: string, id: string | null): string | undefined
     'registry.location': '/config/locations',
     tag: '/config/tags',
     'registry.tag': '/config/tags',
+    'registry.customField': '/config/custom-fields',
   };
   const base = routes[type];
   return base === undefined ? undefined : `${base}/${encodeURIComponent(id)}`;

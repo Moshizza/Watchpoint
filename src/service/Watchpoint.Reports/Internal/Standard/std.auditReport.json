@@ -1,0 +1,149 @@
+{
+  "key": "std.auditReport",
+  "name": {
+    "default": "Audit report",
+    "translations": {
+      "fr": "Rapport d'audit",
+      "ar": "تقرير التدقيق"
+    }
+  },
+  "description": {
+    "default": "Changes of the configuration and the rights, and other actions of the audit trail. Each run is audited.",
+    "translations": {
+      "fr": "Changements de configuration et de droits, et autres actions du journal d'audit. Chaque création est auditée.",
+      "ar": "تغييرات الإعدادات والصلاحيات وغيرها من إجراءات سجل التدقيق. يتم تدقيق كل إنشاء."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousDays:7"
+      },
+      "required": true
+    },
+    {
+      "name": "action",
+      "kind": "text",
+      "label": {
+        "default": "Actions that start with",
+        "translations": {
+          "fr": "Actions qui commencent par",
+          "ar": "الإجراءات التي تبدأ بـ"
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "chart",
+      "id": "actions",
+      "title": {
+        "default": "Actions",
+        "translations": {
+          "fr": "Actions",
+          "ar": "الإجراءات"
+        }
+      },
+      "kind": "bar",
+      "x": "action",
+      "series": [
+        "count"
+      ],
+      "data": {
+        "source": "audit.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "action": "{{param.action}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "list",
+      "title": {
+        "default": "Audit trail",
+        "translations": {
+          "fr": "Journal d'audit",
+          "ar": "سجل التدقيق"
+        }
+      },
+      "columns": [
+        {
+          "name": "time"
+        },
+        {
+          "name": "user"
+        },
+        {
+          "name": "action"
+        },
+        {
+          "name": "object"
+        },
+        {
+          "name": "outcome"
+        },
+        {
+          "name": "reason"
+        }
+      ],
+      "data": {
+        "source": "audit.list",
+        "arguments": {
+          "range": "{{param.range}}",
+          "action": "{{param.action}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "maintenance",
+      "title": {
+        "default": "Maintenance periods",
+        "translations": {
+          "fr": "Périodes de maintenance",
+          "ar": "فترات الصيانة"
+        }
+      },
+      "columns": [
+        {
+          "name": "startedAt"
+        },
+        {
+          "name": "endedAt"
+        },
+        {
+          "name": "duration"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "user"
+        },
+        {
+          "name": "reason"
+        }
+      ],
+      "data": {
+        "source": "maintenance.periods",
+        "arguments": {
+          "range": "{{param.range}}"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "landscape"
+  }
+}

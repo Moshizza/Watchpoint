@@ -1,0 +1,179 @@
+{
+  "key": "std.deviceAvailability",
+  "name": {
+    "default": "Availability of devices",
+    "translations": {
+      "fr": "Disponibilité des équipements",
+      "ar": "توفر الأجهزة"
+    }
+  },
+  "description": {
+    "default": "Which devices and servers were offline, how often and how long. Those without an outage or a fault are not listed.",
+    "translations": {
+      "fr": "Quels équipements et serveurs ont été hors ligne, combien de fois et combien de temps. Ceux sans interruption ni défaut ne sont pas listés.",
+      "ar": "الأجهزة والخوادم التي انقطع اتصالها وعدد المرات والمدة. لا تُدرج الأجهزة بلا انقطاع أو عطل."
+    }
+  },
+  "parameters": [
+    {
+      "name": "range",
+      "kind": "timeRange",
+      "label": {
+        "default": "Period",
+        "translations": {
+          "fr": "Période",
+          "ar": "الفترة"
+        }
+      },
+      "default": {
+        "relative": "previousDays:7"
+      },
+      "required": true
+    },
+    {
+      "name": "locations",
+      "kind": "scope",
+      "label": {
+        "default": "Locations",
+        "translations": {
+          "fr": "Emplacements",
+          "ar": "المواقع"
+        }
+      }
+    }
+  ],
+  "blocks": [
+    {
+      "type": "kpi",
+      "id": "figures",
+      "items": [
+        {
+          "label": {
+            "default": "Outages",
+            "translations": {
+              "fr": "Interruptions",
+              "ar": "الانقطاعات"
+            }
+          },
+          "data": {
+            "source": "devices.availability",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "outages",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Time offline",
+            "translations": {
+              "fr": "Temps hors ligne",
+              "ar": "مدة عدم الاتصال"
+            }
+          },
+          "data": {
+            "source": "devices.availability",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "offline",
+          "compare": true
+        },
+        {
+          "label": {
+            "default": "Faults",
+            "translations": {
+              "fr": "Défauts",
+              "ar": "الأعطال"
+            }
+          },
+          "data": {
+            "source": "devices.availability",
+            "arguments": {
+              "range": "{{param.range}}",
+              "locations": "{{param.locations}}"
+            }
+          },
+          "column": "faults",
+          "compare": true
+        }
+      ]
+    },
+    {
+      "type": "chart",
+      "id": "longest",
+      "title": {
+        "default": "Time offline",
+        "translations": {
+          "fr": "Temps hors ligne",
+          "ar": "مدة عدم الاتصال"
+        }
+      },
+      "kind": "bar",
+      "x": "source",
+      "series": [
+        "offline"
+      ],
+      "data": {
+        "source": "devices.availability",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": "devices",
+      "title": {
+        "default": "Devices with outages or faults",
+        "translations": {
+          "fr": "Équipements avec interruptions ou défauts",
+          "ar": "أجهزة بها انقطاعات أو أعطال"
+        }
+      },
+      "columns": [
+        {
+          "name": "source"
+        },
+        {
+          "name": "location"
+        },
+        {
+          "name": "availability"
+        },
+        {
+          "name": "outages"
+        },
+        {
+          "name": "offline"
+        },
+        {
+          "name": "longest"
+        },
+        {
+          "name": "faults"
+        }
+      ],
+      "totals": [
+        "outages",
+        "faults"
+      ],
+      "data": {
+        "source": "devices.availability",
+        "arguments": {
+          "range": "{{param.range}}",
+          "locations": "{{param.locations}}"
+        }
+      }
+    }
+  ],
+  "page": {
+    "size": "a4",
+    "orientation": "portrait"
+  }
+}

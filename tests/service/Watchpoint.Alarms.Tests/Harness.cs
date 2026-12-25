@@ -75,7 +75,7 @@ internal sealed class FakeDevices : IAlarmDeviceSource
 
     public Dictionary<(DeviceId, string, string), IReadOnlyList<WpValue>> Linked { get; } = [];
 
-    public IExprObject? Find(DeviceId id) => States.GetValueOrDefault(id);
+    public IExprObject? Find(DeviceId id, DateTimeOffset at) => States.GetValueOrDefault(id);
 
     public IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath) =>
         Linked.GetValueOrDefault((device, linkKind, propertyPath)) ?? [];
@@ -201,6 +201,9 @@ internal sealed class Harness
 
     public FakeDevices Devices { get; } = new();
 
+    /// <summary>Gets or sets a device source instead of <see cref="Devices"/>; set it before <see cref="UseEvaluator"/>.</summary>
+    public IAlarmDeviceSource? DeviceSource { get; set; }
+
     public FakeCalendars Calendars { get; } = new();
 
     public RuleCompiler Compiler { get; }
@@ -218,7 +221,7 @@ internal sealed class Harness
     public RuleEvaluator NewEvaluator() => NewEvaluator(5000);
 
     public RuleEvaluator NewEvaluator(int tickBudget, int maxKeysPerRule = RuleEvaluator.DefaultMaxKeysPerRule) =>
-        new(() => _index, Scope, Overrides, Facts, Devices, Calendars, SiteTimeZone.FromIana("UTC").Value, tickBudget, (r, c) => Errors.Add((r, c)),
+        new(() => _index, Scope, Overrides, Facts, DeviceSource ?? Devices, Calendars, SiteTimeZone.FromIana("UTC").Value, tickBudget, (r, c) => Errors.Add((r, c)),
             (r, n) => Evictions.Add((r, n)), maxKeysPerRule);
 
     public void UseEvaluator(RuleEvaluator evaluator) => Evaluator = evaluator;

@@ -37,7 +37,14 @@ public interface ILogConsumerFactory
 /// <summary>What a follower read.</summary>
 /// <param name="Records">The records of the wanted kinds, in sequence order; may be empty.</param>
 /// <param name="Position">Every record of the stream up to this sequence was read; continue with the next one.</param>
-public sealed record LogFollowerBatch(IReadOnlyList<LogRecord> Records, long Position);
+public sealed record LogFollowerBatch(IReadOnlyList<LogRecord> Records, long Position)
+{
+    /// <summary>
+    /// Gets the generation of the stream that <see cref="Position"/> belongs to (spec PIP §5.6). When it changes, the stream was replaced:
+    /// positions of the earlier one are void, and the follower goes on from <see cref="IEventLogIdentity.ResumeFrom"/>.
+    /// </summary>
+    public int Generation { get; init; }
+}
 
 /// <summary>A durable consumer of the event log.</summary>
 public interface ILogConsumer : IAsyncDisposable

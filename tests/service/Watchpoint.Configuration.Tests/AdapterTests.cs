@@ -94,6 +94,7 @@ public sealed class AdapterTests
         var broken = await ValidateAsync(h, "registry.link", 4, $$"""{"from":"{{Id(1)}}","to":"{{Id(9)}}","kind":"loves"}""");
         Codes(broken).ShouldBe(["/kind:common.value.not_allowed", ":config.reference.missing"], ignoreOrder: true);
         (await ValidateAsync(h, "registry.customField", 5, """{"key":"owner","name":{"default":"Owner"},"target":"device","valueType":"string"}""")).ShouldBeEmpty();
+        (await ValidateAsync(h, "registry.customField", 7, """{"key":"state","name":{"default":"State"},"target":"device","valueType":"enum","options":["good","bad"],"required":true}""")).ShouldBeEmpty();
         Codes(await ValidateAsync(h, "registry.customField", 6, """{"key":"owner","name":{"default":"Owner"},"target":"planet","valueType":"string"}""")).ShouldBe(["/target:common.value.not_allowed"]);
     }
 
@@ -144,7 +145,7 @@ public sealed class AdapterTests
         all.Select(t => t.Type).Distinct().Count().ShouldBe(all.Count);
         all.Select(t => t.Type).ShouldBe(
         [
-            "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link", "registry.customField",
+            "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.customField", "registry.device", "registry.link",
             "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
             "automations.automation",
         ]);

@@ -84,7 +84,7 @@ internal sealed partial class ConnectionManager
     private static readonly TimeSpan _upgradeRetry = TimeSpan.FromSeconds(5);
 
     private readonly IConnectionUpgradeRepository? _upgrades;
-    private readonly IUpgradeApproval? _approval;
+    private readonly IUpgradePolicy? _policy;
     private readonly IConnectionStoreRepository _storeRepository;
 
     /// <summary>The upgrades this node knows are under way, with the driver of those it runs.</summary>
@@ -110,14 +110,29 @@ internal sealed partial class ConnectionManager
         ArgumentNullException.ThrowIfNull(toVersion);
         ArgumentNullException.ThrowIfNull(secretValues);
         ArgumentNullException.ThrowIfNull(ctx);
-        if (_upgrades is null)
-        {
-            return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "integrations.upgrade"));
-        }
-
-        if (_approval is { RequiresApproval: true })
+        if (_policy is { RequiresApproval: true })
         {
             return Error.Unprocessable(IntegrationErrors.UpgradeApprovalRequired, ("connection", id.Value.ToString("D")));
+        }
+
+        if (!await MayAsync(ctx.Actor, id, UpgradeRight.Start, ct).ConfigureAwait(false))
+        {
+            return Error.Forbidden("common.forbidden");
+        }
+
+        return await StartRunAsync(Guid.CreateVersion7(), id, toVersion, secretValues, null, ctx.Actor, ctx.Origin, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records an upgrade under <paramref name="runId"/> and drives it. Its secrets are given plain (stored here) or are already
+    /// in the vault (<paramref name="stored"/>, of an approved request).
+    /// </summary>
+    private async Task<Result<ConnectionUpgrade>> StartRunAsync(Guid runId, ConnectionId id, SemVersion toVersion, IReadOnlyDictionary<string, string> secretValues,
+        IReadOnlyDictionary<string, SecretId>? stored, UserId? actor, string origin, CancellationToken ct)
+    {
+        if (_upgrades is null)
+        {
+            return Unavailable();
         }
 
         UpgradeRun? started = null;
@@ -134,13 +149,14 @@ internal sealed partial class ConnectionManager
                 return IntegrationErrors.NotRunning(id, ConnectionColumns.StateText(runtime.Status.State));
             }
 
-            if (!Validate(current, toVersion, secretValues).TryGetValue(out _, out var invalid))
+            var given = stored is null ? secretValues : Present(stored.Keys);
+            if (!Validate(current, toVersion, given).TryGetValue(out _, out var invalid))
             {
                 return invalid;
             }
 
-            var secrets = new Dictionary<string, SecretId>(StringComparer.Ordinal);
-            if (secretValues.Count > 0)
+            var secrets = new Dictionary<string, SecretId>(stored ?? new Dictionary<string, SecretId>(), StringComparer.Ordinal);
+            if (stored is null && secretValues.Count > 0)
             {
                 var schema = _packages.GetSettingsSchema(current.PackageId, toVersion, current.ServerType).Value;
                 if (!(await StoreSecretsAsync(id, schema, secretValues, ct).ConfigureAwait(false)).TryGetValue(out secrets, out var refused))
@@ -149,9 +165,9 @@ internal sealed partial class ConnectionManager
                 }
             }
 
-            var run = new UpgradeRun(Guid.CreateVersion7(), id, current.PackageVersion, toVersion, UpgradePhase.Requested, _time.GetUtcNow())
+            var run = new UpgradeRun(runId, id, current.PackageVersion, toVersion, UpgradePhase.Requested, _time.GetUtcNow())
             {
-                StartedBy = ctx.Actor,
+                StartedBy = actor,
                 NewSecrets = secrets,
             };
             var inserted = false;
@@ -161,7 +177,8 @@ internal sealed partial class ConnectionManager
             }
             finally
             {
-                if (!inserted)
+                // Secrets of an approved request stay with the request, which tries again or deletes them.
+                if (!inserted && stored is null)
                 {
                     await DeleteSecretsAsync(id, secrets.Values).ConfigureAwait(false);
                 }
@@ -182,12 +199,19 @@ internal sealed partial class ConnectionManager
             return result.Error;
         }
 
-        var (from, to, actor) = (started!.From.ToString(), toVersion.ToString(), ctx.Actor?.Value.ToString("D") ?? ctx.Origin);
-        IntegrationLog.UpgradeStarted(_logger, id.Value, from, to, actor);
-        await AuditAsync("integrations.connectionUpgradeStarted", AuditOutcome.Success, started, ctx.Actor, ctx.Origin).ConfigureAwait(false);
+        var (from, to, who) = (started!.From.ToString(), toVersion.ToString(), actor?.Value.ToString("D") ?? origin);
+        IntegrationLog.UpgradeStarted(_logger, id.Value, from, to, who);
+        await AuditAsync("integrations.connectionUpgradeStarted", AuditOutcome.Success, started, actor, origin).ConfigureAwait(false);
         DriveOpenUpgrades();
         return started.ToUpgrade();
     }
+
+    private static Error Unavailable() => Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "integrations.upgrade"));
+
+    private static Dictionary<string, string> Present(IEnumerable<string> fields) => fields.ToDictionary(k => k, _ => "stored", StringComparer.Ordinal);
+
+    private async ValueTask<bool> MayAsync(UserId? user, ConnectionId id, UpgradeRight right, CancellationToken ct) =>
+        _policy is null || (user is { } who && await _policy.IsAllowedAsync(who, id, right, ct).ConfigureAwait(false));
 
     public async Task<Result> CancelUpgradeAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
     {
@@ -416,7 +440,7 @@ internal sealed partial class ConnectionManager
     private async Task AcceptAsync(UpgradeRun run, ConnectionRuntime runtime, CancellationToken ct)
     {
         var current = runtime.Connection;
-        var given = run.NewSecrets.Keys.ToDictionary(k => k, _ => "stored", StringComparer.Ordinal);
+        var given = Present(run.NewSecrets.Keys);
         var check = Validate(current, run.To, given);
         if (run.CancelRequested || !check.IsSuccess)
         {
@@ -450,7 +474,7 @@ internal sealed partial class ConnectionManager
         var clean = await runtime.SuspendAsync(drain: true).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var current = runtime.Connection;
-        var given = run.NewSecrets.Keys.ToDictionary(k => k, _ => "stored", StringComparer.Ordinal);
+        var given = Present(run.NewSecrets.Keys);
         var check = Validate(current, run.To, given);
         if (!clean || run.CancelRequested || !check.IsSuccess)
         {

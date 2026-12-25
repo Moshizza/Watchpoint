@@ -158,7 +158,8 @@ Built per rule-set version (atomic swap):
 | Property | property path → rules whose condition/end condition references it (`ReferencedProperties`) |
 | Health | → `OnHealth` rules and any rule referencing `health.*` |
 | Overall | rules referencing `device.overall` (computed from every property and health): candidates for any property change and any health change of the device |
-| Time | rules whose expressions use `now`/calendars or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
+| Registry | rules that read what the registry knows of the device (`device.tags`, `location`, `type`, `isA`, `name`, `attributes`, `maintenance`, `enabled`): candidates for any property or health change of the device, and looked at again on the tick after a change of the registry (T2.08c) |
+| Time | rules whose expressions use `now`/calendars, `device.changedAgo` or `device.quality` (a value gets stale without a record), or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
 | Scope membership | rule → `HashSet<DeviceId>` resolved from REG (recomputed on registry or rule changes; for large scopes stored as predicate over enrichment to avoid huge sets: types/categories/locations/tags checks are O(1) per device using enrichment) |
 
 Overrides resolved per (rule, device): most specific wins — device > tag > location (deepest) —
@@ -507,8 +508,9 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   condition within delay cancels).
 - Composite windows memory bounded: per rule max 10,000 tracked keys; when full, the oldest tenth
   (by last event) is evicted with log 2620.
-- Time-dependent conditions (`now`, calendars) of `OnState` rules are re-evaluated on ticks (the
-  pairs are watched), within the tick budget, round-robin.
+- Time-dependent conditions (`now`, calendars, `changedAgo`, `quality`) of `OnState` rules are re-evaluated on ticks (the
+  pairs are watched), within the tick budget, round-robin; those that read the registry once after each change of it. The
+  same goes for the end condition of an open event alarm (T2.08c). A device is watched from its first property or health record on.
 - Rules are skipped on devices in maintenance (REG) unless `AlarmRule.EvaluateInMaintenance` (default
   false). Health rules ignore devices whose server is unavailable (STA): the server's own health alarm
   covers them (no flood).
@@ -590,6 +592,7 @@ for (REST list/counters/detail, live topic); internal callers see everything.
 alarm, so the audience is the one its **rule has today**: who may see the alarms of a rule now may see its old ones. A column with the
 audience of the moment would not help older rows, and would keep an alarm visible to a group after the rule was taken away from it.
 The audience of a **deleted rule** is not known any more: its alarms are only for users with an unrestricted scope.
+`IAlarmHistoryReader` applies these rules for one person, for lists and statistics; the endpoints and the reports use it.
 
 ## 14. Actions (T2.12)
 

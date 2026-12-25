@@ -9,7 +9,7 @@ namespace Watchpoint.Storage.Postgres.Audit;
 internal sealed class PostgresAuditStore(NpgsqlDataSource source) : IAuditStore
 {
     private const string Columns =
-        "id, chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor::text, actor_id, objects::text, object_ids, reason, details::text, correlation_id, prev_hash, hash";
+        "id, chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor::text, actor_id, objects::text, object_ids, reason, details::text, correlation_id, prev_hash, hash, record_id";
 
     public async Task EnsureSchemaAsync(CancellationToken ct)
     {
@@ -47,7 +47,7 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source) : IAuditStore
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var importer = await connection.BeginBinaryImportAsync(
-            "COPY wp_audit.records (chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor, actor_id, objects, object_ids, reason, details, correlation_id, prev_hash, hash) FROM STDIN (FORMAT BINARY)", ct).ConfigureAwait(false))
+            "COPY wp_audit.records (chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor, actor_id, objects, object_ids, reason, details, correlation_id, prev_hash, hash, record_id) FROM STDIN (FORMAT BINARY)", ct).ConfigureAwait(false))
         {
             foreach (var row in rows)
             {
@@ -68,12 +68,27 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source) : IAuditStore
                 await WriteNullableAsync(importer, row.CorrelationId, NpgsqlDbType.Uuid, ct).ConfigureAwait(false);
                 await importer.WriteAsync(row.PrevHash, NpgsqlDbType.Bytea, ct).ConfigureAwait(false);
                 await importer.WriteAsync(row.Hash, NpgsqlDbType.Bytea, ct).ConfigureAwait(false);
+                await WriteNullableAsync(importer, row.RecordId, NpgsqlDbType.Uuid, ct).ConfigureAwait(false);
             }
 
             await importer.CompleteAsync(ct).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlySet<Guid>> FindRecordIdsAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        await using var command = source.CreateCommand("SELECT record_id FROM wp_audit.records WHERE record_id = ANY($1)");
+        command.Parameters.Add(new NpgsqlParameter { Value = recordIds.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid });
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        HashSet<Guid> found = [];
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            found.Add(reader.GetGuid(0));
+        }
+
+        return found;
     }
 
     public async Task<IReadOnlyList<AuditRow>> ReadChainAsync(string chainId, long fromSequence, long? toSequence, int limit, CancellationToken ct)
@@ -302,7 +317,8 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source) : IAuditStore
                 reader.IsDBNull(13) ? null : reader.GetString(13),
                 reader.IsDBNull(14) ? null : reader.GetGuid(14),
                 (byte[])reader[15],
-                (byte[])reader[16]));
+                (byte[])reader[16],
+                reader.IsDBNull(17) ? null : reader.GetGuid(17)));
         }
 
         return rows;

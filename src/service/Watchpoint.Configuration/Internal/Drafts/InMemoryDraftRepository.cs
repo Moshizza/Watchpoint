@@ -45,6 +45,14 @@ internal sealed class InMemoryDraftRepository(DraftFiles? files = null) : IDraft
 
     private Task WriteFilesAsync(Draft draft, CancellationToken ct) => files?.WriteAsync(draft, null, null, ct) ?? Task.CompletedTask;
 
+    public Task<bool> IsHiddenAsync(DraftId id, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult(_drafts.TryGetValue(id, out var stored) && stored.Hidden);
+        }
+    }
+
     public Task<bool> TrySetProblemsAsync(DraftId id, long version, IReadOnlyList<Problem> problems, CancellationToken ct)
     {
         lock (_gate)

@@ -211,7 +211,7 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 
 | Module | Types |
 |---|---|
-| REG | `registry.site`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.device`, `registry.link`, `registry.customField` |
+| REG | `registry.site`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.customField`, `registry.device`, `registry.link` (custom fields before devices: one publish can define a field and give it values) |
 | IRT | `integrations.connection` (secrets handled as write-only fields, §6.3) |
 | ALM | `alarms.rule`, `alarms.override`, `alarms.procedure`, `alarms.settings` |
 | SCH | `scheduling.calendar`, `scheduling.holidaySet` |
@@ -223,8 +223,20 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
 device, a live attribute the document no longer has is removed, and a document without `attributes` leaves them as they are; T3.12);
-a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12). Custom field values and geometry are not
-in the device document yet (read-only in the UI, UIF §8).
+`customFields` (values by the key of their definition) and `geometry` (`latitude`, `longitude`, `azimuth`, `fieldOfView`, `range`) are each the
+whole of it: a value or member left out is removed, `{}` clears, a document without the member leaves the device's as they are (T3.12c);
+a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12).
+
+A `registry.customField` document has `key`, `name`, `target`, `valueType` (`string`, `integer`, `decimal`, `boolean`, `date`, `enum`), `options` (`enum`
+only) and `required`. The draft checks what REG §4 and §6 step 9 demand, against the definitions as the draft leaves them (T3.12c):
+
+- a value that changes against its definition, at `/customFields/<key>`; the geometry when it changes, at `/geometry/<member>`;
+- a required field without a value: an error (`common.value.required`) when the entry changes the custom fields of the device, a warning otherwise, so
+  that nobody has to know the value to move a device or put it in maintenance;
+- a changed definition: `registry.custom_field.in_use` (`key`, `devices`), devices the draft itself changes not counted; a key another definition of the
+  target has, also one this draft deletes, is `common.value.duplicate`;
+- a deleted definition: the warning `registry.custom_field.values_deleted` (`key`, `devices`). The values go with the publish and a rollback does not bring
+  them back; the audit record of the publish has the number per definition (`customFieldValuesDeleted`).
 
 Modules that previously applied changes directly (REG `ApplyAsync`, IRT `CreateAsync`, ALM rule
 CRUD) refactor their write path into `PrepareApply` + `CompleteApply`; their direct REST endpoints
@@ -387,8 +399,8 @@ devices is asked for by a person and follows the same rule; a device document ha
 
 ### 7.1 Publish algorithm
 
-1. Lock the draft (status `Publishing`); take the **publish lock** (one publish at a time per
-   site: `pg_advisory_xact_lock` in the configuration database).
+1. Take the **publish lock** (one publish at a time per site: a PostgreSQL advisory lock of the publish's own connection on the configuration database), then
+   mark the draft `Publishing`. The lock is held until step 6 is done and ends with the connection, so with the node.
 2. Re-validate the whole draft against current live state; any error → status back to `Open`,
    return problems (`422 config.publish.invalid`), or, when an object cannot go because others use it (§5), `409` with the code of that
    problem and the member `problems`: those problems, for the caller (also for an approval).
@@ -418,7 +430,7 @@ step 4 (its error code) or an exception → the modules that prepared are aborte
 rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg `reason`), log 1303. In step 6 a failing
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
 `config.published` record and the audit (`IConfigAudit`) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
-publish lock key is a constant of `wp_config` (`pg_advisory_xact_lock`). `config.published` also carries `nodeId`.
+publish lock key is a constant of `wp_config` (`pg_advisory_lock`; the lock of the transaction before #555). `config.published` also carries `nodeId`.
 **Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
 WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
 `config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
@@ -429,6 +441,18 @@ draft; not a dry run) and `config.exported` have the objects and, for files, `fo
 leaves: when that fails, there is no export.
 
 Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `conflict`, `rejected`, `failed`).
+
+**Interrupted publishes (T3.02g, #555).** A draft is `Publishing` only while its node holds the publish lock; whoever gets the lock and finds one knows that nobody works on
+it. Every node looks at its start (phase `Runtime`) and then every minute (`PublishRecovery`), without waiting for the lock:
+
+- a version of the draft exists → step 6 is made up for on this node: audit, `ReloadAsync` of the modules, `config.published`, the draft `Published`, its secrets deleted (1331). A
+  node that stopped between two of these steps did the first ones already; the audit or the `config.published` record then exists twice, with the same version, rather than not at all;
+- none, and it was scheduled → `Scheduled` again and tried at once through the normal way, with all its checks (1332);
+- none otherwise → `Open` with the warning `config.publish.interrupted` (1332). The hidden draft of a quick edit (§6.4), which nobody would find open, is `Discarded` with its secrets instead: its
+  author got an error and still has the change in the editor. One that had been approved is `AwaitingApproval` again with the warning, where its approvers see it.
+
+A node that was only slow changes nothing any more: its connection is gone, and with it its transaction, and the draft has another version. A draft that fails (1337) holds up
+neither the others nor the rest of the round, and is tried again in the next one. Round failed: 1333.
 
 Atomicity relies on all configuration stores being in the **same database** (STO default; the
 store mapping keeps Configuration in one database by design).
@@ -491,7 +515,8 @@ with translated field labels from the object type's schema.
 - **What an approver sees (T3.02g).** Holders of `config.approve` list and read the drafts awaiting approval (`IDraftService.ReadAsync`): the draft, its entries and its diff, without the
   entries of objects they may not view and with their number (`hiddenEntries`). Before and after that a draft is its makers' only, and changing it always is.
 - **Who publishes (T3.02e).** Rules on the publisher (IDN U4–U9, RGT §10) are checked for the user who asked, never for the draft's owner: an
-  approved or scheduled draft is published in the name of the requester (`Approval.RequestedBy`, kept while it is `Scheduled`). Otherwise a
+  approved or scheduled draft is published in the name of the requester (`Approval.RequestedBy`, kept while it is `Scheduled`). A scheduled
+  draft stays `Scheduled` until its node holds the publish lock and keeps its comment (`Approval.Comment`), so a restart loses neither (#555). Otherwise a
   collaborator could publish with the owner's rights. The requester's publish and edit permissions are checked again when the approval is given (refused, the draft keeps
   waiting) and when the scheduled time comes (the draft is `Open` again with the warning `common.forbidden`, log 1307). A draft scheduled by an earlier version, without a requester, is published for its owner.
 
@@ -606,7 +631,7 @@ Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_lar
 `config.publish.in_progress`, `config.approval.required`, `config.approval.self_forbidden`,
 `config.lock.held_by`, `config.lock.not_supported`, `config.import.invalid_bundle`,
 `config.import.unmapped_reference`, `config.version.not_found`, `config.licence.quota_exceeded`, `config.secret.invalid`,
-`config.publish.not_supported`, `config.publish.failed`, `config.approval.rejected` (T3.02), `config.lock.not_found`,
+`config.publish.not_supported`, `config.publish.failed`, `config.publish.interrupted` (T3.02g), `config.approval.rejected` (T3.02), `config.lock.not_found`,
 `config.import.invalid_table`, `config.secret.required` (T3.03), the fix codes
 `config.fix.remove_field`, `config.fix.set_default`, `config.fix.set_nearest`, and `api.client_kind.not_allowed` (§6.1, API §5.3:
 `ConfigurationClientRule`). Problems also use the `common.value.*` codes of the schema checks. Every code has a text `errors.<code>`
@@ -626,6 +651,10 @@ in en, fr and ar (CFG-U-018).
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
+| 1331 | Warning | The publish of draft {DraftId} as version {Version} was interrupted by the stop of its node, and is finished now |
+| 1332 | Warning | The publish of draft {DraftId} was interrupted by the stop of its node before anything was applied; the draft is {Status} again |
+| 1333 | Error | Could not settle interrupted publishes; tried again in a minute |
+| 1337 | Error | Could not settle the interrupted publish of draft {DraftId}; tried again in a minute |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.

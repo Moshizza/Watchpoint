@@ -122,6 +122,9 @@ internal static partial class PipelineLog
     [LoggerMessage(EventId = 1674, Level = LogLevel.Warning, Message = "This node cannot listen for the observations of partition {Partition} yet: {Reason}")]
     public static partial void ListenFailed(ILogger logger, int partition, string reason);
 
+    [LoggerMessage(EventId = 1681, Level = LogLevel.Warning, Message = "A message of another node on {Subject} could not be handled")]
+    public static partial void BroadcastNotHandled(ILogger logger, string subject, Exception exception);
+
     [LoggerMessage(EventId = 1675, Level = LogLevel.Warning, Message = "The partitions of the other nodes cannot be followed at the moment; what this node shows of them is not up to date")]
     public static partial void FollowingInterrupted(ILogger logger, Exception exception);
 
@@ -136,4 +139,7 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1678, Level = LogLevel.Warning, Message = "The replacement of stream {Stream} could not be written to the journal")]
     public static partial void LogReplacementNotReported(ILogger logger, Exception exception, string stream);
+
+    [LoggerMessage(EventId = 1680, Level = LogLevel.Warning, Message = "Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before")]
+    public static partial void LogReplacedLeftOut(ILogger logger, string stream, long count, long first, long last);
 }

@@ -16,7 +16,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "not_found": "Custom field {id} was not found."
+      "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "not_found": "Custom field {id} was not found.",
+      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -134,7 +136,11 @@
       "same_version": "The connection already runs version {version}.",
       "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
       "not_in_progress": "No upgrade of this connection is under way.",
-      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed."
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed.",
+      "batch_not_found": "This bulk upgrade was not found.",
+      "batch_not_open": "This bulk upgrade can no longer be changed ({status}).",
+      "mixed_packages": "The selected connections must use the same package.",
+      "canary_not_connected": "The connection to try first must be connected."
     }
   },
   "commands": {
@@ -146,8 +152,6 @@
     "not_supported": "This device does not support the command {path}.",
     "key_reused": "This request key was already used for another command; send the command again with a new key.",
     "outside_schedule": "You may not run this command at this time.",
-    "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
-    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it.",
     "client_kind_not_allowed": "This command cannot be run from this client ({clientKind}).",
     "reason": {
       "required": "A reason is required for this command."
@@ -180,7 +184,9 @@
     "connector": {
       "failed": "The system refused or failed to run the command."
     },
-    "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying."
+    "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying.",
+    "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
+    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it."
   },
   "config": {
     "draft": {
@@ -201,6 +207,7 @@
       "conflict": "Other changes were published since you started; resolve the conflicts first.",
       "in_progress": "Another publish is in progress; try again in a moment.",
       "not_supported": "Objects of type {type} cannot be published yet.",
+      "interrupted": "The publish was interrupted because the service stopped. Nothing was changed: publish again.",
       "failed": "The publish failed and nothing was changed ({reason})."
     },
     "approval": {
@@ -587,7 +594,6 @@
       "bulk_not_supported": "This action cannot be applied to a whole group ({action})."
     },
     "outside_schedule": "You may not do this at this time.",
-    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
     },
@@ -617,7 +623,8 @@
         "untranslated": "No mapping for {kind} {id}: it is kept as is.",
         "location_kind_changed": "A location is mapped to a location of another kind ({from} → {to})."
       }
-    }
+    },
+    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything."
   },
   "events": {
     "query": {
@@ -947,6 +954,20 @@
       "expired": "This download link has expired."
     }
   },
+  "reports": {
+    "template": {
+      "invalid": "The report template is not valid ({path}: {reason}).",
+      "not_found": "There is no report {template}."
+    },
+    "datasource": {
+      "forbidden": "This report uses data you may not see ({source})."
+    },
+    "parameter": {
+      "invalid": "The value of {parameter} is not valid ({reason})."
+    },
+    "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
+    "busy": "You already have a report in progress."
+  },
   "aut": {
     "key": {
       "duplicate": "Another automation already has the key {key}."
@@ -959,7 +980,8 @@
     },
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
-      "scope_empty": "Choose which devices can start the automation."
+      "scope_empty": "Choose which devices can start the automation.",
+      "no_property": "Name at least one property of the device: only a change of a property can start the automation."
     },
     "flow": {
       "empty": "The automation has no step.",
@@ -967,7 +989,8 @@
       "cycle": "These steps lead back to themselves: {steps}.",
       "step_unknown": "The step {step} does not exist.",
       "branch_twice": "The step {step} has two next steps for the same outcome.",
-      "branch_unknown": "The step {step} does not have this outcome."
+      "branch_unknown": "The step {step} does not have this outcome.",
+      "failed": "The automation ended as failed, as its flow says."
     },
     "expression": {
       "invalid": "The expression is not valid at position {start}.",
@@ -992,12 +1015,19 @@
     },
     "identity": {
       "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
-      "missing_rights": "{identity} is not allowed to do this on {count, plural, one {# device} other {# devices}}: the right {permission} is missing.",
+      "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
       "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
       "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
     },
     "safety": {
-      "not_allowed": "You need the right {permission} to mark an automation as safety."
+      "not_allowed": "{identity} needs the right {permission} so that an automation can be marked as safety."
+    },
+    "limits": {
+      "exceeded": "The automation reached its limit for steps or time."
+    },
+    "step": {
+      "target_invalid": "The value for the target names no device, place, server or tag.",
+      "value_unknown": "The value for the variable is unknown or of another type."
     }
   },
   "synoptics": {
