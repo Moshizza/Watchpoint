@@ -260,7 +260,8 @@ The node that made a report hands the messages to NOT (kind `report.ready`), one
   about persons (`reports.delivery.personal_data_external`): this is asked when the schedule is saved, when it is due, and of the files before they leave. More than 10 MB is not sent
   (`reports.delivery.too_large`). Each send is in the audit trail before it leaves (`reports.sentExternal`: owner, run, contact, names of the files).
 - **Once, and again rather than never.** `runs.delivered_at` is set when NOT has stored the messages. What a node did not finish is asked for again by the next one; the id of
-  a request follows from the run and the person, so NOT sends it once (NOT §4). A message that cannot be stored waits and keeps no other back.
+  a request follows from the run and the person, so NOT sends it once (NOT §4). A message that cannot be stored waits and keeps no other back;
+  a day after the report was made it is given up (`reports.delivery.not_sent`) and the owner is told.
 - **The owner is told** (`report.failed`), at most once a day per schedule, when a report was not made, not for everybody, or did not reach a contact. While the licence pauses the schedules nobody is told.
 - **Who holds `reports.schedule.manage` is told**, and the owner, when a schedule stops (`report.stopped`).
 
@@ -320,7 +321,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3272 | Warning | Schedule {Schedule} made no report for {ScheduledAt}: {Reason} |
 | 3273 | Error | The reports of the schedules could not be made; trying again |
 | 3274 | Warning | The time of a changed schedule counts only from the next minute on |
-| 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again |
+| 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).

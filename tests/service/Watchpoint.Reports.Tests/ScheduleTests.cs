@@ -601,6 +601,21 @@ public sealed class ScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task RPT_U_053_A_message_that_is_refused_for_good_is_given_up_after_a_day()
+    {
+        _outbox.Down = s => s.Recipients[0] == new RecipientRef.User(TestIds.User(1));
+        var schedule = await SendAsync(Daily(1, 2));
+        _clock.Advance(ReportDelivery.GiveUp);
+        await _delivery.SendAsync(R.Ct);
+        (await _runs.UndeliveredAsync(R.Ct)).ShouldHaveSingleItem();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await _delivery.SendAsync(R.Ct);
+        (await _runs.UndeliveredAsync(R.Ct)).ShouldBeEmpty();
+        (await _store.FindAsync(schedule.Id, R.Ct))!.Problem.ShouldBe("reports.delivery.not_sent");
+        _outbox.Sent.Select(s => (s.Kind.Value, s.Recipients[0])).ShouldBe([("report.ready", new RecipientRef.User(TestIds.User(2))), ("report.failed", new RecipientRef.User(TestIds.User(9)))]);
+    }
+
+    [Fact]
     public async Task RPT_U_053_The_worker_sends_what_it_made()
     {
         var schedule = await CreateAsync();

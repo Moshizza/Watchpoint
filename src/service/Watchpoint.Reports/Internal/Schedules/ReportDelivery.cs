@@ -31,11 +31,16 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
     /// <summary>The most that is attached to one e-mail.</summary>
     public const long MaxAttached = 10 * 1024 * 1024;
 
+    /// <summary>How long after a report was made its messages are tried.</summary>
+    public static readonly TimeSpan GiveUp = TimeSpan.FromHours(24);
+
     private static readonly PermissionCode _manage = PermissionCode.FromTrusted(ReportPermissions.ScheduleManage);
 
     private readonly OutputPolicy _policy = new(executor);
 
-    /// <summary>Hands over what waits. What fails is tried again the next time, and does not keep the others from being sent.</summary>
+    /// <summary>
+    /// Hands over what waits. What fails is tried again the next time, for a day, and does not keep the others from being sent.
+    /// </summary>
     public async Task SendAsync(CancellationToken ct)
     {
         if (notifications is null)
@@ -45,7 +50,7 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
 
         foreach (var run in await runs.UndeliveredAsync(ct).ConfigureAwait(false))
         {
-            await TryAsync(run.Id, async () =>
+            var sent = await TryAsync(run.Id, async () =>
             {
                 if (await schedules.FindAsync(run.Schedule!.Value, ct).ConfigureAwait(false) is { } schedule)
                 {
@@ -54,6 +59,12 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
 
                 await runs.DeliveredAsync(run.Id, time.GetUtcNow(), ct).ConfigureAwait(false);
             }).ConfigureAwait(false);
+            if (!sent && run.FinishedAt < time.GetUtcNow() - GiveUp)
+            {
+                // Tried once more after the day, so that a node that was down for longer still sends.
+                await schedules.FailedAsync(run.Schedule!.Value, ReportErrors.NotSentCode, ct).ConfigureAwait(false);
+                await runs.DeliveredAsync(run.Id, time.GetUtcNow(), ct).ConfigureAwait(false);
+            }
         }
 
         foreach (var schedule in await schedules.NoticesAsync(ct).ConfigureAwait(false))
@@ -66,15 +77,17 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
         }
     }
 
-    private async Task TryAsync(Guid id, Func<Task> send)
+    private async Task<bool> TryAsync(Guid id, Func<Task> send)
     {
         try
         {
             await send().ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
         {
             LogNotSent(id, ex);
+            return false;
         }
     }
 
@@ -183,7 +196,8 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
                 new NotificationContext(schedule.Id, new NotificationIssuer(ReportsDbContext.ModuleName), Page: "/reports/schedules/" + schedule.Id.ToString("D")), Id: id), ct).ConfigureAwait(false))
             .TryGetValue(out _, out var error))
         {
-            throw new InvalidOperationException(error.Code.Value);
+            // Refused for good: the schedule says what happened, asking again would not help.
+            LogNotSent(schedule.Id, new InvalidOperationException(error.Code.Value));
         }
     }
 
@@ -213,7 +227,7 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
     [LoggerMessage(EventId = 3270, Level = LogLevel.Information, Message = "Scheduled report {Schedule} delivered to {Recipients} recipients")]
     private partial void LogDelivered(Guid schedule, int recipients);
 
-    [LoggerMessage(EventId = 3275, Level = LogLevel.Error, Message = "The message about {Id} (a run or a schedule) could not be sent; trying again")]
+    [LoggerMessage(EventId = 3275, Level = LogLevel.Error, Message = "The message about {Id} (a run or a schedule) could not be sent; trying again for a day")]
     private partial void LogNotSent(Guid id, Exception exception);
 }
 
