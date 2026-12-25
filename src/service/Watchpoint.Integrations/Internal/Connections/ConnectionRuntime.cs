@@ -1086,6 +1086,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 if (hosted.Connector is IHostedInstance hostedInstance)
                 {
                     hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code, e.Relaunch));
+                    hostedInstance.PredecessorChecked += (_, e) => Post("predecessor", () => OnPredecessor(instance.Connection, e.MayRun));
                     hostedInstance.SetProtocolTrace(Trace.Until);
                 }
 
@@ -1289,6 +1290,20 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         _lastAbandonment = now;
+    }
+
+    /// <summary>A remote host said what became of an earlier instance of this connection (IHO §9), also after a node restart.</summary>
+    private void OnPredecessor(Connection connection, bool mayRun)
+    {
+        if (mayRun)
+        {
+            _abandonedSettings = connection.Settings.GetRawText();
+            _note = KernelMessage.Of("irt.connection.oldInstanceMayRun");
+        }
+        else if (_note?.Key == "irt.connection.oldInstanceMayRun")
+        {
+            _note = null;
+        }
     }
 
     private void ForgetAbandonmentsOfOtherSettings(Connection connection)

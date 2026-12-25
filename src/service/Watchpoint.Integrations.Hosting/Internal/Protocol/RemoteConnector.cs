@@ -30,6 +30,9 @@ internal static class RequestTimeouts
     public static readonly TimeSpan Refresh = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan Dispose = TimeSpan.FromSeconds(20);
 
+    /// <summary>Longer than the host's own budget to end an instance (10 s).</summary>
+    public static readonly TimeSpan EndInstance = TimeSpan.FromSeconds(20);
+
     /// <summary>Longer than the node's own limit of a diagnostic action (90 s), which decides first.</summary>
     public static readonly TimeSpan RunDiagnostic = TimeSpan.FromSeconds(100);
 
@@ -43,6 +46,7 @@ internal static class RequestTimeouts
         Request.KindOneofCase.Start => Start,
         Request.KindOneofCase.Stop => Stop,
         Request.KindOneofCase.Dispose => Dispose,
+        Request.KindOneofCase.EndInstance => EndInstance,
         Request.KindOneofCase.Describe or Request.KindOneofCase.Discover => Describe,
         Request.KindOneofCase.Test => Test,
         Request.KindOneofCase.RunDiagnostic => RunDiagnostic,
@@ -71,11 +75,16 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
 
     public event EventHandler<HostFaultedEventArgs>? HostFaulted;
 
+    public event EventHandler<PredecessorCheckedEventArgs>? PredecessorChecked;
+
     public string InstanceId { get; } = Guid.CreateVersion7().ToString("D");
 
     public IReadOnlySet<string> Features => _features;
 
     public IsolatedConnectorSpec Spec => spec;
+
+    /// <summary>Gets the settings the connector was initialized with, as given to the host.</summary>
+    internal string SettingsJson => _context?.Settings.GetRawText() ?? string.Empty;
 
     public async ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
     {
@@ -118,7 +127,31 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
     {
         var request = InitializeRequest(context);
         var sent = request.ProtocolTraceUntilUs;
-        var reply = await CallAsync(new Request { Initialize = request }, ct).ConfigureAwait(false);
+        Reply reply;
+        if (_session is { } session)
+        {
+            // What the host has not ended yet is settled first: nothing starts beside it unasked.
+            if (await host.SettleAsync(this, session).ConfigureAwait(false))
+            {
+                PredecessorChecked?.Invoke(this, new PredecessorCheckedEventArgs(mayRun: false));
+            }
+
+            request.NodeEndsInstances = host.EndsInstances;
+        }
+
+        while (true)
+        {
+            reply = await CallAsync(new Request { Initialize = request.Clone() }, ct).ConfigureAwait(false);
+            if (reply.Initialized.PredecessorInstanceId is not { Length: > 0 } predecessor || request.BesidePredecessor || _session is not { } current)
+            {
+                break;
+            }
+
+            var gone = await host.EndPredecessorAsync(this, predecessor, current).ConfigureAwait(false);
+            request.BesidePredecessor = !gone;
+            PredecessorChecked?.Invoke(this, new PredecessorCheckedEventArgs(mayRun: !gone));
+        }
+
         lock (_traceLock)
         {
             // Changed while the instance was created: the host may have received the change before it knew the instance.
@@ -287,9 +320,9 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         var session = _session;
         session?.Unregister(this);
         var gone = await host.AbandonAsync(this, session).ConfigureAwait(false);
-        if (!gone && !disposing && session is { HasEnded: false })
+        if (!gone && !disposing && !host.EndsInstances && session is { HasEnded: false })
         {
-            // The host is asked to end the instance; whether it can, the node does not learn in time.
+            // A host that cannot say whether it ended (an older one) is only asked to dispose of it.
             _ = CallAsync(new Request { Dispose = new Empty() }, CancellationToken.None)
                 .ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }

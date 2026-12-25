@@ -111,11 +111,26 @@ public interface IHostedInstance
     void SetProtocolTrace(DateTimeOffset? until);
 
     /// <summary>
+    /// Raised when the host said what became of an earlier instance of the connection that did not end by itself (a remote
+    /// host, IHO §9): before this instance starts, or once it is known. Handlers must not block.
+    /// </summary>
+    event EventHandler<PredecessorCheckedEventArgs>? PredecessorChecked;
+
+    /// <summary>
     /// Ends an instance that did not stop, initialize or start in time. Nothing is asked of its connector's cooperation and the
-    /// instance is never used again. An isolated host's process is killed, and the task completes when it has ended.
+    /// instance is never used again. An isolated host's process is killed, and the task completes when it has ended. A remote
+    /// host is asked to end the instance, restarting itself if it has to and can; the node waits a bounded time for its answer.
     /// </summary>
     /// <returns>Whether the instance is certainly gone; <see langword="false"/> when it may still run (a remote host).</returns>
     Task<bool> AbandonAsync();
+}
+
+/// <summary>What became of an earlier instance that did not end by itself.</summary>
+/// <param name="mayRun">Whether it may still run.</param>
+public sealed class PredecessorCheckedEventArgs(bool mayRun) : EventArgs
+{
+    /// <summary>Gets whether it may still run; <see langword="false"/>: it is certainly gone.</summary>
+    public bool MayRun { get; } = mayRun;
 }
 
 /// <summary>Why a host cannot run an instance.</summary>
