@@ -61,7 +61,7 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.reminder, maintenance.started|reminder|ended, report.ready, system.event, custom, contact.verification
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready, system.event, custom, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
@@ -114,7 +114,10 @@ instance id of a configured endpoint (§12 security). Malformed requests →
 ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template": "key",
 "recipients": [{ "user": id } | { "group": id } | { "contact": id } | { "roster": id } |
 { "address": { "channel": "email", "value": "…" } }] }`. Escalation steps notify their groups
-(kind `alarm.escalated`, model `escalation.level`). MNT and other system events reach NOT through a
+(kind `alarm.escalated`, model `escalation.level`).
+An action is a request of the kind of the transition that ran it (`alarm.raised`, `acknowledged`, `resolved`, `closed`, `escalated`; model
+`alarm.changedAt`) with a deduplication key of its own: transition, instant, level and parameters. The same action on two transitions is two
+messages (T5.05). MNT and other system events reach NOT through a
 decorator of EVT's `ISystemEventPublisher`: `maintenance.started/reminder/ended` go to the period's
 `NotifyGroup` (reminders also to the initiator); other kinds follow the rules of setting
 `Notifications:SystemEvents:Rules` (`kinds` with `*` suffix, `minSeverity`, `groups`, `contacts`,

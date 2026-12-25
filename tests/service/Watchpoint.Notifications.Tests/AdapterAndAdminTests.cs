@@ -74,6 +74,31 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_079_The_same_notify_action_on_every_transition_sends_a_message_for_each_that_says_what_happened()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var alarm = FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New()) with { EscalationLevel = 1 };
+        var parameters = JsonOf("{\"channels\":[\"email\"],\"recipients\":[{\"user\":\"" + user.Value + "\"}]}");
+        var at = _h.Clock.GetUtcNow();
+        AlarmNotification On(AlarmActionOn on, int minute) => new(alarm, "action", [], Parameters: parameters, On: on, At: at.AddMinutes(minute));
+        AlarmNotification[] all =
+        [
+            On(AlarmActionOn.Raised, 0), On(AlarmActionOn.Acknowledged, 1), On(AlarmActionOn.Escalated, 2), On(AlarmActionOn.Resolved, 3), On(AlarmActionOn.Closed, 4),
+            On(AlarmActionOn.Resolved, 5), // Active again in between.
+        ];
+        foreach (var notification in all.Append(all[0]).Append(all[3]))
+        {
+            await Hook().ProcessAsync(notification, Ct);
+        }
+
+        var messages = await _h.MessagesAsync();
+        messages.Select(m => m.Subject).ShouldBe(["[Critical] Door forced", "Acknowledged: Door forced", "Escalated (level 1): Door forced", "Resolved: Door forced",
+            "Closed: Door forced", "Resolved: Door forced"], ignoreOrder: true);
+        messages.Select(m => m.Kind).Distinct().Order().ShouldBe(["alarm.acknowledged", "alarm.closed", "alarm.escalated", "alarm.raised", "alarm.resolved"]);
+    }
+
+    [Fact]
     public async Task NOT_U_031_Alm_escalation_step_notifies_its_groups()
     {
         await _h.AddChannelsAsync();

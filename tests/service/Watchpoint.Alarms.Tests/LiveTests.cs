@@ -362,7 +362,7 @@ public sealed class LiveTests : AlarmRig
 
         // To the members of the groups among the sessions that see the alarm.
         var groups = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse($$"""{ "userGroups": ["{{_operators.Value}}"] }""").RootElement);
-        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, groups, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, groups, 0, alarm.RaisedAt), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         var (session, notice) = _notices.Sent.ShouldHaveSingleItem();
         session.ShouldBe(member);
         notice.Code.ShouldBe("alarm.popup");
@@ -372,7 +372,7 @@ public sealed class LiveTests : AlarmRig
         // No groups: everyone who sees the alarm.
         _notices.Clear();
         var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
-        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0, alarm.RaisedAt), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         _notices.Sent.Select(n => n.Session).ShouldBe([member, other], ignoreOrder: true);
     }
 
@@ -436,7 +436,7 @@ public sealed class LiveTests : AlarmRig
         // The right ends by its schedule: nothing is told to the subscription before the popup.
         scope.Current = new Scope(Ids.D3);
         var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
-        await new Internal.Actions.PopupActionHandler(_popups).ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), ct);
+        await new Internal.Actions.PopupActionHandler(_popups).ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0, alarm.RaisedAt), ct);
 
         _notices.Sent.ShouldBeEmpty();
     }
