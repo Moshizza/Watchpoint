@@ -41,7 +41,7 @@ public static class AuditModule
         services.AddSingleton(settings);
         services.AddSingleton<AuditMetrics>();
         services.AddSingleton<AuditIntegrityState>();
-        services.AddSingleton<IAuditStatistics>(sp => sp.GetRequiredService<AuditIntegrityState>());
+        services.AddSingleton<IAuditStatistics, AuditStatistics>();
         services.TryAddSingleton<IAuditLabelResolver, DefaultAuditLabelResolver>();
         services.TryAddSingleton<IAuditIntegrityPublisher, NullAuditIntegrityPublisher>();
         services.TryAddSingleton<IAuditStore>(sp =>

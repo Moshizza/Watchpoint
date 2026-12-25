@@ -15,7 +15,7 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Commands.Internal;
 
 /// <summary>
-/// The commands in the audit trail (spec CMD §6.2): <c>commands.requested</c>, <c>rejected</c>, <c>approved</c> and <c>cancelled</c>.
+/// The commands in the audit trail (spec CMD §6.1): <c>commands.requested</c>, <c>rejected</c>, <c>approved</c> and <c>cancelled</c>.
 /// The callers are partition workers and requests: they only put a record in a queue, and one task writes it. The id of an audit record
 /// is the one of the log record it is made from, so what a replay or a new owner of the partition writes again is stored once (AUD §5).
 /// </summary>
@@ -41,6 +41,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
     private readonly Task _loop;
     private long _writingSince;
     private long _lost;
+    private int _disposed;
 
     public CommandAudit(TimeProvider time, ILogger<CommandAudit> logger, IAuditSink? sink = null, IUserNames? names = null, int capacity = 10_000)
     {
@@ -155,6 +156,11 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return; // the container knows it under two names
+        }
+
         List<Gathered> open;
         lock (_gathered)
         {

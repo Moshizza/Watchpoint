@@ -228,4 +228,24 @@ public sealed class AuditWriterTests
         h.Store.Rows[0] = h.Store.Rows[0] with { RecordId = Guid.CreateVersion7() };
         (await h.Verifier.VerifyAsync("node-1", 1, null, TestContext.Current.CancellationToken)).Valid.ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task AUD_U_022_The_backlog_says_how_many_records_wait_since_when_and_how_many_are_in_a_file()
+    {
+        await using var h = new AuditHarness(s => s with { ChannelCapacity = 2 });
+        h.Writer.Backlog.ShouldBe(new AuditBacklog(0, null, 0));
+        await h.StartAsync();
+        h.Store.FailAppends = 1;
+        var start = h.Clock.GetUtcNow();
+        var first = h.WriteAsync(AuditHarness.Record(severity: AuditSeverity.Critical)).AsTask();
+        await AuditHarness.UntilAsync(() => h.Logs.WithEventId(2861).Any());
+        await h.WriteAsync(AuditHarness.Record());
+        await h.WriteAsync(AuditHarness.Record());
+        h.Writer.Backlog.ShouldBe(new AuditBacklog(3, start, 0));
+
+        // The queue is full: the next one goes to the file. The database is back before the clock lets the writer try again.
+        await h.Writer.StopAsync(new CancellationToken(canceled: true));
+        await first;
+        h.Writer.Backlog.InFiles.ShouldBe(3);
+    }
 }

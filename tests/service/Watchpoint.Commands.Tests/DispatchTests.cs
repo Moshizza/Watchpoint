@@ -144,8 +144,8 @@ public sealed class DispatchTests : IAsyncDisposable
         command.Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
         command.CompletedAt.ShouldNotBeNull();
         _h.Channel.Calls.ShouldBeEmpty();
-        await Eventually.UntilAsync(() => !_h.Audit.Records.IsEmpty, TimeSpan.FromSeconds(5), "the refusal is in the audit", ct: Ct);
-        var audited = _h.Audit.Records.ShouldHaveSingleItem();
+        await Eventually.UntilAsync(() => _h.Audit.Records.Count == 2, TimeSpan.FromSeconds(5), "the refusal is in the audit", ct: Ct);
+        var audited = _h.Audit.Records.Last();
         audited.Action.Value.ShouldBe("commands.rejected");
         audited.Outcome.ShouldBe(AuditOutcome.Denied);
         audited.CorrelationId.ShouldBe(id.Value);

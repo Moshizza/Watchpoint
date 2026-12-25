@@ -217,6 +217,27 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_094_Audit_records_that_wait_or_are_lost_show_on_the_node_that_has_them()
+    {
+        var source = new FakeSecurity(new SecuritySample([], AuditChainValid: true, FailedSignInsPerHour: null));
+        (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).ShouldNotContain(r => r.ItemId.StartsWith("security.auditBacklog"));
+
+        async Task<(HealthStatus Status, string? Message)> Run(AuditBacklogSample sample)
+        {
+            source.Sample = source.Sample with { AuditBacklog = sample };
+            var reading = (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).Single(r => r.ItemId == $"security.auditBacklog.{_node.Id:N}");
+            reading.Scope.ShouldBe(HealthScope.Node);
+            return (reading.State!.Value, reading.Message?.Key);
+        }
+
+        (await Run(new(0, null, 0, 0))).ShouldBe((HealthStatus.Ok, null));
+        (await Run(new(40, At(0).AddSeconds(-59), 0, 0))).ShouldBe((HealthStatus.Ok, null), "a full second or two is normal");
+        (await Run(new(40, At(0).AddSeconds(-60), 3, 0))).ShouldBe((HealthStatus.Warning, "health.messages.auditWaiting"));
+        (await Run(new(0, null, 3, 0))).ShouldBe((HealthStatus.Warning, "health.messages.auditInFiles"));
+        (await Run(new(0, null, 3, 1))).ShouldBe((HealthStatus.Error, "health.messages.auditLost"));
+    }
+
+    [Fact]
     public async Task HLT_U_011_Licence()
     {
         async Task<HealthItem> Run(LicenceSample sample) => (await RunAsync(new LicenceCollector(new FakeLicence(sample))))["licence"];

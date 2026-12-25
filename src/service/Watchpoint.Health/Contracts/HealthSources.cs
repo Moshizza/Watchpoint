@@ -242,7 +242,16 @@ public sealed record CertificateSample(string Name, string Subject, DateTimeOffs
 /// <param name="Certificates">The certificates to watch.</param>
 /// <param name="AuditChainValid">Whether the last audit chain verification succeeded, or null if none ran.</param>
 /// <param name="FailedSignInsPerHour">Failed sign-ins this node refused over the last hour, or null when not counted.</param>
-public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double? FailedSignInsPerHour);
+/// <param name="AuditBacklog">What this node has not written to the audit yet, or null when not measured.</param>
+public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double? FailedSignInsPerHour,
+    AuditBacklogSample? AuditBacklog = null);
+
+/// <summary>The audit records of a node that are not in the audit trail yet.</summary>
+/// <param name="Waiting">In memory.</param>
+/// <param name="Since">Since when they wait, if any does.</param>
+/// <param name="InFiles">In a file that is read in at the next start of the service.</param>
+/// <param name="Lost">Given up since the start of the service.</param>
+public sealed record AuditBacklogSample(int Waiting, DateTimeOffset? Since, int InFiles, long Lost);
 
 /// <summary>Measures security-related health.</summary>
 public interface ISecurityHealthSource

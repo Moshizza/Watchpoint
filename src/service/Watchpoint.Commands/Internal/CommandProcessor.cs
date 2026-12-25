@@ -316,7 +316,7 @@ internal sealed class CommandProcessor
         Log(updated, followed);
         if (!followed)
         {
-            // Also while the partition replays: what the node before did not write any more (CMD §6.2).
+            // Also while the partition replays: what the node before did not write any more (CMD §6.1).
             _audit?.Changed(updated, record, _codec, recovering);
             if (CommandStateMachine.IsTerminal(updated))
             {

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.History.Contracts;
@@ -22,6 +23,8 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using ChangeContext = Watchpoint.Identity.Contracts.ChangeContext;
+using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -170,7 +173,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var mine = await UntilAsync(() => aliceLive.Deltas<CommandLiveItem>("mine").Where(d => d.Item.Id == id).ToList() is { Count: >= 5 } found ? found : null,
                 "every transition of the command");
             mine.Select(d => d.Item.State).ShouldBe(expected);
-            mine.Select(d => d.Sequence).ShouldBeInOrder(SortDirection.Ascending);
+            mine.Select(d => d.Sequence).ShouldBeInOrder(Shouldly.SortDirection.Ascending);
             mine.Select(d => d.Sequence).Distinct().Count().ShouldBe(mine.Count);
             mine[^1].Item.VerifiedAt.ShouldNotBeNull();
             (await UntilAsync(() => bobLive.Deltas<CommandLiveItem>("all").Where(d => d.Item.Id == id).ToList() is { Count: >= 5 } all ? all : null, "Bob's deltas"))
@@ -500,6 +503,61 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         });
     }
 
+    [Fact]
+    public async Task CMD_I_020_A_command_is_once_in_the_audit_trail_also_when_the_node_before_did_not_write_it()
+    {
+        await using var node = await StartAsync("i020", audit: true);
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+
+            // No snapshot of the commands from here on, as before a kill: the next start replays them from the log.
+            foreach (var (table, column, value) in new[] { ("checkpoints", "consumer", "commands"), ("items", "kind", "command") })
+            {
+                await node.ScalarAsync<object>($"""
+                    CREATE FUNCTION wp_state.no_{table}() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';
+                    CREATE TRIGGER no_commands BEFORE INSERT OR UPDATE ON wp_state.{table} FOR EACH ROW WHEN (NEW.{column} = '{value}') EXECUTE FUNCTION wp_state.no_{table}();
+                    """, Ct);
+            }
+
+            using var alice = Http(node, _users.Alice);
+            var ids = new List<Guid>();
+            foreach (var door in doors.Take(2))
+            {
+                ids.Add(Guid.Parse((await PostAsync(alice, "api/v1/commands", new { target = new { deviceId = door.Value }, command = "openable.open", reason = "delivery" },
+                    HttpStatusCode.Accepted))["id"]!.GetValue<string>()));
+                await UntilStateAsync(alice, ids[^1], "verified", "succeeded");
+                var written = await AuditedAsync(node, ids.Count);
+                var record = written[^1];
+                (record.Action.Value, record.Actor.Id, record.Reason, record.CorrelationId).ShouldBe(("commands.requested", _users.Alice.Value, "delivery", ids[^1]));
+                record.Objects.ShouldHaveSingleItem().Id.ShouldBe(door.Value);
+            }
+
+            // The second record never reached the database.
+            await node.ScalarAsync<object>("ALTER TABLE wp_audit.records DISABLE TRIGGER USER", Ct);
+            await node.ScalarAsync<object>("DELETE FROM wp_audit.records WHERE correlation_id = @id", Ct, ("id", ids[1]));
+            (await AuditedAsync(node, 1)).ShouldHaveSingleItem().CorrelationId.ShouldBe(ids[0]);
+            await node.RestartAsync(Ct);
+
+            (await AuditedAsync(node, 2)).Select(r => r.CorrelationId).ShouldBe(ids.Select(i => (Guid?)i));
+            (await node.ScalarAsync<long>("SELECT count(*) FROM wp_audit.records WHERE action LIKE 'commands.%' AND record_id IS NOT NULL", Ct)).ShouldBe(2);
+        });
+    }
+
+    /// <summary>The commands in the audit trail, once there are <paramref name="count"/>, oldest first.</summary>
+    private static async Task<IReadOnlyList<AuditEntry>> AuditedAsync(ConnectionNode node, int count)
+    {
+        IReadOnlyList<AuditEntry> found = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            found = (await node.Services.GetRequiredService<IAuditQuery>().QueryAsync(new AuditQuery(now.AddHours(-1), now.AddHours(1), ActionPrefixes: ["commands."],
+                Sort: SortDirection.Ascending), new PageRequest(10), Ct)).Value.Items;
+            return found.Count >= count;
+        }, TestTimeouts.Container, ct: Ct);
+        return found;
+    }
+
     /// <summary>Everything needs only a signed-in user, but <c>commands.viewAll</c> is <paramref name="holder"/>'s, on <see cref="Devices"/>.</summary>
     private sealed class ViewAllOn(UserId holder) : IPermissionEvaluator, IVisibleScope
     {
@@ -514,9 +572,10 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             ValueTask.FromResult<IVisibleScope>(permission.Value == "commands.viewAll" ? this : EverythingScope.Instance);
     }
 
-    private Task<ConnectionNode> StartAsync(string name, ICommandAuthorizer? authorizer = null, bool history = false, IPermissionEvaluator? permissions = null)
+    private Task<ConnectionNode> StartAsync(string name, ICommandAuthorizer? authorizer = null, bool history = false, IPermissionEvaluator? permissions = null, bool audit = false)
     {
         IWatchpointModule[] modules = history ? [new StateModule(), new HistoryModule(), new CommandsModule()] : [new StateModule(), new CommandsModule()];
+        modules = audit ? [.. modules, new AuditModule()] : modules;
         var settings = new Dictionary<string, string?> { ["History:MaxWait"] = "00:00:00.2" };
         return ConnectionNode.StartAsync(postgres, "cmdapi-" + name, new NodeOptions(modules, settings, services =>
         {
