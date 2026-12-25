@@ -232,6 +232,25 @@ public sealed class SmsTests : IDisposable
         }
 
         Timeline(alarm).ShouldBe([("sms", "sent", null), ("sms", "delivered", null)]);
+
+        // A summary: every alarm it stands for.
+        _h.Clock.Advance(TimeSpan.FromMinutes(5));
+        List<AlarmId> alarms = [];
+        for (var i = 0; i < 7; i++)
+        {
+            alarms.Add((await SentAsync(NotificationPriority.High)).Alarm);
+        }
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(2));
+        await _h.Worker.RunOnceAsync("sms", Ct);
+        message = (await _h.MessagesAsync()).Single(m => m.Kind == NotificationKind.AlarmSummary.Value).Id;
+        (await ReportAsync(message, "undelivered")).ShouldBeTrue();
+        foreach (var waited in alarms[5..])
+        {
+            Timeline(waited).ShouldBe([("sms", "sent", null), ("sms", "failed", "twilio 30003"), ("", "nobodyReached", UnreachedReport.NotDelivered)]);
+        }
+
+        (await _h.MessagesAsync()).Count(m => alarms[5..].Any(a => a.Value == m.AlarmId) && m.Status == (short)MessageStatus.Failed).ShouldBe(2);
     }
 
     [Fact]
@@ -257,6 +276,8 @@ public sealed class SmsTests : IDisposable
         }
 
         (await ReportAsync(Guid.NewGuid(), "failed")).ShouldBeFalse();
+        await _h.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("sms-2", ChannelKind.Sms, Sms: new SmsSettings("twilio", "+1", "AC1", Secret: _h.Vault.Add("two"), CallbackUrl: "https://wp.example.com")), Ct);
+        (await _h.Reports.TakeAsync("twilio", "sms-2", message, body, Signed(Address("sms-2", message), body, "two"), Ct)).IsSuccess.ShouldBeFalse("the message of another channel");
         Timeline(alarm).ShouldBe([("sms", "sent", null)]);
 
         // A generic gateway reports like a webhook receiver.
