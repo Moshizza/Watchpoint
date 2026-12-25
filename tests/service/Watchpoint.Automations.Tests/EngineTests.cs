@@ -48,6 +48,7 @@ public sealed class EngineTests : IDisposable
 
         // A node that only reads has the same: nothing runs, and the run is not started again.
         await using var other = await EngineNode.CreateAsync(_s);
+        await node.Journal.CatchUpAsync(Harness.Ct);
         await other.Journal.CatchUpAsync(Harness.Ct);
         (other.Store.Position, other.Store.Open().Count, other.Store.Knows(run)).ShouldBe((node.Store.Position, 0, true));
     }
@@ -259,7 +260,7 @@ public sealed class EngineTests : IDisposable
         _s.Request(skip);
         _s.Request(skip);
         _s.Request(skip, device: _s.Harness.DoorA2);
-        await _s.UntilAsync(() => _s.Skipped().Count == 2, "two do not run");
+        await _s.UntilAsync(() => _s.Skipped().Count == 2 && node.Store.Open().Count == 4, "two do not run, the others do");
         _s.Skipped().ShouldBe([AutomationErrors.StartParallelLimit, AutomationErrors.StartRunning]);
         node.Store.Open().Select(r => (r.Automation, r.Key)).ShouldBe(
             [(parallel, null), (parallel, null), (skip, _s.Harness.DoorA1.Value.ToString()), (skip, _s.Harness.DoorA2.Value.ToString())], ignoreOrder: true);
@@ -499,7 +500,7 @@ public sealed class EngineTests : IDisposable
             await _s.PassAsync(TimeSpan.FromMilliseconds(300));
         }
 
-        bool Done() => a.Store.Open().Count == 0 && b.Store.Open().Count == 0 && _s.Bodies<RunStartedBody>(AutomationRecords.RunStarted).Select(r => r.Start.Run).Distinct().Count() == 10;
+        bool Done() => a.Store.Open().Count == 0 && b.Store.Open().Count == 0 && _s.Bodies<RunFinishedBody>(AutomationRecords.RunFinished).Select(r => r.Run).Distinct().Count() == 10;
         await _s.UntilAsync(Done, "all run");
         _s.Taken.Count.ShouldBe(20, "two commands for each of the ten: " + string.Join(", ", _s.Ended()));
         await a.Journal.CatchUpAsync(Harness.Ct);
