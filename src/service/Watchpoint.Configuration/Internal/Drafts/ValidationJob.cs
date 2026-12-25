@@ -29,7 +29,7 @@ internal sealed class ValidationJob : IValidationJob
         }
 
         Total = draft.Entries.Count;
-        var problems = await service.ValidateAllAsync(draft.Entries, actor, done => Volatile.Write(ref _done, done), ct, draft.Rollback).ConfigureAwait(false);
+        var problems = await service.ValidateAllAsync(draft.Entries, actor, done => Volatile.Write(ref _done, done), ct, draft).ConfigureAwait(false);
         return await service.StoreProblemsAsync(draft, problems, ct).ConfigureAwait(false);
     }
 }

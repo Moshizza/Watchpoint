@@ -52,6 +52,12 @@ export const configSections: readonly ConfigSection[] = [
   },
   { id: 'devices', group: 'devices', path: '/config/devices', visible: holds(configPermissions.registryView) },
   {
+    id: 'customFields',
+    group: 'devices',
+    path: '/config/custom-fields',
+    visible: holds(configPermissions.registryView),
+  },
+  {
     id: 'locations',
     group: 'locationsTags',
     path: '/config/locations',

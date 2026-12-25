@@ -97,6 +97,14 @@ test('E-015 restart with active alarms and pending commands', async () => {
   await expect.poll(async () => (await admin.alarm(first!.id)).alarm.ownerUser, { timeout: 5_000 }).not.toBeNull();
   const before = (await forced()).map(essentials);
   expect(before.map((alarm) => alarm.state).sort()).toEqual(['acknowledged', 'active']);
+  // History writes a moment after the API answered (HIS): what is compared later must be there now.
+  const kindsOf = async (id: string) => (await admin.alarm(id)).timeline.map((entry) => entry.kind);
+  await expect
+    .poll(() => kindsOf(first!.id), { timeout: 15_000 })
+    .toEqual(expect.arrayContaining(['alarm.raised', 'alarm.acknowledged', 'alarm.transferred']));
+  for (const alarm of before) {
+    await expect.poll(() => kindsOf(alarm.id), { timeout: 15_000 }).toContain('alarm.raised');
+  }
   const timelinesBefore = await Promise.all(before.map(async (alarm) => (await admin.alarm(alarm.id)).timeline));
 
   // The remote simulator stops answering; with fail-fast disabled the command stays queued.

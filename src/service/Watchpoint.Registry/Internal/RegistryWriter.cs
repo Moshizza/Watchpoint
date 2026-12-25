@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,12 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     /// <summary>Maximum number of changes per batch (REG §6); the record byte size is checked against <see cref="IRegistryRecordLimit"/>.</summary>
     internal const int MaxBatchChanges = 10_000;
 
+    /// <summary>How long a write waits for the write of another node.</summary>
+    internal static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);
+
+    private static readonly string _lockWaitSetting = $"{(int)LockWait.TotalMilliseconds}ms";
+    private const string LockNotAvailable = "55P03";
+    private static readonly ChangeContext _otherNode = new(null, "node");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IDbContextFactory<RegistryDbContext> _dbFactory;
     private readonly ITypeCatalog _typeCatalog;
@@ -178,13 +185,102 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
     }
 
+    /// <summary>
+    /// Brings this node to the revision of the database (REG §7.1): what other nodes wrote is read, put in force and told to the listeners. Costs one
+    /// small query when nothing changed. Does nothing before the start-up load.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task CatchUpAsync(CancellationToken ct)
+    {
+        if (_store is { IsLoaded: false })
+        {
+            return;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (await db.Revision.AsNoTracking().Select(r => r.Value).FirstOrDefaultAsync(ct) == _snapshotProvider().Revision)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            // One database snapshot for all the queries: a commit meanwhile is read next time.
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var revision = await db.Revision.AsNoTracking().Select(r => r.Value).FirstOrDefaultAsync(ct);
+            var current = _snapshotProvider();
+            if (revision != current.Revision)
+            {
+                await ReadOthersAsync(db, current, revision, ct);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Under the gate: reads what the other nodes wrote, puts it in force and tells the listeners.</summary>
+    private async Task<RegistrySnapshot> ReadOthersAsync(RegistryDbContext db, RegistrySnapshot before, long revision, CancellationToken ct)
+    {
+        var started = _clock.GetTimestamp();
+        var (after, everything) = await RegistrySnapshotLoader.CatchUpAsync(db, before, revision, _logger, ct);
+        var changes = RegistryDifference.Changes(before, after);
+        _snapshotUpdater(after);
+        InvalidateEnrichment(changes);
+        var duration = _clock.GetElapsedTime(started);
+        RegistryLog.CaughtUp(_logger, before.Revision, revision, changes.Count, everything, duration.TotalMilliseconds);
+        if (changes.Count > 0)
+        {
+            _feed?.Raise(this, new RegistryChangedEventArgs(new RegistryChangeBatch(changes), _otherNode));
+        }
+
+        return after;
+    }
+
+    private void InvalidateEnrichment(IReadOnlyList<RegistryChange> changes)
+    {
+        if (changes.Any(c => c is not (RegistryChange.UpsertDevice or RegistryChange.DeleteDevice or RegistryChange.UpsertLink or RegistryChange.DeleteLink)))
+        {
+            _enrichmentCache?.Clear();
+            return;
+        }
+
+        foreach (var change in changes)
+        {
+            if (change is RegistryChange.UpsertDevice upsert)
+            {
+                _enrichmentCache?.Remove(upsert.Device.Id);
+            }
+            else if (change is RegistryChange.DeleteDevice delete)
+            {
+                _enrichmentCache?.Remove(delete.Id);
+            }
+        }
+    }
+
     private Task EnsureLoadedAsync(CancellationToken ct) => _store?.LoadAsync(ct) ?? Task.CompletedTask;
 
     /// <summary>Steps 1–4 without the commit: stage, check the invariants, persist with the revision and the outbox record.</summary>
     private async Task<Result<Staged>> StageAndPersistAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, CancellationToken ct)
     {
         var startTimestamp = _clock.GetTimestamp();
+
+        // Before anything is checked: nobody else writes until this transaction ends, and this node knows what they wrote before (REG §6 step 0).
+        var locked = await LockRevisionAsync(db, ct);
+        if (!locked.TryGetValue(out var revisionRow, out var busy))
+        {
+            return busy;
+        }
+
         var currentSnapshot = _snapshotProvider();
+        if (revisionRow.Value != currentSnapshot.Revision)
+        {
+            // Committed by others: in force whatever becomes of this batch.
+            currentSnapshot = await ReadOthersAsync(db, currentSnapshot, revisionRow.Value, ct);
+        }
 
         // 1. Stage in-memory copy of current snapshot to apply mutations
         var site = currentSnapshot.Site;
@@ -199,9 +295,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var touchedLocationPaths = new Dictionary<LocationId, (string OldPath, string NewPath)>();
         var touchedServers = new Dictionary<ServerId, Server>();
         var touchedDevices = new Dictionary<DeviceId, Device>();
+        var touchedLocations = new HashSet<LocationId>();
 
         // 2. Validate optimistic concurrency and apply to staged dictionaries
-        var attributeErrors = new List<FieldError>();
+        var fieldErrors = new List<FieldError>();
         for (var index = 0; index < batch.Changes.Count; index++)
         {
             var change = batch.Changes[index];
@@ -217,7 +314,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 customFields,
                 touchedLocationPaths,
                 touchedServers,
-                touchedDevices);
+                touchedDevices,
+                touchedLocations,
+                fieldErrors,
+                index);
 
             if (!stepResult.IsSuccess)
             {
@@ -226,15 +326,23 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 return stepResult.Error;
             }
 
-            ValidateAttributes(change, index, devices, attributeErrors);
+            ValidateAttributes(change, index, devices, fieldErrors);
         }
 
-        // R8: attributes valid for the device type (MOD), every faulty change of the batch reported at its own path.
-        if (attributeErrors.Count > 0)
+        // R8: attributes valid for the device type (MOD), custom fields for their definitions, the geometry in its bounds:
+        // every faulty change of the batch reported at its own path.
+        DeviceFieldRules.Check(batch, currentSnapshot, devices, locations, customFields, fieldErrors);
+        if (fieldErrors.Count > 0)
         {
-            var invalid = CommonErrors.ValidationFailed(attributeErrors);
-            RegistryLog.InvariantViolation(_logger, invalid.Code.Value, $"{attributeErrors.Count} invalid device attribute(s)");
+            var invalid = CommonErrors.ValidationFailed(fieldErrors);
+            RegistryLog.InvariantViolation(_logger, invalid.Code.Value, $"{fieldErrors.Count} invalid field(s)");
             return invalid;
+        }
+
+        if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, locations, customFields) is { } inUse)
+        {
+            RegistryLog.InvariantViolation(_logger, inUse.Code.Value, "custom field definition in use");
+            return inUse;
         }
 
         // 3. Validate business invariants R1-R10
@@ -256,7 +364,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         // The revision and the registry.changed record are committed with the batch (transactional outbox, REG §6 step 3):
         // a node stop or a log outage after this point loses nothing, and the revision never restarts or repeats.
-        var revision = await NextRevisionAsync(db, ct);
+        var revision = ++revisionRow.Value;
         var changes = DescribeChanges(batch, currentSnapshot);
         var record = new RegistryOutboxRecord(revision, _clock.UtcNowMs(), context, changes);
 
@@ -273,10 +381,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, ct);
-        RegistryOutbox.Add(db, record.Revision, record.CreatedAt, record.Context, record.Changes);
-
-        await db.SaveChangesAsync(ct);
+        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, touchedLocations, ct);
         var newSnapshot = new RegistrySnapshot(
             revision,
             site,
@@ -287,6 +392,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             devices,
             links,
             customFields);
+        RegistryOutbox.Add(db, record.Revision, record.CreatedAt, record.Context, record.Changes, RegistryDifference.Touched(currentSnapshot, newSnapshot));
+
+        await db.SaveChangesAsync(ct);
         return new Staged(newSnapshot, changes, [.. touchedLocationPaths.Keys], revision, startTimestamp);
     }
 
@@ -401,7 +509,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<CustomFieldId, CustomFieldDefinition> customFields,
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
-        Dictionary<DeviceId, Device> touchedDevices)
+        Dictionary<DeviceId, Device> touchedDevices,
+        HashSet<LocationId> touchedLocations,
+        List<FieldError> fieldErrors,
+        int index)
     {
         switch (change)
         {
@@ -412,8 +523,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 break;
 
             case RegistryChange.UpsertLocation ul:
-                var loc = ul.Location;
-                var currentLoc = locations.GetValueOrDefault(loc.Id);
+                var currentLoc = locations.GetValueOrDefault(ul.Location.Id);
+                var loc = ul.Location with { CustomFields = ul.Location.CustomFields ?? currentLoc?.CustomFields ?? new Dictionary<CustomFieldId, Kernel.Values.WpValue>() };
                 var placement = ComputePlacement(loc.ParentId, loc.Name.Default, locations);
                 if (!placement.IsSuccess)
                     return placement.Error;
@@ -576,11 +687,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 {
                     if (udev.ExpectedVersion.HasValue && currentDev.Version != udev.ExpectedVersion.Value)
                         return RegistryErrors.VersionConflict("device", dev2.Id.Value.ToString(), currentDev.Version, udev.ExpectedVersion);
-                    devices[dev2.Id] = dev2 with { Version = currentDev.Version + 1, CreatedAt = currentDev.CreatedAt };
+                    devices[dev2.Id] = dev2 with { Geometry = DeviceGeometries.Normalize(dev2.Geometry), Version = currentDev.Version + 1, CreatedAt = currentDev.CreatedAt };
                 }
                 else
                 {
-                    devices[dev2.Id] = dev2 with { Version = 1, CreatedAt = dev2.CreatedAt == default ? _clock.GetUtcNow() : dev2.CreatedAt };
+                    devices[dev2.Id] = dev2 with { Geometry = DeviceGeometries.Normalize(dev2.Geometry), Version = 1, CreatedAt = dev2.CreatedAt == default ? _clock.GetUtcNow() : dev2.CreatedAt };
                 }
                 break;
 
@@ -612,12 +723,20 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     patchedAttributes = merged;
                 }
 
+                var patchedFields = targetDev.CustomFields;
+                if (p.CustomFieldsMerge.IsSpecified)
+                {
+                    patchedFields = DeviceFieldRules.Merge(targetDev.CustomFields, p.CustomFieldsMerge.Value!, customFields, $"/changes/{index}/device", fieldErrors);
+                }
+
                 devices[pdev.Id] = targetDev with
                 {
                     DisplayName = p.Name.IsSpecified ? p.Name.Value : targetDev.DisplayName,
                     LocationId = p.Location.IsSpecified ? p.Location.Value : targetDev.LocationId,
                     Tags = patchedTags,
                     Attributes = patchedAttributes,
+                    CustomFields = patchedFields,
+                    Geometry = p.GeometryMerge.IsSpecified ? DeviceGeometries.Merge(targetDev.Geometry, p.GeometryMerge.Value) : targetDev.Geometry,
                     Enabled = p.Enabled.IsSpecified ? p.Enabled.Value : targetDev.Enabled,
                     Maintenance = p.Maintenance.IsSpecified ? p.Maintenance.Value : targetDev.Maintenance,
                     Version = targetDev.Version + 1
@@ -690,6 +809,29 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 if (dcf.ExpectedVersion.HasValue && exCf.Version != dcf.ExpectedVersion.Value)
                     return RegistryErrors.VersionConflict("custom_field", dcf.Id.Value.ToString(), exCf.Version, dcf.ExpectedVersion);
                 customFields.Remove(dcf.Id);
+
+                // The values go with their definition, in the same transaction.
+                foreach (var holder in devices.Values.Where(d => d.CustomFields.ContainsKey(dcf.Id)).ToList())
+                {
+                    var without = holder with
+                    {
+                        CustomFields = holder.CustomFields.Where(f => f.Key != dcf.Id).ToDictionary(),
+                        Version = holder.Version + 1
+                    };
+                    devices[holder.Id] = without;
+                    touchedDevices[holder.Id] = without;
+                }
+
+                foreach (var holder in locations.Values.Where(l => l.CustomFields?.ContainsKey(dcf.Id) == true).ToList())
+                {
+                    locations[holder.Id] = holder with
+                    {
+                        CustomFields = holder.CustomFields!.Where(f => f.Key != dcf.Id).ToDictionary(),
+                        Version = holder.Version + 1
+                    };
+                    touchedLocations.Add(holder.Id);
+                }
+
                 break;
         }
 
@@ -961,22 +1103,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        // R8: Custom field target+key unique; required custom fields present on devices.
+        // R8: Custom field target+key unique. A device without the value of a required field is never refused here: the
+        // publish of its document asks people for it (CFG), an integration that discovers devices cannot know it.
         var cfSeen = new HashSet<(CustomFieldTarget, string)>();
         foreach (var cf in customFields.Values)
         {
             if (!cfSeen.Add((cf.Target, cf.Key)))
                 return Error.Create(ErrorKind.Validation, CommonErrorCodes.ValueDuplicate.Value, ("value", cf.Key));
-        }
-
-        var requiredDeviceCfs = customFields.Values.Where(cf => cf.Target == CustomFieldTarget.Device && cf.Required).ToList();
-        foreach (var dev in devices.Values)
-        {
-            foreach (var reqCf in requiredDeviceCfs)
-            {
-                if (!dev.CustomFields.ContainsKey(reqCf.Id))
-                    return Error.Create(ErrorKind.Validation, CommonErrorCodes.ValueRequired.Value, ("field", reqCf.Key));
-            }
         }
 
         // R9: Link endpoints exist (checked when staged); no duplicate (kind, from, to).
@@ -1006,21 +1139,37 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     }
 
     /// <summary>
-    /// Increments the persisted revision inside the current transaction and returns the new value. The row is created on
-    /// first use (databases created without the migration, e.g. the unit tests' SQLite). A concurrent writer on another
-    /// node fails on the concurrency token instead of reusing a revision.
+    /// Takes the revision row until the transaction ends: the writes of all nodes come one after the other (REG §6 step 0). A node that holds it for
+    /// longer than <see cref="LockWait"/> (a large import) makes this write a conflict instead of a page that hangs.
     /// </summary>
-    private static async Task<long> NextRevisionAsync(RegistryDbContext db, CancellationToken ct)
+    private static async Task<Result<RevisionRecord>> LockRevisionAsync(RegistryDbContext db, CancellationToken ct)
     {
-        var row = await db.Revision.AsTracking().FirstOrDefaultAsync(r => r.Id == RevisionRecord.SingletonId, ct);
+        RevisionRecord? row;
+        if (db.Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
+        {
+            try
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT set_config('lock_timeout', {_lockWaitSetting}, true)", ct);
+                row = await db.Revision.FromSqlRaw("SELECT id, value FROM wp_registry.revision WHERE id = 1 FOR UPDATE").AsTracking().SingleOrDefaultAsync(ct);
+                await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout TO DEFAULT", ct);
+            }
+            catch (Exception ex) when ((ex as DbException ?? ex.InnerException as DbException)?.SqlState == LockNotAvailable)
+            {
+                return RegistryErrors.WriteBusy();
+            }
+        }
+        else
+        {
+            row = await db.Revision.AsTracking().FirstOrDefaultAsync(r => r.Id == RevisionRecord.SingletonId, ct);
+        }
+
         if (row == null)
         {
             row = new RevisionRecord { Id = RevisionRecord.SingletonId, Value = 0 };
             db.Revision.Add(row);
         }
 
-        row.Value++;
-        return row.Value;
+        return row;
     }
 
     private async Task PersistChangesAsync(
@@ -1038,6 +1187,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
+        HashSet<LocationId> touchedLocations,
         CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
@@ -1071,9 +1221,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades)
+        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades) or whose value went with its definition
         var upsertedLocationIds = batch.Changes.OfType<RegistryChange.UpsertLocation>().Select(c => c.Location.Id);
-        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Distinct().OrderBy(id => locations[id].Depth);
+        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).OrderBy(id => locations[id].Depth);
         foreach (var locId in locationIdsToSave)
         {
             var loc = locations[locId];
@@ -1092,6 +1242,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     Tz = loc.Tz,
                     Address = loc.Address,
                     Notes = loc.Notes,
+                    CustomFields = JsonSerializer.Serialize(loc.CustomFields),
                     SortOrder = loc.SortOrder,
                     RowVersion = loc.Version,
                     CreatedAt = now,
@@ -1109,6 +1260,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 el.Tz = loc.Tz;
                 el.Address = loc.Address;
                 el.Notes = loc.Notes;
+                el.CustomFields = JsonSerializer.Serialize(loc.CustomFields);
                 el.SortOrder = loc.SortOrder;
                 el.RowVersion = loc.Version;
                 el.UpdatedAt = now;
@@ -1234,11 +1386,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
         await db.SaveChangesAsync(ct);
 
-        // 5. Devices: explicit upserts/patches plus devices reassigned to another location by a location delete.
+        // 5. Devices: explicit upserts/patches plus devices a location delete reassigned or a definition delete cleared,
+        // as far as the batch did not delete them afterwards.
         var deviceIdsToSave = batch.Changes.OfType<RegistryChange.UpsertDevice>().Select(c => c.Device.Id)
             .Concat(batch.Changes.OfType<RegistryChange.PatchDevice>().Select(c => c.Id))
             .Concat(touchedDevices.Keys)
-            .Distinct();
+            .Distinct()
+            .Where(devices.ContainsKey);
         foreach (var devId in deviceIdsToSave)
         {
             var dev = devices[devId];
@@ -1324,7 +1478,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
 
         // 7. Custom Fields
-        foreach (var ucf in batch.Changes.OfType<RegistryChange.UpsertCustomField>())
+        foreach (var ucf in batch.Changes.OfType<RegistryChange.UpsertCustomField>().Where(c => customFields.ContainsKey(c.Definition.Id)))
         {
             var cf = customFields[ucf.Definition.Id];
             var ecf = await db.CustomFields.AsTracking().FirstOrDefaultAsync(r => r.Id == cf.Id.Value, ct);
@@ -1338,7 +1492,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     Label = JsonSerializer.Serialize(cf.Label),
                     Kind = cf.Kind.ToString(),
                     Required = cf.Required,
-                    DefaultValue = cf.DefaultValue != null ? JsonSerializer.Serialize(cf.DefaultValue) : null,
+                    Options = cf.Options.Count > 0 ? JsonSerializer.Serialize(cf.Options) : null,
                     RowVersion = cf.Version,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -1351,7 +1505,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 ecf.Label = JsonSerializer.Serialize(cf.Label);
                 ecf.Kind = cf.Kind.ToString();
                 ecf.Required = cf.Required;
-                ecf.DefaultValue = cf.DefaultValue != null ? JsonSerializer.Serialize(cf.DefaultValue) : null;
+                ecf.Options = cf.Options.Count > 0 ? JsonSerializer.Serialize(cf.Options) : null;
                 ecf.RowVersion = cf.Version;
                 ecf.UpdatedAt = now;
                 db.CustomFields.Update(ecf);

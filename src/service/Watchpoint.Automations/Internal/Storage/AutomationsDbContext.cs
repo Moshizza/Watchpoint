@@ -15,6 +15,9 @@ internal sealed class AutomationRecord
     public string Document { get; set; } = "{}";
 
     public long Version { get; set; }
+
+    /// <summary>When this version was published: a record from before cannot start it.</summary>
+    public DateTimeOffset PublishedAt { get; set; }
 }
 
 /// <summary>The automations, in the configuration store so that a publish writes them in its transaction (CFG §7.1).</summary>
@@ -66,4 +69,15 @@ internal sealed class InitialAutomationsMigration : Migration
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "definitions", schema: Schema);
+}
+
+/// <summary>Adds when a version was published. What is there already counts as published now.</summary>
+[DbContext(typeof(AutomationsPostgresDbContext))]
+[Migration("20261225001000_AutomationPublishedAt")]
+internal sealed class AutomationPublishedAtMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<DateTimeOffset>(name: "published_at", schema: "wp_automations", table: "definitions", type: "timestamp with time zone", nullable: false, defaultValueSql: "now()");
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "published_at", schema: "wp_automations", table: "definitions");
 }

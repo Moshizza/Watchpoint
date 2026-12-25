@@ -31,11 +31,13 @@ internal sealed class ProcedureService(IProcedureStore store) : IProcedureCatalo
     /// <inheritdoc/>
     public void Dispose() => _gate.Dispose();
 
-    /// <summary>Loads the stored procedures (at start, before the rules compile).</summary>
+    /// <summary>Loads the stored procedures (at start, and when another node changed them), before the rules compile.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task.</returns>
     public async Task LoadAsync(CancellationToken ct)
     {
+        // Not while this node saves one: the read could miss it.
+        using var lease = await LockAsync(ct).ConfigureAwait(false);
         var stored = await store.ListAsync(ct).ConfigureAwait(false);
         lock (_lock)
         {

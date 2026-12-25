@@ -45,6 +45,8 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
 
     public DbSet<ConnectionUpgradeRecord> ConnectionUpgrades => Set<ConnectionUpgradeRecord>();
 
+    public DbSet<UpgradeBatchRecord> UpgradeBatches => Set<UpgradeBatchRecord>();
+
     public DbSet<HostRecord> Hosts => Set<HostRecord>();
 
     public DbSet<HostEventRecord> HostEvents => Set<HostEventRecord>();
@@ -84,6 +86,13 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
         // One upgrade of a connection at a time, whatever node asks.
         upgrade.HasIndex(u => u.ConnectionId, "ux_connection_upgrades_open").IsUnique().HasFilter("finished_at IS NULL");
 
+        var batch = modelBuilder.Entity<UpgradeBatchRecord>();
+        batch.ToTable("connection_upgrade_batches");
+        batch.HasKey(b => b.Id);
+        batch.Property(b => b.Id).ValueGeneratedNever();
+        batch.Property(b => b.RunVersion).IsConcurrencyToken();
+        batch.HasIndex(b => b.RequestedAt);
+
         var host = modelBuilder.Entity<HostRecord>();
         host.ToTable("hosts");
         host.HasKey(h => h.Id);
@@ -113,6 +122,9 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
             upgrade.Property(u => u.OldSecrets).HasColumnType("jsonb");
             upgrade.Property(u => u.NewSecrets).HasColumnType("jsonb");
             upgrade.Property(u => u.Store).HasColumnType("jsonb");
+            batch.Property(b => b.Items).HasColumnType("jsonb");
+            batch.Property(b => b.Neighbours).HasColumnType("jsonb");
+            batch.Property(b => b.Reason).HasColumnType("jsonb");
             events.Property(e => e.Reason).HasColumnType("jsonb");
             hostEvents.Property(e => e.Details).HasColumnType("jsonb");
         }

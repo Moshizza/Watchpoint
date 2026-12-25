@@ -172,7 +172,11 @@
         "exported": "Audit trail exported"
       },
       "reports": {
-        "run": "Report created"
+        "run": "Report created",
+        "scheduleCreated": "Report schedule created",
+        "scheduleChanged": "Report schedule changed",
+        "scheduleDeleted": "Report schedule deleted",
+        "scheduleStopped": "Report schedule stopped: its owner lacks the rights"
       },
       "licence": {
         "activated": "Licence imported",
@@ -498,6 +502,14 @@
         "operators": {
           "label": "See the work of the operators",
           "description": "See how many alarms each person handled and how fast. Every report with it is audited."
+        },
+        "schedule": {
+          "label": "Schedule reports",
+          "description": "Have reports made for oneself at set times.",
+          "manage": {
+            "label": "Manage all report schedules",
+            "description": "See and change the schedules of everybody, and have reports made for other people. Each person gets a report made with their own rights."
+          }
         }
       },
       "automations": {
@@ -761,6 +773,11 @@
       },
       "recovered": {
         "title": "System health recovered"
+      }
+    },
+    "notifications": {
+      "nobodyReached": {
+        "title": "A message about an alarm reached nobody"
       }
     }
   },
@@ -1195,7 +1212,27 @@
         "closed": "Closed",
         "escalated": "Escalated",
         "actionExecuted": "Action",
-        "notified": "Notification sent"
+        "notified": "Notification sent",
+        "priorityChanged": "Priority changed",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message sent",
+        "delivered": "Message received",
+        "failed": "Message not delivered",
+        "nobodyReached": "The message reached nobody",
+        "reasons": {
+          "noRecipient": "Nobody is named to receive it",
+          "noAddress": "Nobody named has an address for it",
+          "noChannel": "No sending channel is set up for it",
+          "notDelivered": "Every attempt to send it failed"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Mobile notification"
+        }
       },
       "escalatedTo": "Escalated to level {level}",
       "answer": "{step}: {value}"
@@ -1264,6 +1301,7 @@
     "sections": {
       "integrations": "Integrations",
       "devices": "Devices",
+      "customFields": "Custom fields",
       "locations": "Locations",
       "tags": "Tags",
       "alarmRules": "Alarm rules",
@@ -1455,14 +1493,17 @@
       "maxLength": "At most {limit} characters.",
       "enum": "Choose one of the allowed values.",
       "pattern": "The value has the wrong format.",
-      "invalid": "The value is not valid."
+      "invalid": "The value is not valid.",
+      "above": "Must be more than {limit}.",
+      "below": "Must be less than {limit}."
     },
     "registry": {
       "types": {
         "device": "Device",
         "location": "Location",
         "tag": "Tag",
-        "link": "Link"
+        "link": "Link",
+        "customField": "Custom field"
       },
       "columns": {
         "name": "Name",
@@ -1505,9 +1546,13 @@
         "orphanedDelete": "Delete device",
         "orphanedKeep": "Keep",
         "orphanedDeleted": "Removed from source: deletion added to the draft.",
-        "notInDocument": "Read-only: not saved through configuration yet.",
         "latitude": "Latitude",
-        "longitude": "Longitude"
+        "longitude": "Longitude",
+        "yes": "Yes",
+        "no": "No",
+        "azimuth": "Direction (degrees from north)",
+        "fieldOfView": "Field of view (degrees)",
+        "range": "Range (metres)"
       },
       "links": {
         "title": "Links",
@@ -1630,6 +1675,25 @@
         "key": "Key",
         "familyId": "Family",
         "color": "Colour"
+      },
+      "customFields": {
+        "new": "New custom field",
+        "none": "There are no custom fields yet.",
+        "intro": "Information of your own about devices and locations, such as an inventory number or an installation date.",
+        "noPersonalData": "Do not use a custom field for personal data: everyone who sees the device or edits the location sees its values.",
+        "key": "Key",
+        "kind": "Kind",
+        "required": "Required",
+        "options": "Choices (one per line)",
+        "kinds": {
+          "string": "Text",
+          "integer": "Whole number",
+          "decimal": "Decimal number",
+          "boolean": "Yes or no",
+          "date": "Date",
+          "enum": "Choice from a list"
+        },
+        "target": "For"
       }
     },
     "workstations": {
@@ -1685,6 +1749,7 @@
       "rights": {
         "title": "Rights",
         "add": "Add a permission",
+        "conflict": "Someone changed the rights of this user meanwhile. Your change was not saved: check the rights shown now and make it again.",
         "discard": "Discard changes",
         "none": "No permission is granted.",
         "otherFamily": "Other",
@@ -2875,7 +2940,8 @@
       "security": "Security",
       "licence": "Licence",
       "backups": "Backups",
-      "configuration": "Configuration"
+      "configuration": "Configuration",
+      "notifications": "Notifications"
     },
     "items": {
       "auditBacklog": "Audit records of {node}",
@@ -2890,6 +2956,7 @@
       "databaseLatency": "Database latency",
       "databaseReplication": "Database replication",
       "disk": "Disk {volume} of {node}",
+      "configurationNode": "Configuration of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
@@ -2911,6 +2978,7 @@
       "licence": "Licence",
       "load": "Load of {node}",
       "memory": "Memory of {node}",
+      "pdf": "PDF documents on {node}",
       "pipelineBacklog": "Pipeline backlog on {node}",
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
@@ -2919,7 +2987,8 @@
       "scriptHost": "Script host",
       "calendars": "Calendars in use",
       "eventLogReplaced": "Event log {stream} was replaced",
-      "historyArchiveNode": "Archive of old history on {node}"
+      "historyArchiveNode": "Archive of old history on {node}",
+      "notificationsUnreached": "Alarm messages that reached nobody"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2928,6 +2997,7 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
       "connectionSilent": "The connection has sent nothing for a long time.",
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
@@ -2947,6 +3017,8 @@
       "licenceRestricted": "The licence restricts the product.",
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
+      "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
+      "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
       "scriptHostDown": "The script host is down.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others.",
       "eventLogReplaced": "Records of {stream} may be missing: the newest one known was of {had}, the newest one now is of {now}.",
@@ -2956,7 +3028,8 @@
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
-      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}."
+      "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
+      "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why."
     },
     "recommendations": {
       "pipeline": {
@@ -3295,6 +3368,12 @@
       "late": "Late",
       "missed": "Not armed"
     },
+    "parameters": "Parameters",
+    "report": "Report",
+    "figures": "Key figures",
+    "figure": "Figure",
+    "value": "Value",
+    "valueBefore": "Period before",
     "notes": {
       "deletedRules": "Alarms of deleted rules are not included."
     }

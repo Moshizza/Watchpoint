@@ -61,3 +61,5 @@ Watchpoint.Kernel.Time.IHistoryWindow.OldestShown.get -> System.DateTimeOffset?
 Watchpoint.Kernel.Time.HistoryWindows
 const Watchpoint.Kernel.Time.HistoryWindows.Refused = "licensing.restricted.history" -> string!
 static Watchpoint.Kernel.Time.HistoryWindows.Refuse(this Watchpoint.Kernel.Time.IHistoryWindow? window, System.DateTimeOffset from) -> Watchpoint.Kernel.Results.Error?
+Watchpoint.Kernel.Text.CsvText
+static Watchpoint.Kernel.Text.CsvText.Field(string? value) -> string!

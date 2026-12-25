@@ -14,6 +14,7 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Synoptics.Contracts;
+using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Synoptics.Internal.Storage;
 using TestIds = Watchpoint.Testing.Ids.TestIds;
 using Watchpoint.Testing.Logging;
@@ -46,10 +47,12 @@ internal sealed class Harness : IDisposable
         services.AddSingleton<IFileStore>(Files);
         services.AddSingleton<IFileReferences>(Files);
         services.AddSingleton<IConfigurationAuthorizer>(new AllowAll());
+        services.AddSingleton<ISights>(Sights);
         services.AddWatchpointConfiguration();
         services.AddWatchpointModel();
         services.AddSingleton<IRegistryReader>(Registry);
         services.AddSingleton<ITypeCatalog>(new FakeTypes());
+        services.AddSingleton<ITypeResources>(new FakeResources());
         services.AddWatchpointExpressions();
         services.AddWatchpointSynoptics(settings);
         configure?.Invoke(services);
@@ -60,6 +63,8 @@ internal sealed class Harness : IDisposable
     public FakeRegistry Registry { get; } = new();
 
     public FakeFiles Files { get; } = new();
+
+    public FakeSights Sights { get; } = new();
 
     public FakeStore Store { get; } = new();
 

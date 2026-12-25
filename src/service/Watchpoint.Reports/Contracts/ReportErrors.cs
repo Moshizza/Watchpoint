@@ -34,6 +34,59 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error Busy() => Error.Create(ErrorKind.TooManyRequests, "reports.busy");
 
+    /// <summary>The code of a run that ended because the node stopped.</summary>
+    public const string InterruptedCode = "reports.interrupted";
+
+    /// <summary>There is no PDF on this node.</summary>
+    /// <param name="reason"><c>not_installed</c>, <c>sandbox</c> or <c>not_started</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error PdfUnavailable(string reason) => Error.Create(ErrorKind.Unavailable, "reports.pdf.unavailable", ("reason", reason));
+
+    /// <summary>The PDF could not be made.</summary>
+    /// <param name="reason"><c>time</c>, <c>memory</c> or <c>browser</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error RenderFailed(string reason) => Error.Create(ErrorKind.Unavailable, "reports.render.failed", ("reason", reason));
+
+    /// <summary>The queue of the node is full.</summary>
+    /// <param name="waiting">How many wait.</param>
+    /// <returns>The error.</returns>
+    public static Error QueueFull(int waiting) => Error.Create(ErrorKind.TooManyRequests, "reports.queue_full", ("waiting", waiting));
+
+    /// <summary>The run ended because the node stopped.</summary>
+    /// <returns>The error.</returns>
+    public static Error Interrupted() => Error.Create(ErrorKind.Unavailable, InterruptedCode);
+
+    /// <summary>There is no such run, or it is somebody else's.</summary>
+    /// <param name="id">The run.</param>
+    /// <returns>The error.</returns>
+    public static Error RunNotFound(Guid id) => Error.NotFound("reports.run.not_found", ("id", id));
+
+    /// <summary>There is no such schedule, or it is somebody else's.</summary>
+    /// <param name="id">The schedule.</param>
+    /// <returns>The error.</returns>
+    public static Error ScheduleNotFound(Guid id) => Error.NotFound("reports.schedule.not_found", ("id", id));
+
+    /// <summary>The time of a schedule is wrong.</summary>
+    /// <param name="reason"><c>cron</c>, <c>never</c> or <c>too_often</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error ScheduleInvalid(string reason) => Error.Create(ErrorKind.Validation, "reports.schedule.invalid", ("reason", reason));
+
+    /// <summary>The person has too many schedules.</summary>
+    /// <param name="max">The most.</param>
+    /// <returns>The error.</returns>
+    public static Error TooManySchedules(int max) => Error.Conflict("reports.schedule.too_many", ("max", max));
+
+    /// <summary>The code of a schedule that names a calendar that does not exist.</summary>
+    public const string CalendarUnknownCode = "reports.schedule.calendar_unknown";
+
+    /// <summary>The owner of a schedule does not have the rights for it; it is off.</summary>
+    /// <returns>The error.</returns>
+    public static Error OwnerRights() => Error.Create(ErrorKind.Forbidden, "reports.schedule.owner_rights");
+
+    /// <summary>The licence pauses the schedules.</summary>
+    /// <returns>The error.</returns>
+    public static Error SchedulesPaused() => Error.Create(ErrorKind.Unavailable, "reports.schedule.paused");
+
     /// <summary>The report took too long.</summary>
     /// <param name="seconds">The limit.</param>
     /// <returns>The error.</returns>

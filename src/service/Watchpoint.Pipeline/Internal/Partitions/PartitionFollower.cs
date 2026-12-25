@@ -38,8 +38,13 @@ internal sealed class PartitionFollower : IAsyncDisposable
     private int _ticking;
     private int _disposed;
 
-    public PartitionFollower(PartitionServices services, ILogConsumerFactory consumers, TimeSpan? pollInterval = null)
+    private readonly IEventLogIdentity? _identity;
+    private int _generation;
+
+    public PartitionFollower(PartitionServices services, ILogConsumerFactory consumers, TimeSpan? pollInterval = null, IEventLogIdentity? identity = null)
     {
+        _identity = identity;
+        _generation = identity?.Generation(LogStream.Log) ?? 0;
         _services = services;
         _consumers = consumers;
         _pollInterval = pollInterval ?? DefaultPollInterval;
@@ -133,6 +138,35 @@ internal sealed class PartitionFollower : IAsyncDisposable
                 await work(Prepare(partition, false)).ConfigureAwait(false);
                 _contexts[partition].TakeFollowUps();
             }
+        }).ConfigureAwait(false);
+        return ran;
+    }
+
+    /// <summary>Hands out the records of a followed partition that waited for the registry (spec PIP §7.6).</summary>
+    /// <returns><see langword="false"/> when the partition is not followed.</returns>
+    public async Task<bool> DeliverAsideAsync(int partition)
+    {
+        var ran = false;
+        await Enqueue(() =>
+        {
+            if (_following[partition] && _services.Aside is { } aside)
+            {
+                ran = true;
+                var (withPosition, without) = aside.Take(partition);
+                var context = Prepare(partition, false);
+                foreach (var follower in _followers)
+                {
+                    var records = follower.GetFollowedPosition(partition) is null ? without : withPosition;
+                    if (records.Count > 0)
+                    {
+                        Guard(follower, records[0].Envelope.Id, () => follower.OnFollowed(context, records));
+                    }
+                }
+
+                context.TakeFollowUps();
+            }
+
+            return Task.CompletedTask;
         }).ConfigureAwait(false);
         return ran;
     }
@@ -241,8 +275,18 @@ internal sealed class PartitionFollower : IAsyncDisposable
             try
             {
                 await Enqueue(CatchUpAsync).ConfigureAwait(false);
+                if (_identity is not null && _identity.Generation(LogStream.Log) is var now && now != _generation)
+                {
+                    await Enqueue(() => Replaced(now, _identity.ResumeFrom(LogStream.Log) - 1)).ConfigureAwait(false);
+                }
+
                 await foreach (var batch in _consumers.FollowAsync(LogStream.Log, [], _position + 1, MaxBatch, _pollInterval, _stop.Token).ConfigureAwait(false))
                 {
+                    if (_identity is not null && batch.Generation != _generation)
+                    {
+                        await Enqueue(() => Replaced(batch.Generation, batch.Position)).ConfigureAwait(false);
+                    }
+
                     if (batch.Records.Count > 0)
                     {
                         await Enqueue(() => ApplyAsync(batch.Records)).ConfigureAwait(false);
@@ -263,6 +307,29 @@ internal sealed class PartitionFollower : IAsyncDisposable
                 await Task.Delay(_retryDelay, _services.Time, _stop.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
+    }
+
+    /// <summary>The log is another stream: the positions of the followed partitions start again.</summary>
+    private Task Replaced(int generation, long position)
+    {
+        _generation = generation;
+        _position = position;
+        for (var p = 0; p < Partitioning.PartitionCount; p++)
+        {
+            if (!_following[p])
+            {
+                _delivered[p] = null;
+                continue;
+            }
+
+            _delivered[p] = position;
+            foreach (var follower in _followers)
+            {
+                Guard(follower, Guid.Empty, () => follower.OnLogReplaced(p, position));
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     private void RetryLater(Exception reason)
@@ -311,6 +378,11 @@ internal sealed class PartitionFollower : IAsyncDisposable
         if (partitions.Count == 0)
         {
             return;
+        }
+
+        if (_services.Aside is { } aside)
+        {
+            await aside.CompareAsync(_stop.Token).ConfigureAwait(false);
         }
 
         var starting = partitions.Where(p => _delivered[p] is null).ToHashSet();
@@ -365,11 +437,19 @@ internal sealed class PartitionFollower : IAsyncDisposable
     {
         var delivered = _delivered[partition] ?? 0;
         var context = Prepare(partition, recovering);
-        context.CurrentSequence = records[^1].Sequence;
+        var last = records[^1].Sequence;
+        context.CurrentSequence = last;
+        if (!recovering && _services.Aside is { } aside)
+        {
+            // Read again: without what still waits. New: without what is of a device another node just created (spec PIP §7.6).
+            var known = aside.Known(partition, records.FindAll(r => r.Sequence > delivered));
+            records = [.. aside.Again(partition, records.FindAll(r => r.Sequence <= delivered)), .. known];
+        }
+
         foreach (var follower in _followers)
         {
             var after = follower.GetFollowedPosition(partition) ?? delivered;
-            var fresh = records[0].Sequence > after ? records : [.. records.Where(r => r.Sequence > after)];
+            var fresh = records.Count == 0 || records[0].Sequence > after ? records : [.. records.Where(r => r.Sequence > after)];
             if (fresh.Count > 0)
             {
                 Guard(follower, fresh[0].Envelope.Id, () => follower.OnFollowed(context, fresh));
@@ -377,7 +457,7 @@ internal sealed class PartitionFollower : IAsyncDisposable
         }
 
         context.TakeFollowUps();
-        _delivered[partition] = Math.Max(delivered, records[^1].Sequence);
+        _delivered[partition] = Math.Max(delivered, last);
     }
 
     private PartitionContext Prepare(int partition, bool recovering)

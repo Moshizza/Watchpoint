@@ -39,7 +39,7 @@ Watchpoint.Configuration/
 │   ├── ObjectTypeRegistry.cs
 │   ├── Validation/DocumentSchemaValidator.cs, DraftValidator.cs, DraftView.cs, JsonPatch.cs   (pure; reference checks in DraftValidator)
 │   ├── Drafts/DraftService.cs, InMemoryDraftRepository.cs, DraftSecrets.cs, ValidationJob.cs, QuickEdit.cs
-│   ├── Publish/PublishOrchestrator.cs, DraftPublisher.cs (approval, scheduled publish, rebase), PublishStore.cs, ConfigReloader.cs (M9), PublishAdapters.cs (WP_CFG sink, SCH scheduler, fallback authorizer)
+│   ├── Publish/PublishOrchestrator.cs, DraftPublisher.cs (approval, scheduled publish, rebase), PublishStore.cs, PublishAdapters.cs (WP_CFG sink, SCH scheduler, fallback authorizer)
 │   ├── Storage/ConfigDbContext.cs (wp_config + migration), PostgresDraftRepository.cs, PostgresPublishStore.cs, ConfigJson.cs
 │   ├── Versions/VersionService.cs, JsonDiff.cs, ThreeWayMerge.cs
 │   ├── Locks/SoftLockService.cs (+ in-memory store); Storage/PostgresSoftLockStore.cs (wp_config.locks)
@@ -64,7 +64,8 @@ public interface IConfigurableObjectType
     string Module { get; }
     PermissionCode PermissionFor(ConfigAccess access);     // View | Edit | Publish
     JsonElement? Schema { get; }                           // document schema (DocumentSchema subset, §5): replaces DocumentTypeInfo
-    bool SupportsSoftLock { get; }                         // large documents: synoptics, scripts, procedures
+    bool SupportsSoftLock { get; }                         // synoptics, scripts, procedures, automations, connections, devices, locations
+    IReadOnlyList<string> LockFreeMembers => [];           // what a quick edit may change under somebody else's lock (§9)
     bool Tabular { get; }                                  // CSV/XLSX import/export supported (TabularMapping: T3.03)
 
     Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct);
@@ -88,7 +89,8 @@ public interface IConfigurableObjectType
     string? LocationProperty => null;
 }
 // IDraftView also says whether the draft undoes or restores a version (IsRollback: what it brings back may name things that
-// are gone, a warning for the module) and gives the live document of an object (GetLiveAsync).
+// are gone, a warning for the module), gives the live document of an object (GetLiveAsync) and names who makes the draft
+// (Editors: the owner and whoever saved an entry, `DraftEntry.UpdatedBy`; null for entries of older drafts, the owner's).
 
 // T3.02: applying is per module, not per type (one optional applier per module; a type whose module has none is not
 // publishable: config.publish.not_supported, args type, module).
@@ -102,7 +104,7 @@ public interface IConfigApplier
     ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct);
     // The transaction was rolled back after a successful prepare (another module refused, or a failure): forget it.
     ValueTask AbortApplyAsync(ConfigApplyContext context, CancellationToken ct) => ValueTask.CompletedTask;
-    // Other nodes (M9) and self-healing: reload the listed objects from the database into memory.
+    // Self-healing (§7.1): reload the listed objects from the database into memory.
     ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
 }
 public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, long Version, string? Comment);   // + Entries: the whole change set;   // Origin "publish:<changeSetId>"
@@ -211,7 +213,7 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 
 | Module | Types |
 |---|---|
-| REG | `registry.site`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.device`, `registry.link`, `registry.customField` |
+| REG | `registry.site`, `registry.customField`, `registry.location`, `registry.tag`, `registry.tagFamily`, `registry.server`, `registry.device`, `registry.link` (custom fields before what carries them: one publish can define a field and give it values) |
 | IRT | `integrations.connection` (secrets handled as write-only fields, §6.3) |
 | ALM | `alarms.rule`, `alarms.override`, `alarms.procedure`, `alarms.settings` |
 | SCH | `scheduling.calendar`, `scheduling.holidaySet` |
@@ -223,8 +225,21 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
 device, a live attribute the document no longer has is removed, and a document without `attributes` leaves them as they are; T3.12);
-a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12). Custom field values and geometry are not
-in the device document yet (read-only in the UI, UIF §8).
+`customFields` (values by the key of their definition) and `geometry` (`latitude`, `longitude`, `azimuth`, `fieldOfView`, `range`) are each the
+whole of it: a value or member left out is removed, `{}` clears, a document without the member leaves the device's as they are (T3.12c);
+a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `address` (T3.12)
+and `customFields`, like the device's (T3.12e).
+
+A `registry.customField` document has `key`, `name`, `target`, `valueType` (`string`, `integer`, `decimal`, `boolean`, `date`, `enum`), `options` (`enum`
+only) and `required`. The draft checks what REG §4 and §6 step 9 demand, against the definitions as the draft leaves them (T3.12c):
+
+- a value that changes against its definition, at `/customFields/<key>`; the geometry when it changes, at `/geometry/<member>`;
+- a required field without a value: an error (`common.value.required`) when the entry changes the custom fields of the device or location, a warning otherwise, so
+  that nobody has to know the value to move a device or put it in maintenance;
+- a changed definition: `registry.custom_field.in_use` (`key`, `target`, `count`), devices and locations the draft itself changes not counted; a key another definition of the
+  target has, also one this draft deletes, is `common.value.duplicate`;
+- a deleted definition: the warning `registry.custom_field.values_deleted` (`key`, `target`, `count`). The values go with the publish and a rollback does not bring
+  them back; the audit record of the publish has the number per definition (`customFieldValuesDeleted`).
 
 Modules that previously applied changes directly (REG `ApplyAsync`, IRT `CreateAsync`, ALM rule
 CRUD) refactor their write path into `PrepareApply` + `CompleteApply`; their direct REST endpoints
@@ -419,6 +434,12 @@ rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
 `config.published` record and the audit (`IConfigAudit`) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
 publish lock key is a constant of `wp_config` (`pg_advisory_lock`; the lock of the transaction before #555). `config.published` also carries `nodeId`.
+**In a cluster (T9.02m)** a publish first brings its node up to date with what other nodes wrote (STO §7.4) and keeps the modules it touches as they are
+until it ends. If a module it touches cannot be read, nothing is published: `storage.unavailable`, the draft stays `Open` (1334). After step 4 and before
+the commit it compares the revisions its transaction sees with those it started from. If another node wrote meanwhile, or a module refused while another
+node wrote, everything is rolled back and the publish starts again from step 2 (1335) in a new transaction under the same publish lock, so the checks always see the configuration the version is made on.
+After three such rounds the answer is `config.publish.conflict` and the draft stays `Open`.
+
 **Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
 WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
 `config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
@@ -433,7 +454,7 @@ Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `co
 **Interrupted publishes (T3.02g, #555).** A draft is `Publishing` only while its node holds the publish lock; whoever gets the lock and finds one knows that nobody works on
 it. Every node looks at its start (phase `Runtime`) and then every minute (`PublishRecovery`), without waiting for the lock:
 
-- a version of the draft exists → step 6 is made up for on this node: audit, `ReloadAsync` of the modules, `config.published`, the draft `Published`, its secrets deleted (1331). A
+- a version of the draft exists → step 6 is made up for on this node, which first follows the version as any write of another node (§7.2): audit, `ReloadAsync` of the modules, `config.published`, the draft `Published`, its secrets deleted (1331). A
   node that stopped between two of these steps did the first ones already; the audit or the `config.published` record then exists twice, with the same version, rather than not at all;
 - none, and it was scheduled → `Scheduled` again and tried at once through the normal way, with all its checks (1332);
 - none otherwise → `Open` with the warning `config.publish.interrupted` (1332). The hidden draft of a quick edit (§6.4), which nobody would find open, is `Discarded` with its secrets instead: its
@@ -445,12 +466,11 @@ neither the others nor the rest of the round, and is tried again in the next one
 Atomicity relies on all configuration stores being in the **same database** (STO default; the
 store mapping keeps Configuration in one database by design).
 
-### 7.2 Propagation to other nodes (M9)
+### 7.2 The other nodes (T9.02m)
 
-Nodes other than the publisher consume `config.published` from WP_CFG and call each module's
-`IConfigApplier.ReloadAsync(changes)` (reload the listed objects from the database) — same in-memory effect as
-`CompleteApplyAsync`; a node skips the records it published itself (`nodeId`). `ConfigReloader` does this (T3.02, unit
-tested); it is wired to the WP_CFG consumer with clustering (M9).
+A publish raises the revisions of the modules it touches, like any other write, and the other nodes read these modules again
+within about 2 s (STO §7.4). `config.published` in WP_CFG is for those who want to know that something was published; no node
+relies on it for its own configuration. `IConfigApplier.ReloadAsync` is only for the node that published (§7.1, step 6).
 
 ### 7.3 Versions and rollback
 
@@ -526,7 +546,8 @@ public interface ILockService
 Only for types with `SupportsSoftLock` (else `config.lock.not_supported`); acquiring needs the type's edit permission. A lock
 does not prevent others from viewing or from adding the object to their drafts in read-only mode; draft edits of the object
 (`SetEntry`, rebase, imports) by anyone but the holder are refused while the lock lasts (`config.lock.held_by`, 409, args
-`user`, `since`). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
+`user`, `since`), and quick edits too, but for the `LockFreeMembers` of the type: a quick edit that changes only `maintenance` or
+`enabled` of a device passes, because that must be possible at any time; the open editor finds the newer version when it saves (T3.12e). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
 change is a compare and swap on the lock the caller saw; in memory without the configuration database). Expiry has no timer:
 an expired lock is removed when it is next read. Every change (`Acquired`, `Renewed`, `Released`, `Broken` with admin and
 reason, `Expired`) goes to `ISoftLockNotifier`, which the live topic `config` implements (API, T1.20/UIF; not broadcast
@@ -642,6 +663,9 @@ in en, fr and ar (CFG-U-018).
 | 1331 | Warning | The publish of draft {DraftId} as version {Version} was interrupted by the stop of its node, and is finished now |
 | 1332 | Warning | The publish of draft {DraftId} was interrupted by the stop of its node before anything was applied; the draft is {Status} again |
 | 1333 | Error | Could not settle interrupted publishes; tried again in a minute |
+| 1334 | Warning | Publish of draft {DraftId} not started: the configuration of {Module} changed on another node and could not be read |
+| 1335 | Information | Publish of draft {DraftId}, attempt {Attempt}: the same modules were written elsewhere since the check |
+| 1336 | Warning | Could not find out whether another node caused the refusal of a publish |
 | 1337 | Error | Could not settle the interrupted publish of draft {DraftId}; tried again in a minute |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
@@ -704,7 +728,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-047 | U | Rebase endpoint updates BaseVersion; a conflict answer carries the base, live and mine documents |
 | CFG-U-048 | U | Outdated entry warning |
 | CFG-U-049 | U | Audit record per publish, none for a refused one |
-| CFG-U-050 | U | Reload on other node from `config.published` (M9 path, unit with fake) |
+| CFG-U-050 | U | Withdrawn (T9.02m): other nodes compare revisions, CFG-I-022 |
 | CFG-U-051 | U | Soft lock acquire, renew, expire, release |
 | CFG-U-052 | U | Edit without lock refused; held-by error args |
 | CFG-U-053 | U | Break lock with permission and reason, audited |

@@ -3,6 +3,9 @@ namespace Watchpoint.Synoptics.Contracts;
 /// <summary>The error codes of synoptics (spec SYN §13).</summary>
 public static class SynopticErrors
 {
+    /// <summary>There is no such plan, or nothing of it is for this user (args <c>id</c>).</summary>
+    public const string NotFound = "synoptics.document.not_found";
+
     /// <summary>The document does not satisfy the schema or a structural rule (args <c>reason</c>).</summary>
     public const string DocumentInvalid = "synoptics.document.invalid";
 
@@ -41,6 +44,12 @@ public static class SynopticErrors
 
     /// <summary>An address is not on the allow-list.</summary>
     public const string UrlNotAllowed = "synoptics.url.not_allowed";
+
+    /// <summary>A file cannot be a background (args <c>reason</c>: <c>type</c> or <c>broken</c>).</summary>
+    public const string BackgroundUnsupported = "synoptics.background.unsupported";
+
+    /// <summary>A background is over a limit (args <c>limit</c> and the sizes).</summary>
+    public const string BackgroundTooLarge = "synoptics.background.too_large";
 
     /// <summary>Warning: a device is outside the location of the document.</summary>
     public const string OutsideLocation = "synoptics.warning.outside_location";

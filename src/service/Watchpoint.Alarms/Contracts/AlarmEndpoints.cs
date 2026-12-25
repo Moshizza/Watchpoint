@@ -45,27 +45,27 @@ public static class AlarmEndpoints
         g.MapGet("/", ListAsync).RequirePermission(AlarmPermissions.View).OperationRead().WithName("Alarms_List").WithSummary("Active alarms");
         g.MapGet("/counters", CountersAsync).RequirePermission(AlarmPermissions.View).OperationRead().WithName("Alarms_Counters").WithSummary("Counters of active alarms");
         g.MapGet("/{id:guid}", GetAsync).RequirePermission(AlarmPermissions.View).OperationRead().WithName("Alarms_Get").WithSummary("An alarm with its timeline");
-        g.MapPost("/acknowledge", AcknowledgeManyAsync).RequirePermission(AlarmPermissions.Acknowledge).WithName("Alarms_AcknowledgeMany").WithSummary("Acknowledge several alarms");
+        g.MapPost("/acknowledge", AcknowledgeManyAsync).RequirePermission(AlarmPermissions.Acknowledge).Repeatable().WithName("Alarms_AcknowledgeMany").WithSummary("Acknowledge several alarms");
         g.MapPost("/{id:guid}/acknowledge", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.AcknowledgeAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.Acknowledge).WithName("Alarms_Acknowledge").WithSummary("Acknowledge an alarm");
+            .RequirePermission(AlarmPermissions.Acknowledge).Repeatable().WithName("Alarms_Acknowledge").WithSummary("Acknowledge an alarm");
         g.MapPost("/{id:guid}/comment", (Guid id, CommentBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.CommentAsync(AlarmId.From(id), a, b?.Text ?? string.Empty, b?.Attachments?.Select(FileId.From).ToList(), ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Comment").WithSummary("Comment on an alarm");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Comment").WithSummary("Comment on an alarm");
         g.MapPost("/{id:guid}/transfer", (Guid id, TransferBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.TransferAsync(AlarmId.From(id), a, new AlarmOwner(b?.User is { } u ? UserId.From(u) : null, b?.Group is { } gr ? UserGroupId.From(gr) : null), b?.Message, ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
         g.MapPost("/{id:guid}/take", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.TakeOwnershipAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
         g.MapPost("/{id:guid}/shelve", (Guid id, ShelveBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.ShelveAsync(AlarmId.From(id), a, TimeSpan.FromSeconds(b?.DurationSeconds ?? 0), b?.Reason ?? string.Empty, ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
         g.MapPost("/{id:guid}/unshelve", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.UnshelveAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
         g.MapPost("/{id:guid}/close", (Guid id, CloseBody? b, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.CloseAsync(AlarmId.From(id), a, b?.Report, ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Close").WithSummary("Close an alarm");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Close").WithSummary("Close an alarm");
         g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
-            .RequirePermission(AlarmPermissions.View).WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
         AlarmHistoryEndpoints.Map(endpoints);
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
@@ -228,7 +228,7 @@ public static class AlarmEndpoints
         _ = service;
         _ = id;
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName);
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName) { Request = http.OperationId() };
         return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
     }
 
@@ -240,7 +240,7 @@ public static class AlarmEndpoints
         }
 
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName);
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName) { Request = http.OperationId() };
         var result = await service.AcknowledgeManyAsync([.. ids.Select(AlarmId.From)], actor, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(result, r => Results.Json(
             new { results = r.Items.Select(i => new { id = i.Id.Value, ok = i.Error is null, error = i.Error is null ? null : new { code = i.Error.Code.Value, args = i.Error.Args } }) }, ApiJson.Options));

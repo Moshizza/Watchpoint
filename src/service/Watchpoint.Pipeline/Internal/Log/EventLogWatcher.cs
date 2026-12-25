@@ -22,6 +22,12 @@ internal sealed class EventLogWatcher(
     /// <summary>How often the streams are looked at.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// The times of two log servers differ a little after a change of leader: what is this much older than the newest record known before
+    /// is handed out again, and recognised by its id. Too much is a line shown twice; too little is a lost alarm.
+    /// </summary>
+    internal static readonly TimeSpan Margin = TimeSpan.FromSeconds(5);
+
     /// <summary>How long the node that recreates a missing stream keeps the others from doing it.</summary>
     private static readonly TimeSpan _claim = TimeSpan.FromMinutes(1);
 
@@ -38,6 +44,10 @@ internal sealed class EventLogWatcher(
     public int Generation(LogStream stream) => Of(stream).Generation;
 
     public DateTimeOffset? ReplacedAt(LogStream stream) => Of(stream).ReplacedAt is var ticks && ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+
+    public long ResumeFrom(LogStream stream) => Of(stream).ResumeFrom;
+
+    public long? Stream(LogStream stream) => Of(stream) is var watched && watched.Created != 0 ? watched.Created + watched.Generation : null;
 
     public async ValueTask<int> CheckAsync(LogStream stream, LogAnchor? seen, CancellationToken ct)
     {
@@ -177,10 +187,13 @@ internal sealed class EventLogWatcher(
             RecordId = newest?.MessageId,
             RecordTime = newest?.Time,
         };
+        long leftOut = 0;
         if (replaced)
         {
+            var resume = await FirstNewerAsync(name, state, row.RecordTime, ct).ConfigureAwait(false);
+            leftOut = resume - Math.Max(state.FirstSequence, 1);
             var had = row.Replaced is { AcknowledgedAt: null, NewestHad: { } earlier } && !(row.RecordTime < earlier) ? earlier : row.RecordTime;
-            next = next with { Generation = row.Generation + 1, Replaced = new EventLogReplacement(time.GetUtcNow(), had, newest?.Time) };
+            next = next with { Generation = row.Generation + 1, Replaced = new EventLogReplacement(time.GetUtcNow(), had, newest?.Time, ResumeFrom: resume) };
         }
 
         if (!await store.TryWriteAsync(next, row.Generation, ct).ConfigureAwait(false))
@@ -195,6 +208,13 @@ internal sealed class EventLogWatcher(
         }
 
         Adopt(watched, next);
+        if (replaced && leftOut > 0)
+        {
+            // Said once, by the node that wrote the replacement: followers do not show these again.
+            var first = Math.Max(state.FirstSequence, 1);
+            PipelineLog.LogReplacedLeftOut(logger, name, leftOut, first, first + leftOut - 1);
+        }
+
         if (replaced && watched.Unacknowledged is { } replacement && report is not null)
         {
             try
@@ -208,6 +228,37 @@ internal sealed class EventLogWatcher(
                 PipelineLog.LogReplacementNotReported(logger, ex, name);
             }
         }
+    }
+
+    /// <summary>
+    /// The first record stored after what was known, less <see cref="Margin"/>, by the log server's clock; the stream stores them in that
+    /// order. One past the end when there is none; the first one when nothing was known.
+    /// </summary>
+    private async ValueTask<long> FirstNewerAsync(string name, BrokerStreamState state, DateTimeOffset? known, CancellationToken ct)
+    {
+        var low = Math.Max(state.FirstSequence, 1);
+        if (known is not { } cut)
+        {
+            return low;
+        }
+
+        var high = state.LastSequence + 1;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            // Sequences have holes: the next message that exists from here tells. None before the upper end: what is newer is before.
+            var next = await broker.GetNextMessageAsync(name, middle, ct).ConfigureAwait(false);
+            if (next is { } found && found.Sequence < high && found.Message.Time <= cut - Margin)
+            {
+                low = found.Sequence + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low;
     }
 
     /// <summary>Whether the stream lacks a record that was in it, other than by retention. A hole proves nothing by itself.</summary>
@@ -237,7 +288,9 @@ internal sealed class EventLogWatcher(
             PipelineLog.LogReplaced(logger, row.Stream, row.Generation, r.NewestHad, r.NewestNow);
         }
 
+        watched.Created = row.Created;
         watched.ReplacedAt = row.Replaced?.At.UtcTicks ?? 0;
+        watched.ResumeFrom = row.Replaced?.ResumeFrom ?? 1;
         watched.Generation = row.Generation;
         watched.Unacknowledged = row.Replaced is { AcknowledgedAt: null } replaced
             ? new LogReplacement(row.Stream, row.Generation, replaced.At, replaced.NewestHad, replaced.NewestNow)
@@ -264,6 +317,21 @@ internal sealed class EventLogWatcher(
         private volatile LogReplacement? _unacknowledged;
 
         private long _replacedAt;
+        private long _created;
+
+        public long Created
+        {
+            get => Interlocked.Read(ref _created);
+            set => Interlocked.Exchange(ref _created, value);
+        }
+
+        private long _resumeFrom = 1;
+
+        public long ResumeFrom
+        {
+            get => Interlocked.Read(ref _resumeFrom);
+            set => Interlocked.Exchange(ref _resumeFrom, value);
+        }
 
         public long ReplacedAt
         {

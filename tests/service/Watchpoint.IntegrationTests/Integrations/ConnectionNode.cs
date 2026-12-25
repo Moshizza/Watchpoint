@@ -36,13 +36,15 @@ internal sealed class ConnectionNode : IAsyncDisposable
     private static readonly IWatchpointModule[] _modules =
         [new SecretsModule(), new StorageModule(), new ModelModule(), new RegistryModule(), new PipelineModule(), new IntegrationRuntimeModule()];
 
-    private Guid _siteId = Guid.CreateVersion7();
-    private bool _shares;
+    private readonly Guid _siteId;
     private readonly NodeOptions _options;
+    private readonly bool _owner;
     private WebApplication? _app;
 
-    private ConnectionNode(PostgresDatabase database, NatsContainerFixture nats, string data, NodeOptions options)
+    private ConnectionNode(PostgresDatabase database, NatsContainerFixture nats, string data, NodeOptions options, Guid siteId, bool owner)
     {
+        _siteId = siteId;
+        _owner = owner;
         Database = database;
         Nats = nats;
         Data = data;
@@ -92,31 +94,44 @@ internal sealed class ConnectionNode : IAsyncDisposable
             }
         }
 
-        var node = new ConnectionNode(database, nats, data, options);
+        var node = new ConnectionNode(database, nats, data, options, Guid.CreateVersion7(), owner: true);
         await node.StartAsync(ct);
         return node;
     }
 
-    /// <summary>Starts a second node on the database and the NATS server of this one, which must outlive it.</summary>
+    /// <summary>Starts another node of the same site with the same options (<see cref="StartSecondAsync"/>).</summary>
+    public Task<ConnectionNode> StartAnotherAsync(CancellationToken ct) => StartSecondAsync(_options, ct);
+
+    /// <summary>
+    /// Starts a second node of the same site, on the database and the NATS server of this one, which must outlive it, and with a folder of its own: a copy
+    /// with the keys, without the logs.
+    /// </summary>
     public async Task<ConnectionNode> StartSecondAsync(NodeOptions options, CancellationToken ct)
     {
         var data = Directory.CreateTempSubdirectory("wp-irt-c2-").FullName;
-        foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + "logs" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+        var logs = Path.Combine(Data, "logs") + Path.DirectorySeparatorChar;
+        foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories).Where(f => !f.StartsWith(logs, StringComparison.Ordinal)))
         {
-            var target = Path.Combine(data, Path.GetRelativePath(Data, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
+            var copy = Path.Combine(data, Path.GetRelativePath(Data, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            await using var from = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            await using var to = File.Create(copy);
+            await from.CopyToAsync(to, ct);
         }
 
-        var node = new ConnectionNode(Database, Nats, data, options) { _shares = true, _siteId = _siteId };
+        var node = new ConnectionNode(Database, Nats, data, options, _siteId, owner: false);
         await node.StartAsync(ct);
         return node;
     }
 
     /// <summary>Stops the node (shutdown tasks, then the host) and starts it again on the same database, NATS server and folder.</summary>
-    public async Task RestartAsync(CancellationToken ct)
+    public Task RestartAsync(CancellationToken ct) => RestartAsync(() => Task.CompletedTask, ct);
+
+    /// <summary>As <see cref="RestartAsync(CancellationToken)"/>, with something that happens while the node is down.</summary>
+    public async Task RestartAsync(Func<Task> whileDown, CancellationToken ct)
     {
         await StopAsync(ct);
+        await whileDown();
         await StartAsync(ct);
     }
 
@@ -161,7 +176,7 @@ internal sealed class ConnectionNode : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopAsync(CancellationToken.None);
-        if (!_shares)
+        if (_owner)
         {
             await Nats.DisposeAsync();
             await Database.DisposeAsync();
