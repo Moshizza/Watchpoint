@@ -32,4 +32,5 @@ internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, 
 [JsonSerializable(typeof(LeaseValue))]
 [JsonSerializable(typeof(MemberValue))]
 [JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.JoinTokenRecord))]
+[JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.PeerValue))]
 internal sealed partial class ClusterJsonContext : JsonSerializerContext;

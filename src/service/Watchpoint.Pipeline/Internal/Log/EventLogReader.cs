@@ -26,9 +26,9 @@ internal sealed class EventLogReader(
     }
 
     public IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, CancellationToken ct) =>
-        stream is LogStream.Cfg or LogStream.Sys
+        stream is LogStream.Cfg or LogStream.Sys or LogStream.Aut
             ? ReadAsync(stream, [_naming.StreamSubjects(stream)], fromSequence, ct)
-            : throw new ArgumentOutOfRangeException(nameof(stream), stream, "ReadGlobalAsync reads WP_CFG or WP_SYS only.");
+            : throw new ArgumentOutOfRangeException(nameof(stream), stream, "ReadGlobalAsync reads WP_CFG, WP_SYS or WP_AUT only.");
 
     public async ValueTask<long> GetLastSequenceAsync(CancellationToken ct) =>
         (await StateAsync(LogStream.Log, ct).ConfigureAwait(false)).LastSequence;

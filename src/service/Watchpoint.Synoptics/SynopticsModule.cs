@@ -1,11 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Synoptics.Contracts;
 using Watchpoint.Synoptics.Internal;
 using Watchpoint.Synoptics.Internal.Backgrounds;
+using Watchpoint.Synoptics.Internal.Live;
 using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Synoptics.Internal.Storage;
 
@@ -43,6 +45,15 @@ public static class SynopticsModule
         services.TryAddSingleton<ThumbnailBuilder>();
         services.TryAddSingleton<TileReader>();
         services.TryAddSingleton<SymbolLibrary>();
+
+        // The plans of an open viewer follow publishes of every node and the registry (SYN §7.4).
+        services.TryAddSingleton<PlanChanges>();
+        services.AddLiveTopic<SynopticsTopic>();
+        services.AddConfigurationPart(ConfigurationParts.Synoptics, (sp, _) =>
+        {
+            sp.GetRequiredService<PlanChanges>().Published();
+            return Task.CompletedTask;
+        });
         foreach (var category in (string[])[SynopticTypes.PlanCategory, SynopticTypes.SymbolCategory, SynopticTypes.TilesCategory])
         {
             services.AddSingleton<IFileAccessPolicy>(sp => new PlanFilePolicy(category, sp.GetRequiredService<PlanFileAccess>(), sp.GetRequiredService<ISights>()));

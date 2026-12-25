@@ -64,6 +64,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Event log | NATS cluster members up, JetStream storage used, stream lag per consumer, R3 health; `log.effectiveRetention` = bytes the stream may hold (`MaxBytes` actually reserved, PIP §5.1) / ingest bytes per second, shown as a duration next to `Log:Retention` | storage 80/90 %; consumer lag 10,000/100,000 records; effective retention < `Log:Retention` → Warning, < 2 × `State:SnapshotInterval` → Error, and `ready` degraded (reason `logRetention`) while the stream is sized at its 64 MB floor |
 | Pipeline | Ingest rate, latency p95 (received → subscribers done), partition backlog, coalesced and quota-dropped counts, side-effect queues depth | latency 300 ms / 1 s; backlog 5,000/50,000 |
 | Records aside (T9.02n) | `pipeline.<node>.aside`, only in a cluster: records of devices this node does not know yet (PIP §7.6) | the oldest waits > 60 s → Warning; values given up, until nothing waits any more → Error |
+| Cluster (T9.01b) | `cluster.witness`: how many servers form the majority of the event log; `cluster.removed.<node>`: a removed node that still knows the secrets of the site, until somebody acknowledges it (CLU §4.2). Site-wide, only in a cluster | two servers → Warning; each removed node → Warning |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
 | Video | Gateways up, streams, WebRTC failures rate | gateway down → Error |
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
@@ -73,8 +74,9 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 | Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
+| Automations (T8.01) | `configuration.automations`: automations that are on and cannot run, and those for safety that lost their priority; how many, not which (AUT §11, log 2912, 2930) | cannot run → Error; priority lost → Warning |
 | Configuration of a node (T9.02m) | `configuration.current.<node>`, only in a cluster: parts of the configuration that this node could not bring up to date for 60 s after another node changed them (STO §7.4; which ones: log 1223, the registry 1507) | any → Error |
-| Notifications (T5.05) | `notifications.unreached`: messages about alarms that reached nobody in the last 24 h, and when the latest was (NOT §7; site-wide, from the database) | any → Warning |
+| Notifications (T5.05) | `notifications.unreached`: messages about alarms that reached nobody in the last 24 h, and when the latest was (NOT §7; site-wide, from the database). `notifications.alarms`: how far the alarm records are read for messages (ALM §14.1; from the node that reads) | any → Warning; behind > 1 min → Warning |
 
 History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
 refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since

@@ -51,6 +51,7 @@ public static class ReportsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, CommandStatsSource>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AuditSource>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, MaintenanceSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, PropertySeriesSource>());
         services.TryAddSingleton<DataSourceCatalogue>();
         services.TryAddSingleton<TemplateValidator>();
         services.TryAddSingleton(sp => new ReportTexts(sp.GetService<ITypeResources>()));
@@ -78,6 +79,7 @@ public static class ReportsModule
         services.TryAddSingleton<ScheduleTriggers>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, ScheduleCalendars>());
         services.TryAddSingleton<ScheduleRecipients>();
+        services.TryAddSingleton<ReportPeople>();
         services.TryAddSingleton<ReportDelivery>();
         services.TryAddSingleton<ScheduleWorker>();
         services.TryAddSingleton<ReportTemplateObjectType>();

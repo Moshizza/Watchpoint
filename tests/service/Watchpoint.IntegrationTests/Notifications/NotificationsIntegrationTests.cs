@@ -207,6 +207,28 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task NOT_I_009_The_probe_and_the_retention_of_requests_on_PostgreSQL()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var node = await Own(await NotificationsNode.StartAsync(await DatabaseAsync(nameof(NOT_I_009_The_probe_and_the_retention_of_requests_on_PostgreSQL)), clock, Ct));
+
+        // PostgreSQL refuses this character in a document, and only this request.
+        var request = new RequestRecord { Id = Guid.CreateVersion7(), Kind = "alarm.raised", Model = """{"t":"\u0000"}""", CreatedAt = clock.GetUtcNow() };
+        await Should.ThrowAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() => node.Outbox.EnqueueAsync(request, [], Ct));
+        await node.Outbox.ProbeAsync(clock.GetUtcNow(), Ct);
+
+        request.Model = """{"t":"Door forced"}""";
+        (await node.Outbox.EnqueueAsync(request, [], Ct)).ShouldBeTrue();
+        (await node.Outbox.EnqueueAsync(request, [], Ct)).ShouldBeFalse("the id is known");
+        clock.Advance(TimeSpan.FromDays(10));
+        await node.Outbox.PurgeAsync(clock.GetUtcNow().AddDays(-7), clock.GetUtcNow().AddDays(-31), Ct);
+        (await node.Outbox.GetRequestAsync(request.Id, Ct)).ShouldNotBeNull().Model.ShouldBe("{}");
+        clock.Advance(TimeSpan.FromDays(22));
+        await node.Outbox.PurgeAsync(clock.GetUtcNow().AddDays(-7), clock.GetUtcNow().AddDays(-31), Ct);
+        (await node.Outbox.GetRequestAsync(request.Id, Ct)).ShouldBeNull("the probe left nothing either");
+    }
+
+    [Fact]
     public async Task NOT_I_005_Two_concurrent_workers_on_the_same_channel_never_send_a_message_twice()
     {
         var clock = new TestClock(DateTimeOffset.UtcNow);

@@ -73,7 +73,7 @@ internal sealed partial class NotificationRouter(
         };
 
         // 2. Maintenance policy.
-        if (MaintenanceMode(request) is { } mode && Blocked(request, mode))
+        if ((request.Maintenance is { } then ? then.Mode : MaintenanceNow.Of(maintenance, request.Context.DeviceId, request.Context.LocationId)) is { } mode && Blocked(request, mode))
         {
             if (logger.IsEnabled(LogLevel.Information))
             {
@@ -287,33 +287,6 @@ internal sealed partial class NotificationRouter(
 
     private static Error Invalid(string pointer) =>
         Error.Validation(NotificationErrors.RequestInvalid, [FieldError.Create(pointer, ErrorCode.FromTrusted(NotificationErrors.RequestInvalid))]);
-
-    /// <summary>The strictest notification mode of the active maintenance periods covering the request's device or location.</summary>
-    private MaintenanceNotificationMode? MaintenanceMode(NotificationRequest request)
-    {
-        if (maintenance is null || maintenance.Active.Count == 0)
-        {
-            return null;
-        }
-
-        var covered = maintenance.Active.Where(p => p.IsActive && (p.Scope.WholeSite
-            || (request.Context.DeviceId is { } d && maintenance.IsDeviceSuspended(d))
-            || (request.Context.LocationId is { } l && maintenance.IsLocationSuspended(l))));
-        MaintenanceNotificationMode? strictest = null;
-        foreach (var period in covered)
-        {
-            strictest = (strictest, period.Notifications) switch
-            {
-                (_, MaintenanceNotificationMode.Suppress) => MaintenanceNotificationMode.Suppress,
-                (MaintenanceNotificationMode.Suppress, _) => MaintenanceNotificationMode.Suppress,
-                (_, MaintenanceNotificationMode.CriticalOnly) => MaintenanceNotificationMode.CriticalOnly,
-                (null, var m) => m,
-                (var s, _) => s,
-            };
-        }
-
-        return strictest;
-    }
 
     /// <summary>
     /// The maintenance policy (spec NOT §4 step 2): <c>Suppress</c> lets only <c>maintenance.*</c> and <c>system.*</c> through;

@@ -34,24 +34,11 @@ internal sealed class SubscriptionService(NotificationConfigStore store, IRights
             return denied;
         }
 
-        var existing = (await store.GetAsync(ct).ConfigureAwait(false)).Subscriptions.FirstOrDefault(s => s.Id == subscription.Id);
-        if (existing is not null && existing.User != subscription.User)
-        {
-            return Error.NotFound(NotificationErrors.SubscriptionNotFound, ("id", subscription.Id.Value));
-        }
-
-        if (Validate(subscription) is { } invalid)
-        {
-            return invalid;
-        }
-
-        if (calendars.Refusal(subscription.QuietCalendar) is { } missing)
-        {
-            return missing;
-        }
-
-        await store.SaveSubscriptionAsync(subscription, ct).ConfigureAwait(false);
-        return subscription;
+        var saved = await store.SaveSubscriptionAsync(subscription, stored =>
+            stored.Subscriptions.Any(s => s.Id == subscription.Id && s.User != subscription.User)
+                ? Error.NotFound(NotificationErrors.SubscriptionNotFound, ("id", subscription.Id.Value))
+                : Validate(subscription) ?? calendars.Refusal(subscription.QuietCalendar), ct).ConfigureAwait(false);
+        return saved.IsSuccess ? subscription : saved.Error;
     }
 
     public async Task<Result> DeleteAsync(UserId actor, UserId owner, SubscriptionId id, CancellationToken ct)
@@ -61,14 +48,7 @@ internal sealed class SubscriptionService(NotificationConfigStore store, IRights
             return denied;
         }
 
-        var existing = (await store.GetAsync(ct).ConfigureAwait(false)).Subscriptions.FirstOrDefault(s => s.Id == id);
-        if (existing is null || existing.User != owner)
-        {
-            return Error.NotFound(NotificationErrors.SubscriptionNotFound, ("id", id.Value));
-        }
-
-        await store.DeleteSubscriptionAsync(id, ct).ConfigureAwait(false);
-        return Result.Success();
+        return await store.DeleteSubscriptionAsync(id, owner, ct).ConfigureAwait(false);
     }
 
     private Error? Authorize(UserId actor, UserId owner)

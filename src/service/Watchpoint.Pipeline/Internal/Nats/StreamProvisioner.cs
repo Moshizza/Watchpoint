@@ -43,6 +43,8 @@ internal sealed class StreamProvisioner(
     [
         Desired(LogStream.Cfg, options.GlobalRetention, options.GlobalMaxBytes),
         Desired(LogStream.Sys, options.GlobalRetention, options.GlobalMaxBytes),
+        // A run can carry what its trigger said about a person: it goes when the trigger's own record goes (HIS §12).
+        Desired(LogStream.Aut, options.Retention, Math.Min(options.GlobalMaxBytes, PipelineOptions.AutomationMaxBytes)),
         Desired(LogStream.Log, options.Retention, options.MaxBytes),
     ];
 

@@ -1,20 +1,36 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Cluster.Internal.Membership;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Cluster.Contracts;
 
 /// <summary>
 /// The cluster endpoints (spec CLU §12): the cluster overview and the leases (T9.01), the public node list clients reconnect
-/// to (T9.02). Join tokens, node changes, drain and moves come with their tasks (T9.01b, T9.03). Without the cluster module
+/// to (T9.02), join tokens and the join itself (T9.01b). Node changes, drain and moves come with T9.03. Without the cluster module
 /// the node answers as a single node.
 /// </summary>
 public static class ClusterEndpoints
 {
     /// <summary>Permission of the reads.</summary>
     public const string ViewPermission = "admin.health.view";
+
+    /// <summary>Permission of the changes: whoever has it can give a machine every secret of the site.</summary>
+    public const string EditPermission = "config.system.cluster";
+
+    /// <summary>The help page about a node that was removed: which secrets to change, and how.</summary>
+    public const string RemovedNodeHelp = "health.cluster.removed";
+
+    private const int MaxReasonLength = 1000;
+
+    /// <summary>The largest request to join.</summary>
+    public const int MaxJoinBytes = 16 * 1024;
 
     /// <summary>Maps the endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -27,6 +43,15 @@ public static class ClusterEndpoints
         cluster.MapGet("/leases", ListLeases).WithName("Cluster_ListLeases").WithSummary("Lease owners and fencing tokens, optionally by key prefix");
         endpoints.MapGet("/api/v1/cluster/nodes/public", ListPublicNodes).AllowAnonymous().WithTags("Cluster").WithName("Cluster_ListPublicNodes")
             .WithSummary("Front node URLs clients reconnect to (no internal details)");
+        endpoints.MapPost("/api/v1/cluster/join-tokens", CreateJoinTokenAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_CreateJoinToken")
+            .WithSummary("Create a join token, shown once: valid 15 minutes for one node").Produces<JoinTokenDto>(StatusCodes.Status201Created);
+        endpoints.MapDelete("/api/v1/cluster/nodes/{id:guid}", RemoveNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_RemoveNode")
+            .WithSummary("Remove a node that has left or does not answer; it still knows the secrets of the site").Produces<NodeRemovedDto>();
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/acknowledge-removal", AcknowledgeRemovalAsync).WithTags("Cluster").RequirePermission(EditPermission)
+            .WithName("Cluster_AcknowledgeRemoval").WithSummary("Acknowledge that a removed node still knows the secrets of the site").Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/api/v1/cluster/join", JoinAsync).AllowAnonymous().WithTags("Cluster").WithName("Cluster_Join")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxJoinBytes))
+            .WithSummary("A new node joins: a proof that it knows a join token, for certificates and secrets encrypted for it").Produces<JoinAnswerDto>();
         return endpoints;
     }
 
@@ -35,7 +60,7 @@ public static class ClusterEndpoints
         var services = context.RequestServices;
         if (services.GetService<IClusterMembership>() is not { } membership || services.GetService<ILeaseManager>() is not { } leases)
         {
-            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, [])));
+            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, []), []));
         }
 
         var members = membership.Members.OrderBy(m => m.Name, StringComparer.Ordinal).Select(MemberDto.Of).ToList();
@@ -51,7 +76,76 @@ public static class ClusterEndpoints
         var self = membership.Members.FirstOrDefault(m => m.Id == membership.Self);
         return ApiResults.Ok(new ClusterDto(
             true, membership.Self.Value, membership.HasQuorum, (membership.HasQuorum ? self?.State : NodeState.Isolated)?.ToString().ToLowerInvariant(),
-            members, new LeaseSummaryDto(all.Count, byNode)));
+            members, new LeaseSummaryDto(all.Count, byNode), [.. (services.GetService<PeerDirectory>()?.Removed ?? []).Select(RemovedNodeDto.Of)]));
+    }
+
+    internal static async Task<IResult> CreateJoinTokenAsync(HttpContext http, JoinTokenBody? body)
+    {
+        if (http.RequestServices.GetService<ClusterJoin>() is not { } join)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var user = http.CurrentUser();
+        var proof = http.RequestServices.GetRequiredService<ClusterStepUp>().Proofs.Consume(body?.StepUpToken, user.SessionId);
+        if (!proof.IsSuccess)
+        {
+            return HttpResults.Problem(proof.Error);
+        }
+
+        var created = await join.CreateTokenAsync(user.UserId.Value, body!.WithoutWitness, http.RequestAborted).ConfigureAwait(false);
+        http.Response.Headers.CacheControl = "no-store";
+        return HttpResults.From(created, t => Results.Json(new JoinTokenDto(t.Id, t.Value, t.ExpiresAt), ApiJson.Options, statusCode: StatusCodes.Status201Created));
+    }
+
+    internal static async Task<IResult> JoinAsync(HttpContext http, JoinBody? body)
+    {
+        if (http.RequestServices.GetService<ClusterJoin>() is not { } join)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var answer = await join.JoinAsync(body?.TokenId ?? Guid.Empty, body?.Payload ?? [], body?.Proof ?? [], http.Connection.RemoteIpAddress, http.RequestAborted)
+            .ConfigureAwait(false);
+        http.Response.Headers.CacheControl = "no-store";
+        if (!answer.IsSuccess && answer.Error.Args.TryGetValue("retryAfterSeconds", out var after))
+        {
+            http.Response.Headers.RetryAfter = Convert.ToString(after, CultureInfo.InvariantCulture);
+        }
+
+        return HttpResults.From(answer, a => ApiResults.Ok(new JoinAnswerDto(a.EphemeralPublicKey, a.Nonce, a.Ciphertext, a.Tag)));
+    }
+
+    internal static async Task<IResult> RemoveNodeAsync(HttpContext http, Guid id)
+    {
+        if (http.RequestServices.GetService<NodeRemoval>() is not { } removal)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var removed = await removal.RemoveAsync(NodeId.From(id), http.CurrentUser().UserId.Value, http.RequestAborted).ConfigureAwait(false);
+        return HttpResults.From(removed, counted => ApiResults.Ok(new NodeRemovedDto(id, counted, KnowsSecrets: true, HelpKey: RemovedNodeHelp)));
+    }
+
+    internal static async Task<IResult> AcknowledgeRemovalAsync(HttpContext http, Guid id, AcknowledgeRemovalBody? body)
+    {
+        if (http.RequestServices.GetService<NodeRemoval>() is not { } removal)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        if (string.IsNullOrWhiteSpace(body?.Reason))
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/reason")]));
+        }
+
+        if (body.Reason.Length > MaxReasonLength)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.TooLongAt("/reason", MaxReasonLength)]));
+        }
+
+        var done = await removal.AcknowledgeAsync(NodeId.From(id), http.CurrentUser().UserId.Value, body.Reason.Trim(), http.RequestAborted).ConfigureAwait(false);
+        return done.IsSuccess ? Results.NoContent() : HttpResults.Problem(done.Error);
     }
 
     internal static IResult ListPublicNodes(HttpContext context)
@@ -67,6 +161,30 @@ public static class ClusterEndpoints
     }
 }
 
+/// <summary>Asks for a join token.</summary>
+/// <param name="StepUpToken">The step-up proof (IDN §10), used once.</param>
+/// <param name="WithoutWitness">Accepts a cluster of two nodes without a witness: one that stops, stops both.</param>
+public sealed record JoinTokenBody(string? StepUpToken, bool WithoutWitness = false);
+
+/// <summary>A join token.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Token">The token, for <c>wpctl cluster join</c> on the new node; shown this once.</param>
+/// <param name="ExpiresAt">When it expires.</param>
+public sealed record JoinTokenDto(Guid Id, string Token, DateTimeOffset ExpiresAt);
+
+/// <summary>A request to join.</summary>
+/// <param name="TokenId">The id of the join token.</param>
+/// <param name="Payload">The request (<see cref="JoinRequest"/>) as JSON, base64: the proof is about these bytes.</param>
+/// <param name="Proof">The proof (<see cref="JoinCrypto.Prove"/>).</param>
+public sealed record JoinBody(Guid TokenId, byte[]? Payload, byte[]? Proof);
+
+/// <summary>The answer to a node that joined (<see cref="WrappedJoinBundle"/>).</summary>
+/// <param name="EphemeralPublicKey">The answering node's ephemeral key.</param>
+/// <param name="Nonce">The nonce.</param>
+/// <param name="Ciphertext">The encrypted bundle.</param>
+/// <param name="Tag">The tag.</param>
+public sealed record JoinAnswerDto(byte[] EphemeralPublicKey, byte[] Nonce, byte[] Ciphertext, byte[] Tag);
+
 /// <summary>The cluster overview.</summary>
 /// <param name="Enabled">Whether the cluster module runs (otherwise a single node owns everything).</param>
 /// <param name="Self">This node.</param>
@@ -74,7 +192,30 @@ public static class ClusterEndpoints
 /// <param name="State">This node's state (<c>isolated</c> without quorum).</param>
 /// <param name="Members">The members.</param>
 /// <param name="Leases">The leases per owner.</param>
-public sealed record ClusterDto(bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases);
+/// <param name="Removed">The nodes that were removed.</param>
+public sealed record ClusterDto(
+    bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases, IReadOnlyList<RemovedNodeDto> Removed);
+
+/// <summary>A node that was removed; it still knows the secrets of the site.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="RemovedAt">When.</param>
+/// <param name="Acknowledged">Whether somebody said to know what that means.</param>
+public sealed record RemovedNodeDto(Guid Id, string Name, DateTimeOffset RemovedAt, bool Acknowledged)
+{
+    internal static RemovedNodeDto Of(RemovedNode node) => new(node.Id, node.Name, node.RemovedAt, node.AcknowledgedAt is not null);
+}
+
+/// <summary>Somebody knows that a removed node still has the secrets of the site.</summary>
+/// <param name="Reason">What was changed, or why nothing needs to be; for the audit.</param>
+public sealed record AcknowledgeRemovalBody(string? Reason);
+
+/// <summary>A node was removed.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="OutOfMajority">Whether it is out of the majority of the event log too; when not, remove it again.</param>
+/// <param name="KnowsSecrets">It still has the master key, the CA key and the database passwords.</param>
+/// <param name="HelpKey">The help page that says what to change.</param>
+public sealed record NodeRemovedDto(Guid Id, bool OutOfMajority, bool KnowsSecrets, string HelpKey);
 
 /// <summary>A member of the cluster.</summary>
 /// <param name="Id">The node id.</param>

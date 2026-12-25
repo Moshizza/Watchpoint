@@ -1,6 +1,9 @@
+using System.Security.Cryptography.X509Certificates;
 using Shouldly;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Host.Nats;
 using Watchpoint.Hosting.Supervision;
+using Watchpoint.Secrets.Contracts;
 using Xunit;
 
 namespace Watchpoint.Hosting.Tests;
@@ -150,6 +153,60 @@ public sealed class BundledNatsTests : IDisposable
             "}\n");
         config.ShouldContain("listen: 127.0.0.1:4222\n", customMessage: "clients stay on loopback");
         Factory().BuildConfig("tok").ShouldNotContain("cluster", customMessage: "no routes: a single node");
+    }
+
+    [Fact]
+    public void HST_U_059_With_the_known_nodes_the_routes_check_their_keys()
+    {
+        var node = Guid.Parse("01937b5e-8c00-7000-8000-000000000001");
+        var settings = new NodeSettings { Node = { Id = node, Name = "a" }, Nats = { Routes = ["nats-route://10.0.0.2:6222"] } };
+        var free = 100 * Gigabyte;
+        var factory = new NatsProcessSpecFactory(settings, Paths(), _ => free, new Certificates());
+        factory.ChecksPeers.ShouldBeFalse();
+        factory.Endpoint().User.ShouldBeNull();
+        var own = new ClusterPeer(node, "a", new string('a', 64), node.ToString());
+        var other = new ClusterPeer(Guid.CreateVersion7(), "b", new string('b', 64), "b");
+
+        factory.WritePeers([own, other]).ShouldBeTrue();
+        factory.WritePeers([own, other]).ShouldBeFalse();
+        free = 200 * Gigabyte;
+        factory.WritePeers([other, own]).ShouldBeFalse("another order, and another free space, are no change");
+        factory.ReadPeers().ShouldBe([other, own]);
+        var config = File.ReadAllText(factory.ConfigPath);
+        var token = File.ReadAllText(factory.TokenPath);
+        config.ShouldContain($"  users: [ {{ user: \"watchpoint\", password: \"{token}\" }} ]\n");
+        config.ShouldNotContain("token:");
+        config.ShouldContain($"accounts {{ $SYS {{ users: [ {{ user: \"watchpoint-system\", password: \"{File.ReadAllText(factory.SystemTokenPath)}\" }} ] }} }}\n");
+        config.ShouldContain("    verify: true\n");
+        config.ShouldContain($"    pinned_certs: [\"{own.Key}\", \"{other.Key}\"]\n");
+        config.ShouldNotContain("PRIVATE");
+        factory.Endpoint().ShouldBe(new NatsEndpoint("nats://127.0.0.1:4222", token, "watchpoint"));
+        factory.SystemEndpoint().Token.ShouldNotBe(token);
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (var file in new[] { "route.key", "peers.json", "system-token", "nats.conf" })
+            {
+                File.GetUnixFileMode(Path.Combine(factory.StorePath, file)).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite, file);
+            }
+        }
+
+        Should.Throw<ArgumentException>(() => factory.WritePeers([own, other with { Key = "\"] } evil {" }]));
+        File.ReadAllText(factory.ConfigPath).ShouldBe(config);
+    }
+
+    private sealed class Certificates : ISiteCertificateService
+    {
+        public NodeLinkCertificate GetNodeLink() => new("CERTIFICATE", "PRIVATE", "CA");
+
+        public X509Certificate2 GetServerCertificate() => throw new NotSupportedException();
+
+        public X509Certificate2 GetCaCertificate() => throw new NotSupportedException();
+
+        public string GetCaFingerprintSha256() => throw new NotSupportedException();
+
+        public Task<X509Certificate2> IssueAsync(CertificateRequestSpec spec, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Watchpoint.Kernel.Results.Result<X509Certificate2>> IssueFromCsrAsync(string csrPem, CertificateRequestSpec spec, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private NatsProcessSpecFactory Factory(long free = 100 * Gigabyte, int port = 4222)

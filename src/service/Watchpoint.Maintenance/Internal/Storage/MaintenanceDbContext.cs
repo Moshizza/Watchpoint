@@ -34,6 +34,7 @@ internal class MaintenanceDbContext(DbContextOptions options, StorageContextInfo
             b.Property(e => e.EndedBy).HasColumnName("ended_by");
             b.Property(e => e.EndReason).HasColumnName("end_reason");
             b.Property(e => e.RowVersion).HasColumnName("row_version");
+            b.Property(e => e.LastNoticeAt).HasColumnName("last_notice_at");
             if (postgres)
             {
                 b.Property(e => e.Scope).HasColumnType("jsonb");
@@ -85,6 +86,9 @@ internal sealed class PeriodRecord
     public short? EndReason { get; set; }
 
     public long RowVersion { get; set; }
+
+    /// <summary>When the last reminder or overdue event was sent: each is sent once, whichever node does it. Not part of the version.</summary>
+    public DateTimeOffset? LastNoticeAt { get; set; }
 }
 
 internal sealed class ImpactTokenRecord

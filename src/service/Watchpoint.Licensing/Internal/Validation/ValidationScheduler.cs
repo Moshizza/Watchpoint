@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Licensing.Internal.Requests;
 
 namespace Watchpoint.Licensing.Internal.Validation;
 
@@ -15,7 +16,9 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <param name="options">The module options (validation interval).</param>
 /// <param name="time">Time provider.</param>
 /// <param name="logger">Logger.</param>
-internal sealed class ValidationScheduler(LicenceValidator validator, LicensingOptions options, TimeProvider time, ILogger<ValidationScheduler> logger) : BackgroundService
+/// <param name="footprints">What this node writes of its hardware before each run.</param>
+internal sealed class ValidationScheduler(LicenceValidator validator, LicensingOptions options, TimeProvider time, ILogger<ValidationScheduler> logger,
+    NodeFootprints? footprints = null) : BackgroundService
 {
     private readonly Channel<byte> _trigger = Channel.CreateBounded<byte>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
@@ -32,9 +35,28 @@ internal sealed class ValidationScheduler(LicenceValidator validator, LicensingO
     /// <returns>A task.</returns>
     public async Task RunAtStartAsync(CancellationToken ct)
     {
+        await RecordFootprintAsync(ct).ConfigureAwait(false);
         try
         {
             await validator.ValidateAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LicensingLog.ValidationFailed(logger, ex);
+        }
+    }
+
+    // What this node tells the others of itself; a database that is away leaves it for the next run.
+    private async Task RecordFootprintAsync(CancellationToken ct)
+    {
+        if (footprints is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await footprints.RecordAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -79,6 +101,7 @@ internal sealed class ValidationScheduler(LicenceValidator validator, LicensingO
                 break;
             }
 
+            await RecordFootprintAsync(stoppingToken).ConfigureAwait(false);
             try
             {
                 await validator.ValidateAsync(stoppingToken).ConfigureAwait(false);

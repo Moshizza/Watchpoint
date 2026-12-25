@@ -52,4 +52,25 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3541, Level = LogLevel.Warning, Message = "The NATS connection of the cluster did not close cleanly: {Reason}")]
     public static partial void ConnectionCloseFailed(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 3550, Level = LogLevel.Information, Message = "Join token {Token} created by {User}, valid until {ExpiresAt}")]
+    public static partial void JoinTokenCreated(ILogger logger, Guid token, DateTimeOffset expiresAt, Guid user);
+
+    [LoggerMessage(EventId = 3551, Level = LogLevel.Information, Message = "Node {Node} ({Name}) at {Address} got its certificates and the secrets of the cluster")]
+    public static partial void JoinAnswered(ILogger logger, Guid node, string name, string address);
+
+    [LoggerMessage(EventId = 3552, Level = LogLevel.Warning, Message = "Request to join from {Address} refused: {Reason}")]
+    public static partial void JoinRefused(ILogger logger, string address, string reason);
+
+    [LoggerMessage(EventId = 3553, Level = LogLevel.Warning, Message = "The event log server did not take the list of the known nodes: the one of before stays in force, tried again")]
+    public static partial void PeersNotApplied(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3556, Level = LogLevel.Information, Message = "The event log server took the list of the known nodes: {Count}")]
+    public static partial void PeersApplied(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 3554, Level = LogLevel.Critical, Message = "This node {Node} was removed from the cluster: the others do not let it in any more")]
+    public static partial void SelfRemoved(ILogger logger, Guid node);
+
+    [LoggerMessage(EventId = 3555, Level = LogLevel.Warning, Message = "Node {Node} ({Name}) removed from the cluster, out of the majority of the event log: {Counted}. It still knows the secrets of the site")]
+    public static partial void NodeRemoved(ILogger logger, Guid node, string name, bool counted);
 }

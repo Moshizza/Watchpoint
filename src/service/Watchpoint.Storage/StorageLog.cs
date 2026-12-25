@@ -41,4 +41,10 @@ internal static partial class StorageLog
 
     [LoggerMessage(EventId = 1224, Level = LogLevel.Information, Message = "The configuration of {Part} is up to date again")]
     public static partial void PartCurrent(ILogger logger, string part);
+
+    [LoggerMessage(EventId = 1225, Level = LogLevel.Information, Message = "A direct write of {Part}, attempt {Attempt}: another node wrote it since the check")]
+    public static partial void WriteAgain(ILogger logger, string part, int attempt);
+
+    [LoggerMessage(EventId = 1226, Level = LogLevel.Warning, Message = "Nothing written in {Part}: another node changed it and that could not be read")]
+    public static partial void WriteRefused(ILogger logger, Exception exception, string part);
 }
