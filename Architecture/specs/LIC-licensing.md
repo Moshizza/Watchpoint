@@ -221,7 +221,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (renewal, modification) or a `revoked`/`duplicate` flag. Valid for 30 days without a successful
   check-in, then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
-  features, 50 units, 2 integrations, 30 days; watermark banner. Its start is kept in the database and in a file of each
+  features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the database and in a file of each
   node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
   second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
@@ -282,7 +282,7 @@ known** before its first evaluation and while the last one failed (database away
 - **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted`) or without
   the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
   upgrades never ask.
-- **Seats** (`ISessionAdmission`, sign-in only, never a refresh): a new client instance over the desktop or web limit is
+- **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
   refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
   each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
 - **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
@@ -295,6 +295,9 @@ known** before its first evaluation and while the last one failed (database away
 ## 11. UI panel and API (T7.02)
 
 UIF page *Configuration → System → Licence* (`config.licence`):
+
+The page shows the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `grace`, `restricted`,
+`unlicensed`.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (units by

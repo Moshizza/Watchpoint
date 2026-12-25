@@ -164,6 +164,25 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_126_The_trial_has_no_seat_limit()
+    {
+        using var trial = new ImportHarness(trial: true);
+        await trial.Validator.ValidateAsync(Ct);
+        var sessions = new FakeSessionRegistry();
+        var seats = new SeatGuard(new LicenceGuard(trial.Validator), () => sessions);
+
+        for (var client = 1; client <= 40; client++)
+        {
+            foreach (var kind in new[] { ClientKind.Desktop, ClientKind.Web })
+            {
+                var instance = kind + client.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                (await seats.AdmitAsync(Someone(), new ClientContext(kind, instance), AdmissionPhase.SignIn, Ct)).IsSuccess.ShouldBeTrue();
+                sessions.Active.Add(FakeSessionRegistry.Make(kind, instance));
+            }
+        }
+    }
+
+    [Fact]
     public async Task LIC_U_123_The_trial_includes_any_two_integrations()
     {
         using var trial = new ImportHarness(trial: true);
